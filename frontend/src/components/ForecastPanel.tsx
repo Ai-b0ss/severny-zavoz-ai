@@ -364,22 +364,32 @@ export function ForecastPanel({
             <span>Июн</span><span>Июл</span><span>Авг</span><span>Сен</span><span>Окт</span><span>Ноя</span><span>Дек</span><span>Янв</span><span>Фев</span>
           </div>
           {forecast.nodes.map((n) => {
-            const totalDays = 290;
-            const openPct = (Math.min(82, n.navigable_window_days) / totalDays) * 100;
-            const lgtEnd = Math.min(122, n.navigable_window_days + 28);
-            const lgtPct = Math.max(3, ((lgtEnd - Math.min(82, n.navigable_window_days)) / totalDays) * 100);
-            const stormLeft = (Math.max(48, Math.min(82, n.navigable_window_days) - 6) / totalDays) * 100;
-            const freezeLeft = (122 / totalDays) * 100;
-            const deadGapPct = (forecast.dead_gap_days / totalDays) * 100;
-            const winterLeft = freezeLeft + deadGapPct;
-            const winterPct = Math.max(8, 100 - winterLeft);
+            // Accurate calendar axis: 2026-06-01 -> 2027-03-01 (273 days across Июн..Фев)
+            const axisStartMs = Date.UTC(2026, 5, 1);
+            const axisDays = 273;
+            const parseDayOffset = (iso: string, fallback: number) => {
+              const parts = iso.split("-").map(Number);
+              if (parts.length !== 3 || parts.some(Number.isNaN)) return fallback;
+              const ms = Date.UTC(parts[0], parts[1] - 1, parts[2]);
+              return Math.max(0, Math.min(axisDays, (ms - axisStartMs) / 86_400_000));
+            };
+            const freezeDay = parseDayOffset(forecast.freeze_up_date, 124);
+            const winterDay = parseDayOffset(forecast.winter_road_open_date, freezeDay + forecast.dead_gap_days);
+            const openDays = Math.min(freezeDay - 8, n.navigable_window_days);
+            const openPct = (openDays / axisDays) * 100;
+            const lgtPct = Math.max(2, ((freezeDay - openDays) / axisDays) * 100);
+            const stormLeft = (Math.max(48, Math.min(freezeDay - 14, openDays - 6)) / axisDays) * 100;
+            const freezeLeft = (freezeDay / axisDays) * 100;
+            const deadGapPct = Math.max(2, ((winterDay - freezeDay) / axisDays) * 100);
+            const winterLeft = (winterDay / axisDays) * 100;
+            const winterPct = Math.max(6, 100 - winterLeft);
 
             return (
               <div key={n.node_id} className="gantt-row">
                 <div className="gantt-row-head">
                   <span>{cleanNodeShort(n.node_name)}</span>
                   <span className="mono" style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                    окно {n.navigable_window_days} сут, зазор {forecast.dead_gap_days} сут
+                    окно {n.navigable_window_days} сут, лёд {forecast.freeze_up_date.slice(5)}, зимник {forecast.winter_road_open_date.slice(5)}
                   </span>
                 </div>
                 <div className="gantt-track">

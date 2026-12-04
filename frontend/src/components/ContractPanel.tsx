@@ -11,15 +11,17 @@ import {
   type ContractValidationResponse,
   type ExportContractResponse,
   type RerouteRequest,
+  type SeasonFilter,
 } from "../api/client";
 
 interface ContractPanelProps {
   regionId: string;
   request: RerouteRequest;
+  seasonFilter: SeasonFilter;
   contract: ExportContractResponse;
 }
 
-export function ContractPanel({ regionId, request, contract }: ContractPanelProps) {
+export function ContractPanel({ regionId, request, seasonFilter, contract }: ContractPanelProps) {
   const [editorText, setEditorText] = useState("");
   const [validation, setValidation] = useState<ContractValidationResponse | null>(null);
   const [syntaxErr, setSyntaxErr] = useState<string | null>(null);
@@ -89,7 +91,7 @@ export function ContractPanel({ regionId, request, contract }: ContractPanelProp
         </div>
 
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <a className="btn btn-primary" href={api.exportCsvUrl(regionId, request)}>
+          <a className="btn btn-primary" href={api.exportCsvUrl(regionId, request, seasonFilter)}>
             <Download size={13} /> Штабной CSV (Excel)
           </a>
           <button type="button" className="btn" onClick={handleDownloadJson}>

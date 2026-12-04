@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import json
 import math
@@ -32,8 +33,49 @@ from solver.optimizer import compare_2026_retrospective, compute_counterfactuals
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_PATH = ROOT_DIR / "data" / "regions_2026.json"
+PRECOMPUTED_PATH = ROOT_DIR / "data" / "precomputed_2026.json"
 GEO_DIR = ROOT_DIR / "data" / "geo"
 FRONTEND_DIR = ROOT_DIR / "frontend"
+
+SeasonFilter = Literal["all", "navigation", "dead_gap", "winter", "winter_road"]
+
+SEASON_SPECS: dict[str, dict[str, Any]] = {
+    "all": {
+        "label_ru": "Весь цикл завоза",
+        "periods": None,
+        "measure_types": None,
+        "geo_kinds": None,
+        "corridor_kinds": ["river", "smp", "winter_road", "aviation"],
+    },
+    "navigation": {
+        "label_ru": "Речная навигация",
+        "periods": {"Июн", "Июл", "Авг (нач.)", "Авг (шторм)", "Сен"},
+        "measure_types": {"ACCELERATE_RIVER", "LIGHTERAGE", "REALLOCATE_VESSEL"},
+        "geo_kinds": {"river", "port", "bar", "shoal", "settlement"},
+        "corridor_kinds": ["river", "smp"],
+    },
+    "dead_gap": {
+        "label_ru": "Мёртвый зазор",
+        "periods": {"Авг (шторм)", "Сен", "Окт (лёд)"},
+        "measure_types": {"AVIATION_LAST_RESORT", "LIGHTERAGE"},
+        "geo_kinds": {"bar", "shoal", "settlement"},
+        "corridor_kinds": ["aviation"],
+    },
+    "winter": {
+        "label_ru": "Автозимник",
+        "periods": {"Сен", "Окт (лёд)"},
+        "measure_types": {"WINTER_ROAD"},
+        "geo_kinds": {"port", "settlement"},
+        "corridor_kinds": ["winter_road"],
+    },
+    "winter_road": {
+        "label_ru": "Автозимник",
+        "periods": {"Сен", "Окт (лёд)"},
+        "measure_types": {"WINTER_ROAD"},
+        "geo_kinds": {"port", "settlement"},
+        "corridor_kinds": ["winter_road"],
+    },
+}
 
 CONTRACT_VERSION = "2.0.0"
 VALID_PROVENANCE = {"FACT_2026", "MODEL", "ASSUMPTION"}
@@ -131,6 +173,9 @@ class HealthResponse(BaseModel):
     regions_loaded: int = Field(ge=0)
     geo_files_ready: bool
     frontend_ready: bool
+    precomputed_loaded: bool = False
+    precomputed_sha256: str | None = None
+    precomputed_regions: list[str] = Field(default_factory=list)
 
 
 class RegionCenter(BaseModel):
@@ -150,7 +195,8 @@ class RegionListItem(BaseModel):
     delivered_fact_tons: float
     fact_completion_pct: float
     provenance: Provenance
-    season_filter: Literal["all", "navigation", "winter_road"]
+    season_filter: SeasonFilter
+    season_meta: dict[str, Any] | None = None
 
 
 class GeoGeometry(BaseModel):
@@ -168,6 +214,8 @@ class GeoFeatureCollection(BaseModel):
     type: Literal["FeatureCollection"]
     name: str | None = None
     features: list[GeoFeature]
+    season_filter: SeasonFilter = "all"
+    season_meta: dict[str, Any] | None = None
 
 
 class ForecastTimelinePoint(BaseModel):
@@ -507,6 +555,63 @@ def _find_non_finite_paths(obj: Any, path: str = "$", depth: int = 0, out: list[
     return out
 
 
+def _load_precomputed_status() -> dict[str, Any]:
+    if not PRECOMPUTED_PATH.is_file():
+        return {"available": False, "sha256": None, "regions": [], "valid_json": False}
+    raw = PRECOMPUTED_PATH.read_bytes()
+    digest = hashlib.sha256(raw).hexdigest()
+    try:
+        parsed = json.loads(raw.decode("utf-8"))
+        regions_obj = (
+            parsed.get("regions")
+            if isinstance(parsed, dict) and isinstance(parsed.get("regions"), dict)
+            else parsed
+        )
+        valid = isinstance(regions_obj, dict) and len(regions_obj) > 0 and all(
+            isinstance(v, dict) and "forecast" in v and "compare_2026" in v
+            for v in regions_obj.values()
+        )
+        return {
+            "available": True,
+            "sha256": digest,
+            "regions": sorted(regions_obj.keys()) if valid else [],
+            "valid_json": valid,
+        }
+    except Exception:
+        return {"available": True, "sha256": digest, "regions": [], "valid_json": False}
+
+
+def _season_meta(region: dict[str, Any], season: SeasonFilter) -> dict[str, Any]:
+    spec = SEASON_SPECS[season]
+    return {
+        "season": season,
+        "label_ru": spec["label_ru"],
+        "corridor_kinds": spec["corridor_kinds"],
+        "freeze_up_date": region.get("freeze_up_date"),
+        "winter_road_open_date": region.get("winter_road_open_date"),
+        "dead_gap_days": region.get("dead_gap_days"),
+    }
+
+
+def _apply_season_to_forecast(
+    fc: dict[str, Any], region: dict[str, Any], season: SeasonFilter
+) -> dict[str, Any]:
+    spec = SEASON_SPECS[season]
+    out = dict(fc)
+    out["season_filter"] = season
+    out["season_meta"] = _season_meta(region, season)
+    allowed_periods = spec["periods"]
+    if allowed_periods is not None:
+        filtered_nodes = []
+        for node in fc.get("nodes", []):
+            n_copy = dict(node)
+            tl = [pt for pt in node.get("timeline", []) if pt.get("period") in allowed_periods]
+            n_copy["timeline"] = tl or list(node.get("timeline", []))
+            filtered_nodes.append(n_copy)
+        out["nodes"] = filtered_nodes
+    return out
+
+
 # ---------------------------------------------------------------------------
 # API Endpoints
 # ---------------------------------------------------------------------------
@@ -525,26 +630,35 @@ def health() -> HealthResponse:
         (GEO_DIR / (r.get("geojson_file") or GEO_FILE_BY_REGION.get(rid, f"{rid}.geojson"))).is_file()
         for rid, r in regs.items()
     )
-    frontend_ready = (FRONTEND_DIR / "index.html").is_file()
+    frontend_ready = (FRONTEND_DIR / "static_app" / "index.html").is_file() or (
+        FRONTEND_DIR / "index.html"
+    ).is_file()
+    pre = _load_precomputed_status()
     return HealthResponse(
         status="ok",
         version=CONTRACT_VERSION,
         regions_loaded=len(regs),
         geo_files_ready=geo_ready,
         frontend_ready=frontend_ready,
+        precomputed_loaded=bool(pre["available"] and pre["valid_json"]),
+        precomputed_sha256=pre["sha256"],
+        precomputed_regions=pre["regions"],
     )
 
 
 @app.get("/api/regions", response_model=list[RegionListItem])
 def list_regions(
-    season: Literal["all", "navigation", "winter_road"] = Query(default="all"),
+    season: SeasonFilter = Query(
+        default="all",
+        description="Сезонный фильтр: all | navigation | dead_gap | winter",
+    ),
 ) -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
     for r in _load_regions().values():
         fleet_types = {f.get("type") for f in r.get("fleet", []) if isinstance(f, dict)}
         if season == "navigation" and not ({"RIVER_STANDARD", "LIGHTERAGE_BARGE"} & fleet_types):
             continue
-        if season == "winter_road" and "WINTER_ROAD" not in fleet_types:
+        if season in ("winter", "winter_road") and "WINTER_ROAD" not in fleet_types:
             continue
         row = {
             k: r[k]
@@ -562,6 +676,7 @@ def list_regions(
             )
         }
         row["season_filter"] = season
+        row["season_meta"] = _season_meta(r, season)
         items.append(row)
     return items
 
@@ -577,13 +692,26 @@ def list_regions(
         },
     },
 )
-def get_region_geo(region_id: str) -> dict[str, Any]:
+def get_region_geo(
+    region_id: str,
+    season: SeasonFilter = Query(
+        default="all",
+        description="Сезонный фильтр GeoJSON-слоёв: all | navigation | dead_gap | winter",
+    ),
+) -> dict[str, Any]:
     region = _get(region_id)
     geo_path = _resolve_geo_path(region_id, region)
     try:
         data = json.loads(geo_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise HTTPException(status_code=500, detail="Повреждён файл GeoJSON") from exc
+    allowed_kinds = SEASON_SPECS[season]["geo_kinds"]
+    if allowed_kinds is not None and isinstance(data.get("features"), list):
+        data["features"] = [
+            f for f in data["features"] if f.get("properties", {}).get("kind") in allowed_kinds
+        ]
+    data["season_filter"] = season
+    data["season_meta"] = _season_meta(region, season)
     return data
 
 
@@ -595,8 +723,14 @@ def get_region_geo(region_id: str) -> dict[str, Any]:
 def get_forecast(
     region_id: str,
     water_drop_cm: int = Query(default=0, ge=0, le=120),
+    season: SeasonFilter = Query(
+        default="all",
+        description="Сезонный фильтр прогноза: all | navigation | dead_gap | winter",
+    ),
 ) -> dict[str, Any]:
-    return build_region_forecast(_get(region_id), water_drop_cm=water_drop_cm)
+    region = _get(region_id)
+    fc = build_region_forecast(region, water_drop_cm=water_drop_cm)
+    return _apply_season_to_forecast(fc, region, season)
 
 
 @app.post(
@@ -604,10 +738,22 @@ def get_forecast(
     response_model=ReroutePlan,
     responses={404: {"model": ErrorResponse, "description": "Регион не найден"}},
 )
-def post_reroute(region_id: str, req: RerouteRequest) -> ReroutePlan:
+def post_reroute(
+    region_id: str,
+    req: RerouteRequest,
+    season: SeasonFilter = Query(
+        default="all",
+        description="Сезонный фильтр мер плана: all | navigation | dead_gap | winter",
+    ),
+) -> ReroutePlan:
     region = _get(region_id)
     fc = build_region_forecast(region, water_drop_cm=req.water_drop_cm)
-    return solve_reroute(region, req, forecast=fc)
+    plan = solve_reroute(region, req, forecast=fc)
+    allowed_measures = SEASON_SPECS[season]["measure_types"]
+    if allowed_measures is not None:
+        filtered = [a for a in plan.actions if a.measure_type in allowed_measures]
+        plan = plan.model_copy(update={"actions": filtered})
+    return plan
 
 
 @app.post(
@@ -724,6 +870,10 @@ def get_export_csv(
     allow_lighterage: bool = Query(default=True),
     allow_winter_road: bool = Query(default=True),
     storm_disruption: bool = Query(default=True),
+    season: SeasonFilter = Query(
+        default="all",
+        description="Сезонный фильтр выгрузки CSV: all | navigation | dead_gap | winter",
+    ),
 ) -> CSVResponse:
     region = _get(region_id)
     req = RerouteRequest(
@@ -736,10 +886,16 @@ def get_export_csv(
     )
     fc = build_region_forecast(region, water_drop_cm=req.water_drop_cm)
     pl = solve_reroute(region, req, forecast=fc, with_counterfactuals=False)
+    allowed_measures = SEASON_SPECS[season]["measure_types"]
+    actions = (
+        [a for a in pl.actions if a.measure_type in allowed_measures]
+        if allowed_measures is not None
+        else pl.actions
+    )
     buf = io.StringIO()
     writer = csv.writer(buf, delimiter=";", lineterminator="\n")
     writer.writerow(CSV_EXPORT_COLUMNS)
-    for a in pl.actions:
+    for a in actions:
         writer.writerow(
             [
                 _csv_safe(v)
@@ -760,11 +916,12 @@ def get_export_csv(
             ]
         )
     safe_rid = re.sub(r"[^A-Za-z0-9_-]", "_", region_id)
+    suffix = f"_{season}" if season != "all" else ""
     payload = ("\ufeff" + buf.getvalue()).encode("utf-8")
     return CSVResponse(
         content=payload,
         headers={
-            "Content-Disposition": f'attachment; filename="{safe_rid}_{scenario}_plan.csv"',
+            "Content-Disposition": f'attachment; filename="{safe_rid}_{scenario}{suffix}_plan.csv"',
             "X-Content-Type-Options": "nosniff",
         },
     )

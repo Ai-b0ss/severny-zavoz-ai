@@ -1,0 +1,8 @@
+services:
+  severny-zavoz-offline:
+    build: .
+    image: severny-zavoz-ai:offline
+    ports:
+      - "8000:8000"
+    environment:
+      - APP_ENV=offline_defense

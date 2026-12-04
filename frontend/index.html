@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Северный завоз AI — Команда #3 «АйТам»</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div><div class="brand-title">Северный завоз AI</div><div class="brand-sub">Автономное прогнозирование срывов и корректировка логистики • Команда #3 «АйТам»</div></div>
+    <div class="controls"><label for="regionSelect">Регион:</label><select id="regionSelect"></select><span class="badge badge-shadow">Standalone • Shadow Mode</span></div>
+  </header>
+  <nav class="tabs">
+    <button class="tab active" data-tab="forecast">1. Прогноз и риски (15 б.)</button>
+    <button class="tab" data-tab="reroute">2. Корректировка логистики (20 б.)</button>
+    <button class="tab" data-tab="compare">3. Ретроспектива 2026 (15 б.)</button>
+    <button class="tab" data-tab="contract">4. Контракт обмена и пилот (10 б.)</button>
+  </nav>
+  <main class="container">
+    <section id="tab-forecast" class="panel active"><div class="kpi-row" id="forecastKpis"></div><div class="grid-2"><div class="card"><h3>Лимитирующие узлы и перекаты</h3><div id="nodesList"></div></div><div class="card"><h3>Источники данных и качество модели</h3><div id="modelMetrics"></div></div></div></section>
+    <section id="tab-reroute" class="panel">
+      <div class="card"><h3>Параметры симуляции</h3><div class="sim-grid"><label>Падение воды: <strong id="waterDropVal">0 см</strong><input type="range" id="waterDrop" min="0" max="80" step="5" value="0" /></label><label>Заблаговременность: <strong id="warningDaysVal">14 сут</strong><input type="range" id="warningDays" min="5" max="28" step="1" value="14" /></label><label>Сценарий:<select id="scenarioSelect"><option value="baseline">Базовый</option><option value="optimistic">Оптимистичный (+ДЗЗ)</option></select></label><label class="checkbox-row"><input type="checkbox" id="allowLighterage" checked /> Лихтеровка (≤ 220 см)</label><label class="checkbox-row"><input type="checkbox" id="allowWinterRoad" checked /> 2-я кат. на зимник</label><button id="runRerouteBtn" class="btn-primary">Пересчитать</button></div></div>
+      <div class="kpi-row" id="rerouteKpis"></div><div class="card"><h3>Решения с объяснением (411-ФЗ)</h3><div id="actionsList"></div></div>
+    </section>
+    <section id="tab-compare" class="panel"><div class="kpi-row" id="compareDeltas"></div><div class="grid-3" id="compareColumns"></div><div class="card provenance-box" id="compareProvenance"></div></section>
+    <section id="tab-contract" class="panel"><div class="grid-2"><div class="card"><h3>Регламент обмена и Shadow Mode</h3><div id="contractMeta"></div></div><div class="card"><h3>JSON-пакет на экспорт</h3><pre id="contractJson" class="code-box"></pre></div></div></section>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>

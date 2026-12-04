@@ -1,0 +1,128 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 600" width="1400" height="600" font-family="Segoe UI, Arial, DejaVu Sans, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4ED8"/>
+    </marker>
+  </defs>
+
+  <rect width="1400" height="600" rx="16" fill="#F8FAFC"/>
+  <text x="36" y="46" font-size="23" font-weight="700" fill="#0F172A">Северный завоз AI — End-to-End Архитектура (Shadow Mode Sidecar)</text>
+  <text x="36" y="72" font-size="13.5" fill="#475569">Один код для 2 регионов (Якутия ЛОРП + Эвенкия ЕРП) · Без изменения ФГИС/Гостех · Строгие теги FACT_2026 / MODEL / ASSUMPTION</text>
+
+  <!-- Col 1 -->
+  <rect x="30" y="102" width="285" height="450" rx="14" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <rect x="30" y="102" width="285" height="46" rx="14" fill="#F1F5F9"/>
+  <rect x="30" y="134" width="285" height="14" fill="#F1F5F9"/>
+  <text x="48" y="131" font-size="14" font-weight="700" fill="#334155">1. ОТКРЫТЫЕ ДАННЫЕ</text>
+
+  <rect x="46" y="166" width="253" height="72" rx="10" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="60" y="191" font-size="13" font-weight="700" fill="#0F172A">Open-Meteo Archive &amp; Flood</text>
+  <text x="60" y="211" font-size="11.5" fill="#475569">3 CSV 2015–2026 (4 307 строк)</text>
+  <text x="60" y="227" font-size="11" fill="#0284C7">Яна · Индигирка · Н. Тунгуска</text>
+
+  <rect x="46" y="252" width="253" height="72" rx="10" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="60" y="277" font-size="13" font-weight="700" fill="#0F172A">Sentinel-2 NDWI / SAR (ДЗЗ)</text>
+  <text x="60" y="297" font-size="11.5" fill="#475569">Компенсация архивных постов</text>
+  <text x="60" y="313" font-size="11" fill="#0284C7">Эвенкия: 9 постов в архиве с 2024</text>
+
+  <rect x="46" y="338" width="253" height="68" rx="10" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="60" y="363" font-size="13" font-weight="700" fill="#0F172A">Гидропосты AllRivers</text>
+  <text x="60" y="383" font-size="11.5" fill="#475569">Живые уровни Яны и Индигирки</text>
+
+  <rect x="46" y="420" width="253" height="114" rx="10" fill="#FEFCE8" stroke="#FACC15"/>
+  <text x="60" y="445" font-size="13" font-weight="700" fill="#854D0E">data/regions_2026.json</text>
+  <text x="60" y="466" font-size="11.5" fill="#713F12">• 2 региона, 5 узлов, перекаты</text>
+  <text x="60" y="484" font-size="11.5" fill="#713F12">• Флот (4 типа), осадки, тарифы</text>
+  <text x="60" y="502" font-size="11.5" fill="#713F12">• Спрос Cat1 / Cat2 (411-ФЗ)</text>
+  <text x="60" y="520" font-size="11.5" fill="#713F12">• Факт срыва 2026 + «мёртвый зазор»</text>
+
+  <!-- Col 2 -->
+  <rect x="355" y="102" width="275" height="450" rx="14" fill="#FFFFFF" stroke="#5EEAD4" stroke-width="1.8"/>
+  <rect x="355" y="102" width="275" height="46" rx="14" fill="#CCFBF1"/>
+  <rect x="355" y="134" width="275" height="14" fill="#CCFBF1"/>
+  <text x="373" y="131" font-size="14" font-weight="700" fill="#115E59">2. ML-ПРОГНОЗ · Ярослав</text>
+  <text x="373" y="172" font-size="12" font-weight="700" fill="#0F766E">Папки: ml/ , data/  (15 б.)</text>
+
+  <rect x="371" y="190" width="243" height="112" rx="10" fill="#F0FDFA" stroke="#5EEAD4"/>
+  <text x="385" y="215" font-size="13" font-weight="700" fill="#0F172A">ml/forecast_model.py</text>
+  <text x="385" y="236" font-size="11.5" fill="#134E4A">build_region_forecast()</text>
+  <text x="385" y="256" font-size="11.5" fill="#334155">• forecast_min_depth_cm</text>
+  <text x="385" y="274" font-size="11.5" fill="#334155">• navigable_window_days</text>
+  <text x="385" y="292" font-size="11.5" fill="#334155">• disruption_probability (0..1)</text>
+
+  <rect x="371" y="318" width="243" height="106" rx="10" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="385" y="343" font-size="13" font-weight="700" fill="#0F172A">Шаг 2: LightGBM / HGB</text>
+  <text x="385" y="364" font-size="11.5" fill="#475569">data/ml_forecast_2026.json</text>
+  <text x="385" y="384" font-size="11.5" fill="#0F766E" font-weight="700">Квантили глубины: p10 / p50 / p90</text>
+  <text x="385" y="404" font-size="11" fill="#475569">metrics_report.json (MAE, ROC-AUC)</text>
+
+  <rect x="371" y="440" width="243" height="94" rx="10" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="385" y="465" font-size="12.5" font-weight="700" fill="#334155">Выходной контракт в Solver</text>
+  <text x="385" y="485" font-size="11.5" fill="#475569">По каждому узлу отдаёт прогнозную</text>
+  <text x="385" y="502" font-size="11.5" fill="#475569">глубину, риск и окно прохода.</text>
+  <text x="385" y="520" font-size="11" font-weight="700" fill="#0284C7">forecast_coupled = True</text>
+
+  <!-- Col 3 (Artem) -->
+  <rect x="670" y="96" width="350" height="462" rx="16" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="3"/>
+  <rect x="670" y="96" width="350" height="52" rx="16" fill="#1D4ED8"/>
+  <rect x="670" y="134" width="350" height="14" fill="#1D4ED8"/>
+  <text x="690" y="128" font-size="15.5" font-weight="700" fill="#FFFFFF">3. SOLVER · ТВОЯ ЗОНА (Артём)</text>
+
+  <rect x="688" y="160" width="314" height="28" rx="6" fill="#DBEAFE"/>
+  <text x="702" y="179" font-size="12" font-weight="700" fill="#1E3A8A">Папки: solver/ , tests/ · 20 из 100 баллов</text>
+
+  <rect x="688" y="198" width="314" height="84" rx="10" fill="#FFFFFF" stroke="#93C5FD"/>
+  <text x="702" y="220" font-size="13" font-weight="700" fill="#0F172A">solver/models.py (Замороженный I/O)</text>
+  <text x="702" y="240" font-size="11.5" fill="#334155">Вход: RerouteRequest (water_drop, warning_days)</text>
+  <text x="702" y="258" font-size="11.5" fill="#334155">Выход: ReroutePlan (summary, fleet_metrics,</text>
+  <text x="702" y="274" font-size="11.5" fill="#334155">counterfactuals[3], actions[MeasureType])</text>
+
+  <rect x="688" y="294" width="314" height="132" rx="10" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.5"/>
+  <text x="702" y="316" font-size="13.5" font-weight="700" fill="#1D4ED8">solver/optimizer.py (Ядро)</text>
+  <text x="702" y="337" font-size="11.5" fill="#0F172A">• Жёсткая физика: eff_depth &gt;= draft_loaded_cm</text>
+  <text x="702" y="355" font-size="11.5" fill="#0F172A">• Приоритет Cat1 &gt; Cat2 (411-ФЗ) + pre-freeze</text>
+  <text x="702" y="373" font-size="11.5" fill="#0F172A">• 3 Counterfactuals (no_lgt / 5d / no_winter)</text>
+  <text x="702" y="391" font-size="11.5" fill="#0F172A">• KPI ЛОРП/ЕРП (простой, загрузка флота)</text>
+  <text x="702" y="411" font-size="11.5" font-weight="700" fill="#B45309">→ Апгрейд: TEN / MILP (HiGHS) + TPC</text>
+
+  <rect x="688" y="438" width="314" height="104" rx="10" fill="#ECFDF5" stroke="#10B981" stroke-width="1.5"/>
+  <text x="702" y="460" font-size="13" font-weight="700" fill="#065F46">tests/test_invariants.py (6 инвариантов)</text>
+  <text x="702" y="480" font-size="11.5" fill="#064E3B">✓ Детерминизм  ✓ Баланс масс + Cat1 ≥ 99%</text>
+  <text x="702" y="498" font-size="11.5" fill="#064E3B">✓ Нет лихтеровки ниже осадки (drop=120 см)</text>
+  <text x="702" y="516" font-size="11.5" fill="#064E3B">✓ ML→Solver + 3 CF  ✓ Optimistic ≥ Baseline</text>
+  <text x="702" y="534" font-size="11" font-weight="700" fill="#047857">CI: 10/10 pytest PASS · 22/22 gate PASS</text>
+
+  <!-- Col 4 -->
+  <rect x="1060" y="102" width="310" height="450" rx="14" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <rect x="1060" y="102" width="310" height="46" rx="14" fill="#F1F5F9"/>
+  <rect x="1060" y="134" width="310" height="14" fill="#F1F5F9"/>
+  <text x="1078" y="131" font-size="14" font-weight="700" fill="#334155">4. API &amp; UI · Семён</text>
+  <text x="1078" y="172" font-size="12" font-weight="700" fill="#475569">Папки: backend/ , frontend/  (15 б.)</text>
+
+  <rect x="1076" y="190" width="278" height="114" rx="10" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="1090" y="214" font-size="13" font-weight="700" fill="#0F172A">backend/main.py (FastAPI)</text>
+  <text x="1090" y="235" font-size="11.5" fill="#334155">• POST /api/regions/{id}/reroute</text>
+  <text x="1090" y="253" font-size="11.5" fill="#334155">• GET  /api/regions/{id}/compare-2026</text>
+  <text x="1090" y="271" font-size="11.5" fill="#334155">• GET  /export-contract + /export-csv</text>
+  <text x="1090" y="289" font-size="11.5" fill="#334155">• GET  /forecast + /geo + /health</text>
+
+  <rect x="1076" y="318" width="278" height="116" rx="10" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="1090" y="342" font-size="13" font-weight="700" fill="#0F172A">4 офлайн-экрана (без CDN)</text>
+  <text x="1090" y="363" font-size="11.5" fill="#334155">1. Карта MapLibre GL JS + перекаты</text>
+  <text x="1090" y="381" font-size="11.5" fill="#334155">2. План мер + Counterfactuals + ЛОРП</text>
+  <text x="1090" y="399" font-size="11.5" fill="#334155">3. Ретроспектива 2026 + Waterfall</text>
+  <text x="1090" y="417" font-size="11.5" fill="#334155">4. Shadow Mode JSON/CSV валидатор</text>
+
+  <rect x="1076" y="448" width="278" height="86" rx="10" fill="#FAF5FF" stroke="#D8B4FE"/>
+  <text x="1090" y="472" font-size="13" font-weight="700" fill="#6B21A8">Экспорт для диспетчера</text>
+  <text x="1090" y="492" font-size="11.5" fill="#581C87">• JSON Contract (Shadow Mode)</text>
+  <text x="1090" y="510" font-size="11.5" fill="#581C87">• CSV UTF-8 BOM (открывается в Excel)</text>
+
+  <line x1="315" y1="250" x2="352" y2="250" stroke="#475569" stroke-width="2.2" marker-end="url(#arrow)"/>
+  <line x1="315" y1="470" x2="665" y2="470" stroke="#CA8A04" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+  <line x1="630" y1="260" x2="665" y2="260" stroke="#1D4ED8" stroke-width="2.8" marker-end="url(#arrow-blue)"/>
+  <line x1="1020" y1="260" x2="1056" y2="260" stroke="#1D4ED8" stroke-width="2.8" marker-end="url(#arrow-blue)"/>
+</svg>

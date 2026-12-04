@@ -58,7 +58,10 @@
    - **Базовый тренд (физика):** гидрологическая рейтинг-кривая $H(t) = a \cdot Q(t)^b + c$ (калибруется строго на train `2015–2024`) + сезонная декомпозиция (STL / Фурье-гармоники дня года) + сгонно-нагонная поправка от ветра `wind_max_7` на баре Яны.
    - **ML на остатках:** `Ridge` / `CatBoost` / `HistGradientBoosting` / лёгкий Time-Series ансамбль предсказывает **отклонение от физической кривой** — это радикально улучшает экстраполяцию экстремальных паводков и обмелений 2026 года и легко защищается перед экспертами.
    - **Строгая валидация без утечки:** 5 expanding-window фолдов (`2020..2024`), `val 2025`, `test 2026` (все лаги и rolling строго в прошлое!).
-2. **Split-Conformal Prediction / ACI (`p10 / p50 / p90`)** *(доноры: `GoatWhistle/innoglobal:ml/src/pipetwin/{train,predict}.py`, `GoatWhistle/neftecode:infrastructure/ml/forecast.py`)*:
+2. **Односторонняя нижняя конформная граница (`p05` = 95% / `p02` = 98% вместо симметричного `p10–p90`) + сгон на баре**
+   - **Асимметрия риска (поправка Артёма):** избыток воды безопасен, дефицит сажает судно на мель — поэтому для гейта осадки калибруем **одностороннюю нижнюю границу `p05` (95%) / `p02` (98%)**, а `p50` оставляем для ожидаемого плана.
+   - **Суточный шаг vs сгон на баре (поправка Артёма):** на внутренних перекатах (Тура, Сыпной Яр, Диринг-Аян) приливов нет и суточный сток GloFAS корректен; на морском баре Яны (Нижнеянск) добавляем **суточный максимум и направление ветра** (ветровой сгон 50–150 см) + жёсткий **запас под килём (УКЦ 15–30 см)**.
+   - Базовый Split-Conformal / ACI (`p10 / p50 / p90`) *(доноры: `GoatWhistle/innoglobal:ml/src/pipetwin/{train,predict}.py`, `GoatWhistle/neftecode:infrastructure/ml/forecast.py`)*:
    - Непараметрическая калибровка конформных полуширин на `val_2025` с физическим клиппингом (`depth >= 60 см` и монотонность `p10 <= p50 <= p90`).
    - Метрики в `ml/artifacts/metrics_report.json`: MAE, RMSE, NSE, Pinball loss, эмпирическое покрытие `p10–p90`, ROC-AUC, Brier Score, ECE (`GoatWhistle/lct-fsp:backend/validation/metrics.py`).
 3. **Data-Quality Health Score + детектор залипания + CUSUM** *(доноры: `GoatWhistle/did:backend/src/domain/{sensor_health,change_detection}.py`, `GoatWhistle/scrapeverse`, `GoatWhistle/ostrovok:domain/services/{confidence,conflict_resolver}.py`)*:

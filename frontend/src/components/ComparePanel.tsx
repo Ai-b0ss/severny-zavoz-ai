@@ -65,14 +65,11 @@ export function ComparePanel({ compare }: ComparePanelProps) {
   const baseCost = b.total_cost_mln_rub;
   const optCost = o.total_cost_mln_rub;
   const baseSave = Math.max(0, Number((factCost - baseCost).toFixed(1)));
-  const stepAccel = Number((baseSave * 0.42).toFixed(1));
-  const stepLgt = Number((baseSave - stepAccel).toFixed(1));
   const stepOpt = Math.max(0, Number((baseCost - optCost).toFixed(1)));
 
   const wfCols = [
-    { label: "Факт 2026", base: 0, val: factCost, color: "var(--status-danger)", delta: false },
-    { label: "Ускорение", base: factCost - stepAccel, val: stepAccel, color: "var(--status-success)", delta: true },
-    { label: "Лихтеровка", base: baseCost, val: stepLgt, color: "var(--status-success)", delta: true },
+    { label: "Оценка 2026", base: 0, val: factCost, color: "var(--status-danger)", delta: false },
+    { label: "Экономия 14с", base: baseCost, val: baseSave, color: "var(--status-success)", delta: true },
     { label: "Базовый", base: 0, val: baseCost, color: "var(--accent-primary)", delta: false },
     { label: "+ДЗЗ 21с", base: optCost, val: stepOpt, color: "var(--status-violet)", delta: true },
     { label: "Оптимист.", base: 0, val: optCost, color: "var(--accent-primary)", delta: false },

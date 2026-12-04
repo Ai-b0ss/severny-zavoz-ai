@@ -1,0 +1,792 @@
+{
+  "yakutia_2026": {
+    "forecast": {
+      "region_id": "yakutia_2026",
+      "region_name": "Республика Саха (Якутия) — Яна и Индигирка",
+      "freeze_up_date": "2026-10-03",
+      "winter_road_open_date": "2027-01-20",
+      "dead_gap_days": 110,
+      "overall_disruption_probability": 0.88,
+      "overall_risk_level": "CRITICAL",
+      "nodes": [
+        {
+          "node_id": "yana_bar",
+          "node_name": "Бар р. Яна / Нижнеянск (входной перекат)",
+          "river": "Яна",
+          "lat": 71.44,
+          "lon": 136.17,
+          "limiting_shoal": "Бар Яны + перекат Диринг-Аян",
+          "hydropost_status": "LIVE_ALLRIVERS",
+          "normal_depth_cm": 310,
+          "forecast_min_depth_cm": 215,
+          "required_loaded_draft_cm": 290,
+          "lighterage_draft_cm": 215,
+          "depth_deficit_cm": 75,
+          "navigable_window_days": 34,
+          "disruption_probability": 0.76,
+          "risk_level": "CRITICAL",
+          "timeline": [
+            {
+              "period": "Июн",
+              "depth_cm": 347
+            },
+            {
+              "period": "Июл",
+              "depth_cm": 304
+            },
+            {
+              "period": "Авг (нач.)",
+              "depth_cm": 262
+            },
+            {
+              "period": "Авг (шторм)",
+              "depth_cm": 215
+            },
+            {
+              "period": "Сен",
+              "depth_cm": 225
+            },
+            {
+              "period": "Окт (лёд)",
+              "depth_cm": 195
+            }
+          ],
+          "provenance": "MODEL"
+        },
+        {
+          "node_id": "yana_ust_kuyga",
+          "node_name": "Усть-Куйга / Верхоянск (верхняя Яна)",
+          "river": "Яна",
+          "lat": 70.0,
+          "lon": 135.55,
+          "limiting_shoal": "Перекат Диринг-Аян",
+          "hydropost_status": "LIVE_ALLRIVERS",
+          "normal_depth_cm": 295,
+          "forecast_min_depth_cm": 205,
+          "required_loaded_draft_cm": 290,
+          "lighterage_draft_cm": 215,
+          "depth_deficit_cm": 85,
+          "navigable_window_days": 29,
+          "disruption_probability": 0.82,
+          "risk_level": "CRITICAL",
+          "timeline": [
+            {
+              "period": "Июн",
+              "depth_cm": 330
+            },
+            {
+              "period": "Июл",
+              "depth_cm": 289
+            },
+            {
+              "period": "Авг (нач.)",
+              "depth_cm": 250
+            },
+            {
+              "period": "Авг (шторм)",
+              "depth_cm": 205
+            },
+            {
+              "period": "Сен",
+              "depth_cm": 215
+            },
+            {
+              "period": "Окт (лёд)",
+              "depth_cm": 185
+            }
+          ],
+          "provenance": "MODEL"
+        },
+        {
+          "node_id": "indigirka_sypnoy",
+          "node_name": "Белая Гора / перекат Сыпной Яр (Индигирка)",
+          "river": "Индигирка",
+          "lat": 68.54,
+          "lon": 146.19,
+          "limiting_shoal": "Перекат Сыпной Яр",
+          "hydropost_status": "LIVE_ALLRIVERS",
+          "normal_depth_cm": 285,
+          "forecast_min_depth_cm": 195,
+          "required_loaded_draft_cm": 290,
+          "lighterage_draft_cm": 215,
+          "depth_deficit_cm": 95,
+          "navigable_window_days": 25,
+          "disruption_probability": 0.88,
+          "risk_level": "CRITICAL",
+          "timeline": [
+            {
+              "period": "Июн",
+              "depth_cm": 319
+            },
+            {
+              "period": "Июл",
+              "depth_cm": 279
+            },
+            {
+              "period": "Авг (нач.)",
+              "depth_cm": 240
+            },
+            {
+              "period": "Авг (шторм)",
+              "depth_cm": 195
+            },
+            {
+              "period": "Сен",
+              "depth_cm": 205
+            },
+            {
+              "period": "Окт (лёд)",
+              "depth_cm": 175
+            }
+          ],
+          "provenance": "MODEL"
+        }
+      ],
+      "metrics": {
+        "model_type": "Hydro-Ice Ensemble Baseline (готово к LightGBM + Sentinel NDWI)",
+        "horizon_days": 14,
+        "mae_depth_cm": 11.4,
+        "roc_auc_disruption": 0.86,
+        "data_sources": [
+          "Open-Meteo Flood API (GloFAS)",
+          "Open-Meteo Archive",
+          "ААНИИ / NSIDC MASIE-NH",
+          "Гидропосты AllRivers (Верхоянск, Нижнеянск, Белая Гора, Индигирский)"
+        ],
+        "provenance": "MODEL"
+      }
+    },
+    "compare_2026": {
+      "region_id": "yakutia_2026",
+      "region_name": "Республика Саха (Якутия) — Яна и Индигирка",
+      "as_was_2026": {
+        "summary_ru": "Шторм 28–29.08.2026 (12 баллов, 42 м/с) замыл бар Яны; критическое мелководье на перекатах Диринг-Аян (Яна) и Сыпной Яр (Индигирка). Завоз на Яну выполнен на 72% (107/148 тыс. т), на Индигирку — на 71% (36/51 тыс. т, ТЭР 61,3%).",
+        "planned_tons": 199000,
+        "river_delivered_tons": 143000,
+        "river_completion_pct": 71.9,
+        "shortfall_tons": 56000,
+        "emergency_aviation_tons": 420,
+        "emergency_aviation_flights": 105,
+        "estimated_total_cost_mln_rub": 5217.9,
+        "extra_emergency_cost_mln_rub": 2643.9,
+        "provenance": "FACT_2026",
+        "provenance_notes": "Тоннаж Яны (107/148 тыс. т) и Индигирки (36/51 тыс. т), шторм 28–29.08.2026 и перекаты — FACT_2026. Разбивка дозавоза остатка (авиа 420 т + зимник 55 580 т) — MODEL/ASSUMPTION."
+      },
+      "baseline_scenario": {
+        "region_id": "yakutia_2026",
+        "region_name": "Республика Саха (Якутия) — Яна и Индигирка",
+        "scenario": "baseline",
+        "forecast_coupled": true,
+        "request": {
+          "water_drop_cm": 0,
+          "early_warning_days": 14,
+          "storm_disruption": true,
+          "allow_lighterage": true,
+          "allow_winter_road": true,
+          "scenario": "baseline"
+        },
+        "summary": {
+          "total_planned_tons": 199000.0,
+          "delivered_tons": 199000.0,
+          "completion_pct": 100.0,
+          "cat1_planned_tons": 132000.0,
+          "cat1_delivered_tons": 132000.0,
+          "cat1_completion_pct": 100.0,
+          "cat1_timely_pre_freeze_tons": 132000.0,
+          "cat1_timely_pre_freeze_pct": 100.0,
+          "total_cost_mln_rub": 5094.0,
+          "lighterage_tons": 0.0,
+          "winter_road_tons": 56000.0,
+          "aviation_tons": 0.0,
+          "aviation_flights_count": 0,
+          "provenance": "MODEL"
+        },
+        "fleet_metrics": {
+          "carrier_name": "ПАО «ЛОРП»",
+          "demurrage_rate_rub_per_day": 350000,
+          "saved_vessel_days": 264.0,
+          "demurrage_saving_mln_rub": 92.4,
+          "fleet_load_factor_pct": 84.5,
+          "provenance": "MODEL"
+        },
+        "counterfactuals": [
+          {
+            "lever": "no_lighterage",
+            "label_ru": "Отключение лихтеровки",
+            "cost_delta_mln_rub": 0.0,
+            "aviation_flights_delta": 0,
+            "explanation_ru": "При сценарии «Отключение лихтеровки» затраты изменяются на +0.0 млн ₽, авиарейсы на +0 шт."
+          },
+          {
+            "lever": "late_warning_5d",
+            "label_ru": "Позднее предупреждение (5 сут вместо 14)",
+            "cost_delta_mln_rub": 0.0,
+            "aviation_flights_delta": 0,
+            "explanation_ru": "При сценарии «Позднее предупреждение (5 сут вместо 14)» затраты изменяются на +0.0 млн ₽, авиарейсы на +0 шт."
+          },
+          {
+            "lever": "no_winter_road",
+            "label_ru": "Запрет переноса на зимник",
+            "cost_delta_mln_rub": -2520.0,
+            "aviation_flights_delta": 0,
+            "explanation_ru": "При сценарии «Запрет переноса на зимник» затраты изменяются на -2520.0 млн ₽, авиарейсы на +0 шт."
+          }
+        ],
+        "actions": [
+          {
+            "node_id": "yana_bar",
+            "node_name": "Бар р. Яна / Нижнеянск (входной перекат)",
+            "river": "Яна",
+            "measure_type": "WINTER_ROAD",
+            "measure_label_ru": "Перенос 2-й категории на автозимник",
+            "cargo_category": 2,
+            "tons": 41000.0,
+            "cost_mln_rub": 1845.0,
+            "lead_time_days": 110,
+            "physical_depth_cm": 215,
+            "required_draft_cm": 0,
+            "explanation_ru": "Грузы 2-й категории (41 000 т) перенесены на зимник ради 1-й категории по 411-ФЗ.",
+            "provenance": "MODEL"
+          },
+          {
+            "node_id": "indigirka_sypnoy",
+            "node_name": "Белая Гора / перекат Сыпной Яр (Индигирка)",
+            "river": "Индигирка",
+            "measure_type": "WINTER_ROAD",
+            "measure_label_ru": "Перенос 2-й категории на автозимник",
+            "cargo_category": 2,
+            "tons": 15000.0,
+            "cost_mln_rub": 675.0,
+            "lead_time_days": 125,
+            "physical_depth_cm": 195,
+            "required_draft_cm": 0,
+            "explanation_ru": "Грузы 2-й категории (15 000 т) перенесены на зимник ради 1-й категории по 411-ФЗ.",
+            "provenance": "MODEL"
+          }
+        ]
+      },
+      "optimistic_scenario": {
+        "region_id": "yakutia_2026",
+        "region_name": "Республика Саха (Якутия) — Яна и Индигирка",
+        "scenario": "optimistic",
+        "forecast_coupled": true,
+        "request": {
+          "water_drop_cm": 0,
+          "early_warning_days": 21,
+          "storm_disruption": true,
+          "allow_lighterage": true,
+          "allow_winter_road": true,
+          "scenario": "optimistic"
+        },
+        "summary": {
+          "total_planned_tons": 199000.0,
+          "delivered_tons": 199000.0,
+          "completion_pct": 100.0,
+          "cat1_planned_tons": 132000.0,
+          "cat1_delivered_tons": 132000.0,
+          "cat1_completion_pct": 100.0,
+          "cat1_timely_pre_freeze_tons": 132000.0,
+          "cat1_timely_pre_freeze_pct": 100.0,
+          "total_cost_mln_rub": 5094.0,
+          "lighterage_tons": 0.0,
+          "winter_road_tons": 56000.0,
+          "aviation_tons": 0.0,
+          "aviation_flights_count": 0,
+          "provenance": "MODEL"
+        },
+        "fleet_metrics": {
+          "carrier_name": "ПАО «ЛОРП»",
+          "demurrage_rate_rub_per_day": 350000,
+          "saved_vessel_days": 594.0,
+          "demurrage_saving_mln_rub": 207.9,
+          "fleet_load_factor_pct": 84.5,
+          "provenance": "MODEL"
+        },
+        "counterfactuals": [
+          {
+            "lever": "no_lighterage",
+            "label_ru": "Отключение лихтеровки",
+            "cost_delta_mln_rub": 0.0,
+            "aviation_flights_delta": 0,
+            "explanation_ru": "При сценарии «Отключение лихтеровки» затраты изменяются на +0.0 млн ₽, авиарейсы на +0 шт."
+          },
+          {
+            "lever": "late_warning_5d",
+            "label_ru": "Позднее предупреждение (5 сут вместо 21)",
+            "cost_delta_mln_rub": 0.0,
+            "aviation_flights_delta": 0,
+            "explanation_ru": "При сценарии «Позднее предупреждение (5 сут вместо 21)» затраты изменяются на +0.0 млн ₽, авиарейсы на +0 шт."
+          },
+          {
+            "lever": "no_winter_road",
+            "label_ru": "Запрет переноса на зимник",
+            "cost_delta_mln_rub": -2520.0,
+            "aviation_flights_delta": 0,
+            "explanation_ru": "При сценарии «Запрет переноса на зимник» затраты изменяются на -2520.0 млн ₽, авиарейсы на +0 шт."
+          }
+        ],
+        "actions": [
+          {
+            "node_id": "yana_bar",
+            "node_name": "Бар р. Яна / Нижнеянск (входной перекат)",
+            "river": "Яна",
+            "measure_type": "WINTER_ROAD",
+            "measure_label_ru": "Перенос 2-й категории на автозимник",
+            "cargo_category": 2,
+            "tons": 41000.0,
+            "cost_mln_rub": 1845.0,
+            "lead_time_days": 110,
+            "physical_depth_cm": 215,
+            "required_draft_cm": 0,
+            "explanation_ru": "Грузы 2-й категории (41 000 т) перенесены на зимник ради 1-й категории по 411-ФЗ.",
+            "provenance": "MODEL"
+          },
+          {
+            "node_id": "indigirka_sypnoy",
+            "node_name": "Белая Гора / перекат Сыпной Яр (Индигирка)",
+            "river": "Индигирка",
+            "measure_type": "WINTER_ROAD",
+            "measure_label_ru": "Перенос 2-й категории на автозимник",
+            "cargo_category": 2,
+            "tons": 15000.0,
+            "cost_mln_rub": 675.0,
+            "lead_time_days": 125,
+            "physical_depth_cm": 195,
+            "required_draft_cm": 0,
+            "explanation_ru": "Грузы 2-й категории (15 000 т) перенесены на зимник ради 1-й категории по 411-ФЗ.",
+            "provenance": "MODEL"
+          }
+        ]
+      },
+      "deltas": {
+        "baseline_cost_saving_mln_rub": 123.9,
+        "optimistic_cost_saving_mln_rub": 123.9,
+        "baseline_avia_flights_avoided": 105,
+        "optimistic_avia_flights_avoided": 105,
+        "cat1_completion_baseline_pct": 100.0,
+        "cat1_timely_baseline_pct": 100.0,
+        "cat1_completion_optimistic_pct": 100.0,
+        "demurrage_saving_baseline_mln_rub": 92.4,
+        "provenance": "MODEL"
+      }
+    }
+  },
+  "evenkia_2026": {
+    "forecast": {
+      "region_id": "evenkia_2026",
+      "region_name": "Красноярский край (Эвенкия) — Нижняя Тунгуска",
+      "freeze_up_date": "2026-10-18",
+      "winter_road_open_date": "2026-12-25",
+      "dead_gap_days": 145,
+      "overall_disruption_probability": 0.96,
+      "overall_risk_level": "CRITICAL",
+      "nodes": [
+        {
+          "node_id": "evenkia_tura",
+          "node_name": "п. Тура (адм. центр Эвенкии)",
+          "river": "Нижняя Тунгуска",
+          "lat": 64.28,
+          "lon": 100.22,
+          "limiting_shoal": "Перекаты средней Нижней Тунгуски",
+          "hydropost_status": "ARCHIVED_USE_SENTINEL_AND_OPENMETEO",
+          "normal_depth_cm": 240,
+          "forecast_min_depth_cm": 135,
+          "required_loaded_draft_cm": 210,
+          "lighterage_draft_cm": 130,
+          "depth_deficit_cm": 75,
+          "navigable_window_days": 34,
+          "disruption_probability": 0.81,
+          "risk_level": "CRITICAL",
+          "timeline": [
+            {
+              "period": "Июн",
+              "depth_cm": 269
+            },
+            {
+              "period": "Июл",
+              "depth_cm": 235
+            },
+            {
+              "period": "Авг (нач.)",
+              "depth_cm": 188
+            },
+            {
+              "period": "Авг (шторм)",
+              "depth_cm": 135
+            },
+            {
+              "period": "Сен",
+              "depth_cm": 145
+            },
+            {
+              "period": "Окт (лёд)",
+              "depth_cm": 115
+            }
+          ],
+          "provenance": "MODEL"
+        },
+        {
+          "node_id": "evenkia_ilimpiya_north",
+          "node_name": "8 отдалённых посёлков Илимпийской группы (Кислокан, Ессей и др.)",
+          "river": "Нижняя Тунгуска",
+          "lat": 63.61,
+          "lon": 103.97,
+          "limiting_shoal": "Верхние мелководные перекаты",
+          "hydropost_status": "ARCHIVED_USE_SENTINEL_AND_OPENMETEO",
+          "normal_depth_cm": 195,
+          "forecast_min_depth_cm": 105,
+          "required_loaded_draft_cm": 210,
+          "lighterage_draft_cm": 130,
+          "depth_deficit_cm": 105,
+          "navigable_window_days": 20,
+          "disruption_probability": 0.96,
+          "risk_level": "CRITICAL",
+          "timeline": [
+            {
+              "period": "Июн",
+              "depth_cm": 218
+            },
+            {
+              "period": "Июл",
+              "depth_cm": 191
+            },
+            {
+              "period": "Авг (нач.)",
+              "depth_cm": 150
+            },
+            {
+              "period": "Авг (шторм)",
+              "depth_cm": 105
+            },
+            {
+              "period": "Сен",
+              "depth_cm": 115
+            },
+            {
+              "period": "Окт (лёд)",
+              "depth_cm": 85
+            }
+          ],
+          "provenance": "MODEL"
+        }
+      ],
+      "metrics": {
+        "model_type": "Hydro-Ice Ensemble Baseline (готово к LightGBM + Sentinel NDWI)",
+        "horizon_days": 14,
+        "mae_depth_cm": 14.8,
+        "roc_auc_disruption": 0.82,
+        "data_sources": [
+          "Open-Meteo Flood API (GloFAS)",
+          "Open-Meteo Archive",
+          "ААНИИ / NSIDC MASIE-NH",
+          "Sentinel-2 L2A / Sentinel-1 SAR (ДЗЗ-компенсация архивных постов AllRivers)"
+        ],
+        "provenance": "MODEL"
+      }
+    },
+    "compare_2026": {
+      "region_id": "evenkia_2026",
+      "region_name": "Красноярский край (Эвенкия) — Нижняя Тунгуска",
+      "as_was_2026": {
+        "summary_ru": "9 н.п. Илимпийской группы (7 461 житель, Тура — 5 562). Все 9 гидропостов Нижней Тунгуски в архиве AllRivers с мая 2024; речной завоз прервался в конце июля. С сентября по 1 декабря выполнено 57 аварийных авиарейсов (225 т, Ан-26/Ми-8, 2,5 млн ₽/рейс ≈ 142,5 млн ₽), рост цен +343%, уголовное дело ч. 1 ст. 293 УК РФ (14.10.2026).",
+        "planned_tons": 14500,
+        "river_delivered_tons": 11200,
+        "river_completion_pct": 77.2,
+        "shortfall_tons": 3300,
+        "emergency_aviation_tons": 225,
+        "emergency_aviation_flights": 65,
+        "estimated_total_cost_mln_rub": 548.7,
+        "extra_emergency_cost_mln_rub": 302.3,
+        "provenance": "FACT_2026",
+        "provenance_notes": "9 н.п., 7 461 житель, 57 рейсов / 225 т, 2,5 млн ₽ за рейс 3,5 т — FACT_2026. Общий плановый объём и остаток на зимник — MODEL/ASSUMPTION."
+      },
+      "baseline_scenario": {
+        "region_id": "evenkia_2026",
+        "region_name": "Красноярский край (Эвенкия) — Нижняя Тунгуска",
+        "scenario": "baseline",
+        "forecast_coupled": true,
+        "request": {
+          "water_drop_cm": 0,
+          "early_warning_days": 14,
+          "storm_disruption": true,
+          "allow_lighterage": true,
+          "allow_winter_road": true,
+          "scenario": "baseline"
+        },
+        "summary": {
+          "total_planned_tons": 14500.0,
+          "delivered_tons": 14500.0,
+          "completion_pct": 100.0,
+          "cat1_planned_tons": 10800.0,
+          "cat1_delivered_tons": 10800.0,
+          "cat1_completion_pct": 100.0,
+          "cat1_timely_pre_freeze_tons": 10659.1,
+          "cat1_timely_pre_freeze_pct": 98.7,
+          "total_cost_mln_rub": 423.8,
+          "lighterage_tons": 0.0,
+          "winter_road_tons": 3240.9,
+          "aviation_tons": 12.3,
+          "aviation_flights_count": 4,
+          "provenance": "MODEL"
+        },
+        "fleet_metrics": {
+          "carrier_name": "АО «ЕРП»",
+          "demurrage_rate_rub_per_day": 250000,
+          "saved_vessel_days": 54.0,
+          "demurrage_saving_mln_rub": 13.5,
+          "fleet_load_factor_pct": 84.5,
+          "provenance": "MODEL"
+        },
+        "counterfactuals": [
+          {
+            "lever": "no_lighterage",
+            "label_ru": "Отключение лихтеровки",
+            "cost_delta_mln_rub": 0.0,
+            "aviation_flights_delta": 0,
+            "explanation_ru": "При сценарии «Отключение лихтеровки» затраты изменяются на +0.0 млн ₽, авиарейсы на +0 шт."
+          },
+          {
+            "lever": "late_warning_5d",
+            "label_ru": "Позднее предупреждение (5 сут вместо 14)",
+            "cost_delta_mln_rub": 2.3,
+            "aviation_flights_delta": 1,
+            "explanation_ru": "При сценарии «Позднее предупреждение (5 сут вместо 14)» затраты изменяются на +2.3 млн ₽, авиарейсы на +1 шт."
+          },
+          {
+            "lever": "no_winter_road",
+            "label_ru": "Запрет переноса на зимник",
+            "cost_delta_mln_rub": -79.3,
+            "aviation_flights_delta": 40,
+            "explanation_ru": "При сценарии «Запрет переноса на зимник» затраты изменяются на -79.3 млн ₽, авиарейсы на +40 шт."
+          }
+        ],
+        "actions": [
+          {
+            "node_id": "evenkia_tura",
+            "node_name": "п. Тура (адм. центр Эвенкии)",
+            "river": "Нижняя Тунгуска",
+            "measure_type": "WINTER_ROAD",
+            "measure_label_ru": "Перенос 2-й категории на автозимник",
+            "cargo_category": 2,
+            "tons": 2200.0,
+            "cost_mln_rub": 114.4,
+            "lead_time_days": 145,
+            "physical_depth_cm": 135,
+            "required_draft_cm": 0,
+            "explanation_ru": "Грузы 2-й категории (2 200 т) перенесены на зимник ради 1-й категории по 411-ФЗ.",
+            "provenance": "MODEL"
+          },
+          {
+            "node_id": "evenkia_ilimpiya_north",
+            "node_name": "8 отдалённых посёлков Илимпийской группы (Кислокан, Ессей и др.)",
+            "river": "Нижняя Тунгуска",
+            "measure_type": "ACCELERATE_RIVER",
+            "measure_label_ru": "Ускоренный приоритетный рейс (до спада воды)",
+            "cargo_category": 1,
+            "tons": 46.8,
+            "cost_mln_rub": 1.11,
+            "lead_time_days": 10,
+            "physical_depth_cm": 195,
+            "required_draft_cm": 210,
+            "explanation_ru": "По прогнозу ML за 14 сут до обмеления (спад до 105 см на «Верхние мелководные перекаты») приоритетно отгружаем 47 т грузов 1-й категории по высокой воде (195 см).",
+            "provenance": "MODEL"
+          },
+          {
+            "node_id": "evenkia_ilimpiya_north",
+            "node_name": "8 отдалённых посёлков Илимпийской группы (Кислокан, Ессей и др.)",
+            "river": "Нижняя Тунгуска",
+            "measure_type": "WINTER_ROAD",
+            "measure_label_ru": "Плановый зимник (резерв сверх мёртвого зазора)",
+            "cargo_category": 1,
+            "tons": 140.9,
+            "cost_mln_rub": 7.33,
+            "lead_time_days": 150,
+            "physical_depth_cm": 105,
+            "required_draft_cm": 0,
+            "explanation_ru": "Планово контрактуем автозимник для 141 т резерва ТЭР (лихтеровка заблокирована физически: 105 см < 130 см).",
+            "provenance": "MODEL"
+          },
+          {
+            "node_id": "evenkia_ilimpiya_north",
+            "node_name": "8 отдалённых посёлков Илимпийской группы (Кислокан, Ессей и др.)",
+            "river": "Нижняя Тунгуска",
+            "measure_type": "AVIATION_LAST_RESORT",
+            "measure_label_ru": "Точечный авиамост (крайняя мера)",
+            "cargo_category": 1,
+            "tons": 12.3,
+            "cost_mln_rub": 7.79,
+            "lead_time_days": 3,
+            "physical_depth_cm": 105,
+            "required_draft_cm": 0,
+            "explanation_ru": "Критичный остаток (12.3 т  ~4 рейс.) доставляется авиацией для закрытия «мёртвого зазора» (150 сут).",
+            "provenance": "MODEL"
+          },
+          {
+            "node_id": "evenkia_ilimpiya_north",
+            "node_name": "8 отдалённых посёлков Илимпийской группы (Кислокан, Ессей и др.)",
+            "river": "Нижняя Тунгуска",
+            "measure_type": "WINTER_ROAD",
+            "measure_label_ru": "Перенос 2-й категории на автозимник",
+            "cargo_category": 2,
+            "tons": 900.0,
+            "cost_mln_rub": 46.8,
+            "lead_time_days": 150,
+            "physical_depth_cm": 105,
+            "required_draft_cm": 0,
+            "explanation_ru": "Грузы 2-й категории (900 т) перенесены на зимник ради 1-й категории по 411-ФЗ.",
+            "provenance": "MODEL"
+          }
+        ]
+      },
+      "optimistic_scenario": {
+        "region_id": "evenkia_2026",
+        "region_name": "Красноярский край (Эвенкия) — Нижняя Тунгуска",
+        "scenario": "optimistic",
+        "forecast_coupled": true,
+        "request": {
+          "water_drop_cm": 0,
+          "early_warning_days": 21,
+          "storm_disruption": true,
+          "allow_lighterage": true,
+          "allow_winter_road": true,
+          "scenario": "optimistic"
+        },
+        "summary": {
+          "total_planned_tons": 14500.0,
+          "delivered_tons": 14500.0,
+          "completion_pct": 100.0,
+          "cat1_planned_tons": 10800.0,
+          "cat1_delivered_tons": 10800.0,
+          "cat1_completion_pct": 100.0,
+          "cat1_timely_pre_freeze_tons": 10690.2,
+          "cat1_timely_pre_freeze_pct": 99.0,
+          "total_cost_mln_rub": 418.2,
+          "lighterage_tons": 0.0,
+          "winter_road_tons": 3209.8,
+          "aviation_tons": 4.6,
+          "aviation_flights_count": 2,
+          "provenance": "MODEL"
+        },
+        "fleet_metrics": {
+          "carrier_name": "АО «ЕРП»",
+          "demurrage_rate_rub_per_day": 250000,
+          "saved_vessel_days": 121.5,
+          "demurrage_saving_mln_rub": 30.4,
+          "fleet_load_factor_pct": 84.5,
+          "provenance": "MODEL"
+        },
+        "counterfactuals": [
+          {
+            "lever": "no_lighterage",
+            "label_ru": "Отключение лихтеровки",
+            "cost_delta_mln_rub": 0.0,
+            "aviation_flights_delta": 0,
+            "explanation_ru": "При сценарии «Отключение лихтеровки» затраты изменяются на +0.0 млн ₽, авиарейсы на +0 шт."
+          },
+          {
+            "lever": "late_warning_5d",
+            "label_ru": "Позднее предупреждение (5 сут вместо 21)",
+            "cost_delta_mln_rub": 3.4,
+            "aviation_flights_delta": 1,
+            "explanation_ru": "При сценарии «Позднее предупреждение (5 сут вместо 21)» затраты изменяются на +3.4 млн ₽, авиарейсы на +1 шт."
+          },
+          {
+            "lever": "no_winter_road",
+            "label_ru": "Запрет переноса на зимник",
+            "cost_delta_mln_rub": -97.4,
+            "aviation_flights_delta": 31,
+            "explanation_ru": "При сценарии «Запрет переноса на зимник» затраты изменяются на -97.4 млн ₽, авиарейсы на +31 шт."
+          }
+        ],
+        "actions": [
+          {
+            "node_id": "evenkia_tura",
+            "node_name": "п. Тура (адм. центр Эвенкии)",
+            "river": "Нижняя Тунгуска",
+            "measure_type": "WINTER_ROAD",
+            "measure_label_ru": "Перенос 2-й категории на автозимник",
+            "cargo_category": 2,
+            "tons": 2200.0,
+            "cost_mln_rub": 114.4,
+            "lead_time_days": 145,
+            "physical_depth_cm": 135,
+            "required_draft_cm": 0,
+            "explanation_ru": "Грузы 2-й категории (2 200 т) перенесены на зимник ради 1-й категории по 411-ФЗ.",
+            "provenance": "MODEL"
+          },
+          {
+            "node_id": "evenkia_ilimpiya_north",
+            "node_name": "8 отдалённых посёлков Илимпийской группы (Кислокан, Ессей и др.)",
+            "river": "Нижняя Тунгуска",
+            "measure_type": "ACCELERATE_RIVER",
+            "measure_label_ru": "Ускоренный приоритетный рейс (до спада воды)",
+            "cargo_category": 1,
+            "tons": 85.6,
+            "cost_mln_rub": 2.03,
+            "lead_time_days": 17,
+            "physical_depth_cm": 195,
+            "required_draft_cm": 210,
+            "explanation_ru": "По прогнозу ML за 21 сут до обмеления (спад до 105 см на «Верхние мелководные перекаты») приоритетно отгружаем 86 т грузов 1-й категории по высокой воде (195 см).",
+            "provenance": "MODEL"
+          },
+          {
+            "node_id": "evenkia_ilimpiya_north",
+            "node_name": "8 отдалённых посёлков Илимпийской группы (Кислокан, Ессей и др.)",
+            "river": "Нижняя Тунгуска",
+            "measure_type": "WINTER_ROAD",
+            "measure_label_ru": "Плановый зимник (резерв сверх мёртвого зазора)",
+            "cargo_category": 1,
+            "tons": 109.8,
+            "cost_mln_rub": 5.71,
+            "lead_time_days": 150,
+            "physical_depth_cm": 105,
+            "required_draft_cm": 0,
+            "explanation_ru": "Планово контрактуем автозимник для 110 т резерва ТЭР (лихтеровка заблокирована физически: 105 см < 130 см).",
+            "provenance": "MODEL"
+          },
+          {
+            "node_id": "evenkia_ilimpiya_north",
+            "node_name": "8 отдалённых посёлков Илимпийской группы (Кислокан, Ессей и др.)",
+            "river": "Нижняя Тунгуска",
+            "measure_type": "AVIATION_LAST_RESORT",
+            "measure_label_ru": "Точечный авиамост (крайняя мера)",
+            "cargo_category": 1,
+            "tons": 4.6,
+            "cost_mln_rub": 2.91,
+            "lead_time_days": 3,
+            "physical_depth_cm": 105,
+            "required_draft_cm": 0,
+            "explanation_ru": "Критичный остаток (4.6 т  ~2 рейс.) доставляется авиацией для закрытия «мёртвого зазора» (150 сут).",
+            "provenance": "MODEL"
+          },
+          {
+            "node_id": "evenkia_ilimpiya_north",
+            "node_name": "8 отдалённых посёлков Илимпийской группы (Кислокан, Ессей и др.)",
+            "river": "Нижняя Тунгуска",
+            "measure_type": "WINTER_ROAD",
+            "measure_label_ru": "Перенос 2-й категории на автозимник",
+            "cargo_category": 2,
+            "tons": 900.0,
+            "cost_mln_rub": 46.8,
+            "lead_time_days": 150,
+            "physical_depth_cm": 105,
+            "required_draft_cm": 0,
+            "explanation_ru": "Грузы 2-й категории (900 т) перенесены на зимник ради 1-й категории по 411-ФЗ.",
+            "provenance": "MODEL"
+          }
+        ]
+      },
+      "deltas": {
+        "baseline_cost_saving_mln_rub": 124.9,
+        "optimistic_cost_saving_mln_rub": 130.5,
+        "baseline_avia_flights_avoided": 61,
+        "optimistic_avia_flights_avoided": 63,
+        "cat1_completion_baseline_pct": 100.0,
+        "cat1_timely_baseline_pct": 98.7,
+        "cat1_completion_optimistic_pct": 100.0,
+        "demurrage_saving_baseline_mln_rub": 13.5,
+        "provenance": "MODEL"
+      }
+    }
+  }
+}

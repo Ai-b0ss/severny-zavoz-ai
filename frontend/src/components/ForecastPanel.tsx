@@ -127,7 +127,9 @@ export function ForecastPanel({
           <div className="kpi-label">«Мёртвый зазор»</div>
           <div className="kpi-value">{forecast.dead_gap_days} сут</div>
           <div className="kpi-sub">
-            Лёд {forecast.freeze_up_date} → зимник {forecast.winter_road_open_date}
+            <span style={{ whiteSpace: "nowrap" }}>Лёд {forecast.freeze_up_date}</span>
+            <span>→</span>
+            <span style={{ whiteSpace: "nowrap" }}>зимник {forecast.winter_road_open_date}</span>
           </div>
         </div>
 

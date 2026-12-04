@@ -46,18 +46,18 @@ function readMapColors() {
   const cs = getComputedStyle(document.documentElement);
   const g = (v: string, fb: string) => cs.getPropertyValue(v).trim() || fb;
   return {
-    ocean: g("--map-ocean", "#c9dfed"),
-    land: g("--map-land", "#f5f1e8"),
-    coast: g("--map-coast", "#9bbcd1"),
-    border: g("--map-border", "#d5cfc1"),
-    riverCtx: g("--map-river-ctx", "#86bbe0"),
-    riverActive: g("--map-river-active", "#0066db"),
-    riverGlow: g("--map-river-glow", "#3b82f6"),
-    riverDim: g("--map-river-dim", "#7ea7c4"),
+    ocean: g("--map-ocean", "#dcebf7"),
+    land: g("--map-land", "#f7f8fa"),
+    coast: g("--map-coast", "#b8cfe2"),
+    border: g("--map-border", "#dfe4ea"),
+    riverCtx: g("--map-river-ctx", "#96c2e8"),
+    riverActive: g("--map-river-active", "#017bfe"),
+    riverGlow: g("--map-river-glow", "#4da3fe"),
+    riverDim: g("--map-river-dim", "#9ab3c8"),
     smp: g("--map-smp", "#0284c7"),
-    winter: g("--map-winter", "#6540cf"),
-    avia: g("--map-avia", "#c8322b"),
-    rescued: g("--map-rescued", "#16a34a"),
+    winter: g("--map-winter", "#8f52cc"),
+    avia: g("--map-avia", "#e9033a"),
+    rescued: g("--map-rescued", "#30aa6e"),
   };
 }
 

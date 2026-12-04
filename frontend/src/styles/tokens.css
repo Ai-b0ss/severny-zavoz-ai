@@ -1,149 +1,188 @@
-/* GoatWhistle-inspired Tokenized Design System (Cartographic Paper Light + Arctic Bridge Dark) */
+/* Yandex DataLens / Gravity UI Tokenized Design System (Light + Dark)
+ * Authentic tokens aligned with datalens-tech/datalens-ui & @gravity-ui/uikit.
+ */
 
 :root {
-  --font-sans: "Onest Variable", "Onest", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-sans: "YS Text", "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
 
-  --radius-xs: 4px;
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --radius-xl: 18px;
+  /* Gravity UI crisp radius scale */
+  --radius-xs: 3px;
+  --radius-sm: 5px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-widget: 12px;
   --radius-pill: 9999px;
 
+  /* Motion */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
-  --dur-fast: 160ms;
-  --dur-base: 220ms;
-  --dur-panel: 280ms;
+  --dur-fast: 140ms;
+  --dur-base: 200ms;
+  --dur-panel: 260ms;
 
-  --backdrop-glass: blur(14px) saturate(1.4);
+  --backdrop-glass: blur(10px);
 }
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --surface-paper: #fbfaf7;
-  --surface-raised: #ffffff;
-  --surface-sunken: #f3efe7;
-  --surface-subtle: #f7f5f0;
-  --surface-glass: color-mix(in oklab, #ffffff 86%, transparent);
-  --surface-inverse: #0e1726;
-  --surface-inverse-card: #162338;
-  --border-inverse: #253856;
 
-  --border-subtle: #e6e1d6;
-  --border-strong: #d0c9ba;
-  --hairline: color-mix(in oklab, #0e1012 9%, transparent);
+  /* DataLens cool-grey dashboard canvas & pure white widgets */
+  --surface-paper: #f5f6f7; /* --g-color-private-cool-grey-20-solid */
+  --surface-raised: #ffffff; /* --g-color-base-float */
+  --surface-sunken: rgba(0, 0, 0, 0.05); /* --g-color-base-generic */
+  --surface-sunken-solid: #f0f3f5; /* --g-color-private-cool-grey-50-solid */
+  --surface-subtle: #f7f8fa;
+  --surface-hover: rgba(0, 0, 0, 0.05); /* --g-color-base-simple-hover */
+  --surface-generic-hover: rgba(0, 0, 0, 0.1); /* --g-color-base-generic-hover */
+  --surface-glass: rgba(255, 255, 255, 0.96);
 
-  --text-primary: #0e1012;
-  --text-secondary: #444d5a;
-  --text-muted: #6b7588;
+  /* Yandex Cloud navy accent block (--g-color-private-brand-1000-solid) */
+  --surface-inverse: #1d2b43;
+  --surface-inverse-card: #243654;
+  --border-inverse: rgba(255, 255, 255, 0.12);
 
-  --accent-primary: #0066db;
-  --accent-hover: #0052b3;
-  --accent-soft: #eaf2fe;
-  --accent-border: #bdd6fc;
+  /* Gravity UI subtle alpha borders */
+  --border-subtle: rgba(0, 0, 0, 0.08);
+  --border-strong: rgba(0, 0, 0, 0.15);
+  --border-hover: rgba(0, 0, 0, 0.24);
+  --hairline: rgba(0, 0, 0, 0.07);
 
-  --status-success: #1d7a4c;
-  --status-success-soft: #e9f5ee;
-  --status-success-border: #b6e0c8;
+  /* Gravity UI text hierarchy */
+  --text-primary: rgba(0, 0, 0, 0.85); /* --g-color-text-dark-primary */
+  --text-secondary: rgba(0, 0, 0, 0.7); /* --g-color-text-dark-complementary */
+  --text-muted: rgba(0, 0, 0, 0.5); /* --g-color-text-dark-secondary */
+  --text-hint: rgba(0, 0, 0, 0.35);
 
-  --status-warning: #9a5b00;
-  --status-warning-soft: #fff5e3;
-  --status-warning-border: #f5d497;
+  /* DataLens official brand blue (src/ui/styles/theme.scss) */
+  --accent-primary: #017bfe; /* rgb(1, 123, 254) */
+  --accent-hover: #0472e8; /* rgb(4, 114, 232) */
+  --accent-soft: rgba(1, 123, 254, 0.12);
+  --accent-soft-hover: rgba(1, 123, 254, 0.18);
+  --accent-border: rgba(1, 123, 254, 0.28);
 
-  --status-danger: #c8322b;
-  --status-danger-soft: #fdeeec;
-  --status-danger-border: #f5bfbc;
+  /* Gravity UI semantic palette */
+  --status-success: #248a57;
+  --status-success-solid: #32ba76;
+  --status-success-soft: rgba(50, 186, 118, 0.15);
+  --status-success-border: rgba(50, 186, 118, 0.32);
 
-  --status-violet: #6540cf;
-  --status-violet-soft: #f1ecfe;
-  --status-violet-border: #d4c4fc;
+  --status-warning: #a85600;
+  --status-warning-solid: #ffbe5c;
+  --status-warning-soft: rgba(255, 190, 92, 0.28);
+  --status-warning-border: rgba(233, 145, 20, 0.35);
 
-  --route-avia: #d9480f;
-  --route-rescued: #15803d;
+  --status-danger: #d90438;
+  --status-danger-solid: #ff003d;
+  --status-danger-soft: rgba(255, 0, 61, 0.11);
+  --status-danger-border: rgba(255, 0, 61, 0.26);
 
-  /* MapLibre tokens read via getComputedStyle */
-  --map-ocean: #c9dfed;
-  --map-land: #f5f1e8;
-  --map-coast: #9bbcd1;
-  --map-border: #d5cfc1;
-  --map-river-ctx: #86bbe0;
-  --map-river-active: #0066db;
-  --map-river-glow: #3b82f6;
-  --map-river-dim: #7ea7c4;
+  --status-violet: #7942b0;
+  --status-violet-solid: #8f52cc;
+  --status-violet-soft: rgba(143, 82, 204, 0.13);
+  --status-violet-border: rgba(143, 82, 204, 0.28);
+
+  --route-avia: #e9033a;
+  --route-rescued: #248a57;
+
+  /* DataLens GeoLayer / Yandex Maps clean light palette */
+  --map-ocean: #dcebf7;
+  --map-land: #f7f8fa;
+  --map-coast: #b8cfe2;
+  --map-border: #dfe4ea;
+  --map-river-ctx: #96c2e8;
+  --map-river-active: #017bfe;
+  --map-river-glow: #4da3fe;
+  --map-river-dim: #9ab3c8;
   --map-smp: #0284c7;
-  --map-winter: #6540cf;
-  --map-avia: #c8322b;
-  --map-rescued: #16a34a;
+  --map-winter: #8f52cc;
+  --map-avia: #e9033a;
+  --map-rescued: #30aa6e;
 
-  --shadow-ring: inset 0 0 0 1px color-mix(in oklab, #0e1012 8%, transparent);
-  --shadow-raised: 0 1px 2px color-mix(in oklab, #0e1012 6%, transparent), 0 4px 12px color-mix(in oklab, #0e1012 4%, transparent);
-  --shadow-float: 0 1px 2px color-mix(in oklab, #0e1012 10%, transparent), 0 10px 28px color-mix(in oklab, #0e1012 12%, transparent);
+  /* Crisp Gravity UI elevation */
+  --shadow-ring: 0 0 0 1px rgba(0, 0, 0, 0.08);
+  --shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-control: 0 1px 2px rgba(0, 0, 0, 0.08);
+  --shadow-float: 0 2px 6px rgba(0, 0, 0, 0.08), 0 6px 20px rgba(0, 0, 0, 0.07);
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --surface-paper: #0c1118;
-  --surface-raised: #131b26;
-  --surface-sunken: #090d13;
-  --surface-subtle: #172130;
-  --surface-glass: color-mix(in oklab, #131b26 86%, transparent);
-  --surface-inverse: #090e16;
-  --surface-inverse-card: #121d2d;
-  --border-inverse: #243652;
 
-  --border-subtle: #202d40;
-  --border-strong: #2e405b;
-  --hairline: color-mix(in oklab, #ffffff 9%, transparent);
+  /* Gravity UI / DataLens Dark surfaces */
+  --surface-paper: #22242a;
+  --surface-raised: #2b2d35;
+  --surface-sunken: rgba(255, 255, 255, 0.07);
+  --surface-sunken-solid: #1e2026;
+  --surface-subtle: #31343e;
+  --surface-hover: rgba(255, 255, 255, 0.08);
+  --surface-generic-hover: rgba(255, 255, 255, 0.14);
+  --surface-glass: rgba(43, 45, 53, 0.95);
 
-  --text-primary: #f4f7fb;
-  --text-secondary: #bcc7d6;
-  --text-muted: #7f8fa6;
+  --surface-inverse: #192130;
+  --surface-inverse-card: #222c40;
+  --border-inverse: rgba(255, 255, 255, 0.12);
 
-  --accent-primary: #38bdf8;
-  --accent-hover: #7dd3fc;
-  --accent-soft: rgba(56, 189, 248, 0.14);
-  --accent-border: rgba(56, 189, 248, 0.36);
+  --border-subtle: rgba(255, 255, 255, 0.1);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --border-hover: rgba(255, 255, 255, 0.28);
+  --hairline: rgba(255, 255, 255, 0.08);
 
-  --status-success: #34d399;
-  --status-success-soft: rgba(52, 211, 153, 0.14);
-  --status-success-border: rgba(52, 211, 153, 0.34);
+  --text-primary: rgba(255, 255, 255, 0.88);
+  --text-secondary: rgba(255, 255, 255, 0.7);
+  --text-muted: rgba(255, 255, 255, 0.5);
+  --text-hint: rgba(255, 255, 255, 0.35);
 
-  --status-warning: #f7bb57;
-  --status-warning-soft: rgba(247, 187, 87, 0.14);
-  --status-warning-border: rgba(247, 187, 87, 0.34);
+  --accent-primary: #3495fe;
+  --accent-hover: #4da3fe;
+  --accent-soft: rgba(52, 149, 254, 0.18);
+  --accent-soft-hover: rgba(52, 149, 254, 0.25);
+  --accent-border: rgba(52, 149, 254, 0.38);
 
-  --status-danger: #ff7a73;
-  --status-danger-soft: rgba(255, 122, 115, 0.15);
-  --status-danger-border: rgba(255, 122, 115, 0.38);
+  --status-success: #4db09b;
+  --status-success-solid: #4db09b;
+  --status-success-soft: rgba(77, 176, 155, 0.16);
+  --status-success-border: rgba(77, 176, 155, 0.34);
 
-  --status-violet: #b69bff;
-  --status-violet-soft: rgba(182, 155, 255, 0.15);
-  --status-violet-border: rgba(182, 155, 255, 0.36);
+  --status-warning: #ffbe5c;
+  --status-warning-solid: #ffbe5c;
+  --status-warning-soft: rgba(255, 190, 92, 0.16);
+  --status-warning-border: rgba(255, 190, 92, 0.34);
 
-  --route-avia: #fb923c;
-  --route-rescued: #20f060;
+  --status-danger: #f05a7e;
+  --status-danger-solid: #e8476d;
+  --status-danger-soft: rgba(229, 50, 93, 0.18);
+  --status-danger-border: rgba(229, 50, 93, 0.38);
 
-  --map-ocean: #071626;
-  --map-land: #131e2c;
-  --map-coast: #24405c;
-  --map-border: #1e2f45;
-  --map-river-ctx: #1f4f78;
-  --map-river-active: #38bdf8;
-  --map-river-glow: #38bdf8;
-  --map-river-dim: #28567c;
+  --status-violet: #b282e6;
+  --status-violet-solid: #9a63d1;
+  --status-violet-soft: rgba(154, 99, 209, 0.18);
+  --status-violet-border: rgba(154, 99, 209, 0.36);
+
+  --route-avia: #f05a7e;
+  --route-rescued: #4db09b;
+
+  --map-ocean: #151e2b;
+  --map-land: #222630;
+  --map-coast: #324052;
+  --map-border: #303746;
+  --map-river-ctx: #295075;
+  --map-river-active: #3495fe;
+  --map-river-glow: #3495fe;
+  --map-river-dim: #395570;
   --map-smp: #38bdf8;
-  --map-winter: #a78bfa;
-  --map-avia: #fb7185;
-  --map-rescued: #20f060;
+  --map-winter: #b282e6;
+  --map-avia: #f05a7e;
+  --map-rescued: #4db09b;
 
-  --shadow-ring: inset 0 0 0 1px color-mix(in oklab, #ffffff 10%, transparent);
-  --shadow-raised: 0 2px 8px rgba(0, 0, 0, 0.35);
-  --shadow-float: 0 12px 32px rgba(0, 0, 0, 0.55);
+  --shadow-ring: 0 0 0 1px rgba(255, 255, 255, 0.1);
+  --shadow-raised: 0 1px 3px rgba(0, 0, 0, 0.25);
+  --shadow-control: 0 1px 3px rgba(0, 0, 0, 0.35);
+  --shadow-float: 0 4px 18px rgba(0, 0, 0, 0.42);
 }
 
-/* View Transitions radial reveal (GoatWhistle innoglobal/gleam signature) */
+/* Smooth radial theme transition */
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation: none;
@@ -151,7 +190,7 @@
 }
 
 ::view-transition-new(root) {
-  animation: kf-theme-reveal 460ms var(--ease-out) both;
+  animation: kf-theme-reveal 420ms var(--ease-out) both;
 }
 
 @keyframes kf-theme-reveal {

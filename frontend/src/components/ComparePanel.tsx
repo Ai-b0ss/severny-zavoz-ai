@@ -254,29 +254,31 @@ export function ComparePanel({ compare }: ComparePanelProps) {
           </button>
         </div>
 
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>Показатель</th>
-              <th>Факт 2026</th>
-              <th>Базовый</th>
-              <th>+ДЗЗ</th>
-            </tr>
-          </thead>
-          <tbody>
-            {compareRows.map((row) => (
-              <tr key={row.metric}>
-                <td>
-                  <div style={{ fontWeight: 600 }}>{row.metric}</div>
-                  <span className={`badge badge-${row.prov}`} style={{ marginTop: 3 }}>{row.prov}</span>
-                </td>
-                <td className="mono">{row.fact}</td>
-                <td className={`mono ${row.bestCol === "base" ? "best-cell" : ""}`}>{row.base}</td>
-                <td className={`mono ${row.bestCol === "opt" ? "best-cell" : ""}`}>{row.opt}</td>
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Показатель</th>
+                <th>Факт 2026</th>
+                <th>Базовый</th>
+                <th>+ДЗЗ</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {compareRows.map((row) => (
+                <tr key={row.metric}>
+                  <td>
+                    <div style={{ fontWeight: 600 }}>{row.metric}</div>
+                    <span className={`badge badge-${row.prov}`} style={{ marginTop: 3 }}>{row.prov}</span>
+                  </td>
+                  <td className="mono">{row.fact}</td>
+                  <td className={`mono ${row.bestCol === "base" ? "best-cell" : ""}`}>{row.base}</td>
+                  <td className={`mono ${row.bestCol === "opt" ? "best-cell" : ""}`}>{row.opt}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       {/* Sensitivity +/- 20% + Provenance Notes */}

@@ -1,4 +1,4 @@
-import "@fontsource-variable/onest";
+import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./styles/tokens.css";

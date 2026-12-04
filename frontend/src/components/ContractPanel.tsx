@@ -122,27 +122,34 @@ export function ContractPanel({ regionId, request, contract }: ContractPanelProp
             <div className="card-sub">0 ПДн (152-ФЗ) · без write-back во ФГИС · без ФСТЭК № 17 на пилоте</div>
           </div>
         </div>
-        <table className="data-table">
-          <thead>
-            <tr><th>Этап</th><th>Режим</th><th>ФГИС</th><th>KPI</th></tr>
-          </thead>
-          <tbody>
-            {(contract.shadow_mode_roadmap ?? []).map((st) => (
-              <tr key={st.stage}>
-                <td>
-                  <strong>{st.stage}</strong>
-                  <div className="meta-line">{st.period}</div>
-                </td>
-                <td><span className="badge badge-MODEL">{st.mode}</span></td>
-                <td><span className="badge badge-FACT_2026">{st.fgis_write ? "Запись" : "Нет записи"}</span></td>
-                <td>
-                  <div>{st.deliverable}</div>
-                  <div className="meta-line"><strong>{st.kpi}</strong></div>
-                </td>
+        <div className="table-wrap">
+          <table className="data-table roadmap-table">
+            <thead>
+              <tr>
+                <th style={{ width: "26%" }}>Этап</th>
+                <th style={{ width: "22%" }}>Режим</th>
+                <th style={{ width: "18%" }}>ФГИС</th>
+                <th style={{ width: "34%" }}>KPI</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {(contract.shadow_mode_roadmap ?? []).map((st) => (
+                <tr key={st.stage}>
+                  <td>
+                    <strong>{st.stage}</strong>
+                    <div className="meta-line">{st.period}</div>
+                  </td>
+                  <td><span className="badge badge-MODEL">{st.mode}</span></td>
+                  <td><span className="badge badge-FACT_2026">{st.fgis_write ? "Запись" : "Нет записи"}</span></td>
+                  <td>
+                    <div>{st.deliverable}</div>
+                    <div className="meta-line"><strong>{st.kpi}</strong></div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       {/* Live Contract Validator */}

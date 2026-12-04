@@ -1,13 +1,10 @@
 import { useEffect, useState } from "react";
 import {
-  CheckCircle2,
+  Check,
   Copy,
   Download,
   ExternalLink,
-  FileSpreadsheet,
-  ShieldAlert,
-  ShieldCheck,
-  XCircle,
+  X,
 } from "lucide-react";
 import {
   api,
@@ -87,13 +84,8 @@ export function ContractPanel({ regionId, request, contract }: ContractPanelProp
       {/* Exports */}
       <div className="card">
         <div className="card-head">
-          <div>
-            <h3 className="card-title">
-              <FileSpreadsheet size={15} /> Выгрузка для штаба и API
-            </h3>
-            <div className="card-sub">Автономный контур обмена без вмешательства во ФГИС</div>
-          </div>
-          <span className="badge badge-FACT_2026">v{contract.contract_version}</span>
+          <h3 className="card-title">Выгрузка для штаба и API</h3>
+          <span className="badge badge-quiet mono">v{contract.contract_version}</span>
         </div>
 
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -116,10 +108,8 @@ export function ContractPanel({ regionId, request, contract }: ContractPanelProp
       <div className="card">
         <div className="card-head">
           <div>
-            <h3 className="card-title">
-              <ShieldCheck size={15} /> План пилота Shadow Mode
-            </h3>
-            <div className="card-sub">0 ПДн (152-ФЗ) · без write-back во ФГИС · без ФСТЭК № 17 на пилоте</div>
+            <h3 className="card-title">План пилота Shadow Mode</h3>
+            <div className="card-sub">0 ПДн (152-ФЗ), без write-back во ФГИС, без ФСТЭК № 17 на пилоте</div>
           </div>
         </div>
         <div className="table-wrap">
@@ -155,12 +145,7 @@ export function ContractPanel({ regionId, request, contract }: ContractPanelProp
       {/* Live Contract Validator */}
       <div className="card">
         <div className="card-head">
-          <div>
-            <h3 className="card-title">
-              <ShieldAlert size={15} /> Валидатор JSON-контракта
-            </h3>
-            <div className="card-sub">Автопроверка ограничений 411-ФЗ, provenance и изоляции ФГИС</div>
-          </div>
+          <h3 className="card-title">Валидатор JSON-контракта</h3>
           {syntaxErr ? (
             <span className="badge badge-CRITICAL">Ошибка JSON</span>
           ) : validation ? (
@@ -200,19 +185,19 @@ export function ContractPanel({ regionId, request, contract }: ContractPanelProp
           aria-label="Редактор JSON-контракта"
         />
 
-        <div style={{ marginTop: 10 }}>
+        <div className="check-list">
           {syntaxErr && (
             <div className="check-item fail">
-              <XCircle size={15} style={{ flexShrink: 0, color: "var(--status-danger)" }} />
+              <X size={14} style={{ flexShrink: 0, marginTop: 2, color: "var(--status-danger)" }} />
               <div><strong>Невалидный JSON:</strong> {syntaxErr}</div>
             </div>
           )}
           {validation?.checks.map((ch) => (
             <div key={ch.rule} className={`check-item ${ch.passed ? "pass" : "fail"}`}>
               {ch.passed ? (
-                <CheckCircle2 size={15} style={{ flexShrink: 0, color: "var(--status-success)" }} />
+                <Check size={14} style={{ flexShrink: 0, marginTop: 2, color: "var(--status-success)" }} />
               ) : (
-                <XCircle size={15} style={{ flexShrink: 0, color: "var(--status-danger)" }} />
+                <X size={14} style={{ flexShrink: 0, marginTop: 2, color: "var(--status-danger)" }} />
               )}
               <div>
                 <strong className="mono">{ch.rule}</strong>

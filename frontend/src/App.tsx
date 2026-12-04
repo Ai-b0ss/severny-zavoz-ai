@@ -1,12 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  Activity,
-  BarChart3,
-  FileCheck2,
-  Sliders,
-} from "lucide-react";
-import {
   api,
   type ForecastNode,
   type RerouteRequest,
@@ -205,7 +199,7 @@ export function App() {
               className={`dock-tab ${activeTab === "forecast" ? "active" : ""}`}
               onClick={() => setActiveTab("forecast")}
             >
-              <Activity size={13} /> Прогноз
+              Прогноз
             </button>
             <button
               type="button"
@@ -216,7 +210,7 @@ export function App() {
                 setMapMode("plan");
               }}
             >
-              <Sliders size={13} /> 411-ФЗ
+              411-ФЗ
             </button>
             <button
               type="button"
@@ -227,7 +221,7 @@ export function App() {
                 setMapMode("diff");
               }}
             >
-              <BarChart3 size={13} /> 2026
+              2026
             </button>
             <button
               type="button"
@@ -235,7 +229,7 @@ export function App() {
               className={`dock-tab ${activeTab === "contract" ? "active" : ""}`}
               onClick={() => setActiveTab("contract")}
             >
-              <FileCheck2 size={13} /> Контракт
+              Контракт
             </button>
           </div>
         </div>

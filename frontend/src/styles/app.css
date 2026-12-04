@@ -403,18 +403,18 @@ body,
 
 .shoal-dot.CRITICAL {
   background: var(--status-danger-solid);
-  box-shadow: 0 0 0 4px var(--status-danger-soft);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
 }
 
 .shoal-dot.HIGH {
   background: var(--status-warning-solid);
-  box-shadow: 0 0 0 4px var(--status-warning-soft);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.24);
 }
 
 .shoal-dot.MEDIUM,
 .shoal-dot.LOW {
   background: var(--status-success-solid);
-  box-shadow: 0 0 0 4px var(--status-success-soft);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
 }
 
 .shoal-pill {
@@ -1029,7 +1029,7 @@ body,
   font-weight: 500;
   color: var(--text-secondary);
   cursor: pointer;
-  transition: all var(--dur-fast) ease;
+  transition: background-color 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out;
 }
 
 .toggle-chip:hover {
@@ -1043,14 +1043,19 @@ body,
   color: var(--accent-primary);
 }
 
-/* Yandex Cloud Navy Highlight Widget */
+/* Unified Counterfactual 2x2 Widget (DataLens surface, zero decorative dark box) */
 .inverse-deck {
   flex-shrink: 0;
-  background: var(--surface-inverse);
-  color: rgba(255, 255, 255, 0.9);
+  background: var(--surface-raised);
+  color: var(--text-primary);
   border-radius: var(--radius-widget);
-  padding: 14px 16px;
-  border: 1px solid var(--border-inverse);
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+}
+
+.inverse-deck-head {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--hairline);
 }
 
 .inverse-deck h3 {
@@ -1058,75 +1063,53 @@ body,
   font-size: 14px;
   line-height: 20px;
   font-weight: 600;
-  color: #ffffff;
-}
-
-.inverse-deck p {
-  margin: 3px 0 12px;
-  font-size: 12px;
-  line-height: 16px;
-  color: rgba(255, 255, 255, 0.65);
+  color: var(--text-primary);
 }
 
 .cf-cards {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 0;
 }
 
 .cf-card {
-  background: var(--surface-inverse-card);
-  border: 1px solid var(--border-inverse);
-  border-radius: var(--radius-lg);
-  padding: 11px 12px;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 12px 16px;
 }
 
-.cf-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  margin-bottom: 6px;
+.cf-card:nth-child(odd) {
+  border-right: 1px solid var(--hairline);
 }
 
-.cf-icon {
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-sm);
-  background: rgba(52, 149, 254, 0.22);
-  color: #80bdff;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.cf-icon.storm {
-  background: rgba(255, 0, 61, 0.22);
-  color: #ff809e;
+.cf-card:nth-child(n + 3) {
+  border-top: 1px solid var(--hairline);
 }
 
 .cf-val {
   font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;
-  font-size: 17px;
+  font-size: 18px;
+  line-height: 24px;
   font-weight: 600;
-  color: #54d197;
+  color: var(--status-success);
+  margin: 2px 0 4px;
 }
 
 .cf-val.storm {
-  color: #ff7a96;
+  color: var(--status-danger);
 }
 
 .cf-label {
   font-size: 12px;
-  font-weight: 500;
-  color: rgba(255, 255, 255, 0.9);
-  margin-bottom: 4px;
+  font-weight: 400;
+  color: var(--text-muted);
 }
 
 .cf-detail {
   font-size: 11.5px;
-  color: rgba(255, 255, 255, 0.62);
+  color: var(--text-muted);
   line-height: 16px;
 }
 
@@ -1169,19 +1152,26 @@ body,
   background: var(--status-danger-solid);
 }
 
-/* Action Journal (Gravity UI Alert/List style) */
-.action-card {
-  border: 1px solid var(--border-subtle);
-  border-left: 3px solid var(--accent-primary);
-  background: var(--surface-subtle);
-  border-radius: var(--radius-lg);
-  padding: 10px 12px;
-  margin-bottom: 8px;
+/* Action Journal (flat hairline list, zero U24 edge stripes) */
+.action-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--hairline);
+  margin: 0 -16px -14px;
 }
 
-.action-card.LIGHTERAGE { border-left-color: var(--status-warning-solid); }
-.action-card.WINTER_ROAD { border-left-color: var(--status-violet-solid); }
-.action-card.AVIATION_LAST_RESORT { border-left-color: var(--status-danger-solid); }
+.action-card {
+  border: none;
+  border-bottom: 1px solid var(--hairline);
+  background: transparent;
+  border-radius: 0;
+  padding: 10px 16px;
+  margin: 0;
+}
+
+.action-card:last-child {
+  border-bottom: none;
+}
 
 /* ==================== DATALENS TABLES & CODE EDITOR ==================== */
 .table-wrap {
@@ -1260,21 +1250,32 @@ body,
   border-color: var(--accent-primary);
 }
 
+.check-list {
+  margin: 12px -16px -14px;
+  border-top: 1px solid var(--hairline);
+}
+
 .check-item {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  padding: 8px 10px;
-  border-radius: var(--radius-md);
-  background: var(--surface-subtle);
-  border: 1px solid var(--border-subtle);
-  margin-bottom: 6px;
+  padding: 8px 16px;
+  border-radius: 0;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--hairline);
+  margin: 0;
   font-size: 12px;
   line-height: 17px;
 }
 
-.check-item.pass { border-left: 3px solid var(--status-success-solid); }
-.check-item.fail { border-left: 3px solid var(--status-danger-solid); background: var(--status-danger-soft); }
+.check-item:last-child {
+  border-bottom: none;
+}
+
+.check-item.fail {
+  background: var(--status-danger-soft);
+}
 
 /* MapLibre popup styled as Gravity UI Popover */
 .maplibregl-popup-content {

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { BarChart3, Download, GitCompareArrows } from "lucide-react";
+import { Download } from "lucide-react";
 import { type Compare2026Response, fmt } from "../api/client";
 
 interface ComparePanelProps {
@@ -166,15 +166,10 @@ export function ComparePanel({ compare }: ComparePanelProps) {
         </div>
       </div>
 
-      {/* Custom SVG Waterfall with 2x PNG export */}
+      {/* Custom SVG Cost Savings Chart with 2x PNG export */}
       <div className="card">
         <div className="card-head">
-          <div>
-            <h3 className="card-title">
-              <BarChart3 size={15} /> Waterfall экономии затрат 2026
-            </h3>
-            <div className="card-sub">Переход от факта 2026 к Базовому и Оптимистичному (+ДЗЗ) планам</div>
-          </div>
+          <h3 className="card-title">Экономия затрат 2026, млн ₽</h3>
           <button
             type="button"
             className="btn btn-xs"
@@ -190,7 +185,7 @@ export function ComparePanel({ compare }: ComparePanelProps) {
             const y = yFor(v);
             return (
               <g key={frac}>
-                <line x1={padL} y1={y} x2={W - padR} y2={y} stroke="var(--border-subtle)" strokeDasharray="3 3" />
+                <line x1={padL} y1={y} x2={W - padR} y2={y} stroke="var(--hairline)" strokeWidth="1" />
                 <text x={padL - 5} y={y + 3} textAnchor="end" fontSize="9" fill="var(--text-muted)" fontFamily="var(--font-mono)">
                   {v}
                 </text>
@@ -235,19 +230,14 @@ export function ComparePanel({ compare }: ComparePanelProps) {
         </svg>
       </div>
 
-      {/* Comparison Matrix with "Only differences" toggle (GoatWhistle ostrovok pattern) */}
+      {/* Comparison Matrix with "Only differences" toggle */}
       <div className="card">
         <div className="card-head">
-          <div>
-            <h3 className="card-title">
-              <GitCompareArrows size={15} /> Сравнение: Факт 2026 vs Сценарии
-            </h3>
-            <div className="card-sub">Каждая строка помечена происхождением данных</div>
-          </div>
+          <h3 className="card-title">Факт 2026 и расчётные сценарии</h3>
           <button
             type="button"
             className={`toggle-chip ${onlyDiff ? "on" : ""}`}
-            style={{ padding: "4px 9px", fontSize: 11 }}
+            style={{ padding: "4px 8px", fontSize: 11.5 }}
             onClick={() => setOnlyDiff((v) => !v)}
           >
             Только различия

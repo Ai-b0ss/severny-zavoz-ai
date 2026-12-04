@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Calendar, Download, MapPin, Radio, Satellite, TrendingDown } from "lucide-react";
+import { Download, Radio, Satellite } from "lucide-react";
 import {
   cleanNodeShort,
   type ForecastNode,
@@ -119,7 +119,7 @@ export function ForecastPanel({
             </span>
           </div>
           <div className="kpi-sub">
-            Горизонт {forecast.metrics.horizon_days} сут · спад −{waterDropCm} см
+            Горизонт {forecast.metrics.horizon_days} сут, спад −{waterDropCm} см
           </div>
         </div>
 
@@ -172,12 +172,7 @@ export function ForecastPanel({
       {/* Priority Limiting Shoals */}
       <div className="card">
         <div className="card-head">
-          <div>
-            <h3 className="card-title">
-              <MapPin size={15} /> Лимитирующие узлы и перекаты
-            </h3>
-            <div className="card-sub">Выберите перекат для фокусировки карты и разреза осадки</div>
-          </div>
+          <h3 className="card-title">Лимитирующие узлы и перекаты</h3>
         </div>
         <div className="shoal-list">
           {forecast.nodes.map((n) => {
@@ -191,13 +186,13 @@ export function ForecastPanel({
                 <div className="row-between">
                   <strong style={{ fontSize: 12.5 }}>{n.node_name}</strong>
                   <span className={`badge badge-${n.risk_level}`}>
-                    {Math.round(n.disruption_probability * 100)}% · {RISK_LABEL_RU[n.risk_level]}
+                    {Math.round(n.disruption_probability * 100)}% ({RISK_LABEL_RU[n.risk_level].toLowerCase()})
                   </span>
                 </div>
                 <div className="meta-line">
-                  Перекат: <strong>{n.limiting_shoal}</strong> · Глубина:{" "}
+                  {n.limiting_shoal} — глубина{" "}
                   <strong className="mono">{dNow} см</strong> (осадка{" "}
-                  <span className="mono">{n.required_loaded_draft_cm}/{n.lighterage_draft_cm}</span> см) · Окно:{" "}
+                  <span className="mono">{n.required_loaded_draft_cm}/{n.lighterage_draft_cm}</span> см), окно{" "}
                   <strong className="mono">{n.navigable_window_days} сут</strong>
                 </div>
               </div>
@@ -210,11 +205,9 @@ export function ForecastPanel({
       <div className="card">
         <div className="card-head">
           <div>
-            <h3 className="card-title">
-              <TrendingDown size={15} /> Кривая уровня воды по периодам
-            </h3>
+            <h3 className="card-title">Уровень воды по периодам, см</h3>
             <div className="card-sub">
-              Пороги осадки в грузу ({activeNode?.required_loaded_draft_cm} см) и лихтеровки ({activeNode?.lighterage_draft_cm} см)
+              Пороги осадки: {activeNode?.required_loaded_draft_cm} см (в грузу) и {activeNode?.lighterage_draft_cm} см (лихтеровка)
             </div>
           </div>
           <button
@@ -235,7 +228,7 @@ export function ForecastPanel({
           {/* Y grid */}
           {yTicks.map((t) => (
             <g key={t}>
-              <line x1={padL} y1={yFor(t)} x2={W - padR} y2={yFor(t)} stroke="var(--border-subtle)" strokeDasharray="3 3" />
+              <line x1={padL} y1={yFor(t)} x2={W - padR} y2={yFor(t)} stroke="var(--hairline)" strokeWidth="1" />
               <text x={padL - 6} y={yFor(t) + 3} textAnchor="end" fontSize="9.5" fill="var(--text-muted)" fontFamily="var(--font-mono)">
                 {t}
               </text>
@@ -355,21 +348,16 @@ export function ForecastPanel({
               style={{ cursor: "pointer" }}
               onClick={() => onSeasonIndexChange(i)}
             >
-              {p.replace(" (нач.)", "").replace(" (шторм)", " ⚡").replace(" (лёд)", "")}
+              {p.replace(" (нач.)", "").replace(" (шторм)", " шторм").replace(" (лёд)", "")}
             </text>
           ))}
         </svg>
       </div>
 
-      {/* Custom Navigation & Dead-Gap Gantt (GoatWhistle WinterCalendar pattern) */}
+      {/* Navigation & Dead-Gap Gantt */}
       <div className="card">
         <div className="card-head">
-          <div>
-            <h3 className="card-title">
-              <Calendar size={15} /> Календарь окон навигации и «мёртвого зазора»
-            </h3>
-            <div className="card-sub">Окна прохода по реке, мелководье, шторм, ледостав и автозимник</div>
-          </div>
+          <h3 className="card-title">Окна навигации и «мёртвый зазор»</h3>
         </div>
         <div className="gantt-grid">
           <div className="gantt-axis">
@@ -391,7 +379,7 @@ export function ForecastPanel({
                 <div className="gantt-row-head">
                   <span>{cleanNodeShort(n.node_name)}</span>
                   <span className="mono" style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                    окно {n.navigable_window_days} сут · зазор {forecast.dead_gap_days} сут
+                    окно {n.navigable_window_days} сут, зазор {forecast.dead_gap_days} сут
                   </span>
                 </div>
                 <div className="gantt-track">

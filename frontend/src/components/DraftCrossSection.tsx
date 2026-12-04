@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, Satellite, Waves } from "lucide-react";
+import { AlertTriangle, Check, Satellite } from "lucide-react";
 import type { ForecastNode } from "../api/client";
 
 interface DraftCrossSectionProps {
@@ -36,11 +36,9 @@ export function DraftCrossSection({ node, liveDepthCm, periodLabel }: DraftCross
     <div className="card">
       <div className="card-head">
         <div>
-          <h3 className="card-title">
-            <Waves size={15} /> Профиль осадки на перекате
-          </h3>
+          <h3 className="card-title">Профиль осадки на перекате</h3>
           <div className="card-sub">
-            {node.limiting_shoal} · период: <strong>{periodLabel}</strong>
+            {node.limiting_shoal}, {periodLabel}
           </div>
         </div>
         {isSatellite ? (
@@ -56,12 +54,9 @@ export function DraftCrossSection({ node, liveDepthCm, periodLabel }: DraftCross
         <svg viewBox={`0 0 ${svgW} ${svgH}`} className="draft-svg" role="img" aria-label="Срез глубины переката и осадки судов">
           <defs>
             <linearGradient id="szWaterGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="var(--accent-primary)" stopOpacity="0.22" />
-              <stop offset="100%" stopColor="var(--accent-primary)" stopOpacity="0.06" />
+              <stop offset="0%" stopColor="var(--accent-primary)" stopOpacity="0.16" />
+              <stop offset="100%" stopColor="var(--accent-primary)" stopOpacity="0.05" />
             </linearGradient>
-            <pattern id="szBedHatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-              <line x1="0" y1="0" x2="0" y2="8" stroke="var(--border-strong)" strokeWidth="1.4" />
-            </pattern>
           </defs>
 
           {/* Sky / air zone */}
@@ -69,14 +64,14 @@ export function DraftCrossSection({ node, liveDepthCm, periodLabel }: DraftCross
 
           {/* Water body */}
           <rect x="0" y={surfaceY} width={svgW} height={Math.max(0, bedY - surfaceY)} fill="url(#szWaterGrad)" />
-          <line x1="0" y1={surfaceY} x2={svgW} y2={surfaceY} stroke="var(--accent-primary)" strokeWidth="2" />
+          <line x1="0" y1={surfaceY} x2={svgW} y2={surfaceY} stroke="var(--accent-primary)" strokeWidth="1.8" />
 
           {/* River bed shoal */}
           <path
             d={`M 0 ${bedY + 4} Q 95 ${bedY - 2}, 220 ${bedY} T 440 ${bedY + 4} L 440 ${svgH} L 0 ${svgH} Z`}
-            fill="url(#szBedHatch)"
+            fill="var(--surface-sunken)"
             stroke="var(--border-strong)"
-            strokeWidth="1.5"
+            strokeWidth="1.2"
           />
 
           {/* Vessel 1: Standard Loaded Ship */}
@@ -127,8 +122,8 @@ export function DraftCrossSection({ node, liveDepthCm, periodLabel }: DraftCross
           </g>
 
           {/* Bed label */}
-          <text x="12" y={svgH - 5} fill="var(--text-muted)" fontSize="9.5" fontFamily="var(--font-mono)">
-            ДНО ПЕРЕКАТА · НОРМА {node.normal_depth_cm} СМ · ОСАДКА {node.required_loaded_draft_cm} / {node.lighterage_draft_cm} СМ
+          <text x="12" y={svgH - 6} fill="var(--text-muted)" fontSize="10" fontFamily="var(--font-sans)">
+            Норма {node.normal_depth_cm} см, осадка {node.required_loaded_draft_cm} / {node.lighterage_draft_cm} см
           </text>
         </svg>
 
@@ -136,22 +131,22 @@ export function DraftCrossSection({ node, liveDepthCm, periodLabel }: DraftCross
           <span>
             {loadedPasses ? (
               <span className="badge badge-success">
-                <CheckCircle2 size={11} /> Судно в грузу проходит
+                <Check size={12} /> Судно в грузу проходит
               </span>
             ) : (
               <span className="badge badge-danger">
-                <AlertTriangle size={11} /> Посадка на мель (−{deficitLoaded} см)
+                <AlertTriangle size={12} /> Посадка на мель (−{deficitLoaded} см)
               </span>
             )}
           </span>
           <span>
             {lighterPasses ? (
               <span className="badge badge-warning">
-                <CheckCircle2 size={11} /> Лихтеровка проходит (+{clearanceLighter} см запас)
+                <Check size={12} /> Лихтеровка проходит (+{clearanceLighter} см запас)
               </span>
             ) : (
               <span className="badge badge-danger">
-                <AlertTriangle size={11} /> Лихтеровка заблокирована ({clearanceLighter} см)
+                <AlertTriangle size={12} /> Лихтеровка заблокирована ({clearanceLighter} см)
               </span>
             )}
           </span>

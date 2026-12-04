@@ -367,7 +367,7 @@ export function ArcticMap({
           </span>
           <div className="brand-text">
             <span className="brand-name">Северный завоз</span>
-            <span className="brand-meta">411-ФЗ · Арктическая навигация</span>
+            <span className="brand-meta">411-ФЗ, арктическая навигация</span>
           </div>
         </div>
 
@@ -470,7 +470,7 @@ export function ArcticMap({
                 className={`scrubber-step ${seasonIndex === idx ? "active" : ""} ${p.includes("шторм") ? "storm" : ""}`}
                 onClick={() => onSeasonIndexChange(idx)}
               >
-                {p.replace(" (нач.)", "").replace(" (шторм)", " ⚡").replace(" (лёд)", " ❄")}
+                {p.replace(" (нач.)", "").replace(" (шторм)", " шторм").replace(" (лёд)", " лёд")}
               </button>
             ))}
           </div>

@@ -1,14 +1,5 @@
 import { useState } from "react";
-import {
-  AlertTriangle,
-  Anchor,
-  CheckCircle2,
-  Clock,
-  RefreshCw,
-  ShieldCheck,
-  Snowflake,
-  SlidersHorizontal,
-} from "lucide-react";
+import { Check, RefreshCw } from "lucide-react";
 import {
   type CounterfactualResponse,
   fmt,
@@ -24,13 +15,6 @@ interface ReroutePanelProps {
   isFetching: boolean;
   onRefresh: () => void;
 }
-
-const LEVER_ICONS: Record<string, typeof Anchor> = {
-  no_lighterage: Anchor,
-  no_expedite: Clock,
-  no_winter_deferral: Snowflake,
-  no_storm: AlertTriangle,
-};
 
 const LEVER_SHORT: Record<string, string> = {
   no_lighterage: "Лихтеровка (паузка)",
@@ -68,12 +52,7 @@ export function ReroutePanel({
       {/* Simulation levers */}
       <div className="card">
         <div className="card-head">
-          <div>
-            <h3 className="card-title">
-              <SlidersHorizontal size={15} /> Параметры навигации и рычаги
-            </h3>
-            <div className="card-sub">Детерминированный пересчёт с жёсткой физикой осадки и 411-ФЗ</div>
-          </div>
+          <h3 className="card-title">Параметры навигации и рычаги</h3>
           <button type="button" className="btn btn-primary btn-xs" onClick={onRefresh}>
             <RefreshCw size={12} className={isFetching ? "spin" : ""} /> Пересчитать
           </button>
@@ -165,12 +144,12 @@ export function ReroutePanel({
         </div>
 
         <div className="kpi-card">
-          <div className="kpi-label">Лихтеровка · Авиамост</div>
+          <div className="kpi-label">Лихтеровка и авиамост</div>
           <div className="kpi-value">
-            {fmt(s.lighterage_tons)} т · {s.aviation_flights_count} р.
+            {fmt(s.lighterage_tons)} т / {s.aviation_flights_count} р.
           </div>
           <div className="kpi-sub">
-            Авиа: {fmt(s.aviation_tons)} т · Зимник: {fmt(s.winter_road_tons)} т
+            Авиа: {fmt(s.aviation_tons)} т, зимник: {fmt(s.winter_road_tons)} т
           </div>
         </div>
 
@@ -178,32 +157,27 @@ export function ReroutePanel({
           <div className="kpi-label">Демередж ({fm?.carrier_name ?? "флот"})</div>
           <div className="kpi-value ok">+{fm ? fmt(fm.demurrage_saving_mln_rub) : "0"} млн ₽</div>
           <div className="kpi-sub">
-            {fm ? `${fmt(fm.saved_vessel_days)} судо-сут · загрузка ${fm.fleet_load_factor_pct}%` : "Показатели флота"}
+            {fm ? `${fmt(fm.saved_vessel_days)} судо-сут, загрузка ${fm.fleet_load_factor_pct}%` : "Показатели флота"}
           </div>
         </div>
       </div>
 
-      {/* Signature Deep-Navy Counterfactual Showcase */}
+      {/* Unified Counterfactual 2x2 Grid */}
       {counterfactuals && (
         <div className="inverse-deck">
-          <h3>Контрфактический вклад каждого рычага</h3>
-          <p>Сколько млн ₽ и рейсов Ан-26 / Ми-8 экономит каждая управленческая мера при текущих параметрах.</p>
+          <div className="inverse-deck-head">
+            <h3>Контрфактический вклад каждого рычага</h3>
+          </div>
           <div className="cf-cards">
             {counterfactuals.levers.map((lv) => {
-              const Icon = LEVER_ICONS[lv.id] ?? Anchor;
               const isStorm = lv.id === "no_storm";
               const sign = isStorm ? "+" : lv.cost_saving_mln_rub >= 0 ? "+" : "";
               return (
                 <div key={lv.id} className="cf-card">
-                  <div className="cf-head">
-                    <span className={`cf-icon ${isStorm ? "storm" : ""}`}>
-                      <Icon size={13} />
-                    </span>
-                    <span className={`cf-val ${isStorm ? "storm" : ""}`}>
-                      {sign}{fmt(isStorm ? Math.max(0, lv.cost_saving_mln_rub) : lv.cost_saving_mln_rub)} млн ₽
-                    </span>
-                  </div>
                   <div className="cf-label">{LEVER_SHORT[lv.id] ?? lv.title_ru}</div>
+                  <div className={`cf-val ${isStorm ? "storm" : ""}`}>
+                    {sign}{fmt(isStorm ? Math.max(0, lv.cost_saving_mln_rub) : lv.cost_saving_mln_rub)} млн ₽
+                  </div>
                   <div className="cf-detail">
                     {isStorm
                       ? `Доп. рейсов: +${lv.avia_flights_saved} (${fmt(lv.avia_tons_saved)} т)`
@@ -245,15 +219,10 @@ export function ReroutePanel({
       {/* Decision Journal (411-FZ + physical draft check) */}
       <div className="card">
         <div className="card-head">
-          <div>
-            <h3 className="card-title">
-              <ShieldCheck size={15} /> Журнал решений (411-ФЗ)
-            </h3>
-            <div className="card-sub">Каждая мера верифицирована по осадке и категории груза</div>
-          </div>
+          <h3 className="card-title">Журнал решений (411-ФЗ)</h3>
         </div>
 
-        <div className="segmented" style={{ marginBottom: 10, width: "100%", justifyContent: "space-between" }}>
+        <div className="segmented" style={{ marginBottom: 12, width: "100%", justifyContent: "space-between" }}>
           {[
             ["ALL", "Все"],
             ["CAT1", "1-я кат."],
@@ -276,31 +245,33 @@ export function ReroutePanel({
         {filteredActions.length === 0 ? (
           <div className="meta-line">По выбранному фильтру мер корректировки нет.</div>
         ) : (
-          filteredActions.map((a, idx) => {
-            const hasDraftCheck = (a.required_draft_cm ?? 0) > 0 && (a.physical_depth_cm ?? 0) > 0;
-            return (
-              <div key={`${a.node_id}-${a.measure_type}-${idx}`} className={`action-card ${a.measure_type}`}>
-                <div className="row-between">
-                  <strong style={{ fontSize: 12.5 }}>{a.measure_label_ru}</strong>
-                  <span className="mono" style={{ fontSize: 11.5, fontWeight: 700 }}>
-                    {fmt(a.tons)} т · {fmt(a.cost_mln_rub)} млн ₽
-                  </span>
-                </div>
-                <div className="meta-line" style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-                  <span className={`badge ${a.cargo_category === 1 ? "badge-FACT_2026" : "badge-ASSUMPTION"}`}>
-                    Кат. {a.cargo_category} (411-ФЗ)
-                  </span>
-                  <span className="badge badge-MODEL">Срок {a.lead_time_days} сут</span>
-                  {hasDraftCheck && (
-                    <span className="badge badge-success">
-                      <CheckCircle2 size={10} /> {a.physical_depth_cm} ≥ {a.required_draft_cm} см
+          <div className="action-list">
+            {filteredActions.map((a, idx) => {
+              const hasDraftCheck = (a.required_draft_cm ?? 0) > 0 && (a.physical_depth_cm ?? 0) > 0;
+              return (
+                <div key={`${a.node_id}-${a.measure_type}-${idx}`} className="action-card">
+                  <div className="row-between">
+                    <strong style={{ fontSize: 12.5 }}>{a.measure_label_ru}</strong>
+                    <span className="mono" style={{ fontSize: 11.5, fontWeight: 600 }}>
+                      {fmt(a.tons)} т, {fmt(a.cost_mln_rub)} млн ₽
                     </span>
-                  )}
+                  </div>
+                  <div className="meta-line" style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+                    <span className={`badge ${a.cargo_category === 1 ? "badge-FACT_2026" : "badge-ASSUMPTION"}`}>
+                      Кат. {a.cargo_category} (411-ФЗ)
+                    </span>
+                    <span className="badge badge-MODEL">Срок {a.lead_time_days} сут</span>
+                    {hasDraftCheck && (
+                      <span className="badge badge-success">
+                        <Check size={11} /> {a.physical_depth_cm} ≥ {a.required_draft_cm} см
+                      </span>
+                    )}
+                  </div>
+                  <div className="meta-line">{a.explanation_ru}</div>
                 </div>
-                <div className="meta-line">{a.explanation_ru}</div>
-              </div>
-            );
-          })
+              );
+            })}
+          </div>
         )}
       </div>
     </>

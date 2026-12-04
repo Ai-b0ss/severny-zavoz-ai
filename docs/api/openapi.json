@@ -46,12 +46,16 @@
               "enum": [
                 "all",
                 "navigation",
+                "dead_gap",
+                "winter",
                 "winter_road"
               ],
               "type": "string",
+              "description": "Сезонный фильтр: all | navigation | dead_gap | winter",
               "default": "all",
               "title": "Season"
-            }
+            },
+            "description": "Сезонный фильтр: all | navigation | dead_gap | winter"
           }
         ],
         "responses": {
@@ -95,6 +99,25 @@
               "type": "string",
               "title": "Region Id"
             }
+          },
+          {
+            "name": "season",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "all",
+                "navigation",
+                "dead_gap",
+                "winter",
+                "winter_road"
+              ],
+              "type": "string",
+              "description": "Сезонный фильтр GeoJSON-слоёв: all | navigation | dead_gap | winter",
+              "default": "all",
+              "title": "Season"
+            },
+            "description": "Сезонный фильтр GeoJSON-слоёв: all | navigation | dead_gap | winter"
           }
         ],
         "responses": {
@@ -156,6 +179,25 @@
               "default": 0,
               "title": "Water Drop Cm"
             }
+          },
+          {
+            "name": "season",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "all",
+                "navigation",
+                "dead_gap",
+                "winter",
+                "winter_road"
+              ],
+              "type": "string",
+              "description": "Сезонный фильтр прогноза: all | navigation | dead_gap | winter",
+              "default": "all",
+              "title": "Season"
+            },
+            "description": "Сезонный фильтр прогноза: all | navigation | dead_gap | winter"
           }
         ],
         "responses": {
@@ -205,6 +247,25 @@
               "type": "string",
               "title": "Region Id"
             }
+          },
+          {
+            "name": "season",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "all",
+                "navigation",
+                "dead_gap",
+                "winter",
+                "winter_road"
+              ],
+              "type": "string",
+              "description": "Сезонный фильтр мер плана: all | navigation | dead_gap | winter",
+              "default": "all",
+              "title": "Season"
+            },
+            "description": "Сезонный фильтр мер плана: all | navigation | dead_gap | winter"
           }
         ],
         "requestBody": {
@@ -557,6 +618,25 @@
               "default": true,
               "title": "Storm Disruption"
             }
+          },
+          {
+            "name": "season",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "all",
+                "navigation",
+                "dead_gap",
+                "winter",
+                "winter_road"
+              ],
+              "type": "string",
+              "description": "Сезонный фильтр выгрузки CSV: all | navigation | dead_gap | winter",
+              "default": "all",
+              "title": "Season"
+            },
+            "description": "Сезонный фильтр выгрузки CSV: all | navigation | dead_gap | winter"
           }
         ],
         "responses": {
@@ -602,7 +682,6 @@
           "content": {
             "application/json": {
               "schema": {
-                "additionalProperties": true,
                 "type": "object",
                 "title": "Payload"
               }
@@ -1439,7 +1518,6 @@
           "val_2025": {
             "anyOf": [
               {
-                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -1451,7 +1529,6 @@
           "test_2026": {
             "anyOf": [
               {
-                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -1463,7 +1540,6 @@
           "overall_val_2025": {
             "anyOf": [
               {
-                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -1475,7 +1551,6 @@
           "overall_test_2026": {
             "anyOf": [
               {
-                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -1487,7 +1562,6 @@
           "walk_forward_cv_2021_2025": {
             "anyOf": [
               {
-                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -1933,6 +2007,29 @@
             },
             "type": "array",
             "title": "Features"
+          },
+          "season_filter": {
+            "type": "string",
+            "enum": [
+              "all",
+              "navigation",
+              "dead_gap",
+              "winter",
+              "winter_road"
+            ],
+            "title": "Season Filter",
+            "default": "all"
+          },
+          "season_meta": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Season Meta"
           }
         },
         "type": "object",
@@ -2027,6 +2124,29 @@
           "frontend_ready": {
             "type": "boolean",
             "title": "Frontend Ready"
+          },
+          "precomputed_loaded": {
+            "type": "boolean",
+            "title": "Precomputed Loaded",
+            "default": false
+          },
+          "precomputed_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Precomputed Sha256"
+          },
+          "precomputed_regions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Precomputed Regions"
           }
         },
         "type": "object",
@@ -2137,9 +2257,22 @@
             "enum": [
               "all",
               "navigation",
+              "dead_gap",
+              "winter",
               "winter_road"
             ],
             "title": "Season Filter"
+          },
+          "season_meta": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Season Meta"
           }
         },
         "type": "object",
@@ -2609,13 +2742,6 @@
           "type": {
             "type": "string",
             "title": "Error Type"
-          },
-          "input": {
-            "title": "Input"
-          },
-          "ctx": {
-            "type": "object",
-            "title": "Context"
           }
         },
         "type": "object",

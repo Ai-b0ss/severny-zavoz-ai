@@ -71,6 +71,20 @@ body,
   height: 100%;
 }
 
+.map-fallback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--map-ocean);
+}
+
+.map-fallback-svg {
+  width: 100%;
+  height: 100%;
+}
+
 /* Floating top-left command bar (DataLens GeoLayer toolbar style) */
 .map-topbar {
   position: absolute;
@@ -333,6 +347,25 @@ body,
   font-size: 10.5px;
   font-weight: 500;
   color: var(--text-muted);
+}
+
+.scrubber-select {
+  appearance: auto;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 0;
+  margin: 0 0 1px -2px;
+  cursor: pointer;
+  outline: none;
+}
+
+.scrubber-select:hover,
+.scrubber-select:focus {
+  color: var(--accent-primary);
 }
 
 .scrubber-period {

@@ -1,5 +1,6 @@
 export type Provenance = "FACT_2026" | "MODEL" | "ASSUMPTION";
 export type RiskLevel = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
+export type SeasonFilter = "all" | "navigation" | "dead_gap" | "winter";
 export type MeasureType =
   | "ACCELERATE_RIVER"
   | "LIGHTERAGE"
@@ -231,11 +232,14 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
 }
 
 export const api = {
-  regions: () => getJson<RegionItem[]>("/api/regions"),
-  forecast: (rid: string, waterDropCm: number) =>
-    getJson<RegionForecast>(`/api/regions/${rid}/forecast?water_drop_cm=${waterDropCm}`),
-  reroute: (rid: string, req: RerouteRequest) =>
-    postJson<ReroutePlan>(`/api/regions/${rid}/reroute`, req),
+  regions: (season: SeasonFilter = "all") =>
+    getJson<RegionItem[]>(`/api/regions?season=${season}`),
+  forecast: (rid: string, waterDropCm: number, season: SeasonFilter = "all") =>
+    getJson<RegionForecast>(
+      `/api/regions/${rid}/forecast?water_drop_cm=${waterDropCm}&season=${season}`
+    ),
+  reroute: (rid: string, req: RerouteRequest, season: SeasonFilter = "all") =>
+    postJson<ReroutePlan>(`/api/regions/${rid}/reroute?season=${season}`, req),
   counterfactuals: (rid: string, req: RerouteRequest) =>
     postJson<CounterfactualResponse>(`/api/regions/${rid}/counterfactuals`, req),
   compare2026: (rid: string) =>
@@ -244,7 +248,7 @@ export const api = {
     getJson<ExportContractResponse>(`/api/regions/${rid}/export-contract`),
   validateContract: (payload: unknown) =>
     postJson<ContractValidationResponse>("/api/validate-contract", payload),
-  exportCsvUrl: (rid: string, req: RerouteRequest) => {
+  exportCsvUrl: (rid: string, req: RerouteRequest, season: SeasonFilter = "all") => {
     const qs = new URLSearchParams({
       scenario: req.scenario,
       water_drop_cm: String(req.water_drop_cm),
@@ -252,6 +256,7 @@ export const api = {
       allow_lighterage: String(req.allow_lighterage),
       allow_winter_road: String(req.allow_winter_road),
       storm_disruption: String(req.storm_disruption),
+      season,
     });
     return `/api/regions/${rid}/export-csv?${qs.toString()}`;
   },

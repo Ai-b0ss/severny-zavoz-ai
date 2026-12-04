@@ -14,7 +14,14 @@ import {
   RotateCcw,
   Sun,
 } from "lucide-react";
-import { cleanNodeShort, type ForecastNode, type RegionForecast, type RegionItem, RISK_LABEL_RU } from "../api/client";
+import {
+  cleanNodeShort,
+  type ForecastNode,
+  type RegionForecast,
+  type RegionItem,
+  RISK_LABEL_RU,
+  type SeasonFilter,
+} from "../api/client";
 
 export type MapCompareMode = "fact" | "plan" | "diff";
 
@@ -32,6 +39,8 @@ interface ArcticMapProps {
   onSelectNode: (node: ForecastNode) => void;
   mapMode: MapCompareMode;
   onMapModeChange: (m: MapCompareMode) => void;
+  seasonFilter: SeasonFilter;
+  onSeasonFilterChange: (s: SeasonFilter) => void;
   seasonIndex: number;
   onSeasonIndexChange: (idx: number) => void;
   theme: "light" | "dark";
@@ -135,6 +144,8 @@ export function ArcticMap({
   onSelectNode,
   mapMode,
   onMapModeChange,
+  seasonFilter,
+  onSeasonFilterChange,
   seasonIndex,
   onSeasonIndexChange,
   theme,
@@ -148,6 +159,7 @@ export function ArcticMap({
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markersRef = useRef<maplibregl.Marker[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [webglUnavailable, setWebglUnavailable] = useState(false);
   const [legendOpen, setLegendOpen] = useState(true);
   const [is3D, setIs3D] = useState(true);
 
@@ -156,27 +168,35 @@ export function ArcticMap({
     [forecast]
   );
 
-  // Initialize MapLibre once
+  // Initialize MapLibre once (with graceful non-WebGL fallback)
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
     const cam = REGION_CAMERAS[currentRegion] ?? REGION_CAMERAS.yakutia_2026;
-    const map = new maplibregl.Map({
-      container: containerRef.current,
-      style: buildStyleFromTokens(),
-      center: cam.center,
-      zoom: cam.zoom,
-      pitch: cam.pitch,
-      bearing: cam.bearing,
-      attributionControl: false,
-      minZoom: 2.8,
-      maxZoom: 9.5,
-    });
-    mapRef.current = map;
-    map.on("load", () => setLoaded(true));
+    let map: maplibregl.Map | null = null;
+    try {
+      map = new maplibregl.Map({
+        container: containerRef.current,
+        style: buildStyleFromTokens(),
+        center: cam.center,
+        zoom: cam.zoom,
+        pitch: cam.pitch,
+        bearing: cam.bearing,
+        attributionControl: false,
+        minZoom: 2.8,
+        maxZoom: 9.5,
+      });
+      mapRef.current = map;
+      map.on("load", () => setLoaded(true));
+      map.on("error", () => {
+        if (!mapRef.current) setWebglUnavailable(true);
+      });
+    } catch {
+      setWebglUnavailable(true);
+    }
     return () => {
       markersRef.current.forEach((m) => m.remove());
       markersRef.current = [];
-      map.remove();
+      map?.remove();
       mapRef.current = null;
       setLoaded(false);
     };
@@ -230,17 +250,38 @@ export function ArcticMap({
       map.setFilter(lid, ["all", ["==", ["get", "kind"], kind], ["==", ["get", "region_id"], currentRegion]]);
     }
 
-    if (mapMode === "fact") {
+    if (seasonFilter === "navigation") {
+      map.setPaintProperty("corridor-smp", "line-opacity", 0.92);
+      map.setPaintProperty("corridor-aviation", "line-opacity", 0.14);
+      map.setPaintProperty("corridor-aviation", "line-width", 1.2);
+      map.setPaintProperty("corridor-winter_road", "line-opacity", 0.14);
+      map.setPaintProperty("corridor-winter_road", "line-width", 1.2);
+    } else if (seasonFilter === "dead_gap") {
+      map.setPaintProperty("corridor-smp", "line-opacity", 0.2);
+      map.setPaintProperty("corridor-aviation", "line-opacity", 0.95);
+      map.setPaintProperty("corridor-aviation", "line-width", 2.8);
+      map.setPaintProperty("corridor-winter_road", "line-opacity", 0.25);
+      map.setPaintProperty("corridor-winter_road", "line-width", 1.4);
+    } else if (seasonFilter === "winter") {
+      map.setPaintProperty("corridor-smp", "line-opacity", 0.15);
+      map.setPaintProperty("corridor-aviation", "line-opacity", 0.2);
+      map.setPaintProperty("corridor-aviation", "line-width", 1.4);
+      map.setPaintProperty("corridor-winter_road", "line-opacity", 0.96);
+      map.setPaintProperty("corridor-winter_road", "line-width", 3.0);
+    } else if (mapMode === "fact") {
+      map.setPaintProperty("corridor-smp", "line-opacity", 0.8);
       map.setPaintProperty("corridor-aviation", "line-opacity", 0.95);
       map.setPaintProperty("corridor-aviation", "line-width", 2.8);
       map.setPaintProperty("corridor-winter_road", "line-opacity", 0.45);
     } else if (mapMode === "plan") {
+      map.setPaintProperty("corridor-smp", "line-opacity", 0.8);
       map.setPaintProperty("corridor-aviation", "line-opacity", allowLighterage ? 0.2 : 0.7);
       map.setPaintProperty("corridor-aviation", "line-width", 1.4);
       map.setPaintProperty("corridor-winter_road", "line-opacity", allowWinterRoad ? 0.92 : 0.15);
       map.setPaintProperty("corridor-winter_road", "line-width", allowWinterRoad ? 2.8 : 1.2);
     } else {
       // Diff mode: show baseline aviation dashed + rescued river/winter strong
+      map.setPaintProperty("corridor-smp", "line-opacity", 0.8);
       map.setPaintProperty("corridor-aviation", "line-opacity", 0.65);
       map.setPaintProperty("corridor-aviation", "line-width", 2.0);
       map.setPaintProperty("corridor-winter_road", "line-opacity", 0.9);
@@ -250,17 +291,18 @@ export function ArcticMap({
     // Subtle animated route pulse on mode/region switch
     let frame = 0;
     const start = performance.now();
+    const targetRiverOpacity = seasonFilter === "winter" ? 0.35 : 0.97;
     const animate = (now: number) => {
-      const t = Math.min(1, (now - start) / 520);
+      const t = Math.min(1, (now - start) / 420);
       const eased = 1 - Math.pow(1 - t, 3);
       if (map.getLayer("rivers-target-core")) {
-        map.setPaintProperty("rivers-target-core", "line-opacity", 0.35 + 0.62 * eased);
+        map.setPaintProperty("rivers-target-core", "line-opacity", 0.25 + (targetRiverOpacity - 0.25) * eased);
       }
       if (t < 1) frame = requestAnimationFrame(animate);
     };
     frame = requestAnimationFrame(animate);
     return () => cancelAnimationFrame(frame);
-  }, [currentRegion, mapMode, loaded, allowLighterage, allowWinterRoad]);
+  }, [currentRegion, mapMode, seasonFilter, loaded, allowLighterage, allowWinterRoad]);
 
   // Fly to region when currentRegion changes
   useEffect(() => {
@@ -358,6 +400,29 @@ export function ArcticMap({
   return (
     <div className="map-stage">
       <div ref={containerRef} className="map-canvas" />
+      {webglUnavailable && forecast && (
+        <div className="map-fallback" role="region" aria-label="Схема речного бассейна (без WebGL)">
+          <svg viewBox="0 0 640 420" className="map-fallback-svg">
+            <rect x="0" y="0" width="640" height="420" fill="var(--map-land)" />
+            <path d="M 80 370 Q 220 260, 320 200 T 520 70" fill="none" stroke="var(--map-river-active)" strokeWidth="4" />
+            <path d="M 90 360 L 500 220" fill="none" stroke="var(--map-winter)" strokeWidth="2.2" strokeDasharray="5 4" />
+            <path d="M 110 350 L 420 120" fill="none" stroke="var(--map-avia)" strokeWidth="2" strokeDasharray="3 4" />
+            {forecast.nodes.map((n, idx) => {
+              const cx = 180 + idx * 140;
+              const cy = 290 - idx * 75;
+              const dNow = n.timeline[seasonIndex]?.depth_cm ?? n.forecast_min_depth_cm;
+              return (
+                <g key={n.node_id} style={{ cursor: "pointer" }} onClick={() => onSelectNode(n)}>
+                  <circle cx={cx} cy={cy} r="7" fill="var(--status-danger-solid)" stroke="#fff" strokeWidth="2" />
+                  <text x={cx + 12} y={cy + 4} fill="var(--text-primary)" fontSize="12" fontWeight="600" fontFamily="var(--font-sans)">
+                    {cleanNodeShort(n.node_name)} ({dNow} см)
+                  </text>
+                </g>
+              );
+            })}
+          </svg>
+        </div>
+      )}
 
       {/* Top-left floating bar: Brand + Region switcher + Map Mode (Fact / Plan / Diff) */}
       <div className="map-topbar">
@@ -376,6 +441,7 @@ export function ArcticMap({
             <button
               key={r.region_id}
               type="button"
+              data-region={r.region_id}
               className={`seg-btn ${currentRegion === r.region_id ? "active-accent" : ""}`}
               onClick={() => onSelectRegion(r.region_id)}
               title={r.name}
@@ -459,7 +525,17 @@ export function ArcticMap({
 
         <div className="season-scrubber">
           <div className="scrubber-meta">
-            <span className="scrubber-label">Сезон навигации</span>
+            <select
+              className="scrubber-select"
+              value={seasonFilter}
+              onChange={(e) => onSeasonFilterChange(e.target.value as SeasonFilter)}
+              aria-label="Сезонный фильтр"
+            >
+              <option value="all">Весь сезон</option>
+              <option value="navigation">Навигация</option>
+              <option value="dead_gap">Мёртвый зазор</option>
+              <option value="winter">Автозимник</option>
+            </select>
             <span className="scrubber-period">{periods[seasonIndex] ?? "Авг (шторм)"}</span>
           </div>
           <div className="scrubber-steps" role="group" aria-label="Временной скраббер сезона">

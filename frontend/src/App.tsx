@@ -4,6 +4,7 @@ import {
   api,
   type ForecastNode,
   type RerouteRequest,
+  type SeasonFilter,
 } from "./api/client";
 import { ArcticMap, type MapCompareMode } from "./components/ArcticMap";
 import { ComparePanel } from "./components/ComparePanel";
@@ -27,6 +28,7 @@ export function App() {
   const [activeTab, setActiveTab] = useState<DockTab>("forecast");
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [mapMode, setMapMode] = useState<MapCompareMode>("plan");
+  const [seasonFilter, setSeasonFilter] = useState<SeasonFilter>("all");
   const [seasonIndex, setSeasonIndex] = useState<number>(3); // Aug storm peak by default
   const [request, setRequest] = useState<RerouteRequest>(DEFAULT_REQUEST);
   const [dockOpen, setDockOpen] = useState<boolean>(true);
@@ -110,18 +112,18 @@ export function App() {
 
   // Queries
   const regionsQuery = useQuery({
-    queryKey: ["regions"],
-    queryFn: api.regions,
+    queryKey: ["regions", seasonFilter],
+    queryFn: () => api.regions(seasonFilter),
   });
 
   const forecastQuery = useQuery({
-    queryKey: ["forecast", currentRegion, request.water_drop_cm],
-    queryFn: () => api.forecast(currentRegion, request.water_drop_cm),
+    queryKey: ["forecast", currentRegion, request.water_drop_cm, seasonFilter],
+    queryFn: () => api.forecast(currentRegion, request.water_drop_cm, seasonFilter),
   });
 
   const rerouteQuery = useQuery({
-    queryKey: ["reroute", currentRegion, request],
-    queryFn: () => api.reroute(currentRegion, request),
+    queryKey: ["reroute", currentRegion, request, seasonFilter],
+    queryFn: () => api.reroute(currentRegion, request, seasonFilter),
   });
 
   const cfQuery = useQuery({
@@ -149,7 +151,20 @@ export function App() {
     if (!dockOpen) setDockOpen(true);
   };
 
+  const handleSeasonFilterChange = (next: SeasonFilter) => {
+    setSeasonFilter(next);
+    if (next === "all" || next === "navigation") {
+      setSeasonIndex(3);
+    } else if (next === "dead_gap") {
+      setSeasonIndex(0);
+    } else {
+      setSeasonIndex(1);
+    }
+  };
+
   const activeRegionObj = regionsQuery.data?.find((r) => r.region_id === currentRegion);
+  const periodsCount = forecastQuery.data?.nodes[0]?.timeline.length ?? 6;
+  const safeSeasonIndex = Math.max(0, Math.min(seasonIndex, Math.max(0, periodsCount - 1)));
 
   return (
     <div
@@ -165,7 +180,9 @@ export function App() {
         onSelectNode={handleSelectNode}
         mapMode={mapMode}
         onMapModeChange={setMapMode}
-        seasonIndex={seasonIndex}
+        seasonFilter={seasonFilter}
+        onSeasonFilterChange={handleSeasonFilterChange}
+        seasonIndex={safeSeasonIndex}
         onSeasonIndexChange={setSeasonIndex}
         theme={theme}
         onToggleTheme={toggleTheme}
@@ -196,6 +213,7 @@ export function App() {
             <button
               type="button"
               role="tab"
+              data-tab="forecast"
               className={`dock-tab ${activeTab === "forecast" ? "active" : ""}`}
               onClick={() => setActiveTab("forecast")}
             >
@@ -204,6 +222,7 @@ export function App() {
             <button
               type="button"
               role="tab"
+              data-tab="reroute"
               className={`dock-tab ${activeTab === "reroute" ? "active" : ""}`}
               onClick={() => {
                 setActiveTab("reroute");
@@ -215,6 +234,7 @@ export function App() {
             <button
               type="button"
               role="tab"
+              data-tab="compare"
               className={`dock-tab ${activeTab === "compare" ? "active" : ""}`}
               onClick={() => {
                 setActiveTab("compare");
@@ -226,6 +246,7 @@ export function App() {
             <button
               type="button"
               role="tab"
+              data-tab="contract"
               className={`dock-tab ${activeTab === "contract" ? "active" : ""}`}
               onClick={() => setActiveTab("contract")}
             >
@@ -240,7 +261,7 @@ export function App() {
               forecast={forecastQuery.data}
               selectedNodeId={selectedNodeId}
               onSelectNode={handleSelectNode}
-              seasonIndex={seasonIndex}
+              seasonIndex={safeSeasonIndex}
               onSeasonIndexChange={setSeasonIndex}
               waterDropCm={request.water_drop_cm}
             />
@@ -269,6 +290,7 @@ export function App() {
             <ContractPanel
               regionId={currentRegion}
               request={request}
+              seasonFilter={seasonFilter}
               contract={contractQuery.data}
             />
           )}

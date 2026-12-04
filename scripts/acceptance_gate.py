@@ -27,6 +27,7 @@ REQUIRED_FILES = [
     ("Корпоративная экономика ЛОРП/ЕРП", "docs/CORPORATE_ECONOMICS_LORP_ERP.md"),
     ("Геосправочник WGS84 (9 посёлков + перекаты)", "docs/GEO_REFERENCE_2026.md"),
     ("Интерактивная схема потоков (Shadow Mode)", "docs/data-flow.html"),
+    ("Интерактивный ROI-калькулятор ЛОРП/ЕРП", "docs/roi-calculator.html"),
     ("Презентация v1 (офлайн HTML / PDF)", "pitch/deck_v1.html"),
     ("Речь 1 спикера (4:30) и Q&A", "pitch/speaker_script_4m30s.md"),
     ("Шпаргалка Q&A (8 вопросов)", "docs/QA_BATTLE_CARD.md"),

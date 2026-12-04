@@ -143,14 +143,14 @@ export function ForecastPanel({
 
         <div className="kpi-card">
           <div className="kpi-label">Контур наблюдений</div>
-          <div className="kpi-value" style={{ fontSize: 15 }}>
+          <div className="kpi-value" style={{ fontSize: 14.5 }}>
             {isEvenkia ? (
-              <span className="badge badge-dzz">
-                <Satellite size={12} /> ДЗЗ Sentinel-2 / SAR
+              <span className="badge badge-dzz" style={{ fontSize: 14, fontWeight: 600 }}>
+                <Satellite size={14} /> ДЗЗ Sentinel-2 / SAR
               </span>
             ) : (
-              <span className="badge badge-MODEL">
-                <Radio size={12} /> AllRivers + GloFAS
+              <span className="badge badge-MODEL" style={{ fontSize: 14, fontWeight: 600 }}>
+                <Radio size={14} /> AllRivers + GloFAS
               </span>
             )}
           </div>

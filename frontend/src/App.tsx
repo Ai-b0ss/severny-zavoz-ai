@@ -192,7 +192,7 @@ export function App() {
               </span>
             </div>
             {activeRegionObj && (
-              <span className="badge badge-FACT_2026 mono">
+              <span className="dock-plan-meta">
                 План {Math.round(activeRegionObj.planned_tons / 1000)} тыс. т
               </span>
             )}

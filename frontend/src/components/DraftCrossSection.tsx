@@ -45,10 +45,10 @@ export function DraftCrossSection({ node, liveDepthCm, periodLabel }: DraftCross
         </div>
         {isSatellite ? (
           <span className="badge badge-dzz">
-            <Satellite size={11} /> ДЗЗ Sentinel-2 / SAR
+            <Satellite size={12} /> ДЗЗ Sentinel-2 / SAR
           </span>
         ) : (
-          <span className="badge badge-FACT_2026">Гидропост AllRivers</span>
+          <span className="badge badge-quiet">Гидропост AllRivers</span>
         )}
       </div>
 

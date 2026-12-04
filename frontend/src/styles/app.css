@@ -440,16 +440,17 @@ body,
 .shoal-depth {
   font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
-  padding: 1px 5px;
-  border-radius: var(--radius-xs);
+  padding-left: 6px;
+  border-left: 1px solid var(--hairline);
+  background: transparent;
 }
 
-.shoal-depth.CRITICAL { background: var(--status-danger-soft); color: var(--status-danger); }
-.shoal-depth.HIGH { background: var(--status-warning-soft); color: var(--status-warning); }
+.shoal-depth.CRITICAL { color: var(--status-danger); }
+.shoal-depth.HIGH { color: var(--status-warning); }
 .shoal-depth.MEDIUM,
-.shoal-depth.LOW { background: var(--status-success-soft); color: var(--status-success); }
+.shoal-depth.LOW { color: var(--status-success); }
 
 /* Dock launcher when collapsed */
 .dock-launcher {
@@ -551,6 +552,16 @@ body,
   text-overflow: ellipsis;
 }
 
+.dock-plan-meta {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--text-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
 .dock-tabs {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -603,19 +614,32 @@ body,
   gap: 12px;
 }
 
-/* ==================== DATALENS WIDGETS, INDICATORS & GRAVITY LABELS ==================== */
+/* ==================== DATALENS UNIFIED SUMMARY STRIP, WIDGETS & INLINE STATUSES ==================== */
 .kpi-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.kpi-card {
+  gap: 0;
+  flex-shrink: 0;
   background: var(--surface-raised);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-widget);
-  padding: 12px 14px;
-  box-shadow: var(--shadow-raised);
+  overflow: hidden;
+}
+
+.kpi-card {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 13px 15px;
+  box-shadow: none;
+}
+
+.kpi-card:nth-child(odd) {
+  border-right: 1px solid var(--hairline);
+}
+
+.kpi-card:nth-child(n + 3) {
+  border-top: 1px solid var(--hairline);
 }
 
 .kpi-label {
@@ -623,20 +647,20 @@ body,
   line-height: 16px;
   font-weight: 400;
   color: var(--text-muted);
-  margin-bottom: 6px;
+  margin-bottom: 5px;
 }
 
 .kpi-value {
   font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;
-  font-size: 21px;
-  line-height: 26px;
+  font-size: 20px;
+  line-height: 25px;
   font-weight: 600;
   letter-spacing: -0.02em;
   color: var(--text-primary);
   display: flex;
-  align-items: center;
-  gap: 6px;
+  align-items: baseline;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
@@ -647,7 +671,7 @@ body,
   font-size: 11.5px;
   line-height: 16px;
   color: var(--text-muted);
-  margin-top: 5px;
+  margin-top: 4px;
   display: flex;
   align-items: center;
   gap: 5px;
@@ -655,11 +679,12 @@ body,
 }
 
 .card {
+  flex-shrink: 0;
   background: var(--surface-raised);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-widget);
   padding: 14px 16px;
-  box-shadow: var(--shadow-raised);
+  box-shadow: none;
 }
 
 .card-head {
@@ -689,23 +714,33 @@ body,
   margin-top: 2px;
 }
 
-/* Gravity UI Label (soft tint, 5px radius, borderless crisp look) */
+/* Inline background-integrated status labels (zero boxed pills) */
 .badge {
-  font-size: 11px;
+  font-size: 12px;
   line-height: 16px;
   font-weight: 500;
-  padding: 2px 7px;
-  border-radius: var(--radius-sm);
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   white-space: nowrap;
   border: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.badge:not(:has(svg))::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
 }
 
 .badge-MODEL,
 .badge-accent {
-  background: var(--accent-soft);
   color: var(--accent-primary);
 }
 
@@ -713,27 +748,32 @@ body,
 .badge-MEDIUM,
 .badge-LOW,
 .badge-success {
-  background: var(--status-success-soft);
   color: var(--status-success);
 }
 
 .badge-ASSUMPTION,
 .badge-HIGH,
 .badge-warning {
-  background: var(--status-warning-soft);
   color: var(--status-warning);
 }
 
 .badge-CRITICAL,
 .badge-danger {
-  background: var(--status-danger-soft);
   color: var(--status-danger);
 }
 
 .badge-dzz,
 .badge-violet {
-  background: var(--status-violet-soft);
   color: var(--status-violet);
+}
+
+.badge-quiet {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.badge-quiet::before {
+  display: none;
 }
 
 /* Gravity UI Buttons (view="normal" / view="action" / view="outlined-danger") */
@@ -806,10 +846,12 @@ body,
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   flex-wrap: wrap;
   margin-top: 8px;
-  font-size: 11.5px;
+  padding-top: 8px;
+  border-top: 1px solid var(--hairline);
+  font-size: 12px;
   color: var(--text-secondary);
 }
 
@@ -817,25 +859,32 @@ body,
 .shoal-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 0;
+  border-top: 1px solid var(--hairline);
+  margin: 0 -16px -14px;
 }
 
 .shoal-item {
-  border: 1px solid var(--border-subtle);
-  background: var(--surface-raised);
-  border-radius: var(--radius-lg);
-  padding: 9px 12px;
+  border: none;
+  border-bottom: 1px solid var(--hairline);
+  border-left: 2px solid transparent;
+  background: transparent;
+  border-radius: 0;
+  padding: 10px 16px 10px 14px;
   cursor: pointer;
-  transition: border-color var(--dur-fast) ease, background-color var(--dur-fast) ease;
+  transition: background-color var(--dur-fast) ease, border-color var(--dur-fast) ease;
+}
+
+.shoal-item:last-child {
+  border-bottom: none;
 }
 
 .shoal-item:hover {
   background: var(--surface-subtle);
-  border-color: var(--border-strong);
 }
 
 .shoal-item.selected {
-  border-color: var(--accent-primary);
+  border-left-color: var(--accent-primary);
   background: var(--accent-soft);
 }
 
@@ -996,6 +1045,7 @@ body,
 
 /* Yandex Cloud Navy Highlight Widget */
 .inverse-deck {
+  flex-shrink: 0;
   background: var(--surface-inverse);
   color: rgba(255, 255, 255, 0.9);
   border-radius: var(--radius-widget);

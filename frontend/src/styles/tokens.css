@@ -7,12 +7,12 @@
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
 
   /* Gravity UI crisp radius scale */
-  --radius-xs: 3px;
-  --radius-sm: 5px;
+  --radius-xs: 2px;
+  --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 8px;
-  --radius-xl: 12px;
-  --radius-widget: 12px;
+  --radius-xl: 8px;
+  --radius-widget: 8px;
   --radius-pill: 9999px;
 
   /* Motion */

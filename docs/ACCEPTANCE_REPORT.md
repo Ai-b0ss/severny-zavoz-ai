@@ -1,7 +1,7 @@
 # Отчёт автоматической приёмки (`ACCEPTANCE_REPORT.md`)
 
-- **Дата (UTC):** `2026-12-04 19:35:53`
-- **Git SHA:** `ff57ee0`
+- **Дата (UTC):** `2026-12-04 19:45:01`
+- **Git SHA:** `7f33f42`
 - **Итог:** **17/17 PASS**
 
 | Проверка | Статус | Детали |
@@ -22,4 +22,4 @@
 | Файл: Автотесты инвариантов 411-ФЗ и осадки (`tests/test_invariants.py`) | PASS | 1961 B |
 | Универсальность: >=2 региона в data/regions_2026.json | PASS | yakutia_2026, evenkia_2026 |
 | Офлайн-предрасчёт scripts/precompute.py | PASS | OK |
-| Автотесты pytest (API + инварианты) | PASS | 8 passed in 0.79s |
+| Автотесты pytest (API + инварианты) | PASS | 8 passed in 0.74s |

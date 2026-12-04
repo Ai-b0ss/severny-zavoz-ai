@@ -1,30 +1,366 @@
+from __future__ import annotations
+
+import copy
+import csv
+import io
+import json
+from pathlib import Path
+
+import pytest
 from fastapi.testclient import TestClient
-from backend.main import app
 
-client = TestClient(app)
+from backend.main import CSV_EXPORT_COLUMNS, _csv_safe, app
 
-def test_health_and_dual_regions():
-    assert client.get("/api/health").json()["regions_loaded"] >= 2
-    ids = {r["region_id"] for r in client.get("/api/regions").json()}
+ROOT = Path(__file__).resolve().parent.parent
+OPENAPI_PATH = ROOT / "docs" / "api" / "openapi.json"
+DATAPACKAGE_PATH = ROOT / "docs" / "contracts" / "datapackage.json"
+EXPORT_SCHEMA_PATH = ROOT / "docs" / "contracts" / "reroute_export.schema.json"
+ML_ARTIFACTS_DIR = ROOT / "ml" / "artifacts"
+
+
+@pytest.fixture(scope="module")
+def client():
+    with TestClient(app) as c:
+        yield c
+
+
+def test_health_and_dual_regions(client: TestClient):
+    r_health = client.get("/api/health")
+    assert r_health.status_code == 200
+    health = r_health.json()
+    assert health["status"] == "ok"
+    assert health["regions_loaded"] >= 2
+    assert health["geo_files_ready"] is True
+
+    r_reg = client.get("/api/regions")
+    assert r_reg.status_code == 200
+    regions = r_reg.json()
+    ids = {r["region_id"] for r in regions}
     assert {"yakutia_2026", "evenkia_2026"}.issubset(ids)
+    for row in regions:
+        assert row["planned_tons"] > 0
+        assert row["provenance"] in {"FACT_2026", "MODEL", "ASSUMPTION"}
+        assert row["season_filter"] == "all"
 
-def test_forecast_both_regions():
-    for rid in ("yakutia_2026", "evenkia_2026"):
-        data = client.get(f"/api/regions/{rid}/forecast").json()
-        assert 0.0 <= data["overall_disruption_probability"] <= 1.0
-        assert len(data["nodes"]) >= 2
+    for valid_season in ("all", "navigation", "winter_road"):
+        rs = client.get(f"/api/regions?season={valid_season}")
+        assert rs.status_code == 200
+        assert all(x["season_filter"] == valid_season for x in rs.json())
 
-def test_reroute_respects_cat1_priority_and_explanations():
+    # Invalid season must return 422, never silently echo garbage
+    r_bad_season = client.get("/api/regions?season=INVALID_GARBAGE")
+    assert r_bad_season.status_code == 422
+
+
+def test_unknown_region_returns_404_across_all_endpoints(client: TestClient):
+    unknown_ids = ("nonexistent", "moscow_2026", "fake_yakutia_999")
+    for uid in unknown_ids:
+        assert client.get(f"/api/regions/{uid}/geo").status_code == 404
+        assert client.get(f"/api/regions/{uid}/forecast").status_code == 404
+        assert client.post(f"/api/regions/{uid}/reroute", json={}).status_code == 404
+        assert client.post(f"/api/regions/{uid}/counterfactuals", json={}).status_code == 404
+        assert client.get(f"/api/regions/{uid}/compare-2026").status_code == 404
+        assert client.get(f"/api/regions/{uid}/export-contract").status_code == 404
+        assert client.get(f"/api/regions/{uid}/export-csv").status_code == 404
+
+
+def test_forecast_bounds_and_real_ml_artifact_metrics(client: TestClient):
+    # Negative bounds checks -> HTTP 422
+    for bad_wd in (-500, -1, 121, 999999):
+        r_bad = client.get(f"/api/regions/yakutia_2026/forecast?water_drop_cm={bad_wd}")
+        assert r_bad.status_code == 422
+
+    # ML artifacts must exist (real trained bundle + walk-forward metrics, not hardcoded stub)
+    assert ML_ARTIFACTS_DIR.is_dir(), "ml/artifacts/ directory missing"
+    metrics_artifact = ML_ARTIFACTS_DIR / "metrics_walkforward.json"
+    bundle_artifact = ML_ARTIFACTS_DIR / "hydro_forecast_bundle.joblib"
+    assert metrics_artifact.is_file() and metrics_artifact.stat().st_size > 500, "Missing metrics_walkforward.json"
+    assert bundle_artifact.is_file() and bundle_artifact.stat().st_size > 1000, "Missing hydro_forecast_bundle.joblib"
+    wf_metrics = json.loads(metrics_artifact.read_text(encoding="utf-8"))
+    assert "overall_test_2026" in wf_metrics or "test_2026" in wf_metrics or "by_region" in wf_metrics
+
     for rid in ("yakutia_2026", "evenkia_2026"):
-        plan = client.post(f"/api/regions/{rid}/reroute", json={"water_drop_cm": 20, "early_warning_days": 14, "storm_disruption": True, "allow_lighterage": True, "allow_winter_road": True, "scenario": "baseline"}).json()
+        r0 = client.get(f"/api/regions/{rid}/forecast?water_drop_cm=0")
+        assert r0.status_code == 200
+        d0 = r0.json()
+        assert 0.0 <= d0["overall_disruption_probability"] <= 1.0
+        assert d0["overall_risk_level"] in {"LOW", "MEDIUM", "HIGH", "CRITICAL"}
+        assert len(d0["nodes"]) >= 2
+
+        metrics = d0["metrics"]
+        assert "готово к LightGBM" not in metrics["model_type"], "Hardcoded placeholder model_type still present"
+        # Must NOT be the legacy hardcoded (11.4, 0.86) / (14.8, 0.82) stub pairs
+        pair = (metrics.get("mae_depth_cm"), metrics.get("roc_auc_disruption"))
+        assert pair not in {(11.4, 0.86), (14.8, 0.82)}, f"Hardcoded ML metric stub detected for {rid}: {pair}"
+        assert isinstance(metrics.get("mae_depth_cm"), (int, float)) and metrics["mae_depth_cm"] > 0
+        assert isinstance(metrics.get("rmse_depth_cm"), (int, float)) and metrics["rmse_depth_cm"] > 0
+        assert isinstance(metrics.get("roc_auc_disruption"), (int, float)) and 0.5 < metrics["roc_auc_disruption"] <= 1.0
+
+        r30 = client.get(f"/api/regions/{rid}/forecast?water_drop_cm=30")
+        assert r30.status_code == 200
+        d30 = r30.json()
+        assert d30["overall_disruption_probability"] >= d0["overall_disruption_probability"]
+        for n0, n30 in zip(d0["nodes"], d30["nodes"]):
+            assert n30["forecast_min_depth_cm"] <= n0["forecast_min_depth_cm"]
+
+
+def test_reroute_respects_cat1_priority_and_rejects_invalid_inputs(client: TestClient):
+    for rid in ("yakutia_2026", "evenkia_2026"):
+        resp = client.post(
+            f"/api/regions/{rid}/reroute",
+            json={
+                "water_drop_cm": 20,
+                "early_warning_days": 14,
+                "storm_disruption": True,
+                "allow_lighterage": True,
+                "allow_winter_road": True,
+                "scenario": "baseline",
+            },
+        )
+        assert resp.status_code == 200
+        plan = resp.json()
         assert plan["summary"]["cat1_completion_pct"] >= 99.0
+        assert len(plan["actions"]) > 0
         assert all(len(a["explanation_ru"]) > 20 for a in plan["actions"])
 
-def test_compare_2026_positive_savings_and_export_contract():
+    # Invalid inputs -> 422
+    for bad_body in (
+        {"water_drop_cm": -1},
+        {"water_drop_cm": 121},
+        {"early_warning_days": 2},
+        {"early_warning_days": 99},
+        {"scenario": "pessimistic"},
+    ):
+        assert client.post("/api/regions/yakutia_2026/reroute", json=bad_body).status_code == 422
+
+
+def test_compare_2026_and_export_contract_roundtrip(client: TestClient):
+    schema = json.loads(EXPORT_SCHEMA_PATH.read_text(encoding="utf-8"))
+
     for rid in ("yakutia_2026", "evenkia_2026"):
-        cmp = client.get(f"/api/regions/{rid}/compare-2026").json()
+        r_cmp = client.get(f"/api/regions/{rid}/compare-2026")
+        assert r_cmp.status_code == 200
+        cmp = r_cmp.json()
         assert cmp["deltas"]["baseline_cost_saving_mln_rub"] > 0
         assert cmp["deltas"]["optimistic_cost_saving_mln_rub"] >= cmp["deltas"]["baseline_cost_saving_mln_rub"]
-        exp = client.get(f"/api/regions/{rid}/export-contract").json()
+
+        r_exp = client.get(f"/api/regions/{rid}/export-contract")
+        assert r_exp.status_code == 200
+        exp = r_exp.json()
         assert exp["fgis_modification_required"] is False
         assert exp["deployment_mode"] == "STANDALONE_SHADOW_MODE"
+        assert exp["security_boundaries"]["pdn_152fz_processed"] is False
+        assert exp["security_boundaries"]["fgis_write_back"] is False
+        assert exp["csv_export_columns"] == CSV_EXPORT_COLUMNS
+
+        # Validate against required top-level & nested keys in reroute_export.schema.json
+        for req_key in schema["required"]:
+            assert req_key in exp, f"Export contract missing schema-required key: {req_key}"
+        for req_op_key in schema["properties"]["output_payload"]["required"]:
+            assert req_op_key in exp["output_payload"]
+
+        # Optional full jsonschema validation when library is installed
+        try:
+            import jsonschema  # type: ignore
+
+            jsonschema.validate(instance=exp, schema=schema)
+        except ImportError:
+            pass
+
+        # Round-trip through POST /api/validate-contract must be 100% valid
+        r_val = client.post("/api/validate-contract", json=exp)
+        assert r_val.status_code == 200
+        val = r_val.json()
+        assert val["valid"] is True, f"Valid export contract failed validation for {rid}: {val['errors']}"
+        assert val["passed_count"] == val["total_checks"]
+        assert val["errors"] == []
+
+        # Also validate allow_winter_road=false contract (exercises UNMET_DEMAND actions)
+        r_exp_nw = client.get(f"/api/regions/{rid}/export-contract?allow_winter_road=false")
+        assert r_exp_nw.status_code == 200
+        r_val_nw = client.post("/api/validate-contract", json=r_exp_nw.json())
+        assert r_val_nw.status_code == 200
+        assert r_val_nw.json()["valid"] is True, f"allow_winter_road=false contract failed validation for {rid}: {r_val_nw.json()['errors']}"
+
+
+def test_validate_contract_rejects_security_and_type_bypasses(client: TestClient):
+    base_exp = client.get("/api/regions/yakutia_2026/export-contract").json()
+    assert client.post("/api/validate-contract", json=base_exp).json()["valid"] is True
+
+    def assert_rejected(mutated: dict, label: str) -> None:
+        r = client.post("/api/validate-contract", json=mutated)
+        assert r.status_code == 200, f"{label}: unexpected HTTP {r.status_code}"
+        body = r.json()
+        assert body["valid"] is False, f"Bypass NOT rejected for {label}: {body}"
+        assert len(body["errors"]) > 0
+
+    # 1. security_boundaries violations
+    m = copy.deepcopy(base_exp)
+    m["security_boundaries"]["fgis_write_back"] = True
+    assert_rejected(m, "fgis_write_back=True")
+
+    m = copy.deepcopy(base_exp)
+    m["security_boundaries"]["pdn_152fz_processed"] = True
+    assert_rejected(m, "pdn_152fz_processed=True")
+
+    m = copy.deepcopy(base_exp)
+    m["security_boundaries"]["fgis_write_back"] = 0  # non-bool
+    assert_rejected(m, "fgis_write_back=0 (non-bool)")
+
+    m = copy.deepcopy(base_exp)
+    del m["security_boundaries"]
+    assert_rejected(m, "missing security_boundaries")
+
+    # 2. bool passed for numeric fields
+    m = copy.deepcopy(base_exp)
+    m["output_payload"]["overall_disruption_probability"] = True
+    assert_rejected(m, "overall_disruption_probability=True")
+
+    m = copy.deepcopy(base_exp)
+    m["output_payload"]["overall_disruption_probability"] = False
+    assert_rejected(m, "overall_disruption_probability=False")
+
+    m = copy.deepcopy(base_exp)
+    m["output_payload"]["recommended_summary"]["cat1_completion_pct"] = True
+    assert_rejected(m, "cat1_completion_pct=True")
+
+    m = copy.deepcopy(base_exp)
+    m["output_payload"]["recommended_actions"][0]["tons"] = True
+    assert_rejected(m, "action.tons=True")
+
+    # 3. Negative tonnage / cost / draft & draft violation
+    m = copy.deepcopy(base_exp)
+    m["output_payload"]["recommended_actions"][0]["tons"] = -100.0
+    assert_rejected(m, "negative tonnage")
+
+    m = copy.deepcopy(base_exp)
+    m["output_payload"]["recommended_actions"][0]["cost_mln_rub"] = -5.0
+    assert_rejected(m, "negative cost_mln_rub")
+
+    m = copy.deepcopy(base_exp)
+    m["output_payload"]["recommended_actions"][0]["required_draft_cm"] = -10
+    assert_rejected(m, "negative required_draft_cm")
+
+    m = copy.deepcopy(base_exp)
+    m["output_payload"]["recommended_actions"][0]["measure_type"] = "ACCELERATE_RIVER"
+    m["output_payload"]["recommended_actions"][0]["physical_depth_cm"] = 195
+    m["output_payload"]["recommended_actions"][0]["required_draft_cm"] = 210
+    assert_rejected(m, "river action draft violation 195 < 210")
+
+    # 4. Out-of-range / wrong-type region_id / cat1 > 100 / missing update_schedule
+    m = copy.deepcopy(base_exp)
+    m["output_payload"]["region_id"] = True
+    assert_rejected(m, "region_id=True")
+
+    m = copy.deepcopy(base_exp)
+    m["output_payload"]["region_id"] = "   "
+    assert_rejected(m, "blank region_id")
+
+    m = copy.deepcopy(base_exp)
+    m["output_payload"]["recommended_summary"]["cat1_completion_pct"] = 10000
+    assert_rejected(m, "cat1_completion_pct=10000")
+
+    m = copy.deepcopy(base_exp)
+    del m["update_schedule"]
+    assert_rejected(m, "missing update_schedule")
+
+    # 5. NaN / Infinity / -Infinity sent in raw JSON body
+    for token, field_snippet in (
+        ("NaN", '"overall_disruption_probability": NaN'),
+        ("Infinity", '"cat1_completion_pct": Infinity'),
+        ("-Infinity", '"tons": -Infinity'),
+    ):
+        raw_json = json.dumps(base_exp)
+        if token == "NaN":
+            mutated_raw = raw_json.replace(
+                f'"overall_disruption_probability": {base_exp["output_payload"]["overall_disruption_probability"]}',
+                field_snippet,
+                1,
+            )
+        elif token == "Infinity":
+            mutated_raw = raw_json.replace(
+                f'"cat1_completion_pct": {base_exp["output_payload"]["recommended_summary"]["cat1_completion_pct"]}',
+                field_snippet,
+                1,
+            )
+        else:
+            first_tons = base_exp["output_payload"]["recommended_actions"][0]["tons"]
+            mutated_raw = raw_json.replace(f'"tons": {first_tons}', field_snippet, 1)
+
+        r_nf = client.post(
+            "/api/validate-contract",
+            content=mutated_raw.encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        assert r_nf.status_code == 200
+        assert r_nf.json()["valid"] is False, f"{token} was NOT rejected!"
+
+
+def test_csv_export_columns_align_with_contracts_and_samples(client: TestClient):
+    dp = json.loads(DATAPACKAGE_PATH.read_text(encoding="utf-8"))
+    schema = json.loads(EXPORT_SCHEMA_PATH.read_text(encoding="utf-8"))
+    schema_cols = schema["properties"]["csv_export_columns"]["const"]
+    assert schema_cols == CSV_EXPORT_COLUMNS
+
+    assert len(dp["resources"]) >= 2
+    for res in dp["resources"]:
+        assert "schema" in res and "fields" in res["schema"], f"Missing schema in datapackage resource {res['name']}"
+        dp_cols = [f["name"] for f in res["schema"]["fields"]]
+        assert dp_cols == CSV_EXPORT_COLUMNS, f"Column mismatch in datapackage.json ({res['name']}): {dp_cols}"
+
+        sample_path = ROOT / "docs" / "contracts" / res["path"]
+        assert sample_path.is_file(), f"Missing sample CSV: {sample_path}"
+        sample_rows = list(csv.reader(io.StringIO(sample_path.read_text(encoding="utf-8-sig")), delimiter=";"))
+        assert len(sample_rows) >= 2, f"Sample CSV {sample_path.name} has no data rows"
+        assert sample_rows[0] == CSV_EXPORT_COLUMNS, f"Sample CSV {sample_path.name} header mismatch: {sample_rows[0]}"
+
+    # Negative query parameter checks on /export-csv (no silent clamping or fallback!)
+    for qs in (
+        "scenario=INVALID",
+        "water_drop_cm=-10",
+        "water_drop_cm=999",
+        "early_warning_days=1",
+        "early_warning_days=99",
+    ):
+        r_bad = client.get(f"/api/regions/yakutia_2026/export-csv?{qs}")
+        assert r_bad.status_code == 422, f"Expected 422 for /export-csv?{qs}, got {r_bad.status_code}"
+
+    # CSV Excel formula-injection sanitizer check
+    for dangerous in ("=CMD()", "+SUM(A1)", "-1+1", "@IMPORT"):
+        assert _csv_safe(dangerous) == "'" + dangerous
+    assert _csv_safe(-12.5) == -12.5
+    assert _csv_safe("Нормальный текст") == "Нормальный текст"
+
+
+def test_openapi_zero_empty_schemas_and_synced():
+    live_spec = app.openapi()
+    file_spec = json.loads(OPENAPI_PATH.read_text(encoding="utf-8"))
+
+    for label, spec in (("live app.openapi()", live_spec), ("docs/api/openapi.json", file_spec)):
+        empty_schemas: list[str] = []
+        for path, methods in spec.get("paths", {}).items():
+            for method, op in methods.items():
+                for code, resp in op.get("responses", {}).items():
+                    for ct, body in resp.get("content", {}).items():
+                        sch = body.get("schema")
+                        if not sch or sch == {}:
+                            empty_schemas.append(f"{method.upper()} {path} {code} {ct}")
+        assert empty_schemas == [], f"Empty OpenAPI response schemas in {label}: {empty_schemas}"
+
+        csv_200 = spec["paths"]["/api/regions/{region_id}/export-csv"]["get"]["responses"]["200"]["content"]
+        assert "text/csv; charset=utf-8" in csv_200
+        assert "application/json" not in csv_200
+
+        geo_200 = spec["paths"]["/api/regions/{region_id}/geo"]["get"]["responses"]["200"]["content"]
+        assert "application/geo+json" in geo_200
+
+        idx_200 = spec["paths"]["/"]["get"]["responses"]["200"]["content"]
+        assert "text/html" in idx_200
+
+    assert live_spec == file_spec, "docs/api/openapi.json is out of sync with live app.openapi()"
+
+
+def test_index_html_served(client: TestClient):
+    r = client.get("/")
+    assert r.status_code == 200
+    assert "text/html" in r.headers["content-type"]

@@ -1,30 +1,19 @@
 # Отчёт автоматической приёмки (`ACCEPTANCE_REPORT.md`)
 
-- **Дата (UTC):** `2026-12-04 20:12:16`
-- **Git SHA:** `592b24e`
-- **Итог:** **22/22 PASS**
+- **Дата (UTC):** `2026-12-04 22:32:02`
+- **Git SHA:** `ea4702f (dirty)`
+- **Итог:** **11/11 PASS**
 
 | Проверка | Статус | Детали |
 | :--- | :---: | :--- |
-| Файл: Контракт данных и API (`CONTRACT.md`) | PASS | 1758 B |
-| Файл: Регламент команды (Чайников + GoatWhistle) (`TEAM_WORKFLOW.md`) | PASS | 4156 B |
-| Файл: Навигатор жюри (100 баллов) (`docs/for-jury.md`) | PASS | 913 B |
-| Файл: Доказательная база FACT_2026 (`docs/evidence.md`) | PASS | 6295 B |
-| Файл: Уточнения Елизаветы (все 6 ответов) (`docs/organizer-clarifications.md`) | PASS | 3393 B |
-| Файл: Экономика 2 сценариев ±20% (`docs/ECONOMICS_2_SCENARIOS.md`) | PASS | 9905 B |
-| Файл: Корпоративная экономика ЛОРП/ЕРП (`docs/CORPORATE_ECONOMICS_LORP_ERP.md`) | PASS | 4393 B |
-| Файл: Геосправочник WGS84 (9 посёлков + перекаты) (`docs/GEO_REFERENCE_2026.md`) | PASS | 4083 B |
-| Файл: Интерактивная схема потоков (Shadow Mode) (`docs/data-flow.html`) | PASS | 11627 B |
-| Файл: Интерактивный ROI-калькулятор ЛОРП/ЕРП (`docs/roi-calculator.html`) | PASS | 10710 B |
-| Файл: Презентация v1 (офлайн HTML / PDF) (`pitch/deck_v1.html`) | PASS | 26359 B |
-| Файл: Речь 1 спикера (4:30) и Q&A (`pitch/speaker_script_4m30s.md`) | PASS | 5267 B |
-| Файл: Шпаргалка Q&A (8 вопросов) (`docs/QA_BATTLE_CARD.md`) | PASS | 4561 B |
-| Файл: Матрица трассировки требований (`docs/REQUIREMENT_MATRIX.md`) | PASS | 3723 B |
-| Файл: Боевой план Чекпоинта №1 (`docs/CHECKPOINT_1_PLAYBOOK.md`) | PASS | 3751 B |
-| Файл: Офлайн-GeoJSON Якутии (`data/geo/yakutia.geojson`) | PASS | 6516 B |
-| Файл: Офлайн-GeoJSON Эвенкии (`data/geo/evenkia.geojson`) | PASS | 6242 B |
-| Файл: Двухрегиональный датасет 2026 (`data/regions_2026.json`) | PASS | 7608 B |
-| Файл: Автотесты инвариантов 411-ФЗ и осадки (`tests/test_invariants.py`) | PASS | 1961 B |
-| Универсальность: >=2 региона в data/regions_2026.json | PASS | yakutia_2026, evenkia_2026 |
-| Офлайн-предрасчёт scripts/precompute.py | PASS | OK |
-| Автотесты pytest (API + инварианты) | PASS | 8 passed in 0.71s |
+| Гигиена репозитория (0 токсичных AI-файлов/токенов) | PASS | 0 toxic AI files, 0 toxic token hits |
+| Синтаксис и целостность Python-модулей | PASS | 9 Python modules parsed cleanly |
+| Обязательные артефакты проекта (19 шт.) | PASS | All present & non-empty |
+| Схема data/regions_2026.json и data/geo/*.geojson | PASS | regions=['evenkia_2026', 'yakutia_2026'], geo features=13/13 |
+| Офлайн-чистота frontend/index.html (0 CDN) | PASS | 0 external CDN script/link tags in frontend/index.html |
+| Runtime-зависимости (fastapi/pydantic/pytest/httpx) | PASS | All installed |
+| ML-артефакты и реальные метрики (ml/artifacts/) | PASS | artifacts=2 (hydro_forecast_bundle.joblib, metrics_walkforward.json) |
+| Инварианты солвера (осадка, лихтеровка, 411-ФЗ, контрфакты) | PASS | river_actions=61 draft-OK, lighterage_hits={'yakutia_2026': 5, 'evenkia_2026': 4}, flights-OK |
+| API 404/422, OpenAPI, CSV-контракт и /validate-contract | PASS | 404/422, OpenAPI (0 empty), CSV 12-col sync, validator round-trip & bypasses OK |
+| Актуальность data/precomputed_2026.json (precompute --check) | PASS | [OK] data/precomputed_2026.json is up to date. |
+| Полный прогон pytest (без PydanticDeprecatedSince20) | PASS | 17 passed in 9.38s |

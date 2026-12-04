@@ -1,8 +1,24 @@
 services:
   severny-zavoz-offline:
-    build: .
+    build:
+      context: .
+      dockerfile: Dockerfile
     image: severny-zavoz-ai:offline
     ports:
       - "8000:8000"
     environment:
-      - APP_ENV=offline_defense
+      - PYTHONUNBUFFERED=1
+      - OFFLINE_MODE=1
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import sys, urllib.request; r = urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3); sys.exit(0 if r.status == 200 else 1)",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped

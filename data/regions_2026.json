@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.0.0",
+  "schema_version": "1.1.0",
   "regions": [
     {
       "region_id": "yakutia_2026",
@@ -12,27 +12,163 @@
       "delivered_fact_tons": 143000,
       "fact_completion_pct": 71.9,
       "provenance": "FACT_2026",
+      "carrier": {
+        "name": "ПАО «ЛОРП»",
+        "daily_operating_cost_rub": 247000,
+        "demurrage_rate_rub_per_day": 247000,
+        "affected_vessels_count": 25,
+        "base_load_factor_pct": 85.0,
+        "lighterage_load_factor_pct": 64.0,
+        "notes_ru": "Расчётная себестоимость содержания судна ПАО «ЛОРП»: 8,7 млрд ₽ / 207 судов / 170 сут ≈ 247 тыс. ₽/судо-сут; проблемная группировка Яны и Индигирки ~25 судов.",
+        "provenance": "ASSUMPTION"
+      },
+      "navigation_constraints": {
+        "under_keel_clearance_cm": 15,
+        "accelerate_cost_premium_pct": 15.0,
+        "cat1_perishable_aviation_share": 0.012,
+        "calm_navigation_recovery_share": 0.65,
+        "unmet_cat2_penalty_rub_per_ton": 110000,
+        "provenance": "ASSUMPTION"
+      },
       "historical_2026": {
         "summary": "Шторм 28–29.08.2026 (12 баллов, 42 м/с) замыл бар Яны; критическое мелководье на перекатах Диринг-Аян (Яна) и Сыпной Яр (Индигирка). Завоз на Яну выполнен на 72% (107/148 тыс. т), на Индигирку — на 71% (36/51 тыс. т, ТЭР 61,3%).",
+        "navigation_start_date": "2026-06-05",
+        "disruption_type": "storm_shoaling",
+        "disruption_date": "2026-08-28",
+        "disruption_label_ru": "Шторм 28–29.08.2026 (42 м/с) и замыв бара",
         "storm_date": "2026-08-28",
         "freeze_up_date": "2026-10-03",
         "winter_road_open_date": "2027-01-20",
-        "dead_gap_days": 110,
+        "dead_gap_days": 109,
+        "climate_dead_gap_days": 109,
+        "logistics_cutoff_gap_days": 145,
         "fact_shortfall_tons": 56000,
         "fact_emergency_aviation_tons": 420,
+        "fact_emergency_aviation_flights": 105,
         "fact_emergency_winter_road_tons": 55580,
-        "provenance_notes": "Тоннаж Яны (107/148 тыс. т) и Индигирки (36/51 тыс. т), шторм 28–29.08.2026 и перекаты — FACT_2026. Разбивка дозавоза остатка (авиа 420 т + зимник 55 580 т) — MODEL/ASSUMPTION."
+        "field_provenance": {
+          "planned_tons": "FACT_2026",
+          "river_delivered_tons": "FACT_2026",
+          "river_completion_pct": "FACT_2026",
+          "shortfall_tons": "FACT_2026",
+          "emergency_aviation_tons": "ASSUMPTION",
+          "emergency_aviation_flights": "ASSUMPTION",
+          "emergency_winter_road_tons": "ASSUMPTION",
+          "estimated_total_cost_mln_rub": "MODEL",
+          "extra_emergency_cost_mln_rub": "MODEL"
+        },
+        "provenance_notes": "Тоннаж Яны (107/148 тыс. т) и Индигирки (36/51 тыс. т, ТЭР 61,3%), шторм 28–29.08.2026 и даты навигации (ледостав 03.10.2026, зимник 20.01.2027, 109 сут) — FACT_2026. Оценка дозавоза остатка (авиа 420 т / 105 рейсов + зимник 55 580 т) и разбивка по узлам — ASSUMPTION."
       },
       "nodes": [
-        {"id": "yana_bar", "name": "Бар р. Яна / Нижнеянск (входной перекат)", "river": "Яна", "lat": 71.44, "lon": 136.17, "hydropost_status": "LIVE_ALLRIVERS", "normal_depth_cm": 310, "fact_2026_min_depth_cm": 215, "limiting_shoal": "Бар Яны + перекат Диринг-Аян", "population": 12400, "demand_cat1_tons": 98000, "demand_cat2_tons": 50000, "delivered_fact_tons": 107000, "dead_gap_days": 110},
-        {"id": "yana_ust_kuyga", "name": "Усть-Куйга / Верхоянск (верхняя Яна)", "river": "Яна", "lat": 70.00, "lon": 135.55, "hydropost_status": "LIVE_ALLRIVERS", "normal_depth_cm": 295, "fact_2026_min_depth_cm": 205, "limiting_shoal": "Перекат Диринг-Аян", "population": 8900, "demand_cat1_tons": 0, "demand_cat2_tons": 0, "delivered_fact_tons": 0, "dead_gap_days": 115},
-        {"id": "indigirka_sypnoy", "name": "Белая Гора / перекат Сыпной Яр (Индигирка)", "river": "Индигирка", "lat": 68.54, "lon": 146.19, "hydropost_status": "LIVE_ALLRIVERS", "normal_depth_cm": 285, "fact_2026_min_depth_cm": 195, "limiting_shoal": "Перекат Сыпной Яр", "population": 6200, "demand_cat1_tons": 34000, "demand_cat2_tons": 17000, "delivered_fact_tons": 36000, "dead_gap_days": 125}
+        {
+          "id": "yana_bar",
+          "name": "Бар р. Яна / Нижнеянск (входной перекат)",
+          "river": "Яна",
+          "lat": 71.44,
+          "lon": 136.17,
+          "hydropost_status": "LIVE_ALLRIVERS",
+          "normal_depth_cm": 315,
+          "fact_2026_min_depth_cm": 215,
+          "limiting_shoal": "Бар Яны + перекат Диринг-Аян",
+          "population": 12400,
+          "demand_cat1_tons": 62000,
+          "demand_cat2_tons": 32000,
+          "delivered_fact_tons": 69000,
+          "delivered_fact_cat1_tons": 49500,
+          "delivered_fact_cat2_tons": 19500,
+          "dead_gap_days": 109,
+          "logistics_cutoff_gap_days": 145,
+          "river_transit_days": 9,
+          "lighterage_transit_days": 14,
+          "provenance": "ASSUMPTION"
+        },
+        {
+          "id": "yana_ust_kuyga",
+          "name": "Усть-Куйга / Верхоянск (верхняя Яна)",
+          "river": "Яна",
+          "lat": 70.00,
+          "lon": 135.55,
+          "hydropost_status": "LIVE_ALLRIVERS",
+          "normal_depth_cm": 295,
+          "fact_2026_min_depth_cm": 200,
+          "limiting_shoal": "Перекат Диринг-Аян",
+          "population": 8900,
+          "demand_cat1_tons": 36000,
+          "demand_cat2_tons": 18000,
+          "delivered_fact_tons": 38000,
+          "delivered_fact_cat1_tons": 26500,
+          "delivered_fact_cat2_tons": 11500,
+          "dead_gap_days": 109,
+          "logistics_cutoff_gap_days": 145,
+          "river_transit_days": 12,
+          "lighterage_transit_days": 16,
+          "provenance": "ASSUMPTION"
+        },
+        {
+          "id": "indigirka_sypnoy",
+          "name": "Белая Гора / перекат Сыпной Яр (Индигирка)",
+          "river": "Индигирка",
+          "lat": 68.54,
+          "lon": 146.19,
+          "hydropost_status": "LIVE_ALLRIVERS",
+          "normal_depth_cm": 285,
+          "fact_2026_min_depth_cm": 195,
+          "limiting_shoal": "Перекат Сыпной Яр",
+          "population": 6200,
+          "demand_cat1_tons": 34000,
+          "demand_cat2_tons": 17000,
+          "delivered_fact_tons": 36000,
+          "delivered_fact_cat1_tons": 20842,
+          "delivered_fact_cat2_tons": 15158,
+          "dead_gap_days": 109,
+          "logistics_cutoff_gap_days": 145,
+          "river_transit_days": 13,
+          "lighterage_transit_days": 17,
+          "provenance": "ASSUMPTION"
+        }
       ],
       "fleet": [
-        {"type": "RIVER_STANDARD", "name": "Сухогруз/танкер класса «Сибирский» / «Ленанефть»", "capacity_tons": 2100, "draft_empty_cm": 220, "draft_loaded_cm": 290, "tariff_rub_per_ton": 18000, "provenance": "FACT_2026"},
-        {"type": "LIGHTERAGE_BARGE", "name": "Мелкосидящая лихтеровка / неполная загрузка (осадка <= 220 см)", "capacity_tons": 1150, "draft_empty_cm": 140, "draft_loaded_cm": 215, "tariff_rub_per_ton": 27500, "provenance": "ASSUMPTION"},
-        {"type": "WINTER_ROAD", "name": "Тяжёлый автозимник (20–30 т, с середины января)", "capacity_tons": 25, "draft_empty_cm": 0, "draft_loaded_cm": 0, "tariff_rub_per_ton": 45000, "provenance": "FACT_2026"},
-        {"type": "AVIATION_AN26", "name": "Авиамост Ан-26 (экстренный дозавоз, 3,5–4 т/рейс)", "capacity_tons": 4, "draft_empty_cm": 0, "draft_loaded_cm": 0, "tariff_rub_per_ton": 340000, "provenance": "FACT_2026"}
+        {
+          "type": "RIVER_STANDARD",
+          "name": "Сухогруз/танкер класса «Сибирский» / «Ленанефть» (проходная осадка 290 см вкл. УКЦ 15 см)",
+          "capacity_tons": 2100,
+          "draft_empty_cm": 125,
+          "draft_hull_cm": 275,
+          "draft_loaded_cm": 290,
+          "tariff_rub_per_ton": 18000,
+          "provenance": "ASSUMPTION"
+        },
+        {
+          "type": "LIGHTERAGE_BARGE",
+          "name": "Мелкосидящая лихтеровка / паузка (баржа пр. 16801, проходная осадка ≤ 190 см вкл. УКЦ 15 см)",
+          "capacity_tons": 950,
+          "draft_empty_cm": 95,
+          "draft_hull_cm": 175,
+          "draft_loaded_cm": 190,
+          "tariff_rub_per_ton": 36000,
+          "max_seasonal_capacity_tons": 30000,
+          "provenance": "ASSUMPTION"
+        },
+        {
+          "type": "WINTER_ROAD",
+          "name": "Тяжёлый автозимник (20–30 т, с 20 января)",
+          "capacity_tons": 25,
+          "draft_empty_cm": 0,
+          "draft_loaded_cm": 0,
+          "tariff_rub_per_ton": 45000,
+          "provenance": "ASSUMPTION"
+        },
+        {
+          "type": "AVIATION_AN26",
+          "name": "Авиамост Ан-26 (экстренный дозавоз, 4 т/рейс)",
+          "capacity_tons": 4.0,
+          "cost_per_flight_rub": 1360000,
+          "max_daily_flights": 4,
+          "draft_empty_cm": 0,
+          "draft_loaded_cm": 0,
+          "tariff_rub_per_ton": 340000,
+          "provenance": "ASSUMPTION"
+        }
       ]
     },
     {
@@ -45,27 +181,143 @@
       "planned_tons": 14500,
       "delivered_fact_tons": 11200,
       "fact_completion_pct": 77.2,
-      "provenance": "FACT_2026",
+      "provenance": "ASSUMPTION",
+      "carrier": {
+        "name": "АО «ЕРП»",
+        "daily_operating_cost_rub": 210000,
+        "demurrage_rate_rub_per_day": 210000,
+        "affected_vessels_count": 12,
+        "base_load_factor_pct": 82.0,
+        "lighterage_load_factor_pct": 60.0,
+        "notes_ru": "Оценочная себестоимость содержания речной группировки на Нижней Тунгуске (~12 ед. флота в паводковое окно).",
+        "provenance": "ASSUMPTION"
+      },
+      "navigation_constraints": {
+        "under_keel_clearance_cm": 15,
+        "accelerate_cost_premium_pct": 15.0,
+        "cat1_perishable_aviation_share": 0.105,
+        "calm_navigation_recovery_share": 0.65,
+        "unmet_cat2_penalty_rub_per_ton": 130000,
+        "provenance": "ASSUMPTION"
+      },
       "historical_2026": {
-        "summary": "9 н.п. Илимпийской группы (7 461 житель, Тура — 5 562). Все 9 гидропостов Нижней Тунгуски в архиве AllRivers с мая 2024; речной завоз прервался в конце июля. С сентября по 1 декабря выполнено 57 аварийных авиарейсов (225 т, Ан-26/Ми-8, 2,5 млн ₽/рейс ≈ 142,5 млн ₽), рост цен +343%, уголовное дело ч. 1 ст. 293 УК РФ (14.10.2026).",
-        "storm_date": "2026-07-26",
+        "summary": "9 н.п. Илимпийской группы (7 461 житель, Тура — 5 562). Все 9 гидропостов Нижней Тунгуски в архиве AllRivers с мая 2024; речной завоз прервался в конце июля из-за критического обмеления (межень без шторма). С сентября по 1 декабря выполнено 57 аварийных авиарейсов (225 т, Ан-26/Ми-8, ~2,5 млн ₽/рейс ≈ 142,5 млн ₽), рост цен +343%, уголовное дело ч. 1 ст. 293 УК РФ (14.10.2026).",
+        "navigation_start_date": "2026-05-25",
+        "disruption_type": "summer_low_water",
+        "disruption_date": "2026-07-26",
+        "disruption_label_ru": "Критическое летнее обмеление (межень с конца июля)",
+        "storm_date": null,
         "freeze_up_date": "2026-10-18",
         "winter_road_open_date": "2026-12-25",
-        "dead_gap_days": 145,
+        "dead_gap_days": 68,
+        "climate_dead_gap_days": 68,
+        "logistics_cutoff_gap_days": 152,
         "fact_shortfall_tons": 3300,
         "fact_emergency_aviation_tons": 225,
+        "fact_emergency_aviation_flights": 57,
+        "fact_emergency_aviation_cost_mln_rub": 142.5,
         "fact_emergency_winter_road_tons": 3075,
-        "provenance_notes": "9 н.п., 7 461 житель, 57 рейсов / 225 т, 2,5 млн ₽ за рейс 3,5 т — FACT_2026. Общий плановый объём и остаток на зимник — MODEL/ASSUMPTION."
+        "field_provenance": {
+          "planned_tons": "ASSUMPTION",
+          "river_delivered_tons": "ASSUMPTION",
+          "river_completion_pct": "ASSUMPTION",
+          "shortfall_tons": "ASSUMPTION",
+          "emergency_aviation_tons": "FACT_2026",
+          "emergency_aviation_flights": "FACT_2026",
+          "emergency_winter_road_tons": "ASSUMPTION",
+          "estimated_total_cost_mln_rub": "MODEL",
+          "extra_emergency_cost_mln_rub": "MODEL"
+        },
+        "provenance_notes": "9 н.п., 7 461 житель, 57 аварийных авиарейсов / 225 т / ~2,5 млн ₽ за рейс (142,5 млн ₽), ледостав 18.10.2026, зимник 25.12.2026 (климатический разрыв 68 сут; логистический разрыв от обмеления конца июля — 152 сут) — FACT_2026. Общий плановый объём (14 500 т), речной факт (11 200 т) и остаток на зимник (3 075 т) — ASSUMPTION."
       },
       "nodes": [
-        {"id": "evenkia_tura", "name": "п. Тура (адм. центр Эвенкии)", "river": "Нижняя Тунгуска", "lat": 64.28, "lon": 100.22, "hydropost_status": "ARCHIVED_USE_SENTINEL_AND_OPENMETEO", "normal_depth_cm": 240, "fact_2026_min_depth_cm": 135, "limiting_shoal": "Перекаты средней Нижней Тунгуски", "population": 5562, "demand_cat1_tons": 8200, "demand_cat2_tons": 2800, "delivered_fact_tons": 8800, "dead_gap_days": 145},
-        {"id": "evenkia_ilimpiya_north", "name": "8 отдалённых посёлков Илимпийской группы (Кислокан, Ессей и др.)", "river": "Нижняя Тунгуска", "lat": 63.61, "lon": 103.97, "hydropost_status": "ARCHIVED_USE_SENTINEL_AND_OPENMETEO", "normal_depth_cm": 195, "fact_2026_min_depth_cm": 105, "limiting_shoal": "Верхние мелководные перекаты", "population": 1899, "demand_cat1_tons": 2600, "demand_cat2_tons": 900, "delivered_fact_tons": 2400, "dead_gap_days": 150}
+        {
+          "id": "evenkia_tura",
+          "name": "п. Тура (адм. центр Эвенкии)",
+          "river": "Нижняя Тунгуска",
+          "lat": 64.28,
+          "lon": 100.22,
+          "hydropost_status": "ARCHIVED_USE_SENTINEL_AND_OPENMETEO",
+          "normal_depth_cm": 240,
+          "fact_2026_min_depth_cm": 135,
+          "limiting_shoal": "Перекаты средней Нижней Тунгуски",
+          "population": 5562,
+          "demand_cat1_tons": 8200,
+          "demand_cat2_tons": 2800,
+          "delivered_fact_tons": 8800,
+          "delivered_fact_cat1_tons": 6800,
+          "delivered_fact_cat2_tons": 2000,
+          "dead_gap_days": 68,
+          "logistics_cutoff_gap_days": 152,
+          "river_transit_days": 8,
+          "lighterage_transit_days": 12,
+          "provenance": "ASSUMPTION"
+        },
+        {
+          "id": "evenkia_ilimpiya_north",
+          "name": "8 отдалённых посёлков Илимпийской группы (Кислокан, Ессей и др.)",
+          "river": "Нижняя Тунгуска",
+          "lat": 63.61,
+          "lon": 103.97,
+          "hydropost_status": "ARCHIVED_USE_SENTINEL_AND_OPENMETEO",
+          "normal_depth_cm": 195,
+          "fact_2026_min_depth_cm": 105,
+          "limiting_shoal": "Верхние мелководные перекаты",
+          "population": 1899,
+          "demand_cat1_tons": 2600,
+          "demand_cat2_tons": 900,
+          "delivered_fact_tons": 2400,
+          "delivered_fact_cat1_tons": 1850,
+          "delivered_fact_cat2_tons": 550,
+          "dead_gap_days": 68,
+          "logistics_cutoff_gap_days": 152,
+          "river_transit_days": 11,
+          "lighterage_transit_days": 15,
+          "provenance": "ASSUMPTION"
+        }
       ],
       "fleet": [
-        {"type": "RIVER_STANDARD", "name": "Речной толкач + баржа (весенне-летний паводок)", "capacity_tons": 800, "draft_empty_cm": 130, "draft_loaded_cm": 210, "tariff_rub_per_ton": 22000, "provenance": "ASSUMPTION"},
-        {"type": "LIGHTERAGE_BARGE", "name": "Мелкосидящие баржи / паузка на перекатах (осадка <= 130 см)", "capacity_tons": 350, "draft_empty_cm": 85, "draft_loaded_cm": 130, "tariff_rub_per_ton": 34000, "provenance": "ASSUMPTION"},
-        {"type": "WINTER_ROAD", "name": "Автозимник (с конца декабря)", "capacity_tons": 20, "draft_empty_cm": 0, "draft_loaded_cm": 0, "tariff_rub_per_ton": 52000, "provenance": "FACT_2026"},
-        {"type": "AVIATION_AN26", "name": "Авиамост Ан-26 «КрасАвиа» + Ми-8 (2,5 млн ₽ за рейс 3,5 т)", "capacity_tons": 3.5, "draft_empty_cm": 0, "draft_loaded_cm": 0, "tariff_rub_per_ton": 633000, "provenance": "FACT_2026"}
+        {
+          "type": "RIVER_STANDARD",
+          "name": "Речной толкач + баржа (паводковое окно, проходная осадка 210 см вкл. УКЦ 15 см)",
+          "capacity_tons": 800,
+          "draft_empty_cm": 120,
+          "draft_hull_cm": 195,
+          "draft_loaded_cm": 210,
+          "tariff_rub_per_ton": 22000,
+          "provenance": "ASSUMPTION"
+        },
+        {
+          "type": "LIGHTERAGE_BARGE",
+          "name": "Мелкосидящие баржи / паузка на перекатах (проходная осадка ≤ 120 см вкл. УКЦ 15 см)",
+          "capacity_tons": 320,
+          "draft_empty_cm": 70,
+          "draft_hull_cm": 105,
+          "draft_loaded_cm": 120,
+          "tariff_rub_per_ton": 34000,
+          "max_seasonal_capacity_tons": 3500,
+          "provenance": "ASSUMPTION"
+        },
+        {
+          "type": "WINTER_ROAD",
+          "name": "Автозимник (с 25 декабря)",
+          "capacity_tons": 20,
+          "draft_empty_cm": 0,
+          "draft_loaded_cm": 0,
+          "tariff_rub_per_ton": 52000,
+          "provenance": "ASSUMPTION"
+        },
+        {
+          "type": "AVIATION_AN26",
+          "name": "Авиамост Ан-26 «КрасАвиа» + Ми-8 (ср. 3,95 т/рейс, 2,5 млн ₽/рейс)",
+          "capacity_tons": 3.95,
+          "cost_per_flight_rub": 2500000,
+          "max_daily_flights": 3,
+          "draft_empty_cm": 0,
+          "draft_loaded_cm": 0,
+          "tariff_rub_per_ton": 633333,
+          "provenance": "FACT_2026"
+        }
       ]
     }
   ]

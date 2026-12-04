@@ -2,7 +2,7 @@
   "profile": "tabular-data-package",
   "name": "severny-zavoz-ai-shadow-export",
   "title": "Северный завоз AI — Штабная выгрузка плана корректировки (Shadow Mode)",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "resources": [
     {
       "name": "yakutia_2026_plan",
@@ -17,40 +17,97 @@
         "fields": [
           {
             "name": "region_id",
-            "type": "string"
+            "type": "string",
+            "constraints": {
+              "required": true
+            }
           },
           {
             "name": "node_name",
-            "type": "string"
+            "type": "string",
+            "constraints": {
+              "required": true
+            }
           },
           {
             "name": "river",
-            "type": "string"
+            "type": "string",
+            "constraints": {
+              "required": true
+            }
           },
           {
             "name": "measure_type",
-            "type": "string"
+            "type": "string",
+            "constraints": {
+              "required": true,
+              "enum": [
+                "ACCELERATE_RIVER",
+                "LIGHTERAGE",
+                "REALLOCATE_VESSEL",
+                "WINTER_ROAD",
+                "AVIATION_LAST_RESORT",
+                "UNMET_DEMAND"
+              ]
+            }
           },
           {
             "name": "cargo_category_411fz",
-            "type": "integer"
+            "type": "integer",
+            "constraints": {
+              "required": true,
+              "enum": [
+                1,
+                2,
+                3
+              ]
+            }
           },
           {
             "name": "tons",
-            "type": "number"
+            "type": "number",
+            "constraints": {
+              "required": true,
+              "minimum": 0
+            }
           },
           {
             "name": "cost_mln_rub",
-            "type": "number"
+            "type": "number",
+            "constraints": {
+              "required": true,
+              "minimum": 0
+            }
           },
           {
             "name": "lead_time_days",
-            "type": "integer"
+            "type": "integer",
+            "constraints": {
+              "required": true,
+              "minimum": 0
+            }
+          },
+          {
+            "name": "physical_depth_cm",
+            "type": "integer",
+            "constraints": {
+              "required": true,
+              "minimum": 0
+            }
+          },
+          {
+            "name": "required_draft_cm",
+            "type": "integer",
+            "constraints": {
+              "required": true,
+              "minimum": 0
+            }
           },
           {
             "name": "provenance",
             "type": "string",
             "constraints": {
+              "required": true,
               "enum": [
                 "FACT_2026",
                 "MODEL",
@@ -60,7 +117,10 @@
           },
           {
             "name": "explanation_ru",
-            "type": "string"
+            "type": "string",
+            "constraints": {
+              "required": true
+            }
           }
         ]
       }
@@ -73,6 +133,117 @@
       "dialect": {
         "delimiter": ";",
         "header": true
+      },
+      "schema": {
+        "fields": [
+          {
+            "name": "region_id",
+            "type": "string",
+            "constraints": {
+              "required": true
+            }
+          },
+          {
+            "name": "node_name",
+            "type": "string",
+            "constraints": {
+              "required": true
+            }
+          },
+          {
+            "name": "river",
+            "type": "string",
+            "constraints": {
+              "required": true
+            }
+          },
+          {
+            "name": "measure_type",
+            "type": "string",
+            "constraints": {
+              "required": true,
+              "enum": [
+                "ACCELERATE_RIVER",
+                "LIGHTERAGE",
+                "REALLOCATE_VESSEL",
+                "WINTER_ROAD",
+                "AVIATION_LAST_RESORT",
+                "UNMET_DEMAND"
+              ]
+            }
+          },
+          {
+            "name": "cargo_category_411fz",
+            "type": "integer",
+            "constraints": {
+              "required": true,
+              "enum": [
+                1,
+                2,
+                3
+              ]
+            }
+          },
+          {
+            "name": "tons",
+            "type": "number",
+            "constraints": {
+              "required": true,
+              "minimum": 0
+            }
+          },
+          {
+            "name": "cost_mln_rub",
+            "type": "number",
+            "constraints": {
+              "required": true,
+              "minimum": 0
+            }
+          },
+          {
+            "name": "lead_time_days",
+            "type": "integer",
+            "constraints": {
+              "required": true,
+              "minimum": 0
+            }
+          },
+          {
+            "name": "physical_depth_cm",
+            "type": "integer",
+            "constraints": {
+              "required": true,
+              "minimum": 0
+            }
+          },
+          {
+            "name": "required_draft_cm",
+            "type": "integer",
+            "constraints": {
+              "required": true,
+              "minimum": 0
+            }
+          },
+          {
+            "name": "provenance",
+            "type": "string",
+            "constraints": {
+              "required": true,
+              "enum": [
+                "FACT_2026",
+                "MODEL",
+                "ASSUMPTION"
+              ]
+            }
+          },
+          {
+            "name": "explanation_ru",
+            "type": "string",
+            "constraints": {
+              "required": true
+            }
+          }
+        ]
       }
     }
   ]

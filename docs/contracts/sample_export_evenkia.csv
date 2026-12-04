@@ -1,0 +1,4 @@
+﻿region_id;node_name;river;measure_type;cargo_category_411fz;tons;cost_mln_rub;lead_time_days;provenance;explanation_ru
+evenkia_2026;п. Тура (центр Эвенкии);Нижняя Тунгуска;ACCELERATE_RIVER;1;1200;28.5;10;MODEL;Раннее предупреждение по Open-Meteo + ДЗЗ Sentinel до спада паводка конца июля
+evenkia_2026;п. Тура (центр Эвенкии);Нижняя Тунгуска;WINTER_ROAD;2;1800;93.6;145;MODEL;Плановый перенос 2-й категории на автозимник (открыт 01.12.2026)
+evenkia_2026;8 посёлков Илимпийской группы;Нижняя Тунгуска;AVIATION_LAST_RESORT;1;10.5;6.6;3;MODEL;Только критичный остаток медикаментов и скоропорта (3 рейса вместо 57)

@@ -1,4 +1,0 @@
-Начинаю исследование кодовой базы: читаю `solver/optimizer.py`, `solver/models.py`, `data/regions_2026.json` и `docs/CODEX_ARCH_AUDIT.md`, а также проверяю структуру проекта и установленные зависимости (`highspy`, `networkx`).
-Читаю существующие тесты, контракт, зависимости, `backend/main.py`, `scripts/precompute.py` и дополнительные документы (`docs/ARCHITECTURE_MASTER_PLAN.md`, `docs/CODEX_REDTEAM_AUDIT.md`), а также проверяю локальное окружение Python.
-Проверяю установленные Python-библиотеки (`highspy`, `networkx`, `scipy`, `numpy`) и смотрю `frontend/app.js` и `docs/integration-contract.md`, чтобы гарантировать обратную совместимость контракта.
-Читаю `docs/evidence.md`, `docs/limitations.md`, `ml/forecast_model.py` и `Makefile`, чтобы сверить все фактические даты, тоннажи и числа из 2026 года.

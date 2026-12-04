@@ -1,6 +1,0 @@
-Начинаю исследование кодовой базы: читаю `frontend/index.html`, `frontend/app.js`, `CONTRACT.md`, `docs/ARCHITECTURE_MASTER_PLAN.md`, а также проверяю структуру проекта и актуальные рекомендации по веб-разработке.
-Продолжаю анализ: изучаю `frontend/styles.css`, `backend/main.py`, `data/regions_2026.json`, модели данных (`solver/models.py`, `ml/forecast_model.py`), `scripts/precompute.py` и `TEAM_WORKFLOW.md`, а также проверяю рекомендации `modern-web-guidance` для тёмной темы, таблиц и безопасного DOM-рендеринга.
-Читаю `solver/optimizer.py`, аудит (`CODEX_ARCH_AUDIT.md`, `CODEX_REDTEAM_AUDIT.md`), `docs/for-jury.md`, тесты и выгружаю гайды `modern-web-guidance` (`responsive-table`, `brand-consistent-forms`, `tabs`, `component-specific-light-dark-theme`), чтобы точно согласовать API-поля и дизайн-паттерны.
-Читаю выгруженный гайд `modern-web-guidance` и проверяю конфиги запуска (`Makefile`, `docker-compose.offline.yml`, `backend/requirements.txt`, `docs/organizer-clarifications.md`).
-Проверяю `docs/evidence.md`, `docs/limitations.md`, `pitch/deck_v1_outline.md` и историю последних коммитов, чтобы сверить цифры и соглашения команды перед составлением плана.
-Я завершил аудит кодовой базы, контрактов и рекомендаций `modern-web-guidance`. Записываю детальный 18-часовой план апгрейда фронтенда, геоданных и бэкенд-обвязки для Семёна в артефакт плана реализации.

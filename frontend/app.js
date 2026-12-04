@@ -597,6 +597,7 @@ async function runReroute() {
   ]);
   latestPlan = plan;
   const s = plan.summary;
+  const fm = plan.fleet_metrics;
 
   document.getElementById("rerouteKpis").innerHTML = `
     <div class="kpi">
@@ -610,14 +611,14 @@ async function runReroute() {
       <div class="kpi-sub">Выполнение итого: ${s.completion_pct}% (${fmt(s.delivered_tons)} т)</div>
     </div>
     <div class="kpi">
-      <div class="kpi-label">Лихтеровка (паузка)</div>
-      <div class="kpi-val">${fmt(s.lighterage_tons)} т</div>
-      <div class="kpi-sub">Замещение экстренного авиамоста</div>
+      <div class="kpi-label">Лихтеровка · Авиамост</div>
+      <div class="kpi-val">${fmt(s.lighterage_tons)} т · ${s.aviation_flights_count} р.</div>
+      <div class="kpi-sub">Авиа: ${fmt(s.aviation_tons)} т · Зимник: ${fmt(s.winter_road_tons)} т</div>
     </div>
     <div class="kpi">
-      <div class="kpi-label">Авиамост (крайняя мера)</div>
-      <div class="kpi-val">${fmt(s.aviation_tons)} т (${s.aviation_flights_count} р.)</div>
-      <div class="kpi-sub">Дозавоз по автозимнику: ${fmt(s.winter_road_tons)} т</div>
+      <div class="kpi-label">Экономия демереджа (${fm ? fm.carrier_name : "флот"})</div>
+      <div class="kpi-val" style="color:var(--ok)">+${fm ? fmt(fm.demurrage_saving_mln_rub) : "0"} млн ₽</div>
+      <div class="kpi-sub">${fm ? `Сэкономлено ${fmt(fm.saved_vessel_days)} судо-сут · загрузка ${fm.fleet_load_factor_pct}%` : "Показатели флота"}</div>
     </div>`;
 
   renderCounterfactuals(cf);

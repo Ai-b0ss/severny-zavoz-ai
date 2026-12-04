@@ -18,6 +18,7 @@ from solver.optimizer import compare_2026_retrospective, solve_reroute
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_PATH = ROOT_DIR / "data" / "regions_2026.json"
+GEO_DIR = ROOT_DIR / "data" / "geo"
 FRONTEND_DIR = ROOT_DIR / "frontend"
 
 VALID_PROVENANCE = {"FACT_2026", "MODEL", "ASSUMPTION"}
@@ -47,12 +48,12 @@ SHADOW_MODE_ROADMAP = [
         "mode": "Audit & Scale (25 регионов)",
         "fgis_write": False,
         "pdn_152fz": False,
-        "deliverable": "Акт сверки экономии бюджета (снижение аварийных авиарейсов Ан-26/Ми-8), подключение новых речных бассейнов через regions.json.",
+        "deliverable": "Акт сверки экономии бюджета (снижение аварийных авиарейсов Ан-26/Ми-8 и демереджа ЛОРП/ЕРП), подключение новых речных бассейнов через regions.json.",
         "kpi": "Экономия ≥ 15–25% затрат на экстренный дозавоз",
     },
 ]
 
-app = FastAPI(title="Северный завоз AI — Команда #3 «АйТам»", version="1.0.0")
+app = FastAPI(title="Северный завоз AI — Команда #3 «АйТам»", version="2.0.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -76,7 +77,8 @@ def _get(rid: str) -> dict[str, Any]:
 
 
 def _compute_counterfactuals(region: dict[str, Any], req: RerouteRequest) -> dict[str, Any]:
-    base_plan = solve_reroute(region, req)
+    fc_base = build_region_forecast(region, water_drop_cm=req.water_drop_cm)
+    base_plan = solve_reroute(region, req, forecast=fc_base, with_counterfactuals=False)
     base_s = base_plan.summary
 
     def _clone(**overrides: Any) -> RerouteRequest:
@@ -85,21 +87,25 @@ def _compute_counterfactuals(region: dict[str, Any], req: RerouteRequest) -> dic
         return RerouteRequest(**data)
 
     # 1. No lighterage
-    cf_no_lgt = solve_reroute(region, _clone(allow_lighterage=False)).summary
-    # 2. No early expedite (minimal warning = 3 days, baseline)
+    cf_no_lgt = solve_reroute(
+        region, _clone(allow_lighterage=False), forecast=fc_base, with_counterfactuals=False
+    ).summary
+    # 2. No early expedite (minimal warning = 5 days, baseline)
     cf_no_exp = solve_reroute(
-        region, _clone(early_warning_days=3, scenario="baseline")
+        region, _clone(early_warning_days=5, scenario="baseline"), forecast=fc_base, with_counterfactuals=False
     ).summary
     # 3. No winter road deferral
-    cf_no_win = solve_reroute(region, _clone(allow_winter_road=False)).summary
-    # Compute direct aviation savings on Cat. 1 + undelivered tonnage when winter road is disabled
+    cf_no_win = solve_reroute(
+        region, _clone(allow_winter_road=False), forecast=fc_base, with_counterfactuals=False
+    ).summary
     avia_fleet = next(f for f in region["fleet"] if f["type"] == "AVIATION_AN26")
     win_avia_tons_saved = round(max(0.0, cf_no_win.aviation_tons - base_s.aviation_tons), 1)
     win_avia_cost_saved = round((win_avia_tons_saved * avia_fleet["tariff_rub_per_ton"]) / 1_000_000, 1)
     win_undelivered_tons = round(max(0.0, base_s.delivered_tons - cf_no_win.delivered_tons), 1)
     # 4. No storm / no additional water drop (counterfactual calm navigation)
+    fc_calm = build_region_forecast(region, water_drop_cm=0)
     cf_no_storm = solve_reroute(
-        region, _clone(storm_disruption=False, water_drop_cm=0)
+        region, _clone(storm_disruption=False, water_drop_cm=0), forecast=fc_calm, with_counterfactuals=False
     ).summary
 
     levers = [
@@ -120,8 +126,8 @@ def _compute_counterfactuals(region: dict[str, Any], req: RerouteRequest) -> dic
         },
         {
             "id": "no_expedite",
-            "title_ru": f"Вклад раннего предупреждения ({req.early_warning_days} сут vs 3 сут)",
-            "counterfactual_label_ru": "Без раннего прогноза (реакция за 3 сут)",
+            "title_ru": f"Вклад раннего предупреждения ({req.early_warning_days} сут vs 5 сут)",
+            "counterfactual_label_ru": "Без раннего прогноза (реакция за 5 сут)",
             "cost_saving_mln_rub": round(cf_no_exp.total_cost_mln_rub - base_s.total_cost_mln_rub, 1),
             "avia_flights_saved": max(0, cf_no_exp.aviation_flights_count - base_s.aviation_flights_count),
             "avia_tons_saved": round(max(0.0, cf_no_exp.aviation_tons - base_s.aviation_tons), 1),
@@ -157,7 +163,7 @@ def _compute_counterfactuals(region: dict[str, Any], req: RerouteRequest) -> dic
             "avia_tons_saved": round(max(0.0, base_s.aviation_tons - cf_no_storm.aviation_tons), 1),
             "counterfactual_cost_mln_rub": cf_no_storm.total_cost_mln_rub,
             "explanation_ru": (
-                f"Штормовой фактор и просадка -{req.water_drop_cm} см добавляют к плану "
+                f"Штормовой фактор и просадка −{req.water_drop_cm} см добавляют к плану "
                 f"+{round(max(0.0, base_s.total_cost_mln_rub - cf_no_storm.total_cost_mln_rub), 1)} млн ₽ "
                 f"и +{max(0, base_s.aviation_flights_count - cf_no_storm.aviation_flights_count)} авиарейсов."
             ),
@@ -169,6 +175,7 @@ def _compute_counterfactuals(region: dict[str, Any], req: RerouteRequest) -> dic
         "region_id": region["region_id"],
         "scenario": req.scenario,
         "base_summary": to_dict(base_s),
+        "fleet_metrics": to_dict(base_plan.fleet_metrics),
         "levers": levers,
         "provenance": "MODEL",
     }
@@ -176,13 +183,14 @@ def _compute_counterfactuals(region: dict[str, Any], req: RerouteRequest) -> dic
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "version": "1.0.0", "regions_loaded": len(_load_regions())}
+    return {"status": "ok", "version": "2.0.0", "regions_loaded": len(_load_regions())}
 
 
 @app.get("/api/regions")
-def list_regions():
-    return [
-        {
+def list_regions(season: str = "all"):
+    items = []
+    for r in _load_regions().values():
+        row = {
             k: r[k]
             for k in (
                 "region_id",
@@ -197,8 +205,18 @@ def list_regions():
                 "provenance",
             )
         }
-        for r in _load_regions().values()
-    ]
+        row["season_filter"] = season
+        items.append(row)
+    return items
+
+
+@app.get("/api/regions/{region_id}/geo")
+def get_region_geo(region_id: str):
+    fname = "yakutia.geojson" if "yakutia" in region_id else "evenkia.geojson"
+    p = GEO_DIR / fname
+    if not p.exists():
+        raise HTTPException(status_code=404, detail="GeoJSON не найден")
+    return json.loads(p.read_text(encoding="utf-8"))
 
 
 @app.get("/api/regions/{region_id}/forecast")
@@ -208,7 +226,9 @@ def get_forecast(region_id: str, water_drop_cm: int = 0):
 
 @app.post("/api/regions/{region_id}/reroute")
 def post_reroute(region_id: str, req: RerouteRequest):
-    return to_dict(solve_reroute(_get(region_id), req))
+    region = _get(region_id)
+    fc = build_region_forecast(region, water_drop_cm=req.water_drop_cm)
+    return to_dict(solve_reroute(region, req, forecast=fc))
 
 
 @app.post("/api/regions/{region_id}/counterfactuals")
@@ -225,13 +245,13 @@ def get_compare_2026(region_id: str):
 def get_export_contract(region_id: str):
     region = _get(region_id)
     fc = build_region_forecast(region)
-    pl = solve_reroute(region, RerouteRequest(scenario="baseline"))
+    pl = solve_reroute(region, RerouteRequest(scenario="baseline"), forecast=fc)
     return {
-        "contract_version": "1.0.0",
+        "contract_version": "2.0.0",
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "deployment_mode": "STANDALONE_SHADOW_MODE",
         "fgis_modification_required": False,
-        "standards": ["OpenAPI 3.1", "JSON Schema", "GeoJSON (RFC 7946)", "CSV UTF-8 BOM"],
+        "standards": ["OpenAPI 3.1", "JSON Schema 2020-12", "GeoJSON (RFC 7946)", "CSV UTF-8 BOM"],
         "security_boundaries": {
             "pdn_152fz_processed": False,
             "fgis_write_back": False,
@@ -259,7 +279,9 @@ def get_export_contract(region_id: str):
             "region_id": region_id,
             "overall_risk_level": fc["overall_risk_level"],
             "overall_disruption_probability": fc["overall_disruption_probability"],
+            "fleet_metrics": to_dict(pl.fleet_metrics),
             "recommended_summary": to_dict(pl.summary),
+            "counterfactuals": [to_dict(c) for c in pl.counterfactuals],
             "recommended_actions_count": len(pl.actions),
             "recommended_actions": [to_dict(a) for a in pl.actions],
         },
@@ -286,51 +308,48 @@ def get_export_csv(
         allow_winter_road=allow_winter_road,
         scenario=sc,
     )
-    plan = solve_reroute(region, req)
+    fc = build_region_forecast(region, water_drop_cm=req.water_drop_cm)
+    pl = solve_reroute(region, req, forecast=fc, with_counterfactuals=False)
     buf = io.StringIO()
     writer = csv.writer(buf, delimiter=";")
     writer.writerow(
         [
-            "Регион",
-            "Сценарий",
-            "ID узла",
-            "Узел доставки",
-            "Река",
-            "Тип меры",
-            "Мера корректировки",
-            "Категория 411-ФЗ",
-            "Объём (т)",
-            "Стоимость (млн ₽)",
-            "Срок исполнения (сут)",
-            "Происхождение (provenance)",
-            "Обоснование для штаба",
+            "region_id",
+            "node_name",
+            "river",
+            "measure_type",
+            "cargo_category_411fz",
+            "tons",
+            "cost_mln_rub",
+            "lead_time_days",
+            "physical_depth_cm",
+            "required_draft_cm",
+            "provenance",
+            "explanation_ru",
         ]
     )
-    for a in plan.actions:
+    for a in pl.actions:
         writer.writerow(
             [
-                region["name"],
-                sc,
-                a.node_id,
+                region_id,
                 a.node_name,
                 a.river,
                 a.measure_type,
-                a.measure_label_ru,
                 a.cargo_category,
                 a.tons,
                 a.cost_mln_rub,
                 a.lead_time_days,
+                a.physical_depth_cm,
+                a.required_draft_cm,
                 a.provenance,
                 a.explanation_ru,
             ]
         )
-    # UTF-8 BOM for Microsoft Excel compatibility in Russian locale
-    csv_bytes = ("\ufeff" + buf.getvalue()).encode("utf-8")
-    filename = f"severny_zavoz_{region_id}_{sc}.csv"
+    payload = ("\ufeff" + buf.getvalue()).encode("utf-8")
     return Response(
-        content=csv_bytes,
+        content=payload,
         media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": f'attachment; filename="{region_id}_{sc}_plan.csv"'},
     )
 
 

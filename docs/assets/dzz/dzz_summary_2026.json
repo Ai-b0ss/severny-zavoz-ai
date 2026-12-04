@@ -1,0 +1,101 @@
+[
+  {
+    "station": "evenkia_tura",
+    "date": "2026-06-03",
+    "satellite": "Sentinel-2 L2A",
+    "scene_id": "S2C_MSIL2A_20260603T045701_R119_T47WNM_20260603T080411",
+    "crop_cloud_pct": 0.0,
+    "water_pixels": 17360,
+    "water_area_km2": 1.736,
+    "width_m": 290.0,
+    "label_ru": "Июнь — весенний паводок"
+  },
+  {
+    "station": "evenkia_tura",
+    "date": "2026-06-11",
+    "satellite": "Sentinel-2 L2A",
+    "scene_id": "S2B_MSIL2A_20260611T050649_R019_T47WNM_20260611T071239",
+    "crop_cloud_pct": 0.0,
+    "water_pixels": 40596,
+    "water_area_km2": 4.06,
+    "width_m": 390.0,
+    "label_ru": "Июнь — высокая вода"
+  },
+  {
+    "station": "evenkia_tura",
+    "date": "2026-07-28",
+    "satellite": "Sentinel-2 L2A",
+    "scene_id": "S2B_MSIL2A_20260728T045659_R119_T47WNM_20260728T104624",
+    "crop_cloud_pct": 0.0,
+    "water_pixels": 28145,
+    "water_area_km2": 2.814,
+    "width_m": 260.0,
+    "label_ru": "Конец июля — спад"
+  },
+  {
+    "station": "evenkia_tura",
+    "date": "2026-08-04",
+    "satellite": "Sentinel-2 L2A",
+    "scene_id": "S2B_MSIL2A_20260804T044659_R076_T47WNM_20260804T083355",
+    "crop_cloud_pct": 0.0,
+    "water_pixels": 27506,
+    "water_area_km2": 2.751,
+    "width_m": 250.0,
+    "label_ru": "Август — мелководье"
+  },
+  {
+    "station": "evenkia_tura",
+    "date": "2026-08-25",
+    "satellite": "Sentinel-2 L2A",
+    "scene_id": "S2C_MSIL2A_20260825T050651_R019_T47WNM_20260825T080915",
+    "crop_cloud_pct": 1.5,
+    "water_pixels": 43036,
+    "water_area_km2": 4.304,
+    "width_m": 340.0,
+    "label_ru": "Конец августа — спад"
+  },
+  {
+    "station": "evenkia_tura",
+    "date": "2026-08-14",
+    "satellite": "Sentinel-1 SAR RTC (VV)",
+    "scene_id": "S1C_IW_GRDH_1SDV_20260814T234403_20260814T234428_008998_011DC1_rtc",
+    "crop_cloud_pct": 0.0,
+    "water_pixels": 29322,
+    "water_area_km2": 2.932,
+    "width_m": 240.0,
+    "label_ru": "Август — всепогодный радар SAR"
+  },
+  {
+    "station": "yana_nizhneyansk",
+    "date": "2026-07-23",
+    "satellite": "Sentinel-2 L2A",
+    "scene_id": "S2C_MSIL2A_20260723T031541_R118_T53WNV_20260723T064222",
+    "crop_cloud_pct": 0.0,
+    "water_pixels": 127409,
+    "water_area_km2": 12.741,
+    "width_m": 570.0,
+    "label_ru": "До шторма (июль, ясно)"
+  },
+  {
+    "station": "yana_nizhneyansk",
+    "date": "2026-08-01",
+    "satellite": "Sentinel-2 L2A",
+    "scene_id": "S2B_MSIL2A_20260801T025529_R032_T53WNV_20260801T050354",
+    "crop_cloud_pct": 0.0,
+    "water_pixels": 165407,
+    "water_area_km2": 16.541,
+    "width_m": 610.0,
+    "label_ru": "До шторма 28–29.08"
+  },
+  {
+    "station": "yana_nizhneyansk",
+    "date": "2026-09-10",
+    "satellite": "Sentinel-2 L2A",
+    "scene_id": "S2B_MSIL2A_20260910T025519_R032_T53WNV_20260910T050746",
+    "crop_cloud_pct": 0.0,
+    "water_pixels": 141920,
+    "water_area_km2": 14.192,
+    "width_m": 490.0,
+    "label_ru": "После шторма 28–29.08"
+  }
+]

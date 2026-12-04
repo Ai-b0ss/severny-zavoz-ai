@@ -117,7 +117,7 @@ function applyMapRegionFilters() {
   }
   for (const lid of ["corridor-smp", "corridor-winter-road", "corridor-aviation"]) {
     if (arcticMap.getLayer(lid)) {
-      const kind = lid.replace("corridor-", "");
+      const kind = lid.replace("corridor-", "").replace(/-/g, "_");
       arcticMap.setFilter(lid, [
         "all",
         ["==", ["get", "kind"], kind],
@@ -636,24 +636,20 @@ function renderWaterfallChart(c) {
   const optCost = c.optimistic_scenario.summary.total_cost_mln_rub;
 
   const baseSave = Math.max(0, Number((factCost - baseCost).toFixed(1)));
-  const stepRiverAccel = Number((baseSave * 0.42).toFixed(1));
-  const stepLighterage = Number((baseSave - stepRiverAccel).toFixed(1));
   const stepOptDzz = Math.max(0, Number((baseCost - optCost).toFixed(1)));
 
   const categories = [
-    "Факт 2026\n(FACT_2026)",
-    "Ускорение рекой\n(14 сут)",
-    "Лихтеровка + зимник\n(вместо авиа)",
+    "Оценка 2026\n(MODEL)",
+    "Экономия Базовый\n(14 сут · MODEL)",
     "Итог: Базовый\n(MODEL)",
     "Эффект ДЗЗ + 21 сут\n(MODEL)",
     "Итог: Оптимист.\n(MODEL)",
   ];
 
-  const assist = [0, Number((factCost - stepRiverAccel).toFixed(1)), baseCost, 0, optCost, 0];
+  const assist = [0, baseCost, 0, optCost, 0];
   const values = [
     { value: factCost, itemStyle: { color: "#dc2626", borderRadius: [6, 6, 0, 0] } },
-    { value: stepRiverAccel, itemStyle: { color: "#059669", borderRadius: [6, 6, 0, 0] } },
-    { value: stepLighterage, itemStyle: { color: "#10b981", borderRadius: [6, 6, 0, 0] } },
+    { value: baseSave, itemStyle: { color: "#059669", borderRadius: [6, 6, 0, 0] } },
     { value: baseCost, itemStyle: { color: "#2f80ed", borderRadius: [6, 6, 0, 0] } },
     { value: stepOptDzz, itemStyle: { color: "#7c3aed", borderRadius: [6, 6, 0, 0] } },
     { value: optCost, itemStyle: { color: "#1d4ed8", borderRadius: [6, 6, 0, 0] } },
@@ -669,7 +665,7 @@ function renderWaterfallChart(c) {
         formatter: (params) => {
           const bar = params[1] || params[0];
           const idx = bar.dataIndex;
-          const isDelta = idx === 1 || idx === 2 || idx === 4;
+          const isDelta = idx === 1 || idx === 3;
           const prefix = isDelta ? "Снижение затрат: −" : "Итого затрат: ";
           return `<strong>${categories[idx].replace("\n", " ")}</strong><br/>${prefix}<strong>${fmt(bar.value)} млн ₽</strong>`;
         },
@@ -837,7 +833,22 @@ async function validateEditorJson() {
     return;
   }
 
-  const res = await apiPost("/api/validate-contract", parsed);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    statusEl.className = "badge badge-CRITICAL";
+    statusEl.textContent = "Ожидается JSON-объект";
+    resultsEl.innerHTML = `<div class="check-row fail"><span class="check-icon">✕</span><div><strong>Неверный тип корня:</strong> контракт должен быть JSON-объектом <code>{...}</code>.</div></div>`;
+    return;
+  }
+
+  let res;
+  try {
+    res = await apiPost("/api/validate-contract", parsed);
+  } catch (err) {
+    statusEl.className = "badge badge-CRITICAL";
+    statusEl.textContent = "Ошибка валидации";
+    resultsEl.innerHTML = `<div class="check-row fail"><span class="check-icon">✕</span><div><strong>Ошибка API валидации:</strong> ${err.message}</div></div>`;
+    return;
+  }
   statusEl.className = res.valid ? "badge badge-FACT_2026" : "badge badge-CRITICAL";
   statusEl.textContent = res.valid
     ? `Контракт валиден (${res.passed_count}/${res.total_checks})`

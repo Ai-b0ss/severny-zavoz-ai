@@ -30,6 +30,10 @@ REQUIRED_FILES = [
     ("Презентация v1 (офлайн HTML / PDF)", "pitch/deck_v1.html"),
     ("Речь 1 спикера (4:30) и Q&A", "pitch/speaker_script_4m30s.md"),
     ("Шпаргалка Q&A (8 вопросов)", "docs/QA_BATTLE_CARD.md"),
+    ("Матрица трассировки требований", "docs/REQUIREMENT_MATRIX.md"),
+    ("Боевой план Чекпоинта №1", "docs/CHECKPOINT_1_PLAYBOOK.md"),
+    ("Офлайн-GeoJSON Якутии", "data/geo/yakutia.geojson"),
+    ("Офлайн-GeoJSON Эвенкии", "data/geo/evenkia.geojson"),
     ("Двухрегиональный датасет 2026", "data/regions_2026.json"),
     ("Автотесты инвариантов 411-ФЗ и осадки", "tests/test_invariants.py"),
 ]

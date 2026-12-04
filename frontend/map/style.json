@@ -1,6 +1,6 @@
 {
   "version": 8,
-  "name": "Severny Zavoz Arctic Offline Command Center",
+  "name": "Severny Zavoz Light Arctic Cartographic Style",
   "sources": {
     "arctic-land": {
       "type": "geojson",
@@ -28,7 +28,7 @@
       "id": "ocean-bg",
       "type": "background",
       "paint": {
-        "background-color": "#07111f"
+        "background-color": "#e8f1fb"
       }
     },
     {
@@ -36,8 +36,8 @@
       "type": "fill",
       "source": "arctic-land",
       "paint": {
-        "fill-color": "#111e33",
-        "fill-opacity": 0.96
+        "fill-color": "#ffffff",
+        "fill-opacity": 0.98
       }
     },
     {
@@ -45,7 +45,7 @@
       "type": "line",
       "source": "arctic-land",
       "paint": {
-        "line-color": "#264366",
+        "line-color": "#bfd4eb",
         "line-width": 1.1
       }
     },
@@ -54,10 +54,10 @@
       "type": "line",
       "source": "arctic-admin1",
       "paint": {
-        "line-color": "#2b4163",
-        "line-width": 0.85,
+        "line-color": "#cbd5e1",
+        "line-width": 0.9,
         "line-dasharray": [4, 3],
-        "line-opacity": 0.65
+        "line-opacity": 0.85
       }
     },
     {
@@ -65,9 +65,9 @@
       "type": "line",
       "source": "rivers-context",
       "paint": {
-        "line-color": "#1d4e78",
+        "line-color": "#bfdbfe",
         "line-width": 1.15,
-        "line-opacity": 0.6
+        "line-opacity": 0.9
       }
     },
     {
@@ -76,10 +76,10 @@
       "source": "corridors",
       "filter": ["==", ["get", "kind"], "smp"],
       "paint": {
-        "line-color": "#38bdf8",
-        "line-width": 2.2,
+        "line-color": "#0284c7",
+        "line-width": 2.1,
         "line-dasharray": [6, 4],
-        "line-opacity": 0.72
+        "line-opacity": 0.78
       }
     },
     {
@@ -88,10 +88,10 @@
       "source": "corridors",
       "filter": ["==", ["get", "kind"], "winter_road"],
       "paint": {
-        "line-color": "#a78bfa",
+        "line-color": "#7c3aed",
         "line-width": 2.0,
         "line-dasharray": [3, 3],
-        "line-opacity": 0.78
+        "line-opacity": 0.82
       }
     },
     {
@@ -100,10 +100,10 @@
       "source": "corridors",
       "filter": ["==", ["get", "kind"], "aviation"],
       "paint": {
-        "line-color": "#f97316",
-        "line-width": 1.7,
+        "line-color": "#ea580c",
+        "line-width": 1.8,
         "line-dasharray": [2, 4],
-        "line-opacity": 0.75
+        "line-opacity": 0.82
       }
     },
     {
@@ -111,10 +111,10 @@
       "type": "line",
       "source": "rivers-target",
       "paint": {
-        "line-color": "#38bdf8",
-        "line-width": 7,
+        "line-color": "#60a5fa",
+        "line-width": 8,
         "line-blur": 4,
-        "line-opacity": 0.35
+        "line-opacity": 0.34
       }
     },
     {
@@ -122,9 +122,9 @@
       "type": "line",
       "source": "rivers-target",
       "paint": {
-        "line-color": "#7dd3fc",
-        "line-width": 3.0,
-        "line-opacity": 0.95
+        "line-color": "#2563eb",
+        "line-width": 3.2,
+        "line-opacity": 0.96
       }
     }
   ]

@@ -3,61 +3,75 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Северный завоз AI — Командный центр • Команда #3 «АйТам»</title>
+  <title>Северный завоз — Система прогнозирования и планирования логистики</title>
   <link rel="stylesheet" href="/static/vendor/maplibre/maplibre-gl.css" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
   <header class="topbar">
-    <div class="brand-wrap">
-      <div class="brand-title">
-        <span class="status-dot" id="apiStatusDot" title="Локальный FastAPI активен"></span>
-        Северный завоз AI
+    <div class="topbar-inner">
+      <div class="brand-wrap">
+        <div class="brand-logo" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 26 26" fill="none">
+            <rect width="26" height="26" rx="7" fill="#2F80ED"/>
+            <path d="M8 7H14.5C17.26 7 19.5 9.24 19.5 12V14C19.5 16.76 17.26 19 14.5 19H8" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round"/>
+            <circle cx="11.5" cy="13" r="2.2" fill="#FFFFFF"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">Северный завоз</div>
+          <div class="brand-sub">411-ФЗ · Арктическая логистика</div>
+        </div>
       </div>
-      <div class="brand-sub">Автономное прогнозирование срывов и корректировка логистики 411-ФЗ • Команда #3 «АйТам»</div>
-    </div>
-    <div class="controls">
-      <div class="region-pills" id="regionPills" role="group" aria-label="Быстрое переключение региона"></div>
-      <label class="sr-only" for="regionSelect">Регион</label>
-      <select id="regionSelect" aria-label="Выбор региона"></select>
-      <span class="badge badge-shadow">Standalone • Shadow Mode</span>
-      <span class="badge badge-offline" id="offlineBadge">100% Офлайн</span>
+
+      <nav class="tabs" role="tablist" aria-label="Разделы системы">
+        <button class="tab active" data-tab="forecast" role="tab">Прогноз и карта</button>
+        <button class="tab" data-tab="reroute" role="tab">Корректировка логистики</button>
+        <button class="tab" data-tab="compare" role="tab">Экономика 2026</button>
+        <button class="tab" data-tab="contract" role="tab">Интеграция и пилот</button>
+      </nav>
+
+      <div class="controls">
+        <div class="region-pills" id="regionPills" role="group" aria-label="Выбор региона"></div>
+        <select id="regionSelect" class="sr-only" aria-label="Выбор региона"></select>
+      </div>
     </div>
   </header>
 
-  <nav class="tabs" role="tablist">
-    <button class="tab active" data-tab="forecast" role="tab">1. Прогноз и карта рисков <span class="tab-pts">15 б.</span></button>
-    <button class="tab" data-tab="reroute" role="tab">2. Корректировка логистики <span class="tab-pts">20 б.</span></button>
-    <button class="tab" data-tab="compare" role="tab">3. Ретроспектива 2026 и Waterfall <span class="tab-pts">15+10 б.</span></button>
-    <button class="tab" data-tab="contract" role="tab">4. Контракт, CSV и Shadow Mode <span class="tab-pts">10 б.</span></button>
-  </nav>
-
   <main class="container">
-    <!-- ==================== ЭКРАН 1: ПРОГНОЗ, КАРТА И ECHARTS ==================== -->
+    <!-- ==================== ЭКРАН 1: ПРОГНОЗ И КАРТА ==================== -->
     <section id="tab-forecast" class="panel active">
+      <div class="section-hero">
+        <div>
+          <h1>Мониторинг речной навигации и рисков срыва</h1>
+          <p class="section-lead">Оперативная оценка глубин на лимитирующих перекатах, окон прохода судов и продолжительности «мёртвого зазора».</p>
+        </div>
+        <div class="hero-status" id="forecastHeroPill"></div>
+      </div>
+
       <div class="kpi-row" id="forecastKpis"></div>
 
       <div class="command-grid">
         <div class="card map-card">
           <div class="card-head">
             <div>
-              <h3>Офлайн-карта арктического бассейна (MapLibre GL JS)</h3>
-              <div class="card-sub">Локальный <code>style.json</code> + русла Яны, Индигирки и Н. Тунгуски (<code>mapshaper</code>, &lt; 210 КБ)</div>
+              <h3>Карта арктического бассейна и перекатов</h3>
+              <div class="card-sub">Русла Яны, Индигирки и Нижней Тунгуски, маршруты СМП, автозимников и экстренного авиамоста</div>
             </div>
             <div class="map-toolbar">
               <button type="button" class="btn-ghost btn-sm" id="flyYakutiaBtn">Якутия</button>
               <button type="button" class="btn-ghost btn-sm" id="flyEvenkiaBtn">Эвенкия</button>
-              <button type="button" class="btn-ghost btn-sm" id="resetMapBtn">Сброс вида</button>
+              <button type="button" class="btn-ghost btn-sm" id="resetMapBtn">Сброс</button>
             </div>
           </div>
           <div class="map-wrapper">
             <div id="arcticMap" class="arctic-map"></div>
             <div class="map-legend">
-              <div class="legend-item"><span class="swatch swatch-river"></span> Целевые русла</div>
+              <div class="legend-item"><span class="swatch swatch-river"></span> Речные русла</div>
               <div class="legend-item"><span class="swatch swatch-smp"></span> СМП</div>
               <div class="legend-item"><span class="swatch swatch-winter"></span> Автозимник</div>
               <div class="legend-item"><span class="swatch swatch-avia"></span> Авиамост</div>
-              <div class="legend-item"><span class="swatch swatch-crit"></span> Перекат (CRITICAL)</div>
+              <div class="legend-item"><span class="swatch swatch-crit"></span> Критический перекат</div>
             </div>
           </div>
         </div>
@@ -66,12 +80,12 @@
           <div class="card">
             <div class="card-head">
               <h3>Лимитирующие узлы и перекаты</h3>
-              <span class="badge badge-MODEL">Клик → фокус карты</span>
+              <span class="pill-tag pill-blue">Выбор узла</span>
             </div>
             <div id="nodesList"></div>
           </div>
           <div class="card">
-            <h3>Источники данных и качество модели</h3>
+            <h3>Источники гидрометео- и спутниковых данных</h3>
             <div id="modelMetrics"></div>
           </div>
         </div>
@@ -81,10 +95,9 @@
         <div class="card chart-card">
           <div class="card-head">
             <div>
-              <h3>Кривая уровня воды на перекатах (Apache ECharts)</h3>
-              <div class="card-sub">Пороги осадки в грузу и лихтеровки (<code>markLine</code>) • Синхронизировано с Гантом</div>
+              <h3>Динамика уровня воды на перекатах</h3>
+              <div class="card-sub">Сопоставление прогнозируемой глубины с осадкой флота в грузу и порогом лихтеровки</div>
             </div>
-            <span class="badge badge-MODEL">2× PNG в тулбаре</span>
           </div>
           <div id="waterDepthChart" class="chart-box"></div>
         </div>
@@ -92,81 +105,90 @@
         <div class="card chart-card">
           <div class="card-head">
             <div>
-              <h3>Гант окон навигации и «мёртвого зазора»</h3>
-              <div class="card-sub">Окно прохода по реке → мелководье → шторм → «мёртвый зазор» → зимник (<code>echarts.connect</code>)</div>
+              <h3>Календарь окон навигации и «мёртвого зазора»</h3>
+              <div class="card-sub">Периоды открытой навигации, мелководья, штормовых ограничений, ледостава и работы автозимника</div>
             </div>
-            <span class="badge badge-FACT_2026">Навигация 2026</span>
           </div>
           <div id="navGanttChart" class="chart-box"></div>
         </div>
       </div>
     </section>
 
-    <!-- ==================== ЭКРАН 2: КОРРЕКТИРОВКА И COUNTERFACTUALS ==================== -->
+    <!-- ==================== ЭКРАН 2: КОРРЕКТИРОВКА ЛОГИСТИКИ ==================== -->
     <section id="tab-reroute" class="panel">
-      <div class="card">
-        <div class="card-head">
-          <div>
-            <h3>Интерактивные рычаги корректировки логистики (411-ФЗ)</h3>
-            <div class="card-sub">Детерминированный расчёт: приоритет 1-й категории, ограничения осадки, лихтеровка, зимник, авиа как крайняя мера</div>
-          </div>
-          <button id="runRerouteBtn" class="btn-primary">Пересчитать план</button>
+      <div class="section-hero">
+        <div>
+          <h1>Корректировка плана завоза и приоритет 411-ФЗ</h1>
+          <p class="section-lead">Моделирование управленческих мер при падении уровней воды: ускоренная отгрузка, лихтеровка, перенос 2-й категории на зимник и минимизация авиамоста.</p>
         </div>
+        <button id="runRerouteBtn" class="btn-primary">Пересчитать план</button>
+      </div>
+
+      <div class="card sim-card">
         <div class="sim-grid">
           <label>
-            <span>Доп. падение воды: <strong id="waterDropVal">0 см</strong></span>
+            <span class="field-label">Дополнительное падение воды: <strong id="waterDropVal">0 см</strong></span>
             <input type="range" id="waterDrop" min="0" max="80" step="5" value="0" />
           </label>
           <label>
-            <span>Заблаговременность прогноза: <strong id="warningDaysVal">14 сут</strong></span>
+            <span class="field-label">Заблаговременность прогноза: <strong id="warningDaysVal">14 сут</strong></span>
             <input type="range" id="warningDays" min="5" max="28" step="1" value="14" />
           </label>
           <label>
-            <span>Сценарий модели</span>
+            <span class="field-label">Сценарий планирования</span>
             <select id="scenarioSelect">
               <option value="baseline">Базовый (14 сут)</option>
-              <option value="optimistic">Оптимистичный (+ДЗЗ Sentinel)</option>
+              <option value="optimistic">Оптимистичный (+ спутниковый ДЗЗ)</option>
             </select>
           </label>
           <label class="checkbox-row">
             <input type="checkbox" id="stormDisruption" checked />
-            <span>Штормовая блокировка</span>
+            <span>Штормовые ограничения</span>
           </label>
           <label class="checkbox-row">
             <input type="checkbox" id="allowLighterage" checked />
-            <span>Лихтеровка / паузка</span>
+            <span>Лихтеровка (паузка)</span>
           </label>
           <label class="checkbox-row">
             <input type="checkbox" id="allowWinterRoad" checked />
-            <span>2-я кат. и резерв на зимник</span>
+            <span>Перенос 2-й кат. на зимник</span>
           </label>
         </div>
       </div>
 
       <div class="kpi-row" id="rerouteKpis"></div>
 
-      <div class="card">
-        <div class="card-head">
+      <!-- Signature Doss Deep Navy Analytics Section -->
+      <div class="navy-showcase">
+        <div class="navy-head">
           <div>
-            <h3>Контрфактический вклад рычагов (Counterfactual Ablation)</h3>
-            <div class="card-sub">Сколько млн ₽ и рейсов Ан-26/Ми-8 даёт каждый управленческий рычаг при текущих параметрах</div>
+            <h2>Вклад каждого управленческого рычага</h2>
+            <p>Контрфактический анализ: расчёт экономии бюджета и предотвращённых рейсов Ан-26/Ми-8 при отключении каждой меры.</p>
           </div>
-          <span class="badge badge-MODEL">4 автопрогона</span>
         </div>
         <div class="cf-grid" id="counterfactualCards"></div>
+      </div>
+
+      <div class="card chart-card">
+        <div class="card-head">
+          <div>
+            <h3>Сравнительный эффект мер корректировки (млн ₽)</h3>
+            <div class="card-sub">Декомпозиция экономического вклада при текущих параметрах навигации</div>
+          </div>
+        </div>
         <div id="counterfactualChart" class="chart-box chart-box-sm"></div>
       </div>
 
       <div class="card">
         <div class="card-head">
           <div>
-            <h3>Журнал объяснений решений (411-ФЗ)</h3>
-            <div class="card-sub">Каждая тонна трассируется по категории, перекату, тарифу и сроку исполнения</div>
+            <h3>Журнал решений и обоснований (411-ФЗ)</h3>
+            <div class="card-sub">Трассировка каждой тонны груза по категории, лимитирующему узлу, сроку и стоимости</div>
           </div>
           <div class="filter-pills" id="actionFilters">
-            <button type="button" class="pill active" data-filter="ALL">Все</button>
-            <button type="button" class="pill" data-filter="CAT1">1-я кат.</button>
-            <button type="button" class="pill" data-filter="CAT2">2-я кат.</button>
+            <button type="button" class="pill active" data-filter="ALL">Все меры</button>
+            <button type="button" class="pill" data-filter="CAT1">1-я категория</button>
+            <button type="button" class="pill" data-filter="CAT2">2-я категория</button>
             <button type="button" class="pill" data-filter="LIGHTERAGE">Лихтеровка</button>
             <button type="button" class="pill" data-filter="AVIATION_LAST_RESORT">Авиамост</button>
           </div>
@@ -175,20 +197,27 @@
       </div>
     </section>
 
-    <!-- ==================== ЭКРАН 3: РЕТРОСПЕКТИВА 2026 И WATERFALL ==================== -->
+    <!-- ==================== ЭКРАН 3: ЭКОНОМИКА И РЕТРОСПЕКТИВА 2026 ==================== -->
     <section id="tab-compare" class="panel">
+      <div class="section-hero">
+        <div>
+          <h1>Ретроспективная оценка навигации 2026 года</h1>
+          <p class="section-lead">Сопоставление фактических затрат 2026 года с расчётными сценариями заблаговременного реагирования и спутникового мониторинга.</p>
+        </div>
+        <div class="tag-strip">
+          <span class="badge badge-FACT_2026">FACT_2026 · Факт</span>
+          <span class="badge badge-MODEL">MODEL · Расчёт</span>
+          <span class="badge badge-ASSUMPTION">ASSUMPTION · Допущение</span>
+        </div>
+      </div>
+
       <div class="kpi-row" id="compareDeltas"></div>
 
       <div class="card chart-card">
         <div class="card-head">
           <div>
-            <h3>Waterfall-диаграмма экономии затрат 2026 (Apache ECharts)</h3>
-            <div class="card-sub">Разложение перехода от факта 2026 к Базовому (14 сут) и Оптимистичному (+ДЗЗ, 21 сут) сценариям</div>
-          </div>
-          <div class="tag-strip">
-            <span class="badge badge-FACT_2026">FACT_2026</span>
-            <span class="badge badge-MODEL">MODEL</span>
-            <span class="badge badge-ASSUMPTION">ASSUMPTION</span>
+            <h3>Факторный анализ экономии затрат (Waterfall)</h3>
+            <div class="card-sub">Переход от фактических расходов 2026 года к Базовому (14 сут) и Оптимистичному (+ДЗЗ, 21 сут) сценариям</div>
           </div>
         </div>
         <div id="waterfallChart" class="chart-box chart-box-lg"></div>
@@ -198,24 +227,24 @@
 
       <div class="grid-2">
         <div class="card">
-          <h3>Таблица чувствительности экономии (±20% к тарифам)</h3>
+          <h3>Чувствительность экономии к изменению тарифов (±20%)</h3>
           <div id="sensitivityTable"></div>
         </div>
         <div class="card provenance-box" id="compareProvenance"></div>
       </div>
     </section>
 
-    <!-- ==================== ЭКРАН 4: КОНТРАКТ, CSV И SHADOW MODE ==================== -->
+    <!-- ==================== ЭКРАН 4: ИНТЕГРАЦИЯ, CSV И SHADOW MODE ==================== -->
     <section id="tab-contract" class="panel">
-      <div class="card export-bar">
+      <div class="section-hero">
         <div>
-          <h3>Экспорт штабного пакета и интеграция без вмешательства во ФГИС</h3>
-          <div class="card-sub">Автономный Read-Only Sidecar (ACL) • Совместим с Excel (UTF-8 BOM), OpenAPI 3.1 и JSON Schema</div>
+          <h1>Интеграция, выгрузка для штабов и пилот Shadow Mode</h1>
+          <p class="section-lead">Автономный контур обмена данными без модификации ведомственных систем: открытый JSON-контракт, OpenAPI 3.1 и ведомость CSV для Excel.</p>
         </div>
         <div class="export-actions">
-          <button type="button" class="btn-primary" id="downloadCsvBtn">Скачать штабной CSV (UTF-8 BOM)</button>
-          <button type="button" class="btn-ghost" id="downloadJsonBtn">Скачать JSON-контракт</button>
-          <button type="button" class="btn-ghost" id="copyJsonBtn">Скопировать JSON</button>
+          <button type="button" class="btn-primary" id="downloadCsvBtn">Скачать штабной CSV</button>
+          <button type="button" class="btn-ghost" id="downloadJsonBtn">Скачать JSON</button>
+          <button type="button" class="btn-ghost" id="copyJsonBtn">Скопировать</button>
           <a class="btn-ghost" href="/openapi.json" target="_blank" rel="noopener">OpenAPI 3.1</a>
         </div>
       </div>
@@ -223,10 +252,10 @@
       <div class="card">
         <div class="card-head">
           <div>
-            <h3>Дорожная карта пилота Shadow Mode и границы безопасности</h3>
-            <div class="card-sub">0 ПДн (152-ФЗ) • Нет write-back во ФГИС «Гостех» • Аттестация ФСТЭК № 17 на пилоте не требуется</div>
+            <h3>План пилотного внедрения (Shadow Mode)</h3>
+            <div class="card-sub">Параллельная работа без записи во ФГИС и без обработки персональных данных (152-ФЗ)</div>
           </div>
-          <span class="badge badge-shadow">STANDALONE_SHADOW_MODE</span>
+          <span class="pill-tag pill-green">Контур активен</span>
         </div>
         <div id="shadowModeTable"></div>
         <div id="contractMeta" class="meta-strip"></div>
@@ -235,11 +264,14 @@
       <div class="grid-2">
         <div class="card">
           <div class="card-head">
-            <h3>Валидатор JSON-контракта</h3>
+            <div>
+              <h3>Валидатор пакета обмена (JSON)</h3>
+              <div class="card-sub">Проверка структуры, границ безопасности и исполнения 1-й категории 411-ФЗ</div>
+            </div>
             <div class="validator-actions">
-              <button type="button" class="btn-primary btn-sm" id="validateContractBtn">Проверить JSON</button>
-              <button type="button" class="btn-ghost btn-sm" id="loadValidJsonBtn">Актуальный пакет</button>
-              <button type="button" class="btn-danger-ghost btn-sm" id="loadBrokenJsonBtn">Тест с ошибкой</button>
+              <button type="button" class="btn-primary btn-sm" id="validateContractBtn">Проверить</button>
+              <button type="button" class="btn-ghost btn-sm" id="loadValidJsonBtn">Актуальный</button>
+              <button type="button" class="btn-danger-ghost btn-sm" id="loadBrokenJsonBtn">Пример ошибки</button>
             </div>
           </div>
           <textarea id="contractEditor" class="code-editor" spellcheck="false" aria-label="Редактор JSON-контракта"></textarea>
@@ -247,8 +279,8 @@
 
         <div class="card">
           <div class="card-head">
-            <h3>Результат валидации контракта</h3>
-            <span id="validatorStatusBadge" class="badge badge-MODEL">Ожидает проверки</span>
+            <h3>Протокол проверки контракта</h3>
+            <span id="validatorStatusBadge" class="badge badge-MODEL">Проверка...</span>
           </div>
           <div id="validatorResults"></div>
         </div>

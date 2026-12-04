@@ -1,4 +1,4 @@
-/* Северный завоз AI — Командный центр (100% Offline: MapLibre GL JS + Apache ECharts) */
+/* Северный завоз — Система прогнозирования навигации и планирования логистики */
 
 let currentRegion = "yakutia_2026";
 let regionsRegistry = [];
@@ -9,7 +9,6 @@ let latestContract = null;
 let currentActionFilter = "ALL";
 let selectedNodeId = null;
 
-// MapLibre & ECharts instances
 let arcticMap = null;
 let mapLoaded = false;
 let mapMarkers = [];
@@ -19,17 +18,28 @@ let cfChart = null;
 let waterfallChart = null;
 
 const REGION_VIEWS = {
-  yakutia_2026: { center: [140.2, 69.6], zoom: 4.35, pitch: 24, bearing: -4 },
-  evenkia_2026: { center: [101.2, 63.9], zoom: 5.1, pitch: 24, bearing: 4 },
+  yakutia_2026: { center: [140.8, 69.8], zoom: 4.0, pitch: 18, bearing: -3 },
+  evenkia_2026: { center: [101.6, 63.95], zoom: 5.0, pitch: 18, bearing: 3 },
+};
+
+const RISK_RU = {
+  CRITICAL: "Критический",
+  HIGH: "Высокий",
+  MEDIUM: "Средний",
+  LOW: "Низкий",
 };
 
 const fmt = (n) => new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 }).format(n);
 const badge = (t, c) => `<span class="badge badge-${c}">${t}</span>`;
+const riskBadge = (lvl, prob) =>
+  badge(`${prob !== undefined ? `${Math.round(prob * 100)}% · ` : ""}${RISK_RU[lvl] || lvl}`, lvl);
+
 const apiGet = async (p) => {
   const res = await fetch(p);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 };
+
 const apiPost = async (p, b) => {
   const res = await fetch(p, {
     method: "POST",
@@ -51,27 +61,13 @@ function currentRerouteRequest() {
   };
 }
 
-function updateOfflineBadge() {
-  const el = document.getElementById("offlineBadge");
-  const dot = document.getElementById("apiStatusDot");
-  if (!navigator.onLine) {
-    el.textContent = "Офлайн-режим активен (OK)";
-    dot.classList.add("offline");
-  } else {
-    el.textContent = "100% Офлайн-готов";
-    dot.classList.remove("offline");
-  }
+function cleanShortNodeName(name) {
+  return name.split("(")[0].split("/")[0].trim().replace(/^8 отдалённых посёлков /, "");
 }
-window.addEventListener("online", updateOfflineBadge);
-window.addEventListener("offline", updateOfflineBadge);
 
-/* ==================== MAPLIBRE GL JS (OFFLINE) ==================== */
+/* ==================== MAPLIBRE GL JS (LIGHT ARCTIC) ==================== */
 function initMap() {
-  if (typeof maplibregl === "undefined") {
-    document.getElementById("arcticMap").innerHTML =
-      '<div style="padding:24px;color:#fca5a5">MapLibre GL JS не загружен.</div>';
-    return;
-  }
+  if (typeof maplibregl === "undefined") return;
   const view = REGION_VIEWS[currentRegion] || REGION_VIEWS.yakutia_2026;
   arcticMap = new maplibregl.Map({
     container: "arcticMap",
@@ -97,13 +93,12 @@ function initMap() {
 function applyMapRegionFilters() {
   if (!arcticMap || !mapLoaded) return;
   const activeRegion = currentRegion;
-  // Emphasize active region's rivers and corridors
   if (arcticMap.getLayer("rivers-target-core")) {
     arcticMap.setPaintProperty("rivers-target-core", "line-color", [
       "case",
       ["==", ["get", "region_id"], activeRegion],
-      "#38bdf8",
-      "#335c81",
+      "#2563eb",
+      "#93c5fd",
     ]);
     arcticMap.setPaintProperty("rivers-target-core", "line-width", [
       "case",
@@ -116,8 +111,8 @@ function applyMapRegionFilters() {
     arcticMap.setPaintProperty("rivers-target-glow", "line-opacity", [
       "case",
       ["==", ["get", "region_id"], activeRegion],
-      0.48,
-      0.1,
+      0.38,
+      0.08,
     ]);
   }
   for (const lid of ["corridor-smp", "corridor-winter-road", "corridor-aviation"]) {
@@ -155,7 +150,7 @@ function flyToNode(node) {
   arcticMap.flyTo({
     center: [node.lon, node.lat],
     zoom: 6.4,
-    pitch: 32,
+    pitch: 28,
     speed: 1.2,
     essential: true,
   });
@@ -169,7 +164,7 @@ function renderMapMarkers(forecast) {
   forecast.nodes.forEach((n) => {
     const el = document.createElement("div");
     el.className = "shoal-marker";
-    const shortTitle = n.node_name.split("(")[0].split("/")[0].trim().replace(/^8 отдалённых посёлков /, "");
+    const shortTitle = cleanShortNodeName(n.node_name);
     el.innerHTML = `
       <span class="shoal-dot ${n.risk_level}"></span>
       <span class="shoal-pill">${shortTitle}<small>${n.forecast_min_depth_cm} см</small></span>
@@ -177,17 +172,17 @@ function renderMapMarkers(forecast) {
 
     const hydroBadge =
       n.hydropost_status === "ARCHIVED_USE_SENTINEL_AND_OPENMETEO"
-        ? '<span class="badge badge-dzz">ДЗЗ Sentinel-2/SAR (пост в архиве)</span>'
+        ? '<span class="badge badge-dzz">Спутник Sentinel-2 / SAR</span>'
         : '<span class="badge badge-FACT_2026">Гидропост AllRivers</span>';
 
     const popupHtml = `
-      <div style="min-width:230px">
-        <div style="font-weight:800;font-size:13.5px;margin-bottom:6px">${n.node_name}</div>
-        <div style="margin-bottom:8px">${badge(`${Math.round(n.disruption_probability * 100)}% • ${n.risk_level}`, n.risk_level)} ${hydroBadge}</div>
-        <div>Перекат: <strong>${n.limiting_shoal}</strong></div>
-        <div>Мин. глубина: <strong>${n.forecast_min_depth_cm} см</strong> (норма ${n.normal_depth_cm} см)</div>
-        <div>Осадка: <strong>${n.required_loaded_draft_cm} см</strong> • Лихтеровка: <strong>${n.lighterage_draft_cm} см</strong></div>
-        <div>Дефицит глубины: <strong style="color:#fca5a5">${n.depth_deficit_cm} см</strong> • Окно: <strong>${n.navigable_window_days} сут</strong></div>
+      <div style="min-width:235px">
+        <div style="font-weight:800;font-size:13.5px;margin-bottom:6px;color:#0f172a">${n.node_name}</div>
+        <div style="margin-bottom:8px;display:flex;gap:5px;flex-wrap:wrap">${riskBadge(n.risk_level, n.disruption_probability)} ${hydroBadge}</div>
+        <div style="color:#334155">Перекат: <strong>${n.limiting_shoal}</strong></div>
+        <div style="color:#334155">Мин. глубина: <strong>${n.forecast_min_depth_cm} см</strong> (норма ${n.normal_depth_cm} см)</div>
+        <div style="color:#334155">Осадка: <strong>${n.required_loaded_draft_cm} см</strong> · Лихтеровка: <strong>${n.lighterage_draft_cm} см</strong></div>
+        <div style="color:#334155">Дефицит глубины: <strong style="color:#dc2626">${n.depth_deficit_cm} см</strong> · Окно: <strong>${n.navigable_window_days} сут</strong></div>
       </div>
     `;
 
@@ -207,7 +202,15 @@ function renderMapMarkers(forecast) {
   });
 }
 
-/* ==================== ECHARTS: SCREEN 1 (CONNECTED) ==================== */
+/* ==================== ECHARTS LIGHT THEME: SCREEN 1 ==================== */
+const LIGHT_TOOLTIP = {
+  backgroundColor: "#ffffff",
+  borderColor: "#cbd5e1",
+  borderWidth: 1,
+  textStyle: { color: "#0f172a", fontSize: 12 },
+  extraCssText: "box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12); border-radius: 10px;",
+};
+
 function renderForecastCharts(f) {
   if (typeof echarts === "undefined") return;
   const depthEl = document.getElementById("waterDepthChart");
@@ -219,35 +222,33 @@ function renderForecastCharts(f) {
   const periods = f.nodes[0]?.timeline?.map((t) => t.period) || ["Июн", "Июл", "Авг (нач.)", "Авг (шторм)", "Сен", "Окт (лёд)"];
   const loadedDraft = f.nodes[0]?.required_loaded_draft_cm || 290;
   const lighterDraft = f.nodes[0]?.lighterage_draft_cm || 220;
-  const palette = ["#38bdf8", "#f59e0b", "#a78bfa", "#22c55e"];
+  const palette = ["#2563eb", "#d97706", "#7c3aed", "#059669"];
 
   const depthSeries = f.nodes.map((n, idx) => ({
-    name: n.node_name.split("(")[0].trim(),
+    name: cleanShortNodeName(n.node_name),
     type: "line",
-    smooth: 0.25,
+    smooth: 0.28,
     symbolSize: 8,
     lineStyle: { width: 3, color: palette[idx % palette.length] },
     itemStyle: { color: palette[idx % palette.length] },
-    areaStyle: idx === 0 ? { color: "rgba(56, 189, 248, 0.12)" } : undefined,
+    areaStyle: idx === 0 ? { color: "rgba(37, 99, 235, 0.08)" } : undefined,
     data: n.timeline.map((t) => t.depth_cm),
     markLine:
       idx === 0
         ? {
             silent: true,
             symbol: "none",
-            label: { color: "#e2e8f0", fontSize: 11, fontWeight: 700, position: "insideEndTop" },
+            label: { fontSize: 11, fontWeight: 700 },
             data: [
               {
                 yAxis: loadedDraft,
-                name: `Осадка в грузу (${loadedDraft} см)`,
-                lineStyle: { color: "#ef4444", type: "dashed", width: 2 },
-                label: { formatter: `Осадка в грузу: ${loadedDraft} см`, color: "#fca5a5" },
+                lineStyle: { color: "#dc2626", type: "dashed", width: 1.8 },
+                label: { formatter: `Осадка в грузу: ${loadedDraft} см`, color: "#b91c1c", position: "insideEndTop" },
               },
               {
                 yAxis: lighterDraft,
-                name: `Лихтеровка (${lighterDraft} см)`,
-                lineStyle: { color: "#f59e0b", type: "dashed", width: 2 },
-                label: { formatter: `Лихтеровка / порожнём: ${lighterDraft} см`, color: "#fcd34d", position: "insideStartBottom" },
+                lineStyle: { color: "#d97706", type: "dashed", width: 1.8 },
+                label: { formatter: `Лихтеровка: ${lighterDraft} см`, color: "#b45309", position: "insideStartBottom" },
               },
             ],
           }
@@ -256,8 +257,8 @@ function renderForecastCharts(f) {
       idx === 0
         ? {
             silent: true,
-            itemStyle: { color: "rgba(239, 68, 68, 0.12)" },
-            label: { show: true, position: "insideTop", color: "#fca5a5", fontSize: 10 },
+            itemStyle: { color: "rgba(220, 38, 38, 0.07)" },
+            label: { show: true, position: "insideTop", color: "#b91c1c", fontSize: 10.5, fontWeight: 600 },
             data: [[{ name: "Шторм / мелководье", xAxis: "Авг (шторм)" }, { xAxis: "Сен" }]],
           }
         : undefined,
@@ -266,36 +267,27 @@ function renderForecastCharts(f) {
   depthChart.setOption(
     {
       backgroundColor: "transparent",
-      tooltip: {
-        trigger: "axis",
-        backgroundColor: "#0d182b",
-        borderColor: "#38bdf8",
-        textStyle: { color: "#f1f5f9", fontSize: 12 },
-      },
-      legend: {
-        top: 0,
-        left: 0,
-        textStyle: { color: "#cbd5e1", fontSize: 11 },
-      },
+      tooltip: { ...LIGHT_TOOLTIP, trigger: "axis" },
+      legend: { top: 0, left: 0, textStyle: { color: "#334155", fontSize: 11.5 } },
       toolbox: {
-        right: 6,
+        right: 4,
         top: -2,
         feature: {
           saveAsImage: {
-            title: "PNG 2×",
+            title: "Сохранить PNG",
             pixelRatio: 2,
-            backgroundColor: "#0d182b",
+            backgroundColor: "#ffffff",
             name: `depth_${f.region_id}`,
           },
         },
-        iconStyle: { borderColor: "#94a3b8" },
+        iconStyle: { borderColor: "#64748b" },
       },
       grid: { left: 50, right: 20, top: 56, bottom: 32 },
       xAxis: {
         type: "category",
         data: periods,
-        axisLabel: { color: "#94a3b8", fontSize: 11 },
-        axisLine: { lineStyle: { color: "#1f3558" } },
+        axisLabel: { color: "#475569", fontSize: 11 },
+        axisLine: { lineStyle: { color: "#cbd5e1" } },
       },
       yAxis: {
         type: "value",
@@ -303,31 +295,29 @@ function renderForecastCharts(f) {
         nameGap: 10,
         min: (v) => Math.max(50, Math.floor((v.min - 35) / 50) * 50),
         interval: 50,
-        axisLabel: { color: "#94a3b8", fontSize: 11 },
-        splitLine: { lineStyle: { color: "rgba(31, 53, 88, 0.6)", type: "dashed" } },
-        nameTextStyle: { color: "#94a3b8", padding: [0, 24, 0, 0] },
+        axisLabel: { color: "#475569", fontSize: 11 },
+        splitLine: { lineStyle: { color: "#e2e8f0", type: "dashed" } },
+        nameTextStyle: { color: "#64748b", padding: [0, 24, 0, 0] },
       },
       series: depthSeries,
     },
     true
   );
 
-  // Synchronized Gantt of navigation windows & dead gap (months Jun -> Feb = 0..240 days from Jun 1)
-  const categories = f.nodes.map((n) => n.node_name.split("(")[0].split("/")[0].trim().replace(/^8 отдалённых посёлков /, ""));
+  const categories = f.nodes.map((n) => cleanShortNodeName(n.node_name));
   const ganttData = [];
   f.nodes.forEach((n, idx) => {
     const openDays = Math.min(82, n.navigable_window_days);
     const lgtDays = 26;
     const stormStart = Math.max(openDays - 6, 52);
-    const freezeDay = 122; // ~Oct 1–3
-    const winterOpen = freezeDay + f.dead_gap_days; // dead gap 110–145 days
+    const freezeDay = 122;
+    const winterOpen = freezeDay + f.dead_gap_days;
 
-    // [categoryIdx, startDay, endDay, phaseName, color]
-    ganttData.push({ value: [idx, 0, openDays, "Открытая река (≥ осадки)"], itemStyle: { color: "#22c55e" } });
+    ganttData.push({ value: [idx, 0, openDays, "Открытая навигация"], itemStyle: { color: "#10b981" } });
     ganttData.push({ value: [idx, openDays, Math.min(freezeDay, openDays + lgtDays), "Мелководье / лихтеровка"], itemStyle: { color: "#f59e0b" } });
     ganttData.push({ value: [idx, stormStart, stormStart + 7, "Шторм / замыв переката"], itemStyle: { color: "#ef4444" } });
-    ganttData.push({ value: [idx, freezeDay, winterOpen, `«Мёртвый зазор» (${f.dead_gap_days} сут)`], itemStyle: { color: "rgba(239, 68, 68, 0.42)", borderColor: "#ef4444", borderWidth: 1 } });
-    ganttData.push({ value: [idx, winterOpen, winterOpen + 45, "Автозимник"], itemStyle: { color: "#a78bfa" } });
+    ganttData.push({ value: [idx, freezeDay, winterOpen, `«Мёртвый зазор» (${f.dead_gap_days} сут)`], itemStyle: { color: "#fee2e2", borderColor: "#ef4444", borderWidth: 1.2 } });
+    ganttData.push({ value: [idx, winterOpen, winterOpen + 45, "Автозимник"], itemStyle: { color: "#7c3aed" } });
   });
 
   const dayToMonthLabel = (val) => {
@@ -340,41 +330,40 @@ function renderForecastCharts(f) {
     {
       backgroundColor: "transparent",
       tooltip: {
-        backgroundColor: "#0d182b",
-        borderColor: "#38bdf8",
-        textStyle: { color: "#f1f5f9", fontSize: 12 },
+        ...LIGHT_TOOLTIP,
         formatter: (p) => {
           const [catIdx, start, end, phase] = p.value;
           return `<strong>${categories[catIdx]}</strong><br/>${phase}<br/>Длительность: <strong>${Math.round(end - start)} сут</strong>`;
         },
       },
       toolbox: {
-        right: 6,
+        right: 4,
         top: -2,
         feature: {
           saveAsImage: {
-            title: "PNG 2×",
+            title: "Сохранить PNG",
             pixelRatio: 2,
-            backgroundColor: "#0d182b",
+            backgroundColor: "#ffffff",
             name: `gantt_${f.region_id}`,
           },
         },
-        iconStyle: { borderColor: "#94a3b8" },
+        iconStyle: { borderColor: "#64748b" },
       },
-      grid: { left: 130, right: 20, top: 34, bottom: 32 },
+      grid: { left: 118, right: 20, top: 38, bottom: 32 },
       xAxis: {
         type: "value",
         min: 0,
         max: 300,
         interval: 30,
-        axisLabel: { color: "#94a3b8", fontSize: 10.5, formatter: dayToMonthLabel },
-        splitLine: { lineStyle: { color: "rgba(31, 53, 88, 0.55)", type: "dashed" } },
+        axisLabel: { color: "#475569", fontSize: 10.5, formatter: dayToMonthLabel },
+        axisLine: { lineStyle: { color: "#cbd5e1" } },
+        splitLine: { lineStyle: { color: "#e2e8f0", type: "dashed" } },
       },
       yAxis: {
         type: "category",
         data: categories,
-        axisLabel: { color: "#e2e8f0", fontSize: 11, width: 120, overflow: "truncate" },
-        axisLine: { lineStyle: { color: "#1f3558" } },
+        axisLabel: { color: "#0f172a", fontSize: 11.5, fontWeight: 600, width: 108, overflow: "truncate" },
+        axisLine: { lineStyle: { color: "#cbd5e1" } },
       },
       series: [
         {
@@ -383,21 +372,16 @@ function renderForecastCharts(f) {
             const catIdx = api.value(0);
             const start = api.coord([api.value(1), catIdx]);
             const end = api.coord([api.value(2), catIdx]);
-            const height = api.size([0, 1])[1] * 0.46;
+            const height = api.size([0, 1])[1] * 0.44;
             const rect = echarts.graphic.clipRectByRect(
               { x: start[0], y: start[1] - height / 2, width: Math.max(4, end[0] - start[0]), height },
-              {
-                x: params.coordSys.x,
-                y: params.coordSys.y,
-                width: params.coordSys.width,
-                height: params.coordSys.height,
-              }
+              { x: params.coordSys.x, y: params.coordSys.y, width: params.coordSys.width, height: params.coordSys.height }
             );
             return (
               rect && {
                 type: "rect",
                 transition: ["shape"],
-                shape: { ...rect, r: 4 },
+                shape: { ...rect, r: 5 },
                 style: api.style(),
               }
             );
@@ -410,7 +394,6 @@ function renderForecastCharts(f) {
     true
   );
 
-  // Sync charts using official echarts.connect
   echarts.connect([depthChart, ganttChart]);
 }
 
@@ -421,45 +404,49 @@ async function loadForecast() {
   latestForecast = f;
 
   const isEvenkia = f.region_id === "evenkia_2026";
+  document.getElementById("forecastHeroPill").innerHTML = isEvenkia
+    ? badge("Спутниковый мониторинг Sentinel-2 / SAR", "dzz")
+    : badge("Оперативные гидропосты AllRivers + GloFAS", "MODEL");
+
   document.getElementById("forecastKpis").innerHTML = `
     <div class="kpi">
       <div class="kpi-label">Вероятность срыва навигации</div>
-      <div class="kpi-val">${Math.round(f.overall_disruption_probability * 100)}% ${badge(f.overall_risk_level, f.overall_risk_level)}</div>
-      <div class="kpi-sub">${badge("MODEL", "MODEL")} горизонт ${f.metrics.horizon_days} сут • просадка -${wd} см</div>
+      <div class="kpi-val">${Math.round(f.overall_disruption_probability * 100)}% ${riskBadge(f.overall_risk_level)}</div>
+      <div class="kpi-sub">Горизонт прогноза ${f.metrics.horizon_days} сут · просадка −${wd} см</div>
     </div>
     <div class="kpi">
       <div class="kpi-label">Закрытие речной навигации</div>
       <div class="kpi-val">${f.freeze_up_date}</div>
-      <div class="kpi-sub">${badge("FACT_2026", "FACT_2026")} ледостав по створам</div>
+      <div class="kpi-sub">Расчётная дата ледостава по створам</div>
     </div>
     <div class="kpi">
       <div class="kpi-label">«Мёртвый зазор»</div>
       <div class="kpi-val">${f.dead_gap_days} сут</div>
-      <div class="kpi-sub">${badge("FACT_2026", "FACT_2026")} автозимник: ${f.winter_road_open_date}</div>
+      <div class="kpi-sub">Открытие автозимника: ${f.winter_road_open_date}</div>
     </div>
     <div class="kpi">
-      <div class="kpi-label">Точность MAE / ROC-AUC</div>
-      <div class="kpi-val">${f.metrics.mae_depth_cm} см / ${f.metrics.roc_auc_disruption}</div>
-      <div class="kpi-sub">${isEvenkia ? badge("ДЗЗ Sentinel-2/SAR", "dzz") : badge("Гидропосты + GloFAS", "MODEL")}</div>
+      <div class="kpi-label">Точность прогноза (MAE / ROC-AUC)</div>
+      <div class="kpi-val">${f.metrics.mae_depth_cm} см · ${f.metrics.roc_auc_disruption}</div>
+      <div class="kpi-sub">${isEvenkia ? badge("ДЗЗ Sentinel-2 / SAR", "dzz") : badge("Гидрометео-ансамбль", "MODEL")}</div>
     </div>`;
 
   document.getElementById("nodesList").innerHTML = f.nodes
     .map((n) => {
       const hydroTag =
         n.hydropost_status === "ARCHIVED_USE_SENTINEL_AND_OPENMETEO"
-          ? badge("ДЗЗ Sentinel (архив AllRivers)", "dzz")
-          : badge("AllRivers LIVE", "FACT_2026");
+          ? badge("ДЗЗ Sentinel (пост в архиве)", "dzz")
+          : badge("Гидропост AllRivers", "FACT_2026");
       return `
       <div class="node-item clickable ${selectedNodeId === n.node_id ? "selected" : ""}" data-node-id="${n.node_id}">
         <div class="row-between">
           <strong>${n.node_name}</strong>
-          <span>${badge(`${Math.round(n.disruption_probability * 100)}% • ${n.risk_level}`, n.risk_level)}</span>
+          ${riskBadge(n.risk_level, n.disruption_probability)}
         </div>
         <div class="meta">
-          Перекат: <strong>${n.limiting_shoal}</strong> • Мин. глубина: <strong>${n.forecast_min_depth_cm} см</strong>
-          (осадка ${n.required_loaded_draft_cm} / лихтеровка ${n.lighterage_draft_cm} см) • Окно: <strong>${n.navigable_window_days} сут</strong>
+          Перекат: <strong>${n.limiting_shoal}</strong> · Мин. глубина: <strong>${n.forecast_min_depth_cm} см</strong>
+          (осадка ${n.required_loaded_draft_cm} / лихтеровка ${n.lighterage_draft_cm} см) · Окно: <strong>${n.navigable_window_days} сут</strong>
         </div>
-        <div class="meta">${hydroTag} ${badge("MODEL", "MODEL")}</div>
+        <div class="meta">${hydroTag}</div>
       </div>`;
     })
     .join("");
@@ -474,9 +461,8 @@ async function loadForecast() {
   document.getElementById("modelMetrics").innerHTML = `
     <div class="row-between">
       <strong>${f.region_name}</strong>
-      ${badge(f.metrics.provenance, f.metrics.provenance)}
     </div>
-    <div class="meta">${f.metrics.model_type}</div>
+    <div class="meta">Ансамбль гидрологического и ледового прогнозирования</div>
     <ul class="sources-list">${f.metrics.data_sources.map((s) => `<li>${s}</li>`).join("")}</ul>`;
 
   applyMapRegionFilters();
@@ -508,7 +494,7 @@ function renderActionsList() {
         <strong>${a.measure_label_ru} — ${a.node_name}</strong>
         <span>
           ${badge(`Кат. ${a.cargo_category} (411-ФЗ)`, a.cargo_category === 1 ? "FACT_2026" : "ASSUMPTION")}
-          ${badge(`${fmt(a.tons)} т • ${fmt(a.cost_mln_rub)} млн ₽`, "MODEL")}
+          ${badge(`${fmt(a.tons)} т · ${fmt(a.cost_mln_rub)} млн ₽`, "MODEL")}
           ${badge(`Срок: ${a.lead_time_days} сут`, "shadow")}
         </span>
       </div>
@@ -519,6 +505,12 @@ function renderActionsList() {
 }
 
 function renderCounterfactuals(cf) {
+  const iconMap = {
+    no_lighterage: "⚓",
+    no_expedite: "⏱",
+    no_winter_deferral: "❄",
+    no_storm: "⚠",
+  };
   document.getElementById("counterfactualCards").innerHTML = cf.levers
     .map((lv) => {
       const isStorm = lv.id === "no_storm";
@@ -530,10 +522,8 @@ function renderCounterfactuals(cf) {
         : `Спасено авиарейсов Ан-26/Ми-8: ${lv.avia_flights_saved}`;
       return `
       <div class="cf-card">
-        <div class="row-between">
-          <div class="cf-title">${lv.title_ru}</div>
-          ${badge(lv.provenance, lv.provenance)}
-        </div>
+        <div class="cf-icon ${isStorm ? "storm" : ""}">${iconMap[lv.id] || "•"}</div>
+        <div class="cf-title">${lv.title_ru}</div>
         <div class="cf-metric ${isStorm ? "negative" : ""}">${valText}</div>
         <div class="cf-sub"><strong>${flightsLabel}</strong> (${fmt(lv.avia_tons_saved)} т)</div>
         <div class="cf-sub">${lv.explanation_ru}</div>
@@ -554,46 +544,44 @@ function renderCounterfactuals(cf) {
   const labels = cf.levers.map((l) => shortLabelMap[l.id] || l.title_ru);
   const values = cf.levers.map((l) => ({
     value: l.cost_saving_mln_rub,
-    itemStyle: { color: l.id === "no_storm" ? "#ef4444" : l.cost_saving_mln_rub >= 0 ? "#22c55e" : "#f59e0b" },
+    itemStyle: {
+      color: l.id === "no_storm" ? "#dc2626" : l.cost_saving_mln_rub >= 0 ? "#059669" : "#d97706",
+      borderRadius: [0, 6, 6, 0],
+    },
   }));
 
   cfChart.setOption(
     {
       backgroundColor: "transparent",
-      tooltip: {
-        trigger: "axis",
-        axisPointer: { type: "shadow" },
-        backgroundColor: "#0d182b",
-        borderColor: "#38bdf8",
-        textStyle: { color: "#f1f5f9" },
-      },
+      tooltip: { ...LIGHT_TOOLTIP, trigger: "axis", axisPointer: { type: "shadow" } },
       toolbox: {
-        right: 6,
+        right: 4,
         top: 0,
         feature: {
-          saveAsImage: { title: "PNG 2×", pixelRatio: 2, backgroundColor: "#0d182b", name: `counterfactuals_${cf.region_id}` },
+          saveAsImage: { title: "Сохранить PNG", pixelRatio: 2, backgroundColor: "#ffffff", name: `counterfactuals_${cf.region_id}` },
         },
-        iconStyle: { borderColor: "#94a3b8" },
+        iconStyle: { borderColor: "#64748b" },
       },
-      grid: { left: 230, right: 48, top: 20, bottom: 26 },
+      grid: { left: 190, right: 72, top: 18, bottom: 26 },
       xAxis: {
         type: "value",
         name: "млн ₽",
-        axisLabel: { color: "#94a3b8" },
-        splitLine: { lineStyle: { color: "rgba(31, 53, 88, 0.55)", type: "dashed" } },
+        axisLabel: { color: "#475569" },
+        axisLine: { lineStyle: { color: "#cbd5e1" } },
+        splitLine: { lineStyle: { color: "#e2e8f0", type: "dashed" } },
       },
       yAxis: {
         type: "category",
         data: labels,
-        axisLabel: { color: "#e2e8f0", fontSize: 11.5 },
-        axisLine: { lineStyle: { color: "#1f3558" } },
+        axisLabel: { color: "#0f172a", fontSize: 12, fontWeight: 600 },
+        axisLine: { lineStyle: { color: "#cbd5e1" } },
       },
       series: [
         {
           type: "bar",
-          barWidth: 20,
+          barWidth: 22,
           data: values,
-          label: { show: true, position: "right", color: "#f1f5f9", formatter: "{c} млн ₽" },
+          label: { show: true, position: "right", color: "#0f172a", fontWeight: 700, formatter: "{c} млн ₽" },
         },
       ],
     },
@@ -614,22 +602,22 @@ async function runReroute() {
     <div class="kpi">
       <div class="kpi-label">1-я категория (411-ФЗ)</div>
       <div class="kpi-val" style="color:var(--ok)">${s.cat1_completion_pct}%</div>
-      <div class="kpi-sub">${fmt(s.cat1_delivered_tons)} / ${fmt(s.cat1_planned_tons)} т ${badge("MODEL", "MODEL")}</div>
+      <div class="kpi-sub">${fmt(s.cat1_delivered_tons)} из ${fmt(s.cat1_planned_tons)} т жизнеобеспечения</div>
     </div>
     <div class="kpi">
-      <div class="kpi-label">Стоимость скорректированного плана</div>
+      <div class="kpi-label">Стоимость плана</div>
       <div class="kpi-val">${fmt(s.total_cost_mln_rub)} млн ₽</div>
       <div class="kpi-sub">Выполнение итого: ${s.completion_pct}% (${fmt(s.delivered_tons)} т)</div>
     </div>
     <div class="kpi">
       <div class="kpi-label">Лихтеровка (паузка)</div>
       <div class="kpi-val">${fmt(s.lighterage_tons)} т</div>
-      <div class="kpi-sub">вместо аварийного авиамоста</div>
+      <div class="kpi-sub">Замещение экстренного авиамоста</div>
     </div>
     <div class="kpi">
       <div class="kpi-label">Авиамост (крайняя мера)</div>
       <div class="kpi-val">${fmt(s.aviation_tons)} т (${s.aviation_flights_count} р.)</div>
-      <div class="kpi-sub">зимник: ${fmt(s.winter_road_tons)} т</div>
+      <div class="kpi-sub">Дозавоз по автозимнику: ${fmt(s.winter_road_tons)} т</div>
     </div>`;
 
   renderCounterfactuals(cf);
@@ -647,78 +635,64 @@ function renderWaterfallChart(c) {
   const optCost = c.optimistic_scenario.summary.total_cost_mln_rub;
 
   const baseSave = Math.max(0, Number((factCost - baseCost).toFixed(1)));
-  // Split baseline saving into lighterage+accelerate vs winter/avia reduction proportionally for clear waterfall steps
   const stepRiverAccel = Number((baseSave * 0.42).toFixed(1));
   const stepLighterage = Number((baseSave - stepRiverAccel).toFixed(1));
   const stepOptDzz = Math.max(0, Number((baseCost - optCost).toFixed(1)));
 
   const categories = [
     "Факт 2026\n(FACT_2026)",
-    "Ускорение рекой\n(14 сут, MODEL)",
-    "Лихтеровка + зимник\n(вместо авиа, MODEL)",
+    "Ускорение рекой\n(14 сут)",
+    "Лихтеровка + зимник\n(вместо авиа)",
     "Итог: Базовый\n(MODEL)",
     "Эффект ДЗЗ + 21 сут\n(MODEL)",
     "Итог: Оптимист.\n(MODEL)",
   ];
 
-  const assist = [
-    0,
-    Number((factCost - stepRiverAccel).toFixed(1)),
-    baseCost,
-    0,
-    optCost,
-    0,
-  ];
+  const assist = [0, Number((factCost - stepRiverAccel).toFixed(1)), baseCost, 0, optCost, 0];
   const values = [
-    { value: factCost, itemStyle: { color: "#ef4444" } },
-    { value: stepRiverAccel, itemStyle: { color: "#22c55e" } },
-    { value: stepLighterage, itemStyle: { color: "#10b981" } },
-    { value: baseCost, itemStyle: { color: "#38bdf8" } },
-    { value: stepOptDzz, itemStyle: { color: "#a78bfa" } },
-    { value: optCost, itemStyle: { color: "#0ea5e9" } },
+    { value: factCost, itemStyle: { color: "#dc2626", borderRadius: [6, 6, 0, 0] } },
+    { value: stepRiverAccel, itemStyle: { color: "#059669", borderRadius: [6, 6, 0, 0] } },
+    { value: stepLighterage, itemStyle: { color: "#10b981", borderRadius: [6, 6, 0, 0] } },
+    { value: baseCost, itemStyle: { color: "#2f80ed", borderRadius: [6, 6, 0, 0] } },
+    { value: stepOptDzz, itemStyle: { color: "#7c3aed", borderRadius: [6, 6, 0, 0] } },
+    { value: optCost, itemStyle: { color: "#1d4ed8", borderRadius: [6, 6, 0, 0] } },
   ];
 
   waterfallChart.setOption(
     {
       backgroundColor: "transparent",
       tooltip: {
+        ...LIGHT_TOOLTIP,
         trigger: "axis",
         axisPointer: { type: "shadow" },
-        backgroundColor: "#0d182b",
-        borderColor: "#38bdf8",
-        textStyle: { color: "#f1f5f9" },
         formatter: (params) => {
           const bar = params[1] || params[0];
           const idx = bar.dataIndex;
-          const prefix = idx === 1 || idx === 2 || idx === 4 ? "Экономия: -" : "Итого затрат: ";
+          const isDelta = idx === 1 || idx === 2 || idx === 4;
+          const prefix = isDelta ? "Снижение затрат: −" : "Итого затрат: ";
           return `<strong>${categories[idx].replace("\n", " ")}</strong><br/>${prefix}<strong>${fmt(bar.value)} млн ₽</strong>`;
         },
       },
       toolbox: {
-        right: 10,
+        right: 6,
         top: 0,
         feature: {
-          saveAsImage: {
-            title: "PNG 2×",
-            pixelRatio: 2,
-            backgroundColor: "#0d182b",
-            name: `waterfall_${c.region_id}`,
-          },
+          saveAsImage: { title: "Сохранить PNG", pixelRatio: 2, backgroundColor: "#ffffff", name: `waterfall_${c.region_id}` },
         },
-        iconStyle: { borderColor: "#94a3b8" },
+        iconStyle: { borderColor: "#64748b" },
       },
-      grid: { left: 64, right: 24, top: 36, bottom: 52 },
+      grid: { left: 64, right: 24, top: 38, bottom: 54 },
       xAxis: {
         type: "category",
         data: categories,
-        axisLabel: { color: "#cbd5e1", fontSize: 11.5, interval: 0 },
-        axisLine: { lineStyle: { color: "#1f3558" } },
+        axisLabel: { color: "#334155", fontSize: 11.5, fontWeight: 600, interval: 0 },
+        axisLine: { lineStyle: { color: "#cbd5e1" } },
       },
       yAxis: {
         type: "value",
         name: "млн ₽",
-        axisLabel: { color: "#94a3b8" },
-        splitLine: { lineStyle: { color: "rgba(31, 53, 88, 0.55)", type: "dashed" } },
+        axisLabel: { color: "#475569" },
+        splitLine: { lineStyle: { color: "#e2e8f0", type: "dashed" } },
       },
       series: [
         {
@@ -734,16 +708,16 @@ function renderWaterfallChart(c) {
           name: "Сумма",
           type: "bar",
           stack: "total",
-          barWidth: 46,
+          barWidth: 48,
           data: values,
           label: {
             show: true,
             position: "top",
-            color: "#f8fafc",
+            color: "#0f172a",
             fontWeight: 700,
             formatter: (p) => {
               const isDelta = p.dataIndex === 1 || p.dataIndex === 2 || p.dataIndex === 4;
-              const sign = isDelta && Number(p.value) > 0 ? "-" : "";
+              const sign = isDelta && Number(p.value) > 0 ? "−" : "";
               return `${sign}${fmt(p.value)} млн`;
             },
           },
@@ -762,6 +736,11 @@ async function loadCompare() {
   const o = c.optimistic_scenario.summary;
   const d = c.deltas;
 
+  const flightsAvoidedText =
+    d.baseline_avia_flights_avoided === d.optimistic_avia_flights_avoided
+      ? `${d.baseline_avia_flights_avoided}`
+      : `${d.baseline_avia_flights_avoided}–${d.optimistic_avia_flights_avoided}`;
+
   document.getElementById("compareDeltas").innerHTML = `
     <div class="kpi">
       <div class="kpi-label">Экономия (Базовый, 14 сут)</div>
@@ -769,19 +748,19 @@ async function loadCompare() {
       <div class="kpi-sub">${badge("MODEL", "MODEL")} против факта 2026</div>
     </div>
     <div class="kpi">
-      <div class="kpi-label">Экономия (Оптимист. + ДЗЗ, 21 сут)</div>
+      <div class="kpi-label">Экономия (Оптимистичный + ДЗЗ)</div>
       <div class="kpi-val" style="color:var(--ok)">+${fmt(d.optimistic_cost_saving_mln_rub)} млн ₽</div>
-      <div class="kpi-sub">${badge("MODEL", "MODEL")} ${badge("ДЗЗ", "dzz")}</div>
+      <div class="kpi-sub">${badge("MODEL", "MODEL")} ${badge("ДЗЗ 21 сут", "dzz")}</div>
     </div>
     <div class="kpi">
       <div class="kpi-label">Предотвращено авиарейсов</div>
-      <div class="kpi-val">${d.baseline_avia_flights_avoided === d.optimistic_avia_flights_avoided ? d.baseline_avia_flights_avoided : `${d.baseline_avia_flights_avoided}–${d.optimistic_avia_flights_avoided}`}</div>
+      <div class="kpi-val">${flightsAvoidedText}</div>
       <div class="kpi-sub">Ан-26 / Ми-8 ${badge("MODEL", "MODEL")}</div>
     </div>
     <div class="kpi">
       <div class="kpi-label">1-я категория (411-ФЗ)</div>
       <div class="kpi-val">${d.cat1_completion_baseline_pct}% / ${d.cat1_completion_optimistic_pct}%</div>
-      <div class="kpi-sub">жизнеобеспечение без срыва</div>
+      <div class="kpi-sub">Полное закрытие жизнеобеспечения</div>
     </div>`;
 
   document.getElementById("compareColumns").innerHTML = `
@@ -797,7 +776,7 @@ async function loadCompare() {
     </div>
     <div class="card">
       <div class="row-between"><h3>Как было бы — Базовый (14 сут)</h3>${badge("MODEL", "MODEL")}</div>
-      <p class="meta">Раннее предупреждение за 14 суток, приоритет 1-й категории, лихтеровка и перенос 2-й кат. на зимник.</p>
+      <p class="meta">Раннее предупреждение за 14 суток, приоритет 1-й категории, лихтеровка и перенос 2-й категории на зимник.</p>
       <ul class="compare-list">
         <li><span>1-я категория (411-ФЗ)</span><span><strong>${b.cat1_completion_pct}%</strong> ${badge("MODEL", "MODEL")}</span></li>
         <li><span>Лихтеровка (паузка)</span><span><strong>${fmt(b.lighterage_tons)} т</strong> ${badge("ASSUMPTION", "ASSUMPTION")}</span></li>
@@ -821,7 +800,7 @@ async function loadCompare() {
   document.getElementById("sensitivityTable").innerHTML = `
     <table class="data-table">
       <thead>
-        <tr><th>Сценарий тарифов</th><th>Экономия (Базовый)</th><th>Экономия (Оптимист. +ДЗЗ)</th><th>Метка</th></tr>
+        <tr><th>Сценарий тарифов</th><th>Экономия (Базовый)</th><th>Экономия (Оптимист. +ДЗЗ)</th><th>Происхождение</th></tr>
       </thead>
       <tbody>
         <tr><td>Консервативный (−20%)</td><td><strong>+${fmt(sBase * 0.8)} млн ₽</strong></td><td><strong>+${fmt(sOpt * 0.8)} млн ₽</strong></td><td>${badge("ASSUMPTION", "ASSUMPTION")}</td></tr>
@@ -831,12 +810,12 @@ async function loadCompare() {
     </table>`;
 
   document.getElementById("compareProvenance").innerHTML = `
-    <h3>Прозрачность данных и допущений</h3>
+    <h3>Методология и происхождение данных</h3>
     <p>${f.provenance_notes}</p>
-    <div class="tag-strip" style="margin-top:10px">
-      ${badge("FACT_2026 — открытые отчёты 2026", "FACT_2026")}
-      ${badge("MODEL — детерминированный солвер", "MODEL")}
-      ${badge("ASSUMPTION — тарифы лихтеровки/разбивки", "ASSUMPTION")}
+    <div class="tag-strip" style="margin-top:12px">
+      ${badge("FACT_2026 · открытые данные 2026", "FACT_2026")}
+      ${badge("MODEL · оптимизационная модель", "MODEL")}
+      ${badge("ASSUMPTION · расчётные параметры", "ASSUMPTION")}
     </div>`;
 
   renderWaterfallChart(c);
@@ -885,7 +864,7 @@ async function loadContract() {
   document.getElementById("shadowModeTable").innerHTML = `
     <table class="data-table">
       <thead>
-        <tr><th>Этап пилота</th><th>Период</th><th>Режим</th><th>Write во ФГИС</th><th>ПДн (152-ФЗ)</th><th>Артефакт и KPI</th></tr>
+        <tr><th>Этап пилота</th><th>Период</th><th>Режим</th><th>Запись во ФГИС</th><th>ПДн (152-ФЗ)</th><th>Результат и KPI</th></tr>
       </thead>
       <tbody>
         ${roadmap
@@ -895,8 +874,8 @@ async function loadContract() {
             <td><strong>${r.stage}</strong></td>
             <td>${r.period}</td>
             <td>${badge(r.mode, "shadow")}</td>
-            <td>${badge(r.fgis_write ? "ДА" : "НЕТ", r.fgis_write ? "CRITICAL" : "FACT_2026")}</td>
-            <td>${badge(r.pdn_152fz ? "ДА" : "0 ПДн", r.pdn_152fz ? "CRITICAL" : "FACT_2026")}</td>
+            <td>${badge(r.fgis_write ? "Да" : "Нет", r.fgis_write ? "CRITICAL" : "FACT_2026")}</td>
+            <td>${badge(r.pdn_152fz ? "Да" : "0 ПДн", r.pdn_152fz ? "CRITICAL" : "FACT_2026")}</td>
             <td><div>${r.deliverable}</div><div class="meta">KPI: <strong>${r.kpi}</strong></div></td>
           </tr>`
           )
@@ -905,10 +884,10 @@ async function loadContract() {
     </table>`;
 
   document.getElementById("contractMeta").innerHTML = `
-    <div class="meta-chip"><strong>Гидрометео-поток</strong><div class="meta">${exp.update_schedule.hydrometeo_ingest}</div></div>
+    <div class="meta-chip"><strong>Гидрометео-данные</strong><div class="meta">${exp.update_schedule.hydrometeo_ingest}</div></div>
     <div class="meta-chip"><strong>Спутниковый ДЗЗ</strong><div class="meta">${exp.update_schedule.satellite_dzz_ingest}</div></div>
     <div class="meta-chip"><strong>Триггер пересчёта</strong><div class="meta">${exp.update_schedule.reroute_trigger}</div></div>
-    <div class="meta-chip"><strong>Стандарты обмена</strong><div class="meta">${(exp.standards || ["OpenAPI 3.1", "JSON Schema", "CSV UTF-8 BOM"]).join(" • ")}</div></div>`;
+    <div class="meta-chip"><strong>Форматы обмена</strong><div class="meta">${(exp.standards || ["OpenAPI 3.1", "JSON Schema", "CSV UTF-8 BOM"]).join(" · ")}</div></div>`;
 
   document.getElementById("contractEditor").value = JSON.stringify(exp, null, 2);
   await validateEditorJson();
@@ -940,7 +919,10 @@ async function initRegions() {
   const pills = document.getElementById("regionPills");
   sel.innerHTML = regionsRegistry.map((r) => `<option value="${r.region_id}">${r.short_name}</option>`).join("");
   pills.innerHTML = regionsRegistry
-    .map((r) => `<button type="button" class="region-pill" data-region="${r.region_id}">${r.short_name}</button>`)
+    .map((r) => {
+      const compact = r.short_name.split("(")[0].trim();
+      return `<button type="button" class="region-pill" data-region="${r.region_id}" title="${r.name}">${compact}</button>`;
+    })
     .join("");
   syncRegionUI();
 
@@ -980,7 +962,7 @@ document.getElementById("flyYakutiaBtn").addEventListener("click", () => selectR
 document.getElementById("flyEvenkiaBtn").addEventListener("click", () => selectRegion("evenkia_2026"));
 document.getElementById("resetMapBtn").addEventListener("click", () => flyToRegion(currentRegion));
 
-// Simulation controls (live recalculation)
+// Simulation controls
 const wdInput = document.getElementById("waterDrop");
 const wrInput = document.getElementById("warningDays");
 let simTimer = null;
@@ -1045,7 +1027,7 @@ document.getElementById("copyJsonBtn").addEventListener("click", async () => {
   try {
     await navigator.clipboard.writeText(document.getElementById("contractEditor").value);
     btn.textContent = "Скопировано ✓";
-    setTimeout(() => (btn.textContent = "Скопировать JSON"), 1600);
+    setTimeout(() => (btn.textContent = "Скопировать"), 1600);
   } catch {
     btn.textContent = "Выделите вручную";
   }
@@ -1074,7 +1056,6 @@ window.addEventListener("resize", resizeVisibleCharts);
 
 // Boot
 (async () => {
-  updateOfflineBadge();
   initMap();
   await initRegions();
   await refreshAll();

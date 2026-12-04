@@ -437,7 +437,18 @@ def validate_contract(payload: dict[str, Any]):
     }
 
 
-if FRONTEND_DIR.exists():
+FRONTEND_STATIC_APP = FRONTEND_DIR / "static_app"
+
+if FRONTEND_STATIC_APP.exists():
+    if (FRONTEND_STATIC_APP / "assets").exists():
+        app.mount("/assets", StaticFiles(directory=str(FRONTEND_STATIC_APP / "assets")), name="assets")
+    if (FRONTEND_STATIC_APP / "map").exists():
+        app.mount("/map", StaticFiles(directory=str(FRONTEND_STATIC_APP / "map")), name="map")
+
+    @app.get("/")
+    def serve_index():
+        return FileResponse(str(FRONTEND_STATIC_APP / "index.html"))
+elif FRONTEND_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
 
     @app.get("/")

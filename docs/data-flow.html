@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Схема потоков данных — Северный завоз AI (Shadow Mode)</title>
+<style>
+  :root { --bg:#070d1a; --card:#101a2f; --card2:#162440; --border:#24395e; --text:#f1f5f9; --muted:#94a3b8; --accent:#38bdf8; --ok:#22c55e; --warn:#f59e0b; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); padding:28px 36px; line-height:1.45; }
+  header { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; border-bottom:1px solid var(--border); padding-bottom:16px; margin-bottom:24px; }
+  h1 { font-size:24px; color:var(--accent); }
+  .pill { font-size:12px; padding:5px 12px; border-radius:999px; font-weight:700; background:rgba(34,197,94,0.16); color:#86efac; border:1px solid rgba(34,197,94,0.35); }
+  .flow { display:grid; grid-template-columns:repeat(4,1fr); gap:16px; align-items:stretch; }
+  .col { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:16px; display:flex; flex-direction:column; gap:12px; }
+  .col-title { font-size:13px; text-transform:uppercase; letter-spacing:1.1px; color:var(--accent); font-weight:800; border-bottom:1px solid var(--border); padding-bottom:8px; }
+  .node { background:var(--card2); border:1px solid var(--border); border-radius:10px; padding:12px; cursor:pointer; transition:border-color .15s, transform .15s; }
+  .node:hover, .node.active { border-color:var(--accent); transform:translateY(-2px); }
+  .node h3 { font-size:14px; margin-bottom:4px; color:#fff; }
+  .node p { font-size:12px; color:var(--muted); }
+  .tag { display:inline-block; font-size:10px; font-weight:700; padding:2px 7px; border-radius:999px; margin-top:6px; background:rgba(56,189,248,0.16); color:#7dd3fc; }
+  .tag.ok { background:rgba(34,197,94,0.16); color:#86efac; }
+  .tag.warn { background:rgba(245,158,11,0.18); color:#fcd34d; }
+  .inspector { margin-top:22px; background:var(--card); border:1px solid var(--accent); border-radius:14px; padding:18px 22px; }
+  .inspector h2 { font-size:17px; color:var(--accent); margin-bottom:8px; }
+  .inspector p { font-size:14px; color:#dbe7f5; }
+  .trust { margin-top:16px; padding:12px 16px; border-radius:10px; background:rgba(34,197,94,0.08); border:1px dashed rgba(34,197,94,0.4); font-size:13px; color:#bbf7d0; }
+  @media (max-width:1024px) { .flow { grid-template-columns:1fr 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Северный завоз AI — Архитектура потоков данных</h1>
+    <div style="font-size:13px;color:var(--muted);">Кликните на любой блок для просмотра контракта, частоты обновления и гарантий безопасности</div>
+  </div>
+  <span class="pill">Autonomous Shadow Mode • 0 изменений ФГИС / «ГосТех»</span>
+</header>
+
+<div class="flow">
+  <div class="col">
+    <div class="col-title">1. Входные данные (ACL)</div>
+    <div class="node active" data-id="openmeteo">
+      <h3>Open-Meteo Flood & ERA5</h3>
+      <p>GloFAS v4 (сток 1984–2026) + температура/ветер/осадки (FDD/TDD)</p>
+      <span class="tag">Ежедневно 06:00 UTC • JSON</span>
+    </div>
+    <div class="node" data-id="sentinel">
+      <h3>ДЗЗ Sentinel-2 / SAR RTC</h3>
+      <p>NDWI/MNDWI + OmniCloudMask + радар сквозь облака (Эвенкия)</p>
+      <span class="tag ok">Каждые 3–5 сут • STAC</span>
+    </div>
+    <div class="node" data-id="ice">
+      <h3>AllRivers + NSIDC MASIE</h3>
+      <p>Живые посты Яны/Индигирки + морской лёд морей Лаптевых/Карского</p>
+      <span class="tag">Ежедневно • CSV/JSON</span>
+    </div>
+    <div class="node" data-id="fleet">
+      <h3>План завоза и флот ЛОРП/ЕРП</h3>
+      <p>Обезличенные партии 1–2 кат. 411-ФЗ, осадка 290/220 см, тарифы</p>
+      <span class="tag warn">Без ПДн (152-ФЗ) • JSON/CSV</span>
+    </div>
+  </div>
+
+  <div class="col">
+    <div class="col-title">2. Прогнозная модель (15 б.)</div>
+    <div class="node" data-id="ml">
+      <h3>ml/forecast_model.py</h3>
+      <p>LightGBM (p10/p50/p90 глубины) + CatBoost (P срыва) + закон Стефана</p>
+      <span class="tag">Temporal Split • MAE/NSE/AUC</span>
+    </div>
+    <div class="node" data-id="windows">
+      <h3>Окна прохода и риски</h3>
+      <p>Выход: прогноз глубин на 14–21 сут, окна прохода, дата ледостава, риск 0..1</p>
+      <span class="tag ok">Прямой вход в solver/</span>
+    </div>
+  </div>
+
+  <div class="col">
+    <div class="col-title">3. Оптимизация (20 б.)</div>
+    <div class="node" data-id="solver">
+      <h3>solver/optimizer.py (TEN-MILP)</h3>
+      <p>Time-Expanded Network + highspy: осадка 290/220, 411-ФЗ, шторм, мёртвый зазор</p>
+      <span class="tag">Детерминированный • &lt;2 сек</span>
+    </div>
+    <div class="node" data-id="explain">
+      <h3>solver/explain.py + Инварианты</h3>
+      <p>4 контрфакта (no_lighterage и др.), shadow prices перекатов, pytest-инварианты</p>
+      <span class="tag ok">FACT_2026 / MODEL / ASSUMPTION</span>
+    </div>
+  </div>
+
+  <div class="col">
+    <div class="col-title">4. Контур ЛПР и экспорт (15+10 б.)</div>
+    <div class="node" data-id="ui">
+      <h3>Командный центр диспетчера</h3>
+      <p>ПАО «ЛОРП» / АО «ЕРП»: 4 офлайн-экрана (MapLibre + ECharts), судо-сутки и загрузка</p>
+      <span class="tag">FastAPI • 100% Offline</span>
+    </div>
+    <div class="node" data-id="shadow">
+      <h3>Shadow Mode Экспорт</h3>
+      <p>OpenAPI 3.1 (`GET /export-contract`), GeoJSON, штабной CSV UTF-8 BOM + audit_log</p>
+      <span class="tag ok">Read-Only • Нет write-back во ФГИС</span>
+    </div>
+  </div>
+</div>
+
+<div class="inspector" id="inspector">
+  <h2>Open-Meteo Flood & ERA5-Land</h2>
+  <p>Бесплатный открытый источник без API-ключей. Даёт непрерывный ряд речного стока GloFAS v4 (1984–2026) и метеоданные для расчёта градусо-дней мороза (FDD) и толщины льда по закону Стефана. Кэшируется локально в `data/raw_cache/` для 100% офлайн-демо.</p>
+</div>
+
+<div class="trust">
+  <strong>Граница доверия (Trust Boundary):</strong> сервис разворачивается автономно у корпоративного перевозчика (ПАО «ЛОРП» / АО «ЕРП»). Не требует изменения ФГИС «Северный завоз», не обращается к закрытым госсистемам и не хранит ПДн (152-ФЗ) → не требует аттестации ФСТЭК № 17 на этапе пилота Shadow Mode.
+</div>
+
+<script>
+const info = {
+  openmeteo: ["Open-Meteo Flood & ERA5-Land", "Бесплатный открытый источник без API-ключей. Даёт непрерывный ряд речного стока GloFAS v4 (1984–2026) и метеоданные для расчёта FDD/TDD и ледостава. Кэшируется локально в data/raw_cache/."],
+  sentinel: ["ДЗЗ Sentinel-2 L2A / Sentinel-1 SAR RTC", "Критично для Эвенкии (Нижняя Тунгуска), где все 9 гидропостов AllRivers в архиве с мая 2024. По индексам MNDWI/NDSI (с OmniCloudMask) и SAR оценивается эффективная ширина русла W_eff на перекатах."],
+  ice: ["AllRivers + NSIDC MASIE-NH + ААНИИ", "Живые гидропосты Яны и Индигирки (Верхоянск, Нижнеянск, Белая Гора, Индигирский) + ежедневная площадь морского льда на подходах с моря Лаптевых, Восточно-Сибирского и Карского морей."],
+  fleet: ["План завоза и флот ПАО «ЛОРП» / АО «ЕРП»", "Обезличенный JSON/CSV конфиг региона: партии 1-й и 2-й категорий 411-ФЗ, состав флота (осадка 290/220 см, г/п, тарифы, демередж 350 тыс. ₽/судо-сут). Новый регион подключается без изменения кода."],
+  ml: ["Прогнозная модель ml/forecast_model.py (15 баллов)", "LightGBM (квантили p10/p50/p90 уровня/расхода) + CatBoost (калиброванная вероятность срыва). Валидация строго по Expanding Window Temporal Split по годам (MAE, NSE, ROC-AUC, Brier)."],
+  windows: ["Связка моделей ML → Solver (ответ Елизаветы #3)", "Выход прогнозной модели (глубины по дням p10/p50/p90, окна прохода, вероятность срыва) напрямую передаётся на вход оптимизатора solver/optimizer.py для расчёта чувствительности плана к прогнозу."],
+  solver: ["Детерминированный TEN-MILP (highspy, 20 баллов)", "Time-Expanded Network проверяет физическую проходимость (depth >= draft), приоритет 1-й категории 411-ФЗ до ледостава, шторм 28–29.08 и «мёртвый зазор». Решает за <2 сек без платных лицензий."],
+  explain: ["Объяснимость и автотесты инвариантов", "4 контрфактических прогона (no_lighterage, no_expedite, no_winter_deferral, no_storm) показывают точную экономию каждого рычага + теневые цены перекатов. tests/test_invariants.py блокирует невалидные планы в CI."],
+  ui: ["Командный центр главного диспетчера (15 баллов)", "4 чётких экрана на MapLibre GL JS + Apache ECharts: (1) Карта рисков и Гант, (2) Движок корректировки, (3) Ретроспектива 2026 Было/Стало, (4) Контракт и Shadow Mode. Мгновенный свич Якутия ↔ Эвенкия."],
+  shadow: ["Shadow Mode Экспорт (10 баллов)", "Read-only выгрузка по OpenAPI 3.1, GeoJSON (RFC 7946) и CSV UTF-8 BOM для регионального штаба. Полный audit_log и теги FACT_2026 / MODEL / ASSUMPTION."]
+};
+document.querySelectorAll('.node').forEach(el => {
+  el.addEventListener('click', () => {
+    document.querySelectorAll('.node').forEach(n => n.classList.remove('active'));
+    el.classList.add('active');
+    const [t, d] = info[el.dataset.id];
+    document.getElementById('inspector').innerHTML = `<h2>${t}</h2><p>${d}</p>`;
+  });
+});
+</script>
+</body>
+</html>

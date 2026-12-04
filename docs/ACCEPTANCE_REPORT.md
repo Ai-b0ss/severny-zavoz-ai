@@ -1,0 +1,25 @@
+# Отчёт автоматической приёмки (`ACCEPTANCE_REPORT.md`)
+
+- **Дата (UTC):** `2026-12-04 19:35:53`
+- **Git SHA:** `ff57ee0`
+- **Итог:** **17/17 PASS**
+
+| Проверка | Статус | Детали |
+| :--- | :---: | :--- |
+| Файл: Контракт данных и API (`CONTRACT.md`) | PASS | 1758 B |
+| Файл: Регламент команды (Чайников + GoatWhistle) (`TEAM_WORKFLOW.md`) | PASS | 4156 B |
+| Файл: Навигатор жюри (100 баллов) (`docs/for-jury.md`) | PASS | 913 B |
+| Файл: Доказательная база FACT_2026 (`docs/evidence.md`) | PASS | 6295 B |
+| Файл: Уточнения Елизаветы (все 6 ответов) (`docs/organizer-clarifications.md`) | PASS | 3393 B |
+| Файл: Экономика 2 сценариев ±20% (`docs/ECONOMICS_2_SCENARIOS.md`) | PASS | 9905 B |
+| Файл: Корпоративная экономика ЛОРП/ЕРП (`docs/CORPORATE_ECONOMICS_LORP_ERP.md`) | PASS | 4393 B |
+| Файл: Геосправочник WGS84 (9 посёлков + перекаты) (`docs/GEO_REFERENCE_2026.md`) | PASS | 4083 B |
+| Файл: Интерактивная схема потоков (Shadow Mode) (`docs/data-flow.html`) | PASS | 11627 B |
+| Файл: Презентация v1 (офлайн HTML / PDF) (`pitch/deck_v1.html`) | PASS | 25295 B |
+| Файл: Речь 1 спикера (4:30) и Q&A (`pitch/speaker_script_4m30s.md`) | PASS | 5267 B |
+| Файл: Шпаргалка Q&A (8 вопросов) (`docs/QA_BATTLE_CARD.md`) | PASS | 4561 B |
+| Файл: Двухрегиональный датасет 2026 (`data/regions_2026.json`) | PASS | 7608 B |
+| Файл: Автотесты инвариантов 411-ФЗ и осадки (`tests/test_invariants.py`) | PASS | 1961 B |
+| Универсальность: >=2 региона в data/regions_2026.json | PASS | yakutia_2026, evenkia_2026 |
+| Офлайн-предрасчёт scripts/precompute.py | PASS | OK |
+| Автотесты pytest (API + инварианты) | PASS | 8 passed in 0.79s |

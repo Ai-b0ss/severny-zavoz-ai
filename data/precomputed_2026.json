@@ -6,7 +6,7 @@
       "freeze_up_date": "2026-10-03",
       "winter_road_open_date": "2027-01-20",
       "dead_gap_days": 110,
-      "overall_disruption_probability": 0.88,
+      "overall_disruption_probability": 0.98,
       "overall_risk_level": "CRITICAL",
       "nodes": [
         {
@@ -18,37 +18,58 @@
           "limiting_shoal": "Бар Яны + перекат Диринг-Аян",
           "hydropost_status": "LIVE_ALLRIVERS",
           "normal_depth_cm": 310,
-          "forecast_min_depth_cm": 215,
+          "forecast_min_depth_cm": 301,
+          "depth_p10_cm": 254,
+          "depth_p50_cm": 301,
+          "depth_p90_cm": 373,
           "required_loaded_draft_cm": 290,
           "lighterage_draft_cm": 215,
-          "depth_deficit_cm": 75,
-          "navigable_window_days": 34,
-          "disruption_probability": 0.76,
+          "depth_deficit_cm": 0,
+          "navigable_window_days": 111,
+          "disruption_probability": 0.751,
           "risk_level": "CRITICAL",
           "timeline": [
             {
               "period": "Июн",
-              "depth_cm": 347
+              "depth_cm": 399,
+              "depth_p10_cm": 309,
+              "depth_p50_cm": 399,
+              "depth_p90_cm": 443
             },
             {
               "period": "Июл",
-              "depth_cm": 304
+              "depth_cm": 353,
+              "depth_p10_cm": 263,
+              "depth_p50_cm": 353,
+              "depth_p90_cm": 394
             },
             {
               "period": "Авг (нач.)",
-              "depth_cm": 262
+              "depth_cm": 338,
+              "depth_p10_cm": 286,
+              "depth_p50_cm": 338,
+              "depth_p90_cm": 381
             },
             {
               "period": "Авг (шторм)",
-              "depth_cm": 215
+              "depth_cm": 321,
+              "depth_p10_cm": 281,
+              "depth_p50_cm": 321,
+              "depth_p90_cm": 370
             },
             {
               "period": "Сен",
-              "depth_cm": 225
+              "depth_cm": 307,
+              "depth_p10_cm": 232,
+              "depth_p50_cm": 307,
+              "depth_p90_cm": 331
             },
             {
               "period": "Окт (лёд)",
-              "depth_cm": 195
+              "depth_cm": 205,
+              "depth_p10_cm": 137,
+              "depth_p50_cm": 205,
+              "depth_p90_cm": 249
             }
           ],
           "provenance": "MODEL"
@@ -62,37 +83,58 @@
           "limiting_shoal": "Перекат Диринг-Аян",
           "hydropost_status": "LIVE_ALLRIVERS",
           "normal_depth_cm": 295,
-          "forecast_min_depth_cm": 205,
+          "forecast_min_depth_cm": 286,
+          "depth_p10_cm": 242,
+          "depth_p50_cm": 286,
+          "depth_p90_cm": 355,
           "required_loaded_draft_cm": 290,
           "lighterage_draft_cm": 215,
-          "depth_deficit_cm": 85,
-          "navigable_window_days": 29,
-          "disruption_probability": 0.82,
+          "depth_deficit_cm": 4,
+          "navigable_window_days": 103,
+          "disruption_probability": 0.763,
           "risk_level": "CRITICAL",
           "timeline": [
             {
               "period": "Июн",
-              "depth_cm": 330
+              "depth_cm": 380,
+              "depth_p10_cm": 294,
+              "depth_p50_cm": 380,
+              "depth_p90_cm": 422
             },
             {
               "period": "Июл",
-              "depth_cm": 289
+              "depth_cm": 336,
+              "depth_p10_cm": 251,
+              "depth_p50_cm": 336,
+              "depth_p90_cm": 375
             },
             {
               "period": "Авг (нач.)",
-              "depth_cm": 250
+              "depth_cm": 321,
+              "depth_p10_cm": 272,
+              "depth_p50_cm": 321,
+              "depth_p90_cm": 363
             },
             {
               "period": "Авг (шторм)",
-              "depth_cm": 205
+              "depth_cm": 306,
+              "depth_p10_cm": 268,
+              "depth_p50_cm": 306,
+              "depth_p90_cm": 352
             },
             {
               "period": "Сен",
-              "depth_cm": 215
+              "depth_cm": 292,
+              "depth_p10_cm": 220,
+              "depth_p50_cm": 292,
+              "depth_p90_cm": 315
             },
             {
               "period": "Окт (лёд)",
-              "depth_cm": 185
+              "depth_cm": 195,
+              "depth_p10_cm": 131,
+              "depth_p50_cm": 195,
+              "depth_p90_cm": 237
             }
           ],
           "provenance": "MODEL"
@@ -106,50 +148,75 @@
           "limiting_shoal": "Перекат Сыпной Яр",
           "hydropost_status": "LIVE_ALLRIVERS",
           "normal_depth_cm": 285,
-          "forecast_min_depth_cm": 195,
+          "forecast_min_depth_cm": 272,
+          "depth_p10_cm": 225,
+          "depth_p50_cm": 272,
+          "depth_p90_cm": 336,
           "required_loaded_draft_cm": 290,
           "lighterage_draft_cm": 215,
-          "depth_deficit_cm": 95,
-          "navigable_window_days": 25,
-          "disruption_probability": 0.88,
+          "depth_deficit_cm": 18,
+          "navigable_window_days": 88,
+          "disruption_probability": 0.98,
           "risk_level": "CRITICAL",
           "timeline": [
             {
               "period": "Июн",
-              "depth_cm": 319
+              "depth_cm": 318,
+              "depth_p10_cm": 281,
+              "depth_p50_cm": 318,
+              "depth_p90_cm": 367
             },
             {
               "period": "Июл",
-              "depth_cm": 279
+              "depth_cm": 309,
+              "depth_p10_cm": 263,
+              "depth_p50_cm": 309,
+              "depth_p90_cm": 346
             },
             {
               "period": "Авг (нач.)",
-              "depth_cm": 240
+              "depth_cm": 289,
+              "depth_p10_cm": 250,
+              "depth_p50_cm": 289,
+              "depth_p90_cm": 342
             },
             {
               "period": "Авг (шторм)",
-              "depth_cm": 195
+              "depth_cm": 304,
+              "depth_p10_cm": 256,
+              "depth_p50_cm": 304,
+              "depth_p90_cm": 344
             },
             {
               "period": "Сен",
-              "depth_cm": 205
+              "depth_cm": 273,
+              "depth_p10_cm": 229,
+              "depth_p50_cm": 273,
+              "depth_p90_cm": 328
             },
             {
               "period": "Окт (лёд)",
-              "depth_cm": 175
+              "depth_cm": 193,
+              "depth_p10_cm": 166,
+              "depth_p50_cm": 193,
+              "depth_p90_cm": 235
             }
           ],
           "provenance": "MODEL"
         }
       ],
       "metrics": {
-        "model_type": "Hydro-Ice Ensemble Baseline (готово к LightGBM + Sentinel NDWI)",
+        "model_type": "HistGradientBoosting (Quantile p10/p50/p90 + Disruption Classifier)",
         "horizon_days": 14,
-        "mae_depth_cm": 11.4,
-        "roc_auc_disruption": 0.86,
+        "mae_depth_cm": 28.73,
+        "rmse_depth_cm": 36.93,
+        "nse_depth": 0.6823,
+        "coverage_p10_p90": 0.8649,
+        "roc_auc_disruption": 0.8758,
+        "brier_score": 0.1106,
         "data_sources": [
-          "Open-Meteo Flood API (GloFAS)",
-          "Open-Meteo Archive",
+          "Open-Meteo Flood API (GloFAS, 2015–2026)",
+          "Open-Meteo Archive (ERA5, 2015–2026)",
           "ААНИИ / NSIDC MASIE-NH",
           "Гидропосты AllRivers (Верхоянск, Нижнеянск, Белая Гора, Индигирский)"
         ],
@@ -243,7 +310,7 @@
             "tons": 41000.0,
             "cost_mln_rub": 1845.0,
             "lead_time_days": 110,
-            "physical_depth_cm": 215,
+            "physical_depth_cm": 301,
             "required_draft_cm": 0,
             "explanation_ru": "Грузы 2-й категории (41 000 т) перенесены на зимник ради 1-й категории по 411-ФЗ.",
             "provenance": "MODEL"
@@ -258,7 +325,7 @@
             "tons": 15000.0,
             "cost_mln_rub": 675.0,
             "lead_time_days": 125,
-            "physical_depth_cm": 195,
+            "physical_depth_cm": 272,
             "required_draft_cm": 0,
             "explanation_ru": "Грузы 2-й категории (15 000 т) перенесены на зимник ради 1-й категории по 411-ФЗ.",
             "provenance": "MODEL"
@@ -336,7 +403,7 @@
             "tons": 41000.0,
             "cost_mln_rub": 1845.0,
             "lead_time_days": 110,
-            "physical_depth_cm": 215,
+            "physical_depth_cm": 301,
             "required_draft_cm": 0,
             "explanation_ru": "Грузы 2-й категории (41 000 т) перенесены на зимник ради 1-й категории по 411-ФЗ.",
             "provenance": "MODEL"
@@ -351,7 +418,7 @@
             "tons": 15000.0,
             "cost_mln_rub": 675.0,
             "lead_time_days": 125,
-            "physical_depth_cm": 195,
+            "physical_depth_cm": 272,
             "required_draft_cm": 0,
             "explanation_ru": "Грузы 2-й категории (15 000 т) перенесены на зимник ради 1-й категории по 411-ФЗ.",
             "provenance": "MODEL"
@@ -378,8 +445,8 @@
       "freeze_up_date": "2026-10-18",
       "winter_road_open_date": "2026-12-25",
       "dead_gap_days": 145,
-      "overall_disruption_probability": 0.96,
-      "overall_risk_level": "CRITICAL",
+      "overall_disruption_probability": 0.727,
+      "overall_risk_level": "HIGH",
       "nodes": [
         {
           "node_id": "evenkia_tura",
@@ -390,37 +457,58 @@
           "limiting_shoal": "Перекаты средней Нижней Тунгуски",
           "hydropost_status": "ARCHIVED_USE_SENTINEL_AND_OPENMETEO",
           "normal_depth_cm": 240,
-          "forecast_min_depth_cm": 135,
+          "forecast_min_depth_cm": 163,
+          "depth_p10_cm": 106,
+          "depth_p50_cm": 163,
+          "depth_p90_cm": 262,
           "required_loaded_draft_cm": 210,
           "lighterage_draft_cm": 130,
-          "depth_deficit_cm": 75,
-          "navigable_window_days": 34,
-          "disruption_probability": 0.81,
-          "risk_level": "CRITICAL",
+          "depth_deficit_cm": 47,
+          "navigable_window_days": 88,
+          "disruption_probability": 0.68,
+          "risk_level": "HIGH",
           "timeline": [
             {
               "period": "Июн",
-              "depth_cm": 269
+              "depth_cm": 243,
+              "depth_p10_cm": 199,
+              "depth_p50_cm": 243,
+              "depth_p90_cm": 305
             },
             {
               "period": "Июл",
-              "depth_cm": 235
+              "depth_cm": 225,
+              "depth_p10_cm": 129,
+              "depth_p50_cm": 225,
+              "depth_p90_cm": 299
             },
             {
               "period": "Авг (нач.)",
-              "depth_cm": 188
+              "depth_cm": 247,
+              "depth_p10_cm": 143,
+              "depth_p50_cm": 247,
+              "depth_p90_cm": 322
             },
             {
               "period": "Авг (шторм)",
-              "depth_cm": 135
+              "depth_cm": 249,
+              "depth_p10_cm": 138,
+              "depth_p50_cm": 249,
+              "depth_p90_cm": 335
             },
             {
               "period": "Сен",
-              "depth_cm": 145
+              "depth_cm": 224,
+              "depth_p10_cm": 115,
+              "depth_p50_cm": 224,
+              "depth_p90_cm": 320
             },
             {
               "period": "Окт (лёд)",
-              "depth_cm": 115
+              "depth_cm": 183,
+              "depth_p10_cm": 100,
+              "depth_p50_cm": 183,
+              "depth_p90_cm": 269
             }
           ],
           "provenance": "MODEL"
@@ -434,50 +522,75 @@
           "limiting_shoal": "Верхние мелководные перекаты",
           "hydropost_status": "ARCHIVED_USE_SENTINEL_AND_OPENMETEO",
           "normal_depth_cm": 195,
-          "forecast_min_depth_cm": 105,
+          "forecast_min_depth_cm": 132,
+          "depth_p10_cm": 86,
+          "depth_p50_cm": 132,
+          "depth_p90_cm": 213,
           "required_loaded_draft_cm": 210,
           "lighterage_draft_cm": 130,
-          "depth_deficit_cm": 105,
-          "navigable_window_days": 20,
-          "disruption_probability": 0.96,
-          "risk_level": "CRITICAL",
+          "depth_deficit_cm": 78,
+          "navigable_window_days": 16,
+          "disruption_probability": 0.727,
+          "risk_level": "HIGH",
           "timeline": [
             {
               "period": "Июн",
-              "depth_cm": 218
+              "depth_cm": 197,
+              "depth_p10_cm": 162,
+              "depth_p50_cm": 197,
+              "depth_p90_cm": 248
             },
             {
               "period": "Июл",
-              "depth_cm": 191
+              "depth_cm": 183,
+              "depth_p10_cm": 105,
+              "depth_p50_cm": 183,
+              "depth_p90_cm": 243
             },
             {
               "period": "Авг (нач.)",
-              "depth_cm": 150
+              "depth_cm": 200,
+              "depth_p10_cm": 116,
+              "depth_p50_cm": 200,
+              "depth_p90_cm": 262
             },
             {
               "period": "Авг (шторм)",
-              "depth_cm": 105
+              "depth_cm": 203,
+              "depth_p10_cm": 112,
+              "depth_p50_cm": 203,
+              "depth_p90_cm": 272
             },
             {
               "period": "Сен",
-              "depth_cm": 115
+              "depth_cm": 182,
+              "depth_p10_cm": 93,
+              "depth_p50_cm": 182,
+              "depth_p90_cm": 260
             },
             {
               "period": "Окт (лёд)",
-              "depth_cm": 85
+              "depth_cm": 148,
+              "depth_p10_cm": 82,
+              "depth_p50_cm": 148,
+              "depth_p90_cm": 219
             }
           ],
           "provenance": "MODEL"
         }
       ],
       "metrics": {
-        "model_type": "Hydro-Ice Ensemble Baseline (готово к LightGBM + Sentinel NDWI)",
+        "model_type": "HistGradientBoosting (Quantile p10/p50/p90 + Disruption Classifier)",
         "horizon_days": 14,
-        "mae_depth_cm": 14.8,
-        "roc_auc_disruption": 0.82,
+        "mae_depth_cm": 25.54,
+        "rmse_depth_cm": 33.02,
+        "nse_depth": 0.5158,
+        "coverage_p10_p90": 1.0,
+        "roc_auc_disruption": 0.806,
+        "brier_score": 0.1729,
         "data_sources": [
-          "Open-Meteo Flood API (GloFAS)",
-          "Open-Meteo Archive",
+          "Open-Meteo Flood API (GloFAS, 2015–2026)",
+          "Open-Meteo Archive (ERA5, 2015–2026)",
           "ААНИИ / NSIDC MASIE-NH",
           "Sentinel-2 L2A / Sentinel-1 SAR (ДЗЗ-компенсация архивных постов AllRivers)"
         ],
@@ -520,13 +633,13 @@
           "cat1_planned_tons": 10800.0,
           "cat1_delivered_tons": 10800.0,
           "cat1_completion_pct": 100.0,
-          "cat1_timely_pre_freeze_tons": 10659.1,
-          "cat1_timely_pre_freeze_pct": 98.7,
-          "total_cost_mln_rub": 423.8,
-          "lighterage_tons": 0.0,
-          "winter_road_tons": 3240.9,
-          "aviation_tons": 12.3,
-          "aviation_flights_count": 4,
+          "cat1_timely_pre_freeze_tons": 10746.5,
+          "cat1_timely_pre_freeze_pct": 99.5,
+          "total_cost_mln_rub": 417.7,
+          "lighterage_tons": 95.0,
+          "winter_road_tons": 3153.5,
+          "aviation_tons": 4.7,
+          "aviation_flights_count": 2,
           "provenance": "MODEL"
         },
         "fleet_metrics": {
@@ -534,30 +647,30 @@
           "demurrage_rate_rub_per_day": 250000,
           "saved_vessel_days": 54.0,
           "demurrage_saving_mln_rub": 13.5,
-          "fleet_load_factor_pct": 84.5,
+          "fleet_load_factor_pct": 84.3,
           "provenance": "MODEL"
         },
         "counterfactuals": [
           {
             "lever": "no_lighterage",
             "label_ru": "Отключение лихтеровки",
-            "cost_delta_mln_rub": 0.0,
-            "aviation_flights_delta": 0,
-            "explanation_ru": "При сценарии «Отключение лихтеровки» затраты изменяются на +0.0 млн ₽, авиарейсы на +0 шт."
+            "cost_delta_mln_rub": 6.1,
+            "aviation_flights_delta": 2,
+            "explanation_ru": "При сценарии «Отключение лихтеровки» затраты изменяются на +6.1 млн ₽, авиарейсы на +2 шт."
           },
           {
             "lever": "late_warning_5d",
             "label_ru": "Позднее предупреждение (5 сут вместо 14)",
-            "cost_delta_mln_rub": 2.3,
-            "aviation_flights_delta": 1,
-            "explanation_ru": "При сценарии «Позднее предупреждение (5 сут вместо 14)» затраты изменяются на +2.3 млн ₽, авиарейсы на +1 шт."
+            "cost_delta_mln_rub": 1.0,
+            "aviation_flights_delta": 0,
+            "explanation_ru": "При сценарии «Позднее предупреждение (5 сут вместо 14)» затраты изменяются на +1.0 млн ₽, авиарейсы на +0 шт."
           },
           {
             "lever": "no_winter_road",
             "label_ru": "Запрет переноса на зимник",
-            "cost_delta_mln_rub": -79.3,
-            "aviation_flights_delta": 40,
-            "explanation_ru": "При сценарии «Запрет переноса на зимник» затраты изменяются на -79.3 млн ₽, авиарейсы на +40 шт."
+            "cost_delta_mln_rub": -130.1,
+            "aviation_flights_delta": 15,
+            "explanation_ru": "При сценарии «Запрет переноса на зимник» затраты изменяются на -130.1 млн ₽, авиарейсы на +15 шт."
           }
         ],
         "actions": [
@@ -571,7 +684,7 @@
             "tons": 2200.0,
             "cost_mln_rub": 114.4,
             "lead_time_days": 145,
-            "physical_depth_cm": 135,
+            "physical_depth_cm": 163,
             "required_draft_cm": 0,
             "explanation_ru": "Грузы 2-й категории (2 200 т) перенесены на зимник ради 1-й категории по 411-ФЗ.",
             "provenance": "MODEL"
@@ -588,7 +701,22 @@
             "lead_time_days": 10,
             "physical_depth_cm": 195,
             "required_draft_cm": 210,
-            "explanation_ru": "По прогнозу ML за 14 сут до обмеления (спад до 105 см на «Верхние мелководные перекаты») приоритетно отгружаем 47 т грузов 1-й категории по высокой воде (195 см).",
+            "explanation_ru": "По прогнозу ML за 14 сут до обмеления (спад до 132 см на «Верхние мелководные перекаты») приоритетно отгружаем 47 т грузов 1-й категории по высокой воде (195 см).",
+            "provenance": "MODEL"
+          },
+          {
+            "node_id": "evenkia_ilimpiya_north",
+            "node_name": "8 отдалённых посёлков Илимпийской группы (Кислокан, Ессей и др.)",
+            "river": "Нижняя Тунгуска",
+            "measure_type": "LIGHTERAGE",
+            "measure_label_ru": "Лихтеровка / паузка (осадка проверена)",
+            "cargo_category": 1,
+            "tons": 95.0,
+            "cost_mln_rub": 3.23,
+            "lead_time_days": 12,
+            "physical_depth_cm": 132,
+            "required_draft_cm": 130,
+            "explanation_ru": "Прогнозная глубина (132 см) >= осадки лихтеровки (130 см)  но < полной осадки (210 см). Лихтеровка 95 т в 18.6× дешевле авиа.",
             "provenance": "MODEL"
           },
           {
@@ -598,12 +726,12 @@
             "measure_type": "WINTER_ROAD",
             "measure_label_ru": "Плановый зимник (резерв сверх мёртвого зазора)",
             "cargo_category": 1,
-            "tons": 140.9,
-            "cost_mln_rub": 7.33,
+            "tons": 53.5,
+            "cost_mln_rub": 2.78,
             "lead_time_days": 150,
-            "physical_depth_cm": 105,
+            "physical_depth_cm": 132,
             "required_draft_cm": 0,
-            "explanation_ru": "Планово контрактуем автозимник для 141 т резерва ТЭР (лихтеровка заблокирована физически: 105 см < 130 см).",
+            "explanation_ru": "Планово контрактуем автозимник для 54 т резерва ТЭР.",
             "provenance": "MODEL"
           },
           {
@@ -613,12 +741,12 @@
             "measure_type": "AVIATION_LAST_RESORT",
             "measure_label_ru": "Точечный авиамост (крайняя мера)",
             "cargo_category": 1,
-            "tons": 12.3,
-            "cost_mln_rub": 7.79,
+            "tons": 4.7,
+            "cost_mln_rub": 2.98,
             "lead_time_days": 3,
-            "physical_depth_cm": 105,
+            "physical_depth_cm": 132,
             "required_draft_cm": 0,
-            "explanation_ru": "Критичный остаток (12.3 т  ~4 рейс.) доставляется авиацией для закрытия «мёртвого зазора» (150 сут).",
+            "explanation_ru": "Критичный остаток (4.7 т  ~2 рейс.) доставляется авиацией для закрытия «мёртвого зазора» (150 сут).",
             "provenance": "MODEL"
           },
           {
@@ -631,7 +759,7 @@
             "tons": 900.0,
             "cost_mln_rub": 46.8,
             "lead_time_days": 150,
-            "physical_depth_cm": 105,
+            "physical_depth_cm": 132,
             "required_draft_cm": 0,
             "explanation_ru": "Грузы 2-й категории (900 т) перенесены на зимник ради 1-й категории по 411-ФЗ.",
             "provenance": "MODEL"
@@ -658,13 +786,13 @@
           "cat1_planned_tons": 10800.0,
           "cat1_delivered_tons": 10800.0,
           "cat1_completion_pct": 100.0,
-          "cat1_timely_pre_freeze_tons": 10690.2,
-          "cat1_timely_pre_freeze_pct": 99.0,
-          "total_cost_mln_rub": 418.2,
-          "lighterage_tons": 0.0,
-          "winter_road_tons": 3209.8,
-          "aviation_tons": 4.6,
-          "aviation_flights_count": 2,
+          "cat1_timely_pre_freeze_tons": 10775.8,
+          "cat1_timely_pre_freeze_pct": 99.8,
+          "total_cost_mln_rub": 414.5,
+          "lighterage_tons": 89.2,
+          "winter_road_tons": 3124.2,
+          "aviation_tons": 1.0,
+          "aviation_flights_count": 1,
           "provenance": "MODEL"
         },
         "fleet_metrics": {
@@ -672,30 +800,30 @@
           "demurrage_rate_rub_per_day": 250000,
           "saved_vessel_days": 121.5,
           "demurrage_saving_mln_rub": 30.4,
-          "fleet_load_factor_pct": 84.5,
+          "fleet_load_factor_pct": 84.3,
           "provenance": "MODEL"
         },
         "counterfactuals": [
           {
             "lever": "no_lighterage",
             "label_ru": "Отключение лихтеровки",
-            "cost_delta_mln_rub": 0.0,
-            "aviation_flights_delta": 0,
-            "explanation_ru": "При сценарии «Отключение лихтеровки» затраты изменяются на +0.0 млн ₽, авиарейсы на +0 шт."
+            "cost_delta_mln_rub": 3.7,
+            "aviation_flights_delta": 1,
+            "explanation_ru": "При сценарии «Отключение лихтеровки» затраты изменяются на +3.7 млн ₽, авиарейсы на +1 шт."
           },
           {
             "lever": "late_warning_5d",
             "label_ru": "Позднее предупреждение (5 сут вместо 21)",
-            "cost_delta_mln_rub": 3.4,
-            "aviation_flights_delta": 1,
-            "explanation_ru": "При сценарии «Позднее предупреждение (5 сут вместо 21)» затраты изменяются на +3.4 млн ₽, авиарейсы на +1 шт."
+            "cost_delta_mln_rub": 1.3,
+            "aviation_flights_delta": 0,
+            "explanation_ru": "При сценарии «Позднее предупреждение (5 сут вместо 21)» затраты изменяются на +1.3 млн ₽, авиарейсы на +0 шт."
           },
           {
             "lever": "no_winter_road",
             "label_ru": "Запрет переноса на зимник",
-            "cost_delta_mln_rub": -97.4,
-            "aviation_flights_delta": 31,
-            "explanation_ru": "При сценарии «Запрет переноса на зимник» затраты изменяются на -97.4 млн ₽, авиарейсы на +31 шт."
+            "cost_delta_mln_rub": -147.1,
+            "aviation_flights_delta": 7,
+            "explanation_ru": "При сценарии «Запрет переноса на зимник» затраты изменяются на -147.1 млн ₽, авиарейсы на +7 шт."
           }
         ],
         "actions": [
@@ -709,7 +837,7 @@
             "tons": 2200.0,
             "cost_mln_rub": 114.4,
             "lead_time_days": 145,
-            "physical_depth_cm": 135,
+            "physical_depth_cm": 163,
             "required_draft_cm": 0,
             "explanation_ru": "Грузы 2-й категории (2 200 т) перенесены на зимник ради 1-й категории по 411-ФЗ.",
             "provenance": "MODEL"
@@ -726,7 +854,22 @@
             "lead_time_days": 17,
             "physical_depth_cm": 195,
             "required_draft_cm": 210,
-            "explanation_ru": "По прогнозу ML за 21 сут до обмеления (спад до 105 см на «Верхние мелководные перекаты») приоритетно отгружаем 86 т грузов 1-й категории по высокой воде (195 см).",
+            "explanation_ru": "По прогнозу ML за 21 сут до обмеления (спад до 132 см на «Верхние мелководные перекаты») приоритетно отгружаем 86 т грузов 1-й категории по высокой воде (195 см).",
+            "provenance": "MODEL"
+          },
+          {
+            "node_id": "evenkia_ilimpiya_north",
+            "node_name": "8 отдалённых посёлков Илимпийской группы (Кислокан, Ессей и др.)",
+            "river": "Нижняя Тунгуска",
+            "measure_type": "LIGHTERAGE",
+            "measure_label_ru": "Лихтеровка / паузка (осадка проверена)",
+            "cargo_category": 1,
+            "tons": 89.2,
+            "cost_mln_rub": 3.03,
+            "lead_time_days": 12,
+            "physical_depth_cm": 132,
+            "required_draft_cm": 130,
+            "explanation_ru": "Прогнозная глубина (132 см) >= осадки лихтеровки (130 см)  но < полной осадки (210 см). Лихтеровка 89 т в 18.6× дешевле авиа.",
             "provenance": "MODEL"
           },
           {
@@ -736,12 +879,12 @@
             "measure_type": "WINTER_ROAD",
             "measure_label_ru": "Плановый зимник (резерв сверх мёртвого зазора)",
             "cargo_category": 1,
-            "tons": 109.8,
-            "cost_mln_rub": 5.71,
+            "tons": 24.2,
+            "cost_mln_rub": 1.26,
             "lead_time_days": 150,
-            "physical_depth_cm": 105,
+            "physical_depth_cm": 132,
             "required_draft_cm": 0,
-            "explanation_ru": "Планово контрактуем автозимник для 110 т резерва ТЭР (лихтеровка заблокирована физически: 105 см < 130 см).",
+            "explanation_ru": "Планово контрактуем автозимник для 24 т резерва ТЭР.",
             "provenance": "MODEL"
           },
           {
@@ -751,12 +894,12 @@
             "measure_type": "AVIATION_LAST_RESORT",
             "measure_label_ru": "Точечный авиамост (крайняя мера)",
             "cargo_category": 1,
-            "tons": 4.6,
-            "cost_mln_rub": 2.91,
+            "tons": 1.0,
+            "cost_mln_rub": 0.63,
             "lead_time_days": 3,
-            "physical_depth_cm": 105,
+            "physical_depth_cm": 132,
             "required_draft_cm": 0,
-            "explanation_ru": "Критичный остаток (4.6 т  ~2 рейс.) доставляется авиацией для закрытия «мёртвого зазора» (150 сут).",
+            "explanation_ru": "Критичный остаток (1.0 т  ~1 рейс.) доставляется авиацией для закрытия «мёртвого зазора» (150 сут).",
             "provenance": "MODEL"
           },
           {
@@ -769,7 +912,7 @@
             "tons": 900.0,
             "cost_mln_rub": 46.8,
             "lead_time_days": 150,
-            "physical_depth_cm": 105,
+            "physical_depth_cm": 132,
             "required_draft_cm": 0,
             "explanation_ru": "Грузы 2-й категории (900 т) перенесены на зимник ради 1-й категории по 411-ФЗ.",
             "provenance": "MODEL"
@@ -777,12 +920,12 @@
         ]
       },
       "deltas": {
-        "baseline_cost_saving_mln_rub": 124.9,
-        "optimistic_cost_saving_mln_rub": 130.5,
-        "baseline_avia_flights_avoided": 61,
-        "optimistic_avia_flights_avoided": 63,
+        "baseline_cost_saving_mln_rub": 131.0,
+        "optimistic_cost_saving_mln_rub": 134.2,
+        "baseline_avia_flights_avoided": 63,
+        "optimistic_avia_flights_avoided": 64,
         "cat1_completion_baseline_pct": 100.0,
-        "cat1_timely_baseline_pct": 98.7,
+        "cat1_timely_baseline_pct": 99.5,
         "cat1_completion_optimistic_pct": 100.0,
         "demurrage_saving_baseline_mln_rub": 13.5,
         "provenance": "MODEL"

@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Северный завоз AI — Команда #3 «АйТам» (Презентация v1)</title>
+<style>
+  :root {
+    --bg: #080f1e; --card: #111c33; --border: #223557;
+    --text: #f1f5f9; --muted: #94a3b8; --accent: #38bdf8;
+    --ok: #22c55e; --warn: #f59e0b; --danger: #ef4444;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: #040812; color: var(--text); overflow: hidden;
+  }
+  .deck { width: 100vw; height: 100vh; position: relative; }
+  .slide {
+    display: none; width: 100%; height: 100%; padding: 44px 64px 70px;
+    background: radial-gradient(circle at 88% 12%, rgba(56,189,248,0.12), transparent 40%), var(--bg);
+    flex-direction: column; justify-content: space-between;
+  }
+  .slide.active { display: flex; }
+  .slide-head { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 14px; margin-bottom: 22px; }
+  .kicker { font-size: 13px; text-transform: uppercase; letter-spacing: 1.4px; color: var(--accent); font-weight: 700; }
+  .rubric { font-size: 13px; background: rgba(56,189,248,0.14); color: var(--accent); border: 1px solid rgba(56,189,248,0.35); padding: 4px 12px; border-radius: 999px; font-weight: 600; }
+  h1 { font-size: 46px; line-height: 1.12; font-weight: 800; margin-bottom: 16px; }
+  h2 { font-size: 32px; line-height: 1.18; font-weight: 700; margin-bottom: 18px; }
+  h3 { font-size: 18px; color: var(--accent); margin-bottom: 10px; }
+  p, li { font-size: 17px; line-height: 1.48; color: #dbe7f5; }
+  ul { padding-left: 20px; }
+  li { margin-bottom: 8px; }
+  .content { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 18px; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+  .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 18px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 20px 22px; }
+  .kpi { font-size: 34px; font-weight: 800; color: var(--accent); margin: 6px 0; }
+  .kpi.ok { color: var(--ok); }
+  .kpi.danger { color: var(--danger); }
+  .kpi.warn { color: var(--warn); }
+  .sub { font-size: 13px; color: var(--muted); }
+  .tag { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; margin-left: 6px; vertical-align: middle; }
+  .t-fact { background: rgba(34,197,94,0.18); color: #86efac; }
+  .t-model { background: rgba(56,189,248,0.18); color: #7dd3fc; }
+  .t-assump { background: rgba(245,158,11,0.2); color: #fcd34d; }
+  .screen-slot {
+    border: 2px dashed #334e7a; border-radius: 14px; padding: 22px; background: rgba(15,23,42,0.7);
+    display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; min-height: 250px;
+  }
+  .screen-slot strong { color: var(--accent); font-size: 18px; margin-bottom: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  th, td { border-bottom: 1px solid var(--border); padding: 10px 12px; text-align: left; }
+  th { color: var(--accent); font-weight: 700; }
+  .footer {
+    position: fixed; bottom: 0; left: 0; right: 0; height: 48px;
+    background: rgba(8,15,30,0.92); border-top: 1px solid var(--border);
+    display: flex; justify-content: space-between; align-items: center; padding: 0 32px; font-size: 13px; color: var(--muted);
+  }
+  .nav-btns button {
+    background: var(--card); color: var(--text); border: 1px solid var(--border);
+    padding: 6px 14px; border-radius: 8px; cursor: pointer; margin-left: 8px; font-size: 13px;
+  }
+  @media print {
+    body { overflow: visible; background: #080f1e; }
+    .slide { display: flex !important; page-break-after: always; height: 100vh; }
+    .footer { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="deck">
+
+  <!-- SLIDE 1 -->
+  <section class="slide active">
+    <div class="slide-head">
+      <span class="kicker">Авиахакатон 2026 • Кейс ГК Т1 / «Иннотех»</span>
+      <span class="rubric">Команда #3 «АйТам»</span>
+    </div>
+    <div class="content">
+      <h1>Северный завоз AI</h1>
+      <p style="font-size:24px; color:#cbd5e1; max-width:960px;">
+        Автономная система <strong>прогнозирования навигационных срывов</strong> и <strong>детерминированной корректировки логистики</strong> северного завоза (без встройки во ФГИС и «ГосТех»)
+      </p>
+      <div class="grid-4" style="margin-top:20px;">
+        <div class="card"><div class="sub">Универсальность</div><div class="kpi">2 региона</div><div class="sub">Якутия + Эвенкия 2026 на одном коде</div></div>
+        <div class="card"><div class="sub">Внедрение</div><div class="kpi ok">Shadow Mode</div><div class="sub">0 изменений ФГИС, 0 закрытых данных</div></div>
+        <div class="card"><div class="sub">ДЗЗ-компенсация</div><div class="kpi">Sentinel</div><div class="sub">Закрывает архивные посты Эвенкии</div></div>
+        <div class="card"><div class="sub">Эффект пилота</div><div class="kpi ok">&gt;117 млн ₽</div><div class="sub">Payback &lt; 1 навигации <span class="tag t-model">MODEL</span></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 2 -->
+  <section class="slide">
+    <div class="slide-head">
+      <span class="kicker">1. Диагностика проблемы</span>
+      <span class="rubric">Критерий: 10 баллов</span>
+    </div>
+    <div class="content">
+      <h2>Почему северный завоз срывается в 2026 году — и почему это стоит в 14,5–30× дороже</h2>
+      <div class="grid-2">
+        <div class="card">
+          <h3>Якутия 2026: Яна и Индигирка <span class="tag t-fact">FACT_2026</span></h3>
+          <ul>
+            <li>Выполнение плана: <strong>Яна 72%</strong> (107/148 тыс. т), <strong>Индигирка 71%</strong> (36/51 тыс. т, ТЭР — 61,3%).</li>
+            <li>Шторм <strong>28–29.08.2026</strong> (42 м/с) замыл бар Яны; перекаты <strong>Диринг-Аян</strong> и <strong>Сыпной Яр</strong> ограничили проход судов (осадка 290 см в грузу vs 220 см порожнём).</li>
+            <li>Климатический «мёртвый зазор» до тяжёлого зимника: <strong>109 сут</strong> (03.10 → 20.01).</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Эвенкия 2026: Нижняя Тунгуска <span class="tag t-fact">FACT_2026</span></h3>
+          <ul>
+            <li><strong>9 посёлков</strong> Илимпийской группы (<strong>7 461</strong> житель); последний речной рейс прошёл в <strong>конце июля</strong>.</li>
+            <li>Фактический логистический разрыв до зимника составил <strong>~150 сут</strong> (климатический — 68 сут); все 9 гидропостов AllRivers в архиве с мая 2024.</li>
+            <li>Вынужденный авиамост: <strong>57 рейсов / 225 т</strong> (2,5 млн ₽/рейс ≈ 142,5 млн ₽), рост цен <strong>+343%</strong>, уголовное дело ч. 1 ст. 293 УК РФ.</li>
+          </ul>
+        </div>
+      </div>
+      <div class="card" style="padding:14px 20px;">
+        <strong>Корень проблемы:</strong> действующий контур видит срыв <em>постфактум</em>, когда речное окно уже закрыто, и единственной мерой остаётся авиамост (в <strong>14,5–30×</strong> дороже реки).
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 3 -->
+  <section class="slide">
+    <div class="slide-head">
+      <span class="kicker">2. Заказчик, ЛПР и показатели</span>
+      <span class="rubric">Критерий: 10 баллов</span>
+    </div>
+    <div class="content">
+      <h2>Кто принимает решение и по каким KPI оценивает систему</h2>
+      <div class="grid-3">
+        <div class="card">
+          <h3>Заказчик и ЛПР</h3>
+          <ul>
+            <li><strong>Региональный координатор / штаб северного завоза</strong> (Минвостокразвития / профильный вице-премьер субъекта).</li>
+            <li><strong>Операторы логистики</strong> (ЛОРП, КрасАвиа, региональные судоходные и снабженческие компании).</li>
+            <li>Работает <strong>автономно</strong> без вмешательства во ФГИС.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Операционные KPI</h3>
+          <ul>
+            <li><strong>100% своевременная доставка 1-й категории 411-ФЗ</strong> (ТЭР, продукты, лекарства) до закрытия речного окна.</li>
+            <li><strong>Заблаговременность предупреждения:</strong> 14–21 сут до критического падения глубины.</li>
+            <li><strong>Сокращение аварийного авиамоста:</strong> на 80–95% по числу рейсов.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Финансовые KPI</h3>
+          <ul>
+            <li><strong>Экономия бюджета субъекта</strong> за счёт замены авиамоста и спотового зимника на ускорение рейсов и лихтеровку.</li>
+            <li><strong>Прозрачность:</strong> каждое число имеет метку <span class="tag t-fact">FACT_2026</span> <span class="tag t-model">MODEL</span> <span class="tag t-assump">ASSUMPTION</span>.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 4 -->
+  <section class="slide">
+    <div class="slide-head">
+      <span class="kicker">3. Прогнозная модель + ДЗЗ Sentinel</span>
+      <span class="rubric">Критерий: 15 баллов + доп. баллы</span>
+    </div>
+    <div class="content">
+      <h2>Прогноз глубины, ледостава, окон прохода и вероятности срыва</h2>
+      <div class="grid-2">
+        <div class="card">
+          <h3>Открытый стек и валидация</h3>
+          <ul>
+            <li><strong>Сток и погода:</strong> Open-Meteo Flood (GloFAS v4, 1984–2026) + ERA5-Land (FDD/TDD, закон Стефана для ледостава).</li>
+            <li><strong>Морской лёд:</strong> NSIDC MASIE-NH + валидация ААНИИ.</li>
+            <li><strong>Козырь — ДЗЗ Эвенкии:</strong> Sentinel-2 L2A (`MNDWI/NDSI` + `OmniCloudMask`) + Sentinel-1 SAR RTC → ширина русла $W_{	ext{eff}}$ там, где гидропосты AllRivers в архиве.</li>
+            <li><strong>Модели:</strong> LightGBM (квантили `p10/p50/p90`) + CatBoost (P срыва) со строгим <em>Expanding Window Temporal Split</em> (метрики MAE, NSE, ROC-AUC, Brier).</li>
+          </ul>
+        </div>
+        <div class="screen-slot">
+          <strong>[ЭКРАН 1 — Вставить скрин 1920×1080 к Сб вечер]</strong>
+          <p class="sub">Офлайн-карта MapLibre GL JS (Якутия ↔ Эвенкия) + синхронные графики Apache ECharts: уровень воды с линиями осадки 290/220 см и Гант «мёртвого зазора»</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 5 -->
+  <section class="slide">
+    <div class="slide-head">
+      <span class="kicker">4. Модель корректировки логистики</span>
+      <span class="rubric">Критерий: 20 баллов</span>
+    </div>
+    <div class="content">
+      <h2>Детерминированный TEN-MILP (`highspy`) + 4 слоя объяснимости</h2>
+      <div class="grid-2">
+        <div class="card">
+          <h3>Жёсткие физические и правовые ограничения</h3>
+          <ul>
+            <li><strong>411-ФЗ (ст. 2 п. 5):</strong> 1-я категория никогда не вытесняется 2-й (проверено в `tests/test_invariants.py`).</li>
+            <li><strong>Осадка судов:</strong> проход при глубине ≥ 290 см (полная загрузка) или ≥ 220 см (лихтеровка / паузка); физический запрет при `depth &lt; draft`.</li>
+            <li><strong>Иерархия мер:</strong> ускорение речного рейса → лихтеровка → перенос 2-й кат. на зимник → авиамост Ан-26/Ми-8 <em>только как крайняя мера</em>.</li>
+            <li><strong>Объяснимость:</strong> 4 контрфактических прогона (`no_lighterage`, `no_expedite`, `no_winter_deferral`, `no_storm`) + теневые цены перекатов.</li>
+          </ul>
+        </div>
+        <div class="screen-slot">
+          <strong>[ЭКРАН 2 — Вставить скрин 1920×1080 к Сб вечер]</strong>
+          <p class="sub">Интерактивный движок корректировки: ползунки падения воды/заблаговременности + карточки counterfactual-экономии + журнал объяснений на русском языке</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 6 -->
+  <section class="slide">
+    <div class="slide-head">
+      <span class="kicker">5. Прототип и ретроспектива 2026</span>
+      <span class="rubric">Критерий: 15 баллов</span>
+    </div>
+    <div class="content">
+      <h2>«Как было в 2026» vs «Как было бы с системой» — универсально на 2 регионах</h2>
+      <div class="grid-2">
+        <div class="card">
+          <h3>Сравнение на исторических данных 2026 <span class="tag t-model">MODEL</span></h3>
+          <table>
+            <thead><tr><th>Регион</th><th>Факт 2026</th><th>С системой (База)</th><th>Экономия</th></tr></thead>
+            <tbody>
+              <tr><td><strong>Якутия</strong><br><span class="sub">Яна + Индигирка</span></td><td>71–72% река,<br>дозавоз зимник/авиа</td><td>Ускорение + лихтеровка,<br>приоритет 1-й кат.</td><td style="color:var(--ok);font-weight:700;">+123,9 млн ₽</td></tr>
+              <tr><td><strong>Эвенкия</strong><br><span class="sub">Нижняя Тунгуска</span></td><td>57 авиарейсов (225 т),<br>~142,5 млн ₽ авиамост</td><td>Раннее окно + ДЗЗ,<br>2–3 критичных рейса</td><td style="color:var(--ok);font-weight:700;">+131,0–134,2 млн ₽</td></tr>
+            </tbody>
+          </table>
+          <p class="sub" style="margin-top:10px;">Все цифры воспроизводимы одной командой `python scripts/precompute.py` и проверяются в CI.</p>
+        </div>
+        <div class="screen-slot">
+          <strong>[ЭКРАН 3 — Вставить скрин 1920×1080 к Сб вечер]</strong>
+          <p class="sub">Сплит «Было / Стало 2026» в 2 сценариях + Waterfall-диаграмма экономии Apache ECharts + прозрачные бейджи FACT_2026 / MODEL / ASSUMPTION</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 7 -->
+  <section class="slide">
+    <div class="slide-head">
+      <span class="kicker">6. Архитектура и контракт данных</span>
+      <span class="rubric">Критерий: 10 баллов</span>
+    </div>
+    <div class="content">
+      <h2>Автономный Sidecar (Shadow Mode) без изменения ФГИС и «ГосТех»</h2>
+      <div class="grid-2">
+        <div class="card">
+          <h3>Регламент обмена данными (`CONTRACT.md`)</h3>
+          <ul>
+            <li><strong>Вход:</strong> Open-Meteo Flood/Archive (ежедневно 06:00 UTC), Sentinel ДЗЗ (раз в 3–5 сут), план завоза и флот региона (JSON/CSV).</li>
+            <li><strong>Выход:</strong> `OpenAPI 3.1` (`GET /export-contract`), GeoJSON (RFC 7946) и штабной <strong>CSV UTF-8 BOM</strong> (Frictionless Data Package) по триггеру риска ≥ 0.45.</li>
+            <li><strong>Безопасность пилота:</strong> нет ПДн (152-ФЗ) и нет `write-back` во ФГИС → не требуется аттестация ФСТЭК № 17 для запуска теневого пилота.</li>
+          </ul>
+        </div>
+        <div class="screen-slot">
+          <strong>[ЭКРАН 4 — Вставить скрин 1920×1080 к Сб вечер]</strong>
+          <p class="sub">Интерактивный валидатор JSON-контракта + кнопка экспорта CSV для штаба + таблица сверки Shadow Mode</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 8 -->
+  <section class="slide">
+    <div class="slide-head">
+      <span class="kicker">7. Пилот, эффект в 2 сценариях и нацпроекты</span>
+      <span class="rubric">Критерий: 10 баллов</span>
+    </div>
+    <div class="content">
+      <h2>Экономика пилота устойчива даже при стресс-тесте ±20%</h2>
+      <div class="grid-2">
+        <div class="card">
+          <h3>Чувствительность за 1 сезон (TCO = 6,5 млн ₽) <span class="tag t-assump">ASSUMPTION</span></h3>
+          <table>
+            <thead><tr><th>Стресс-сценарий</th><th>Якутия (чист.)</th><th>Эвенкия (чист.)</th><th>ROI</th></tr></thead>
+            <tbody>
+              <tr><td>Пессимист. (-20% / +20% TCO)</td><td>+91,3 млн ₽</td><td>+97,0 млн ₽</td><td><strong>11,7–12,4×</strong></td></tr>
+              <tr><td>Базовый (0%)</td><td>+117,4 млн ₽</td><td>+124,5 млн ₽</td><td><strong>18,1–19,2×</strong></td></tr>
+              <tr><td>Оптимист. (+20% / -20% TCO)</td><td>+143,5 млн ₽</td><td>+152,0 млн ₽</td><td><strong>27,6–29,2×</strong></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="card">
+          <h3>План пилота (3 этапа) и нацпроекты РФ</h3>
+          <ul>
+            <li><strong>Май:</strong> загрузка JSON-конфига региона, калибровка перекатов.</li>
+            <li><strong>Июнь–Сентябрь (Shadow Mode):</strong> ежедневные рекомендации штабу параллельно текущему контуру без риска остановки процессов.</li>
+            <li><strong>Нацпроекты:</strong> «Эффективная транспортная система» (ФП «Большой СМП» — 109,1 млн т к 2030, ВВП, ЦТТ) + «Экономика данных».</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 9 -->
+  <section class="slide">
+    <div class="slide-head">
+      <span class="kicker">8. Инженерная зрелость и команда</span>
+      <span class="rubric">Воспроизводимость и автотесты</span>
+    </div>
+    <div class="content">
+      <h2>Готово к техпроверке: 1-клик офлайн-запуск и зелёный CI</h2>
+      <div class="grid-2">
+        <div class="card">
+          <h3>Команда #3 «АйТам»</h3>
+          <ul>
+            <li><strong>Игорь Глуховский</strong> (ТЛ, МИСИС БИ) — продукт, архитектура, экономика, 411-ФЗ, питч.</li>
+            <li><strong>Ярослав Митькин</strong> (ФУ ПМИ) — данные, гидрология, ДЗЗ Sentinel/Landsat, ML-прогноз.</li>
+            <li><strong>Артём Разумов</strong> (МАИ ПМИ, ВсОШ инф. 5 м.) — графы TEN-MILP (`highspy`), инварианты.</li>
+            <li><strong>Семён Ягид</strong> (МАИ ФИИТ) — FastAPI, офлайн-карта MapLibre, графики ECharts, UI.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Инженерные гарантии</h3>
+          <ul>
+            <li><strong>100% офлайн:</strong> запуск за 2 минуты (`START_DEMO.cmd` / `uvicorn`), 0 платных ключей и GPU.</li>
+            <li><strong>Автотесты инвариантов:</strong> CI на GitHub Actions проверяет `precompute.py`, сохранение массы, осадку и приоритет 411-ФЗ на каждом пуше.</li>
+            <li><strong>Универсальность:</strong> добавление нового субъекта РФ = 1 JSON-объект в `data/regions_2026.json`.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 10 -->
+  <section class="slide">
+    <div class="slide-head">
+      <span class="kicker">Итог</span>
+      <span class="rubric">Готовы к вопросам жюри (Q&A)</span>
+    </div>
+    <div class="content" style="align-items:center; text-align:center;">
+      <h1>Переводим северный завоз из аварийного авиамоста в управляемую логистику</h1>
+      <p style="font-size:21px; max-width:860px; color:#cbd5e1;">
+        Прогноз за 14–21 день (с ДЗЗ Sentinel для рек без гидропостов) + детерминированный оптимизатор 411-ФЗ + безопасный Shadow Mode без доработки ФГИС.
+      </p>
+      <div class="grid-3" style="width:100%; max-width:960px; margin-top:16px;">
+        <div class="card"><div class="sub">Окупаемость пилота</div><div class="kpi ok">&lt; 1 сезона</div></div>
+        <div class="card"><div class="sub">Защита 1-й категории</div><div class="kpi">100%</div></div>
+        <div class="card"><div class="sub">Масштабирование</div><div class="kpi">19 субъектов</div></div>
+      </div>
+      <p class="sub" style="margin-top:18px;">Команда #3 «АйТам» • Авиахакатон 2026 • Навигация по слайдам: ← / → • Экспорт в PDF: Ctrl+P</p>
+    </div>
+  </section>
+
+</div>
+
+<div class="footer">
+  <span>Северный завоз AI • Команда #3 «АйТам» • Презентация v1 (офлайн)</span>
+  <span id="counter">1 / 10</span>
+  <div class="nav-btns">
+    <button onclick="go(-1)">← Назад</button>
+    <button onclick="go(1)">Вперёд →</button>
+    <button onclick="window.print()">PDF (Ctrl+P)</button>
+  </div>
+</div>
+
+<script>
+  const slides = Array.from(document.querySelectorAll('.slide'));
+  let idx = 0;
+  function show(i) {
+    idx = Math.max(0, Math.min(slides.length - 1, i));
+    slides.forEach((s, k) => s.classList.toggle('active', k === idx));
+    document.getElementById('counter').textContent = `${idx + 1} / ${slides.length}`;
+  }
+  function go(d) { show(idx + d); }
+  document.addEventListener('keydown', (e) => {
+    if (['ArrowRight', ' ', 'PageDown'].includes(e.key)) { e.preventDefault(); go(1); }
+    if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); go(-1); }
+  });
+</script>
+</body>
+</html>

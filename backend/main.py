@@ -3,25 +3,74 @@ from __future__ import annotations
 import csv
 import io
 import json
+import math
+import os
+import re
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, ConfigDict, Field
 
 from ml.forecast_model import build_region_forecast
-from solver.models import RerouteRequest, to_dict
-from solver.optimizer import compare_2026_retrospective, solve_reroute
+from solver.models import (
+    CorporateFleetMetrics,
+    CounterfactualImpact,
+    CounterfactualReport,
+    Provenance,
+    RerouteAction,
+    ReroutePlan,
+    RerouteRequest,
+    RerouteSummary,
+    to_dict,
+)
+from solver.optimizer import compare_2026_retrospective, compute_counterfactuals, solve_reroute
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_PATH = ROOT_DIR / "data" / "regions_2026.json"
 GEO_DIR = ROOT_DIR / "data" / "geo"
 FRONTEND_DIR = ROOT_DIR / "frontend"
 
+CONTRACT_VERSION = "2.0.0"
 VALID_PROVENANCE = {"FACT_2026", "MODEL", "ASSUMPTION"}
+VALID_RISK_LEVELS = {"LOW", "MEDIUM", "HIGH", "CRITICAL"}
+VALID_MEASURE_TYPES = {
+    "ACCELERATE_RIVER",
+    "LIGHTERAGE",
+    "REALLOCATE_VESSEL",
+    "WINTER_ROAD",
+    "AVIATION_LAST_RESORT",
+    "UNMET_DEMAND",
+}
+RIVER_MEASURE_TYPES = {"ACCELERATE_RIVER", "LIGHTERAGE", "REALLOCATE_VESSEL"}
+
+CSV_EXPORT_COLUMNS: list[str] = [
+    "region_id",
+    "node_name",
+    "river",
+    "measure_type",
+    "cargo_category_411fz",
+    "tons",
+    "cost_mln_rub",
+    "lead_time_days",
+    "physical_depth_cm",
+    "required_draft_cm",
+    "provenance",
+    "explanation_ru",
+]
+
+GEO_FILE_BY_REGION: dict[str, str] = {
+    "yakutia_2026": "yakutia.geojson",
+    "evenkia_2026": "evenkia.geojson",
+}
+
+_SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+$")
+_MAX_ACTIONS_VALIDATE = 5000
+_MAX_ERROR_DETAILS = 20
 
 SHADOW_MODE_ROADMAP = [
     {
@@ -30,166 +79,473 @@ SHADOW_MODE_ROADMAP = [
         "mode": "Offline Calibration",
         "fgis_write": False,
         "pdn_152fz": False,
-        "deliverable": "Загрузка открытой гидрометео-базы (Open-Meteo Flood, ERA5-Land, MASIE-NH, Sentinel-2/SAR) и сверка с планом завоза 411-ФЗ.",
-        "kpi": "MAE глубины ≤ 12–15 см, ROC-AUC ≥ 0.82",
+        "deliverable": "Загрузка открытой гидрометео-базы (Open-Meteo Flood / GloFAS, Open-Meteo Archive, AllRivers) и сверка с планом завоза 411-ФЗ.",
+        "kpi": "Walk-forward валидация прогноза (MAE / RMSE / ROC-AUC лучше сезонного бейзлайна)",
     },
     {
         "stage": "Этап 2 — Shadow Mode (пилот)",
         "period": "Июнь – Сентябрь 2027",
-        "mode": "Read-Only Sidecar (ACL)",
+        "mode": "Read-Only Shadow Mode",
         "fgis_write": False,
         "pdn_152fz": False,
-        "deliverable": "Ежедневные прогнозы (06:00 UTC) и штабные пакеты JSON/CSV по триггеру P(срыва) ≥ 0.45 параллельно работе штаба без вмешательства во ФГИС.",
+        "deliverable": "Ежедневные прогнозы (06:00 UTC) и штабные пакеты JSON/CSV по триггеру P(срыва) ≥ 0.50 (уровень HIGH) параллельно работе штаба без вмешательства во ФГИС.",
         "kpi": "Заблаговременность ≥ 14–21 сут, 100% исполнение 1-й категории",
     },
     {
         "stage": "Этап 3 — Фиксация эффекта и тиражирование",
         "period": "Октябрь – Ноябрь 2027",
-        "mode": "Audit & Scale (25 регионов)",
+        "mode": "Audit & Scale",
         "fgis_write": False,
         "pdn_152fz": False,
-        "deliverable": "Акт сверки экономии бюджета (снижение аварийных авиарейсов Ан-26/Ми-8 и демереджа ЛОРП/ЕРП), подключение новых речных бассейнов через regions.json.",
-        "kpi": "Экономия ≥ 15–25% затрат на экстренный дозавоз",
+        "deliverable": "Акт сверки экономии бюджета (снижение аварийных авиарейсов Ан-26/Ми-8 и демереджа ЛОРП/ЕРП), подключение новых речных бассейнов через data/regions_2026.json.",
+        "kpi": "Снижение затрат на экстренный дозавоз и простои флота",
     },
 ]
 
-app = FastAPI(title="Северный завоз AI — Команда #3 «АйТам»", version="2.0.0")
+
+# ---------------------------------------------------------------------------
+# Custom Response Classes
+# ---------------------------------------------------------------------------
+
+
+class GeoJSONResponse(JSONResponse):
+    media_type = "application/geo+json"
+
+
+class CSVResponse(Response):
+    media_type = "text/csv; charset=utf-8"
+
+
+# ---------------------------------------------------------------------------
+# Typed Pydantic Response Models (zero empty {} OpenAPI schemas)
+# ---------------------------------------------------------------------------
+
+
+class ErrorResponse(BaseModel):
+    detail: str
+
+
+class HealthResponse(BaseModel):
+    status: Literal["ok", "degraded"]
+    version: str
+    regions_loaded: int = Field(ge=0)
+    geo_files_ready: bool
+    frontend_ready: bool
+
+
+class RegionCenter(BaseModel):
+    lat: float
+    lon: float
+    zoom: float
+
+
+class RegionListItem(BaseModel):
+    region_id: str
+    name: str
+    short_name: str
+    year: int
+    rivers: list[str]
+    center: RegionCenter
+    planned_tons: float
+    delivered_fact_tons: float
+    fact_completion_pct: float
+    provenance: Provenance
+    season_filter: Literal["all", "navigation", "winter_road"]
+
+
+class GeoGeometry(BaseModel):
+    type: str
+    coordinates: list[float] | list[list[float]] | list[list[list[float]]]
+
+
+class GeoFeature(BaseModel):
+    type: Literal["Feature"]
+    properties: dict[str, str | int | float | bool | None]
+    geometry: GeoGeometry
+
+
+class GeoFeatureCollection(BaseModel):
+    type: Literal["FeatureCollection"]
+    name: str | None = None
+    features: list[GeoFeature]
+
+
+class ForecastTimelinePoint(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    period: str
+    depth_cm: float
+    depth_p10_cm: float | None = None
+    depth_p50_cm: float | None = None
+    depth_p90_cm: float | None = None
+
+
+class ForecastNode(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    node_id: str
+    node_name: str
+    river: str
+    lat: float
+    lon: float
+    limiting_shoal: str
+    hydropost_status: str
+    normal_depth_cm: int
+    forecast_min_depth_cm: int
+    forecast_depth_p10_cm: int | None = None
+    forecast_depth_p90_cm: int | None = None
+    forecast_min_discharge_m3s: float | None = None
+    forecast_discharge_p10_m3s: float | None = None
+    forecast_discharge_p90_m3s: float | None = None
+    station_id: str | None = None
+    station_match_method: str | None = None
+    station_distance_km: float | None = None
+    depth_provenance: Provenance | None = None
+    required_loaded_draft_cm: int
+    lighterage_draft_cm: int
+    depth_deficit_cm: int
+    navigable_window_days: int
+    disruption_probability: float = Field(ge=0.0, le=1.0)
+    risk_level: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+    timeline: list[ForecastTimelinePoint]
+    provenance: Provenance
+
+
+class ForecastMetrics(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    model_type: str
+    horizon_days: int
+    mae_depth_cm: float | None = None
+    rmse_depth_cm: float | None = None
+    mae_log_q: float | None = None
+    rmse_log_q: float | None = None
+    mae_discharge_m3s: float | None = None
+    roc_auc_disruption: float | None = None
+    pr_auc_disruption: float | None = None
+    brier_score: float | None = None
+    coverage_p10_p90: float | None = None
+    data_sources: list[str]
+    planned_integrations: list[str] = Field(default_factory=list)
+    val_2025: dict[str, Any] | None = None
+    test_2026: dict[str, Any] | None = None
+    overall_val_2025: dict[str, Any] | None = None
+    overall_test_2026: dict[str, Any] | None = None
+    walk_forward_cv_2021_2025: dict[str, Any] | None = None
+    provenance: Provenance
+
+
+class ForecastResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    region_id: str
+    region_name: str
+    as_of_date: str | None = None
+    freeze_up_date: str
+    winter_road_open_date: str
+    dead_gap_days: int
+    overall_disruption_probability: float = Field(ge=0.0, le=1.0)
+    overall_risk_level: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+    nodes: list[ForecastNode]
+    metrics: ForecastMetrics
+    provenance: Provenance = "MODEL"
+
+
+class AsWas2026(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    summary_ru: str
+    planned_tons: float
+    river_delivered_tons: float
+    river_completion_pct: float
+    shortfall_tons: float
+    emergency_aviation_tons: float
+    emergency_aviation_flights: int
+    emergency_aviation_cost_mln_rub: float | None = None
+    estimated_total_cost_mln_rub: float
+    extra_emergency_cost_mln_rub: float
+    climate_dead_gap_days: int | None = None
+    logistics_cutoff_gap_days: int | None = None
+    field_provenance: dict[str, Provenance] = Field(default_factory=dict)
+    provenance: Provenance
+    provenance_notes: str
+
+
+class CompareDeltas(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    baseline_cost_saving_mln_rub: float
+    optimistic_cost_saving_mln_rub: float
+    baseline_aviation_cost_saving_mln_rub: float | None = None
+    optimistic_aviation_cost_saving_mln_rub: float | None = None
+    baseline_avia_flights_avoided: int
+    optimistic_avia_flights_avoided: int
+    cat1_completion_baseline_pct: float
+    cat1_timely_baseline_pct: float
+    cat1_completion_optimistic_pct: float
+    cat1_timely_optimistic_pct: float | None = None
+    demurrage_saving_baseline_mln_rub: float
+    demurrage_saving_optimistic_mln_rub: float | None = None
+    provenance: Provenance
+
+
+class Compare2026Response(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    region_id: str
+    region_name: str
+    as_was_2026: AsWas2026
+    baseline_scenario: ReroutePlan
+    optimistic_scenario: ReroutePlan
+    deltas: CompareDeltas
+
+
+class SecurityBoundaries(BaseModel):
+    pdn_152fz_processed: bool
+    fgis_write_back: bool
+    fstec_17_required_for_pilot: bool
+    closed_government_data_required: bool
+    offline_capable: bool
+
+
+class UpdateSchedule(BaseModel):
+    hydrometeo_ingest: str
+    satellite_dzz_ingest: str
+    reroute_trigger: str
+
+
+class InputContractSpec(BaseModel):
+    required_fields: list[str]
+    closed_government_data_required: bool
+
+
+class ShadowModeStage(BaseModel):
+    stage: str
+    period: str
+    mode: str
+    fgis_write: bool
+    pdn_152fz: bool
+    deliverable: str
+    kpi: str
+
+
+class ExportOutputPayload(BaseModel):
+    region_id: str
+    overall_risk_level: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+    overall_disruption_probability: float = Field(ge=0.0, le=1.0)
+    fleet_metrics: CorporateFleetMetrics
+    recommended_summary: RerouteSummary
+    counterfactuals: list[CounterfactualImpact]
+    recommended_actions_count: int = Field(ge=0)
+    recommended_actions: list[RerouteAction]
+
+
+class ExportContractResponse(BaseModel):
+    contract_version: str
+    generated_at_utc: str
+    deployment_mode: Literal["STANDALONE_SHADOW_MODE"]
+    fgis_modification_required: bool
+    standards: list[str]
+    csv_export_columns: list[str]
+    security_boundaries: SecurityBoundaries
+    update_schedule: UpdateSchedule
+    input_contract: InputContractSpec
+    shadow_mode_roadmap: list[ShadowModeStage]
+    output_payload: ExportOutputPayload
+
+
+class ContractCheckItem(BaseModel):
+    rule: str
+    passed: bool
+    detail: str
+
+
+class ContractValidationResponse(BaseModel):
+    valid: bool
+    passed_count: int = Field(ge=0)
+    total_checks: int = Field(ge=0)
+    checks: list[ContractCheckItem]
+    errors: list[str]
+
+
+# ---------------------------------------------------------------------------
+# FastAPI App, CORS & Exception Handling
+# ---------------------------------------------------------------------------
+
+
+def _cors_origins() -> list[str]:
+    raw = os.environ.get("CORS_ORIGINS", "").strip()
+    if raw:
+        return [o.strip() for o in raw.split(",") if o.strip()]
+    return [
+        "http://127.0.0.1:8000",
+        "http://localhost:8000",
+        "http://127.0.0.1:3000",
+        "http://localhost:3000",
+    ]
+
+
+app = FastAPI(title="Северный завоз AI — Команда #3 «АйТам»", version=CONTRACT_VERSION)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=_cors_origins(),
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Accept"],
 )
 
 
+@app.exception_handler(Exception)
+async def _unhandled_exception_handler(_request: Request, _exc: Exception) -> JSONResponse:
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Внутренняя ошибка сервера при обработке запроса"},
+    )
+
+
+# ---------------------------------------------------------------------------
+# Region Data Loading (mtime-cached, duplicate-safe) & Helpers
+# ---------------------------------------------------------------------------
+
+_REGIONS_CACHE_KEY: tuple[int, int] | None = None
+_REGIONS_CACHE: dict[str, dict[str, Any]] | None = None
+
+
 def _load_regions() -> dict[str, dict[str, Any]]:
-    return {
-        r["region_id"]: r
-        for r in json.loads(DATA_PATH.read_text(encoding="utf-8"))["regions"]
-    }
+    global _REGIONS_CACHE_KEY, _REGIONS_CACHE
+    try:
+        st = DATA_PATH.stat()
+    except OSError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Реестр регионов data/regions_2026.json недоступен",
+        ) from exc
+
+    key = (st.st_mtime_ns, st.st_size)
+    if _REGIONS_CACHE is not None and _REGIONS_CACHE_KEY == key:
+        return _REGIONS_CACHE
+
+    try:
+        raw = json.loads(DATA_PATH.read_text(encoding="utf-8"))
+        regions_list = raw["regions"]
+        if not isinstance(regions_list, list):
+            raise TypeError("regions must be a list")
+        result: dict[str, dict[str, Any]] = {}
+        for r in regions_list:
+            rid = r["region_id"]
+            if not isinstance(rid, str) or not rid.strip():
+                raise ValueError("Invalid region_id")
+            if rid in result:
+                raise ValueError(f"Duplicate region_id: {rid}")
+            result[rid] = r
+    except HTTPException:
+        raise
+    except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Ошибка структуры реестра регионов data/regions_2026.json",
+        ) from exc
+
+    _REGIONS_CACHE_KEY = key
+    _REGIONS_CACHE = result
+    return result
 
 
 def _get(rid: str) -> dict[str, Any]:
     regs = _load_regions()
     if rid not in regs:
-        raise HTTPException(status_code=404, detail=f"Регион '{rid}' не найден")
+        safe_rid = rid[:64]
+        raise HTTPException(status_code=404, detail=f"Регион '{safe_rid}' не найден")
     return regs[rid]
 
 
-def _compute_counterfactuals(region: dict[str, Any], req: RerouteRequest) -> dict[str, Any]:
-    fc_base = build_region_forecast(region, water_drop_cm=req.water_drop_cm)
-    base_plan = solve_reroute(region, req, forecast=fc_base, with_counterfactuals=False)
-    base_s = base_plan.summary
-
-    def _clone(**overrides: Any) -> RerouteRequest:
-        data = to_dict(req)
-        data.update(overrides)
-        return RerouteRequest(**data)
-
-    # 1. No lighterage
-    cf_no_lgt = solve_reroute(
-        region, _clone(allow_lighterage=False), forecast=fc_base, with_counterfactuals=False
-    ).summary
-    # 2. No early expedite (minimal warning = 5 days, baseline)
-    cf_no_exp = solve_reroute(
-        region, _clone(early_warning_days=5, scenario="baseline"), forecast=fc_base, with_counterfactuals=False
-    ).summary
-    # 3. No winter road deferral
-    cf_no_win = solve_reroute(
-        region, _clone(allow_winter_road=False), forecast=fc_base, with_counterfactuals=False
-    ).summary
-    avia_fleet = next(f for f in region["fleet"] if f["type"] == "AVIATION_AN26")
-    win_avia_tons_saved = round(max(0.0, cf_no_win.aviation_tons - base_s.aviation_tons), 1)
-    win_avia_cost_saved = round((win_avia_tons_saved * avia_fleet["tariff_rub_per_ton"]) / 1_000_000, 1)
-    win_undelivered_tons = round(max(0.0, base_s.delivered_tons - cf_no_win.delivered_tons), 1)
-    # 4. No storm / no additional water drop (counterfactual calm navigation)
-    fc_calm = build_region_forecast(region, water_drop_cm=0)
-    cf_no_storm = solve_reroute(
-        region, _clone(storm_disruption=False, water_drop_cm=0), forecast=fc_calm, with_counterfactuals=False
-    ).summary
-
-    levers = [
-        {
-            "id": "no_lighterage",
-            "title_ru": "Вклад лихтеровки (паузки ≤ 220/130 см)",
-            "counterfactual_label_ru": "Если отключить лихтеровку",
-            "cost_saving_mln_rub": round(cf_no_lgt.total_cost_mln_rub - base_s.total_cost_mln_rub, 1),
-            "avia_flights_saved": max(0, cf_no_lgt.aviation_flights_count - base_s.aviation_flights_count),
-            "avia_tons_saved": round(max(0.0, cf_no_lgt.aviation_tons - base_s.aviation_tons), 1),
-            "counterfactual_cost_mln_rub": cf_no_lgt.total_cost_mln_rub,
-            "explanation_ru": (
-                f"Без лихтеровки стоимость плана возрастает с {base_s.total_cost_mln_rub} до "
-                f"{cf_no_lgt.total_cost_mln_rub} млн ₽, а число авиарейсов меняется с "
-                f"{base_s.aviation_flights_count} до {cf_no_lgt.aviation_flights_count}."
-            ),
-            "provenance": "MODEL",
-        },
-        {
-            "id": "no_expedite",
-            "title_ru": f"Вклад раннего предупреждения ({req.early_warning_days} сут vs 5 сут)",
-            "counterfactual_label_ru": "Без раннего прогноза (реакция за 5 сут)",
-            "cost_saving_mln_rub": round(cf_no_exp.total_cost_mln_rub - base_s.total_cost_mln_rub, 1),
-            "avia_flights_saved": max(0, cf_no_exp.aviation_flights_count - base_s.aviation_flights_count),
-            "avia_tons_saved": round(max(0.0, cf_no_exp.aviation_tons - base_s.aviation_tons), 1),
-            "counterfactual_cost_mln_rub": cf_no_exp.total_cost_mln_rub,
-            "explanation_ru": (
-                f"Ускоренная отгрузка 1-й категории за {req.early_warning_days} сут экономит "
-                f"{round(cf_no_exp.total_cost_mln_rub - base_s.total_cost_mln_rub, 1)} млн ₽ "
-                f"и предотвращает {max(0, cf_no_exp.aviation_flights_count - base_s.aviation_flights_count)} рейсов Ан-26/Ми-8."
-            ),
-            "provenance": "MODEL",
-        },
-        {
-            "id": "no_winter_deferral",
-            "title_ru": "Вклад переноса 2-й кат. и резерва на зимник",
-            "counterfactual_label_ru": "Если запретить перенос на автозимник",
-            "cost_saving_mln_rub": win_avia_cost_saved,
-            "avia_flights_saved": max(0, cf_no_win.aviation_flights_count - base_s.aviation_flights_count),
-            "avia_tons_saved": win_avia_tons_saved,
-            "counterfactual_cost_mln_rub": cf_no_win.total_cost_mln_rub,
-            "explanation_ru": (
-                f"Автозимник предотвращает +{max(0, cf_no_win.aviation_flights_count - base_s.aviation_flights_count)} "
-                f"авиарейсов на 1-ю кат. (экономия {win_avia_cost_saved} млн ₽ на авиамосте) и "
-                f"закрывает {win_undelivered_tons:,.0f} т грузов, которые иначе остаются недовезёнными."
-            ).replace(",", " "),
-            "provenance": "MODEL",
-        },
-        {
-            "id": "no_storm",
-            "title_ru": "Цена шторма и просадки уровня воды",
-            "counterfactual_label_ru": "Сравнение с навигацией без шторма и доп. просадки",
-            "cost_saving_mln_rub": round(base_s.total_cost_mln_rub - cf_no_storm.total_cost_mln_rub, 1),
-            "avia_flights_saved": max(0, base_s.aviation_flights_count - cf_no_storm.aviation_flights_count),
-            "avia_tons_saved": round(max(0.0, base_s.aviation_tons - cf_no_storm.aviation_tons), 1),
-            "counterfactual_cost_mln_rub": cf_no_storm.total_cost_mln_rub,
-            "explanation_ru": (
-                f"Штормовой фактор и просадка −{req.water_drop_cm} см добавляют к плану "
-                f"+{round(max(0.0, base_s.total_cost_mln_rub - cf_no_storm.total_cost_mln_rub), 1)} млн ₽ "
-                f"и +{max(0, base_s.aviation_flights_count - cf_no_storm.aviation_flights_count)} авиарейсов."
-            ),
-            "provenance": "MODEL",
-        },
-    ]
-
-    return {
-        "region_id": region["region_id"],
-        "scenario": req.scenario,
-        "base_summary": to_dict(base_s),
-        "fleet_metrics": to_dict(base_plan.fleet_metrics),
-        "levers": levers,
-        "provenance": "MODEL",
-    }
+def _resolve_geo_path(region_id: str, region: dict[str, Any]) -> Path:
+    fname = region.get("geojson_file") or GEO_FILE_BY_REGION.get(region_id) or f"{region_id}.geojson"
+    if not isinstance(fname, str) or not fname.strip():
+        raise HTTPException(status_code=404, detail=f"GeoJSON для региона '{region_id[:64]}' не настроен")
+    geo_root = GEO_DIR.resolve()
+    candidate = (geo_root / fname).resolve()
+    try:
+        candidate.relative_to(geo_root)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=f"GeoJSON для региона '{region_id[:64]}' не найден") from exc
+    if not candidate.is_file():
+        raise HTTPException(status_code=404, detail=f"GeoJSON для региона '{region_id[:64]}' не найден")
+    return candidate
 
 
-@app.get("/api/health")
-def health():
-    return {"status": "ok", "version": "2.0.0", "regions_loaded": len(_load_regions())}
+def _csv_safe(val: Any) -> Any:
+    if isinstance(val, str) and val and val[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + val
+    return val
 
 
-@app.get("/api/regions")
-def list_regions(season: str = "all"):
-    items = []
+def _is_finite_number(val: Any) -> bool:
+    return isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(float(val))
+
+
+def _is_strict_int(val: Any) -> bool:
+    return isinstance(val, int) and not isinstance(val, bool)
+
+
+def _find_non_finite_paths(obj: Any, path: str = "$", depth: int = 0, out: list[str] | None = None) -> list[str]:
+    if out is None:
+        out = []
+    if len(out) >= _MAX_ERROR_DETAILS or depth > 20:
+        return out
+    if isinstance(obj, float) and not math.isfinite(obj):
+        out.append(f"{path}={obj!r}")
+    elif isinstance(obj, dict):
+        for k, v in obj.items():
+            _find_non_finite_paths(v, f"{path}.{k}", depth + 1, out)
+            if len(out) >= _MAX_ERROR_DETAILS:
+                break
+    elif isinstance(obj, list):
+        for idx, v in enumerate(obj):
+            _find_non_finite_paths(v, f"{path}[{idx}]", depth + 1, out)
+            if len(out) >= _MAX_ERROR_DETAILS:
+                break
+    return out
+
+
+# ---------------------------------------------------------------------------
+# API Endpoints
+# ---------------------------------------------------------------------------
+
+
+@app.get(
+    "/api/health",
+    response_model=HealthResponse,
+    responses={503: {"model": ErrorResponse, "description": "Сервис деградирован или реестр недоступен"}},
+)
+def health() -> HealthResponse:
+    regs = _load_regions()
+    if len(regs) == 0:
+        raise HTTPException(status_code=503, detail="Реестр регионов пуст")
+    geo_ready = all(
+        (GEO_DIR / (r.get("geojson_file") or GEO_FILE_BY_REGION.get(rid, f"{rid}.geojson"))).is_file()
+        for rid, r in regs.items()
+    )
+    frontend_ready = (FRONTEND_DIR / "index.html").is_file()
+    return HealthResponse(
+        status="ok",
+        version=CONTRACT_VERSION,
+        regions_loaded=len(regs),
+        geo_files_ready=geo_ready,
+        frontend_ready=frontend_ready,
+    )
+
+
+@app.get("/api/regions", response_model=list[RegionListItem])
+def list_regions(
+    season: Literal["all", "navigation", "winter_road"] = Query(default="all"),
+) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
     for r in _load_regions().values():
+        fleet_types = {f.get("type") for f in r.get("fleet", []) if isinstance(f, dict)}
+        if season == "navigation" and not ({"RIVER_STANDARD", "LIGHTERAGE_BARGE"} & fleet_types):
+            continue
+        if season == "winter_road" and "WINTER_ROAD" not in fleet_types:
+            continue
         row = {
             k: r[k]
             for k in (
@@ -210,48 +566,102 @@ def list_regions(season: str = "all"):
     return items
 
 
-@app.get("/api/regions/{region_id}/geo")
-def get_region_geo(region_id: str):
-    fname = "yakutia.geojson" if "yakutia" in region_id else "evenkia.geojson"
-    p = GEO_DIR / fname
-    if not p.exists():
-        raise HTTPException(status_code=404, detail="GeoJSON не найден")
-    return json.loads(p.read_text(encoding="utf-8"))
+@app.get(
+    "/api/regions/{region_id}/geo",
+    response_model=GeoFeatureCollection,
+    response_class=GeoJSONResponse,
+    responses={
+        404: {
+            "description": "Регион или GeoJSON не найден",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+        },
+    },
+)
+def get_region_geo(region_id: str) -> dict[str, Any]:
+    region = _get(region_id)
+    geo_path = _resolve_geo_path(region_id, region)
+    try:
+        data = json.loads(geo_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=500, detail="Повреждён файл GeoJSON") from exc
+    return data
 
 
-@app.get("/api/regions/{region_id}/forecast")
-def get_forecast(region_id: str, water_drop_cm: int = 0):
+@app.get(
+    "/api/regions/{region_id}/forecast",
+    response_model=ForecastResponse,
+    responses={404: {"model": ErrorResponse, "description": "Регион не найден"}},
+)
+def get_forecast(
+    region_id: str,
+    water_drop_cm: int = Query(default=0, ge=0, le=120),
+) -> dict[str, Any]:
     return build_region_forecast(_get(region_id), water_drop_cm=water_drop_cm)
 
 
-@app.post("/api/regions/{region_id}/reroute")
-def post_reroute(region_id: str, req: RerouteRequest):
+@app.post(
+    "/api/regions/{region_id}/reroute",
+    response_model=ReroutePlan,
+    responses={404: {"model": ErrorResponse, "description": "Регион не найден"}},
+)
+def post_reroute(region_id: str, req: RerouteRequest) -> ReroutePlan:
     region = _get(region_id)
     fc = build_region_forecast(region, water_drop_cm=req.water_drop_cm)
-    return to_dict(solve_reroute(region, req, forecast=fc))
+    return solve_reroute(region, req, forecast=fc)
 
 
-@app.post("/api/regions/{region_id}/counterfactuals")
-def post_counterfactuals(region_id: str, req: RerouteRequest):
-    return _compute_counterfactuals(_get(region_id), req)
+@app.post(
+    "/api/regions/{region_id}/counterfactuals",
+    response_model=CounterfactualReport,
+    responses={404: {"model": ErrorResponse, "description": "Регион не найден"}},
+)
+def post_counterfactuals(region_id: str, req: RerouteRequest) -> CounterfactualReport:
+    region = _get(region_id)
+    fc = build_region_forecast(region, water_drop_cm=req.water_drop_cm)
+    return compute_counterfactuals(region, req, forecast=fc)
 
 
-@app.get("/api/regions/{region_id}/compare-2026")
-def get_compare_2026(region_id: str):
+@app.get(
+    "/api/regions/{region_id}/compare-2026",
+    response_model=Compare2026Response,
+    responses={404: {"model": ErrorResponse, "description": "Регион не найден"}},
+)
+def get_compare_2026(region_id: str) -> dict[str, Any]:
     return compare_2026_retrospective(_get(region_id))
 
 
-@app.get("/api/regions/{region_id}/export-contract")
-def get_export_contract(region_id: str):
+@app.get(
+    "/api/regions/{region_id}/export-contract",
+    response_model=ExportContractResponse,
+    responses={404: {"model": ErrorResponse, "description": "Регион не найден"}},
+)
+def get_export_contract(
+    region_id: str,
+    scenario: Literal["baseline", "optimistic"] = Query(default="baseline"),
+    water_drop_cm: int = Query(default=0, ge=0, le=120),
+    early_warning_days: int = Query(default=14, ge=3, le=35),
+    allow_lighterage: bool = Query(default=True),
+    allow_winter_road: bool = Query(default=True),
+    storm_disruption: bool = Query(default=True),
+) -> dict[str, Any]:
     region = _get(region_id)
-    fc = build_region_forecast(region)
-    pl = solve_reroute(region, RerouteRequest(scenario="baseline"), forecast=fc)
+    req = RerouteRequest(
+        water_drop_cm=water_drop_cm,
+        early_warning_days=early_warning_days,
+        storm_disruption=storm_disruption,
+        allow_lighterage=allow_lighterage,
+        allow_winter_road=allow_winter_road,
+        scenario=scenario,
+    )
+    fc = build_region_forecast(region, water_drop_cm=req.water_drop_cm)
+    pl = solve_reroute(region, req, forecast=fc)
     return {
-        "contract_version": "2.0.0",
+        "contract_version": CONTRACT_VERSION,
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "deployment_mode": "STANDALONE_SHADOW_MODE",
         "fgis_modification_required": False,
         "standards": ["OpenAPI 3.1", "JSON Schema 2020-12", "GeoJSON (RFC 7946)", "CSV UTF-8 BOM"],
+        "csv_export_columns": list(CSV_EXPORT_COLUMNS),
         "security_boundaries": {
             "pdn_152fz_processed": False,
             "fgis_write_back": False,
@@ -260,9 +670,9 @@ def get_export_contract(region_id: str):
             "offline_capable": True,
         },
         "update_schedule": {
-            "hydrometeo_ingest": "Ежедневно 06:00 UTC (Open-Meteo Flood + AllRivers)",
-            "satellite_dzz_ingest": "Каждые 3–5 суток (Sentinel-2/SAR)",
-            "reroute_trigger": "Пересчёт при disruption_probability >= 0.45",
+            "hydrometeo_ingest": "Ежедневно 06:00 UTC (Open-Meteo Flood / GloFAS + AllRivers)",
+            "satellite_dzz_ingest": "Каждые 3–5 суток (опциональный открытый ДЗЗ-контур)",
+            "reroute_trigger": "Пересчёт при disruption_probability >= 0.50 (уровень HIGH)",
         },
         "input_contract": {
             "required_fields": [
@@ -288,142 +698,294 @@ def get_export_contract(region_id: str):
     }
 
 
-@app.get("/api/regions/{region_id}/export-csv")
+@app.get(
+    "/api/regions/{region_id}/export-csv",
+    response_class=CSVResponse,
+    responses={
+        200: {
+            "description": "Штабная выгрузка плана корректировки в формате CSV UTF-8 BOM (разделитель ';')",
+            "content": {
+                "text/csv; charset=utf-8": {
+                    "schema": {"type": "string", "format": "binary"},
+                }
+            },
+        },
+        404: {
+            "description": "Регион не найден",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+        },
+    },
+)
 def get_export_csv(
     region_id: str,
-    scenario: str = "baseline",
-    water_drop_cm: int = 0,
-    early_warning_days: int = 14,
-    allow_lighterage: bool = True,
-    allow_winter_road: bool = True,
-    storm_disruption: bool = True,
-):
+    scenario: Literal["baseline", "optimistic"] = Query(default="baseline"),
+    water_drop_cm: int = Query(default=0, ge=0, le=120),
+    early_warning_days: int = Query(default=14, ge=3, le=35),
+    allow_lighterage: bool = Query(default=True),
+    allow_winter_road: bool = Query(default=True),
+    storm_disruption: bool = Query(default=True),
+) -> CSVResponse:
     region = _get(region_id)
-    sc = "optimistic" if scenario == "optimistic" else "baseline"
     req = RerouteRequest(
-        water_drop_cm=max(0, min(120, water_drop_cm)),
-        early_warning_days=max(3, min(35, early_warning_days)),
+        water_drop_cm=water_drop_cm,
+        early_warning_days=early_warning_days,
         storm_disruption=storm_disruption,
         allow_lighterage=allow_lighterage,
         allow_winter_road=allow_winter_road,
-        scenario=sc,
+        scenario=scenario,
     )
     fc = build_region_forecast(region, water_drop_cm=req.water_drop_cm)
     pl = solve_reroute(region, req, forecast=fc, with_counterfactuals=False)
     buf = io.StringIO()
-    writer = csv.writer(buf, delimiter=";")
-    writer.writerow(
-        [
-            "region_id",
-            "node_name",
-            "river",
-            "measure_type",
-            "cargo_category_411fz",
-            "tons",
-            "cost_mln_rub",
-            "lead_time_days",
-            "physical_depth_cm",
-            "required_draft_cm",
-            "provenance",
-            "explanation_ru",
-        ]
-    )
+    writer = csv.writer(buf, delimiter=";", lineterminator="\n")
+    writer.writerow(CSV_EXPORT_COLUMNS)
     for a in pl.actions:
         writer.writerow(
             [
-                region_id,
-                a.node_name,
-                a.river,
-                a.measure_type,
-                a.cargo_category,
-                a.tons,
-                a.cost_mln_rub,
-                a.lead_time_days,
-                a.physical_depth_cm,
-                a.required_draft_cm,
-                a.provenance,
-                a.explanation_ru,
+                _csv_safe(v)
+                for v in (
+                    region_id,
+                    a.node_name,
+                    a.river,
+                    a.measure_type,
+                    a.cargo_category,
+                    a.tons,
+                    a.cost_mln_rub,
+                    a.lead_time_days,
+                    a.physical_depth_cm,
+                    a.required_draft_cm,
+                    a.provenance,
+                    a.explanation_ru,
+                )
             ]
         )
+    safe_rid = re.sub(r"[^A-Za-z0-9_-]", "_", region_id)
     payload = ("\ufeff" + buf.getvalue()).encode("utf-8")
-    return Response(
+    return CSVResponse(
         content=payload,
-        media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="{region_id}_{sc}_plan.csv"'},
+        headers={
+            "Content-Disposition": f'attachment; filename="{safe_rid}_{scenario}_plan.csv"',
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 
-@app.post("/api/validate-contract")
-def validate_contract(payload: dict[str, Any]):
+@app.post("/api/validate-contract", response_model=ContractValidationResponse)
+def validate_contract(payload: dict[str, Any]) -> dict[str, Any]:
     checks: list[dict[str, Any]] = []
 
     def add_check(rule: str, passed: bool, detail: str) -> None:
         checks.append({"rule": rule, "passed": bool(passed), "detail": detail})
 
+    cv = payload.get("contract_version")
     add_check(
         "contract_version",
-        isinstance(payload.get("contract_version"), str) and bool(payload["contract_version"].strip()),
-        f"Версия контракта: {payload.get('contract_version')!r}",
+        isinstance(cv, str) and bool(_SEMVER_RE.fullmatch(cv.strip())),
+        f"Версия контракта: {cv!r} (ожидается SemVer X.Y.Z)",
     )
+
     add_check(
         "deployment_mode",
         payload.get("deployment_mode") == "STANDALONE_SHADOW_MODE",
         f"Режим: {payload.get('deployment_mode')!r} (ожидается STANDALONE_SHADOW_MODE)",
     )
+
     add_check(
         "fgis_isolation",
         payload.get("fgis_modification_required") is False,
         f"fgis_modification_required = {payload.get('fgis_modification_required')!r} (обязательно false)",
     )
 
+    sb = payload.get("security_boundaries")
+    sb_violations: list[str] = []
+    if not isinstance(sb, dict):
+        sb_violations.append("отсутствует объект security_boundaries")
+    else:
+        expected_sb = (
+            ("pdn_152fz_processed", False),
+            ("fgis_write_back", False),
+            ("fstec_17_required_for_pilot", False),
+            ("closed_government_data_required", False),
+            ("offline_capable", True),
+        )
+        for key, expected_val in expected_sb:
+            actual = sb.get(key)
+            if actual is not expected_val:
+                sb_violations.append(f"{key}={actual!r} (обязательно {str(expected_val).lower()})")
+    add_check(
+        "security_boundaries",
+        len(sb_violations) == 0,
+        (
+            "Границы безопасности соблюдены: pdn_152fz_processed=false, fgis_write_back=false, offline_capable=true"
+            if not sb_violations
+            else f"Нарушения security_boundaries: {', '.join(sb_violations)}"
+        ),
+    )
+
     ic = payload.get("input_contract")
     add_check(
         "no_closed_gov_data",
         isinstance(ic, dict) and ic.get("closed_government_data_required") is False,
-        "Закрытые ведомственные данные не требуются (closed_government_data_required = false)",
+        "Закрытые ведомственные данные не требуются (input_contract.closed_government_data_required = false)",
+    )
+
+    us = payload.get("update_schedule")
+    us_ok = isinstance(us, dict) and all(
+        isinstance(us.get(k), str) and bool(us[k].strip())
+        for k in ("hydrometeo_ingest", "satellite_dzz_ingest", "reroute_trigger")
+    )
+    add_check(
+        "update_schedule_present",
+        us_ok,
+        "Регламент обновления данных задан (update_schedule)" if us_ok else "Отсутствует или некорректен блок update_schedule",
+    )
+
+    non_finite = _find_non_finite_paths(payload)
+    add_check(
+        "finite_numeric_values",
+        len(non_finite) == 0,
+        (
+            "Все числовые поля конечны (без NaN/Infinity)"
+            if not non_finite
+            else f"Обнаружены некорректные нечисловые значения (NaN/Infinity): {', '.join(non_finite)}"
+        ),
     )
 
     op = payload.get("output_payload")
     has_op = isinstance(op, dict)
+    rid = op.get("region_id") if has_op else None
+    risk_lvl = op.get("overall_risk_level") if has_op else None
+    op_ok = (
+        has_op
+        and isinstance(rid, str)
+        and bool(rid.strip())
+        and isinstance(risk_lvl, str)
+        and risk_lvl in VALID_RISK_LEVELS
+    )
     add_check(
         "output_payload_present",
-        has_op and bool(op.get("region_id")),
-        f"output_payload.region_id = {op.get('region_id')!r}" if has_op else "Отсутствует блок output_payload",
+        op_ok,
+        (
+            f"output_payload.region_id = {rid!r}, overall_risk_level = {risk_lvl!r}"
+            if op_ok
+            else f"Некорректный output_payload: region_id={rid!r}, overall_risk_level={risk_lvl!r}"
+        ),
     )
 
     prob = op.get("overall_disruption_probability") if has_op else None
+    prob_ok = _is_finite_number(prob) and 0.0 <= float(prob) <= 1.0
     add_check(
         "probability_bounds",
-        isinstance(prob, (int, float)) and 0.0 <= float(prob) <= 1.0,
-        f"overall_disruption_probability = {prob!r} (должно быть в [0, 1])",
+        prob_ok,
+        f"overall_disruption_probability = {prob!r} (должно быть конечным числом в [0, 1], не bool)",
     )
 
     summary = op.get("recommended_summary") if has_op else None
+    summary_errors: list[str] = []
     cat1_pct = summary.get("cat1_completion_pct") if isinstance(summary, dict) else None
+    if not isinstance(summary, dict):
+        summary_errors.append("отсутствует recommended_summary")
+    else:
+        if not (_is_finite_number(cat1_pct) and 99.0 <= float(cat1_pct) <= 100.0):
+            summary_errors.append(f"cat1_completion_pct={cat1_pct!r} (ожидается число в [99.0, 100.0])")
+        for num_field in (
+            "total_planned_tons",
+            "delivered_tons",
+            "completion_pct",
+            "cat1_planned_tons",
+            "cat1_delivered_tons",
+            "cat1_timely_pre_freeze_tons",
+            "cat1_timely_pre_freeze_pct",
+            "total_cost_mln_rub",
+            "lighterage_tons",
+            "winter_road_tons",
+            "aviation_tons",
+            "aviation_flights_count",
+        ):
+            if num_field in summary:
+                val = summary[num_field]
+                if not _is_finite_number(val) or float(val) < 0.0:
+                    summary_errors.append(f"recommended_summary.{num_field}={val!r}")
     add_check(
         "411fz_cat1_priority",
-        isinstance(cat1_pct, (int, float)) and float(cat1_pct) >= 99.0,
-        f"Исполнение 1-й категории 411-ФЗ: {cat1_pct}% (порог ≥ 99%)",
+        len(summary_errors) == 0,
+        (
+            f"Исполнение 1-й категории 411-ФЗ: {cat1_pct}% (порог [99%, 100%], численные поля валидны)"
+            if not summary_errors
+            else f"Нарушения recommended_summary / 411-ФЗ: {', '.join(summary_errors[:_MAX_ERROR_DETAILS])}"
+        ),
     )
 
     actions = op.get("recommended_actions") if has_op else None
-    valid_actions = isinstance(actions, list) and len(actions) > 0
-    bad_prov = []
-    if isinstance(actions, list):
+    action_errors: list[str] = []
+    if not isinstance(summary, dict) or summary.get("provenance") not in VALID_PROVENANCE:
+        action_errors.append(
+            f"recommended_summary.provenance={summary.get('provenance')!r}"
+            if isinstance(summary, dict)
+            else "recommended_summary отсутствует"
+        )
+
+    if not isinstance(actions, list) or len(actions) == 0:
+        action_errors.append("пустой или отсутствующий список recommended_actions")
+    elif len(actions) > _MAX_ACTIONS_VALIDATE:
+        action_errors.append(f"превышен лимит recommended_actions ({len(actions)} > {_MAX_ACTIONS_VALIDATE})")
+    else:
+        if has_op and "recommended_actions_count" in op:
+            cnt = op["recommended_actions_count"]
+            if not _is_strict_int(cnt) or cnt != len(actions):
+                action_errors.append(
+                    f"recommended_actions_count={cnt!r} != len(recommended_actions)={len(actions)}"
+                )
+
         for idx, act in enumerate(actions):
-            prov = act.get("provenance") if isinstance(act, dict) else None
+            if len(action_errors) >= _MAX_ERROR_DETAILS:
+                break
+            if not isinstance(act, dict):
+                action_errors.append(f"actions[{idx}] не является объектом")
+                continue
+            prov = act.get("provenance")
             if prov not in VALID_PROVENANCE:
-                bad_prov.append(f"actions[{idx}].provenance={prov!r}")
-    if isinstance(summary, dict) and summary.get("provenance") not in VALID_PROVENANCE:
-        bad_prov.append(f"recommended_summary.provenance={summary.get('provenance')!r}")
+                action_errors.append(f"actions[{idx}].provenance={prov!r}")
+            mtype = act.get("measure_type")
+            if mtype not in VALID_MEASURE_TYPES:
+                action_errors.append(f"actions[{idx}].measure_type={mtype!r}")
+            cat = act.get("cargo_category")
+            if not _is_strict_int(cat) or cat not in (1, 2, 3):
+                action_errors.append(f"actions[{idx}].cargo_category={cat!r}")
+            tons = act.get("tons")
+            if not _is_finite_number(tons) or float(tons) <= 0.0:
+                action_errors.append(f"actions[{idx}].tons={tons!r} (должно быть > 0)")
+            cost = act.get("cost_mln_rub")
+            if not _is_finite_number(cost) or float(cost) < 0.0:
+                action_errors.append(f"actions[{idx}].cost_mln_rub={cost!r} (должно быть >= 0)")
+            lead = act.get("lead_time_days")
+            if lead is not None and (not _is_finite_number(lead) or float(lead) < 0.0):
+                action_errors.append(f"actions[{idx}].lead_time_days={lead!r}")
+            phys_depth = act.get("physical_depth_cm", 0)
+            req_draft = act.get("required_draft_cm", 0)
+            ukc = act.get("under_keel_clearance_cm", 0)
+            if not _is_finite_number(phys_depth) or float(phys_depth) < 0.0:
+                action_errors.append(f"actions[{idx}].physical_depth_cm={phys_depth!r}")
+            elif not _is_finite_number(req_draft) or float(req_draft) < 0.0:
+                action_errors.append(f"actions[{idx}].required_draft_cm={req_draft!r}")
+            elif not _is_finite_number(ukc) or float(ukc) < 0.0:
+                action_errors.append(f"actions[{idx}].under_keel_clearance_cm={ukc!r}")
+            else:
+                if mtype in RIVER_MEASURE_TYPES and float(req_draft) <= 0.0:
+                    action_errors.append(f"actions[{idx}].required_draft_cm={req_draft!r} для речной меры")
+                # required_draft_cm already represents passable depth (incl. under_keel_clearance_cm)
+                if (mtype in RIVER_MEASURE_TYPES or float(req_draft) > 0.0) and float(phys_depth) < float(req_draft):
+                    action_errors.append(
+                        f"actions[{idx}] нарушение осадки: physical_depth_cm={phys_depth} < required_draft_cm={req_draft}"
+                    )
 
     add_check(
         "actions_and_provenance",
-        valid_actions and not bad_prov,
+        len(action_errors) == 0,
         (
-            f"Проверено мер: {len(actions) if isinstance(actions, list) else 0}; все provenance в {sorted(VALID_PROVENANCE)}"
-            if (valid_actions and not bad_prov)
-            else f"Нарушения provenance/actions: {', '.join(bad_prov) or 'пустой список recommended_actions'}"
+            f"Проверено мер: {len(actions) if isinstance(actions, list) else 0}; все provenance, объёмы, тарифы и осадки валидны"
+            if not action_errors
+            else f"Нарушения actions/provenance: {', '.join(action_errors[:_MAX_ERROR_DETAILS])}"
         ),
     )
 
@@ -440,6 +1002,23 @@ def validate_contract(payload: dict[str, Any]):
 if FRONTEND_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
 
-    @app.get("/")
-    def serve_index():
-        return FileResponse(str(FRONTEND_DIR / "index.html"))
+
+@app.get(
+    "/",
+    response_class=HTMLResponse,
+    responses={
+        200: {
+            "description": "Веб-интерфейс дашборда (HTML)",
+            "content": {"text/html": {"schema": {"type": "string"}}},
+        },
+        404: {
+            "description": "Интерфейс не найден",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+        },
+    },
+)
+def serve_index() -> Response:
+    index_file = FRONTEND_DIR / "index.html"
+    if not index_file.is_file():
+        raise HTTPException(status_code=404, detail="Интерфейс frontend/index.html не найден")
+    return FileResponse(str(index_file), media_type="text/html; charset=utf-8")

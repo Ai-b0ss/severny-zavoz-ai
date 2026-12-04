@@ -1,0 +1,1233 @@
+{
+  "schema_version": "1.0.0",
+  "trained_at_utc": "2026-12-04T22:24:51.192807+00:00",
+  "provenance": "MODEL",
+  "model_architecture": "Walk-Forward Multi-Basin Hydro-Meteo ML (ensemble_ridge_hist_gbr + ensemble_logreg_hist_gbc)",
+  "horizon_days": 14,
+  "depth_conversion_method": "manning_leopold_maddock_rating_curve",
+  "rating_curve_exponent": 0.4,
+  "low_water_quantile": 0.2,
+  "data_sources": [
+    "Open-Meteo Flood API (GloFAS v4 river_discharge, 2015-2026)",
+    "Open-Meteo Archive API (ERA5 temperature/precipitation/wind, 2015-2026)"
+  ],
+  "planned_integrations": [
+    "Гидропосты AllRivers / Росгидромет (прямая калибровка уровней H(Q))",
+    "Sentinel-2 L2A / Sentinel-1 SAR RTC (ДЗЗ-оценка ширины русла и ледовой обстановки)",
+    "ААНИИ / NSIDC MASIE-NH (ледовые карты акватории СМП)"
+  ],
+  "split_metadata": {
+    "scheme": "strict_chronological_walk_forward_no_leakage",
+    "open_water_months": [
+      6,
+      7,
+      8,
+      9
+    ],
+    "embargo_days_between_seasons": 225,
+    "train_years": "2015-2024",
+    "train_rows": 3660,
+    "val_year": 2025,
+    "val_rows": 366,
+    "test_year": 2026,
+    "test_rows": 366,
+    "selection_criterion_regression": "min(val_2025 mae_log_q)",
+    "selection_criterion_classification": "min(val_2025 brier_score), tie-break max(roc_auc)",
+    "zero_leakage_guarantees": [
+      "All basin medians (Q_p50), low-water thresholds (Q_p20), DOY climatologies, and scalers fit strictly on train <= 2024.",
+      "All 34 features use strictly causal observations <= t; target uses min(Q) over [t+1..t+14].",
+      "Open-water navigation months Jun-Sep only (winter frozen zero-flow months excluded).",
+      "Holdout 2026 evaluated once after model selection on Val 2025.",
+      "Manning depth rating curve uses passport normal_depth_cm & train Q_p50 only (never fact_2026_min_depth_cm)."
+    ]
+  },
+  "feature_names": [
+    "log_q_rel_0",
+    "log_q_rel_lag1",
+    "log_q_rel_lag3",
+    "log_q_rel_lag7",
+    "log_q_rel_lag14",
+    "log_q_rel_lag30",
+    "log_q_delta_3d",
+    "log_q_delta_7d",
+    "log_q_delta_14d",
+    "log_q_accel_3d_7d",
+    "q_ratio_roll7",
+    "q_ratio_roll30",
+    "q_roll7_to_roll30",
+    "log_q_roll7_min_rel",
+    "log_q_roll14_min_rel",
+    "log_q_margin_to_crit",
+    "days_below_p30_14d",
+    "z_q_doy",
+    "doy_fut14_med_rel",
+    "doy_disruption_prior",
+    "temp_mean_3d",
+    "temp_mean_7d",
+    "temp_mean_14d",
+    "temp_min_7d",
+    "temp_delta_7d",
+    "precip_sum_7d",
+    "precip_sum_14d",
+    "precip_sum_30d",
+    "wind_ms_max_3d",
+    "wind_ms_max_7d",
+    "pdd_cum_k",
+    "fdd_cum_h",
+    "sin_doy",
+    "cos_doy"
+  ],
+  "selected_models": {
+    "regression": "ensemble_ridge_hist_gbr",
+    "classification": "ensemble_logreg_hist_gbc",
+    "quantiles": [
+      "hist_gbr_q10",
+      "hist_gbr_q90"
+    ]
+  },
+  "stations": {
+    "evenkia_tura": {
+      "csv_file": "evenkia_tura_2015_2026.csv",
+      "sha256": "7dcf969dd0150d4e524a463ed5b3e13ea4342397b44ee081e19ccda43274ef08",
+      "wind_unit_source": "kmh_converted_to_ms",
+      "weather_coords": [
+        64.2833,
+        100.2167
+      ],
+      "reference_normal_depth_cm": 240.0,
+      "q_p50_train_m3s": 759.33,
+      "q_crit_p20_train_m3s": 279.412,
+      "freeze_up_doy_median_train": 286
+    },
+    "indigirka_belaya_gora": {
+      "csv_file": "indigirka_belaya_gora_2015_2026.csv",
+      "sha256": "2c7fc575c0e84af382d83c929c685efd7ae333fcbdfffe8870516862ea3ba023",
+      "wind_unit_source": "kmh_converted_to_ms",
+      "weather_coords": [
+        68.5375,
+        146.1933
+      ],
+      "reference_normal_depth_cm": 285.0,
+      "q_p50_train_m3s": 3584.09,
+      "q_crit_p20_train_m3s": 2402.254,
+      "freeze_up_doy_median_train": 278
+    },
+    "yana_nizhneyansk": {
+      "csv_file": "yana_nizhneyansk_2015_2026.csv",
+      "sha256": "1ce80cd0728fdbe18ecda39107451efea4288e47cdc292abbcd747ce9f385fe5",
+      "wind_unit_source": "kmh_converted_to_ms",
+      "weather_coords": [
+        71.4406,
+        136.1469
+      ],
+      "reference_normal_depth_cm": 315.0,
+      "q_p50_train_m3s": 2222.32,
+      "q_crit_p20_train_m3s": 1121.02,
+      "freeze_up_doy_median_train": 280
+    }
+  },
+  "val_2025": {
+    "regression": {
+      "naive_persistence": {
+        "n_samples": 366,
+        "mae_log_q": 0.5586,
+        "rmse_log_q": 0.776,
+        "mae_discharge_m3s": 889.88,
+        "rmse_discharge_m3s": 1272.93,
+        "mae_depth_cm": 55.59,
+        "rmse_depth_cm": 75.84
+      },
+      "seasonal_climatology": {
+        "n_samples": 366,
+        "mae_log_q": 0.6207,
+        "rmse_log_q": 0.8166,
+        "mae_discharge_m3s": 680.69,
+        "rmse_discharge_m3s": 893.41,
+        "mae_depth_cm": 51.82,
+        "rmse_depth_cm": 64.14
+      },
+      "ridge": {
+        "n_samples": 366,
+        "mae_log_q": 0.363,
+        "rmse_log_q": 0.4925,
+        "mae_discharge_m3s": 427.51,
+        "rmse_discharge_m3s": 595.31,
+        "mae_depth_cm": 31.15,
+        "rmse_depth_cm": 40.68,
+        "coverage_p10_p90": 0.6803
+      },
+      "gbr": {
+        "n_samples": 366,
+        "mae_log_q": 0.3683,
+        "rmse_log_q": 0.5054,
+        "mae_discharge_m3s": 440.52,
+        "rmse_discharge_m3s": 600.34,
+        "mae_depth_cm": 32.17,
+        "rmse_depth_cm": 42.54,
+        "coverage_p10_p90": 0.6803
+      },
+      "hist_gbr": {
+        "n_samples": 366,
+        "mae_log_q": 0.3767,
+        "rmse_log_q": 0.521,
+        "mae_discharge_m3s": 442.63,
+        "rmse_discharge_m3s": 599.05,
+        "mae_depth_cm": 32.89,
+        "rmse_depth_cm": 43.94,
+        "coverage_p10_p90": 0.6803
+      },
+      "ensemble_ridge_hist_gbr": {
+        "n_samples": 366,
+        "mae_log_q": 0.357,
+        "rmse_log_q": 0.4924,
+        "mae_discharge_m3s": 421.49,
+        "rmse_discharge_m3s": 573.95,
+        "mae_depth_cm": 31.03,
+        "rmse_depth_cm": 41.12,
+        "coverage_p10_p90": 0.6803
+      }
+    },
+    "classification": {
+      "naive_persistence": {
+        "n_samples": 366,
+        "positive_rate": 0.3634,
+        "roc_auc": 0.8549,
+        "pr_auc": 0.8568,
+        "brier_score": 0.1306
+      },
+      "seasonal_climatology": {
+        "n_samples": 366,
+        "positive_rate": 0.3634,
+        "roc_auc": 0.7457,
+        "pr_auc": 0.6496,
+        "brier_score": 0.1891
+      },
+      "logistic_regression": {
+        "n_samples": 366,
+        "positive_rate": 0.3634,
+        "roc_auc": 0.8883,
+        "pr_auc": 0.8827,
+        "brier_score": 0.1113
+      },
+      "gbc": {
+        "n_samples": 366,
+        "positive_rate": 0.3634,
+        "roc_auc": 0.8799,
+        "pr_auc": 0.8834,
+        "brier_score": 0.1111
+      },
+      "hist_gbc": {
+        "n_samples": 366,
+        "positive_rate": 0.3634,
+        "roc_auc": 0.8876,
+        "pr_auc": 0.8877,
+        "brier_score": 0.1116
+      },
+      "ensemble_logreg_hist_gbc": {
+        "n_samples": 366,
+        "positive_rate": 0.3634,
+        "roc_auc": 0.8875,
+        "pr_auc": 0.8866,
+        "brier_score": 0.1091
+      }
+    },
+    "selected_summary": {
+      "regression_model": "ensemble_ridge_hist_gbr",
+      "classification_model": "ensemble_logreg_hist_gbc",
+      "n_samples": 366,
+      "mae_log_q": 0.357,
+      "rmse_log_q": 0.4924,
+      "mae_discharge_m3s": 421.49,
+      "rmse_discharge_m3s": 573.95,
+      "mae_depth_cm": 31.03,
+      "rmse_depth_cm": 41.12,
+      "coverage_p10_p90": 0.6803,
+      "roc_auc_disruption": 0.8875,
+      "pr_auc_disruption": 0.8866,
+      "brier_score": 0.1091,
+      "vs_naive_persistence_mae_log_gain_pct": 36.09,
+      "vs_naive_persistence_mae_depth_gain_pct": 44.18,
+      "vs_naive_persistence_roc_auc_delta": 0.0326
+    },
+    "per_station": {
+      "evenkia_tura": {
+        "stations": [
+          "evenkia_tura"
+        ],
+        "regression": {
+          "n_samples": 122,
+          "mae_log_q": 0.504,
+          "rmse_log_q": 0.6677,
+          "mae_discharge_m3s": 279.95,
+          "rmse_discharge_m3s": 380.52,
+          "mae_depth_cm": 40.24,
+          "rmse_depth_cm": 51.99,
+          "coverage_p10_p90": 0.6475
+        },
+        "classification": {
+          "n_samples": 122,
+          "positive_rate": 0.2787,
+          "roc_auc": 0.8148,
+          "pr_auc": 0.7852,
+          "brier_score": 0.1582
+        }
+      },
+      "indigirka_belaya_gora": {
+        "stations": [
+          "indigirka_belaya_gora"
+        ],
+        "regression": {
+          "n_samples": 122,
+          "mae_log_q": 0.2098,
+          "rmse_log_q": 0.2812,
+          "mae_discharge_m3s": 602.48,
+          "rmse_discharge_m3s": 751.69,
+          "mae_depth_cm": 21.04,
+          "rmse_depth_cm": 25.82,
+          "coverage_p10_p90": 0.7377
+        },
+        "classification": {
+          "n_samples": 122,
+          "positive_rate": 0.2705,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "brier_score": 0.0375
+        }
+      },
+      "yana_nizhneyansk": {
+        "stations": [
+          "yana_nizhneyansk"
+        ],
+        "regression": {
+          "n_samples": 122,
+          "mae_log_q": 0.3572,
+          "rmse_log_q": 0.4501,
+          "mae_discharge_m3s": 382.03,
+          "rmse_discharge_m3s": 527.65,
+          "mae_depth_cm": 31.81,
+          "rmse_depth_cm": 41.25,
+          "coverage_p10_p90": 0.6557
+        },
+        "classification": {
+          "n_samples": 122,
+          "positive_rate": 0.541,
+          "roc_auc": 0.8574,
+          "pr_auc": 0.9171,
+          "brier_score": 0.1316
+        }
+      }
+    },
+    "per_region": {
+      "yakutia_2026": {
+        "stations": [
+          "indigirka_belaya_gora",
+          "yana_nizhneyansk"
+        ],
+        "regression": {
+          "n_samples": 244,
+          "mae_log_q": 0.2835,
+          "rmse_log_q": 0.3752,
+          "mae_discharge_m3s": 492.26,
+          "rmse_discharge_m3s": 649.41,
+          "mae_depth_cm": 26.42,
+          "rmse_depth_cm": 34.41,
+          "coverage_p10_p90": 0.6967
+        },
+        "classification": {
+          "n_samples": 244,
+          "positive_rate": 0.4057,
+          "roc_auc": 0.9206,
+          "pr_auc": 0.9345,
+          "brier_score": 0.0846
+        }
+      },
+      "evenkia_2026": {
+        "stations": [
+          "evenkia_tura"
+        ],
+        "regression": {
+          "n_samples": 122,
+          "mae_log_q": 0.504,
+          "rmse_log_q": 0.6677,
+          "mae_discharge_m3s": 279.95,
+          "rmse_discharge_m3s": 380.52,
+          "mae_depth_cm": 40.24,
+          "rmse_depth_cm": 51.99,
+          "coverage_p10_p90": 0.6475
+        },
+        "classification": {
+          "n_samples": 122,
+          "positive_rate": 0.2787,
+          "roc_auc": 0.8148,
+          "pr_auc": 0.7852,
+          "brier_score": 0.1582
+        }
+      }
+    }
+  },
+  "test_2026": {
+    "regression": {
+      "naive_persistence": {
+        "n_samples": 366,
+        "mae_log_q": 0.5086,
+        "rmse_log_q": 0.677,
+        "mae_discharge_m3s": 1063.51,
+        "rmse_discharge_m3s": 1527.95,
+        "mae_depth_cm": 54.24,
+        "rmse_depth_cm": 71.95
+      },
+      "seasonal_climatology": {
+        "n_samples": 366,
+        "mae_log_q": 0.4769,
+        "rmse_log_q": 0.5956,
+        "mae_discharge_m3s": 820.19,
+        "rmse_discharge_m3s": 1171.52,
+        "mae_depth_cm": 46.44,
+        "rmse_depth_cm": 59.89
+      },
+      "ridge": {
+        "n_samples": 366,
+        "mae_log_q": 0.3213,
+        "rmse_log_q": 0.3968,
+        "mae_discharge_m3s": 553.68,
+        "rmse_discharge_m3s": 831.95,
+        "mae_depth_cm": 30.9,
+        "rmse_depth_cm": 38.59,
+        "coverage_p10_p90": 0.7732
+      },
+      "gbr": {
+        "n_samples": 366,
+        "mae_log_q": 0.3074,
+        "rmse_log_q": 0.3952,
+        "mae_discharge_m3s": 522.78,
+        "rmse_discharge_m3s": 738.27,
+        "mae_depth_cm": 29.96,
+        "rmse_depth_cm": 38.25,
+        "coverage_p10_p90": 0.7732
+      },
+      "hist_gbr": {
+        "n_samples": 366,
+        "mae_log_q": 0.2899,
+        "rmse_log_q": 0.375,
+        "mae_discharge_m3s": 499.56,
+        "rmse_discharge_m3s": 708.21,
+        "mae_depth_cm": 28.58,
+        "rmse_depth_cm": 36.62,
+        "coverage_p10_p90": 0.7732
+      },
+      "ensemble_ridge_hist_gbr": {
+        "n_samples": 366,
+        "mae_log_q": 0.2934,
+        "rmse_log_q": 0.3705,
+        "mae_discharge_m3s": 511.53,
+        "rmse_discharge_m3s": 737.98,
+        "mae_depth_cm": 28.68,
+        "rmse_depth_cm": 36.24,
+        "coverage_p10_p90": 0.7732
+      }
+    },
+    "classification": {
+      "naive_persistence": {
+        "n_samples": 366,
+        "positive_rate": 0.3142,
+        "roc_auc": 0.8985,
+        "pr_auc": 0.8828,
+        "brier_score": 0.1244
+      },
+      "seasonal_climatology": {
+        "n_samples": 366,
+        "positive_rate": 0.3142,
+        "roc_auc": 0.8563,
+        "pr_auc": 0.7678,
+        "brier_score": 0.1594
+      },
+      "logistic_regression": {
+        "n_samples": 366,
+        "positive_rate": 0.3142,
+        "roc_auc": 0.9538,
+        "pr_auc": 0.9235,
+        "brier_score": 0.0732
+      },
+      "gbc": {
+        "n_samples": 366,
+        "positive_rate": 0.3142,
+        "roc_auc": 0.9253,
+        "pr_auc": 0.9045,
+        "brier_score": 0.0817
+      },
+      "hist_gbc": {
+        "n_samples": 366,
+        "positive_rate": 0.3142,
+        "roc_auc": 0.9297,
+        "pr_auc": 0.9074,
+        "brier_score": 0.0815
+      },
+      "ensemble_logreg_hist_gbc": {
+        "n_samples": 366,
+        "positive_rate": 0.3142,
+        "roc_auc": 0.9439,
+        "pr_auc": 0.9188,
+        "brier_score": 0.0755
+      }
+    },
+    "selected_summary": {
+      "regression_model": "ensemble_ridge_hist_gbr",
+      "classification_model": "ensemble_logreg_hist_gbc",
+      "n_samples": 366,
+      "mae_log_q": 0.2934,
+      "rmse_log_q": 0.3705,
+      "mae_discharge_m3s": 511.53,
+      "rmse_discharge_m3s": 737.98,
+      "mae_depth_cm": 28.68,
+      "rmse_depth_cm": 36.24,
+      "coverage_p10_p90": 0.7732,
+      "roc_auc_disruption": 0.9439,
+      "pr_auc_disruption": 0.9188,
+      "brier_score": 0.0755,
+      "vs_naive_persistence_mae_log_gain_pct": 42.31,
+      "vs_naive_persistence_mae_depth_gain_pct": 47.12,
+      "vs_naive_persistence_roc_auc_delta": 0.0454
+    },
+    "per_station": {
+      "evenkia_tura": {
+        "stations": [
+          "evenkia_tura"
+        ],
+        "regression": {
+          "n_samples": 122,
+          "mae_log_q": 0.3545,
+          "rmse_log_q": 0.4618,
+          "mae_discharge_m3s": 145.76,
+          "rmse_discharge_m3s": 198.04,
+          "mae_depth_cm": 25.75,
+          "rmse_depth_cm": 33.59,
+          "coverage_p10_p90": 0.8279
+        },
+        "classification": {
+          "n_samples": 122,
+          "positive_rate": 0.3361,
+          "roc_auc": 0.8814,
+          "pr_auc": 0.8918,
+          "brier_score": 0.1134
+        }
+      },
+      "indigirka_belaya_gora": {
+        "stations": [
+          "indigirka_belaya_gora"
+        ],
+        "regression": {
+          "n_samples": 122,
+          "mae_log_q": 0.2023,
+          "rmse_log_q": 0.2346,
+          "mae_discharge_m3s": 672.42,
+          "rmse_discharge_m3s": 830.99,
+          "mae_depth_cm": 21.54,
+          "rmse_depth_cm": 25.12,
+          "coverage_p10_p90": 0.7541
+        },
+        "classification": {
+          "n_samples": 122,
+          "positive_rate": 0.2869,
+          "roc_auc": 0.9944,
+          "pr_auc": 0.9871,
+          "brier_score": 0.0505
+        }
+      },
+      "yana_nizhneyansk": {
+        "stations": [
+          "yana_nizhneyansk"
+        ],
+        "regression": {
+          "n_samples": 122,
+          "mae_log_q": 0.3232,
+          "rmse_log_q": 0.3788,
+          "mae_discharge_m3s": 716.39,
+          "rmse_discharge_m3s": 950.83,
+          "mae_depth_cm": 38.75,
+          "rmse_depth_cm": 46.7,
+          "coverage_p10_p90": 0.7377
+        },
+        "classification": {
+          "n_samples": 122,
+          "positive_rate": 0.3197,
+          "roc_auc": 0.9694,
+          "pr_auc": 0.9563,
+          "brier_score": 0.0625
+        }
+      }
+    },
+    "per_region": {
+      "yakutia_2026": {
+        "stations": [
+          "indigirka_belaya_gora",
+          "yana_nizhneyansk"
+        ],
+        "regression": {
+          "n_samples": 244,
+          "mae_log_q": 0.2628,
+          "rmse_log_q": 0.315,
+          "mae_discharge_m3s": 694.41,
+          "rmse_discharge_m3s": 892.93,
+          "mae_depth_cm": 30.14,
+          "rmse_depth_cm": 37.49,
+          "coverage_p10_p90": 0.7459
+        },
+        "classification": {
+          "n_samples": 244,
+          "positive_rate": 0.3033,
+          "roc_auc": 0.9825,
+          "pr_auc": 0.9709,
+          "brier_score": 0.0565
+        }
+      },
+      "evenkia_2026": {
+        "stations": [
+          "evenkia_tura"
+        ],
+        "regression": {
+          "n_samples": 122,
+          "mae_log_q": 0.3545,
+          "rmse_log_q": 0.4618,
+          "mae_discharge_m3s": 145.76,
+          "rmse_discharge_m3s": 198.04,
+          "mae_depth_cm": 25.75,
+          "rmse_depth_cm": 33.59,
+          "coverage_p10_p90": 0.8279
+        },
+        "classification": {
+          "n_samples": 122,
+          "positive_rate": 0.3361,
+          "roc_auc": 0.8814,
+          "pr_auc": 0.8918,
+          "brier_score": 0.1134
+        }
+      }
+    }
+  },
+  "walk_forward_cv_2021_2025": {
+    "summary": {
+      "folds": 5,
+      "val_years": [
+        2021,
+        2022,
+        2023,
+        2024,
+        2025
+      ],
+      "regression_mean": {
+        "naive_persistence": {
+          "mae_log_q": 0.5363,
+          "rmse_log_q": 0.7232,
+          "mae_discharge_m3s": 935.528,
+          "rmse_discharge_m3s": 1377.852,
+          "mae_depth_cm": 54.804,
+          "rmse_depth_cm": 74.39
+        },
+        "seasonal_climatology": {
+          "mae_log_q": 0.6435,
+          "rmse_log_q": 0.8476,
+          "mae_discharge_m3s": 742.58,
+          "rmse_discharge_m3s": 984.016,
+          "mae_depth_cm": 56.836,
+          "rmse_depth_cm": 74.038
+        },
+        "ridge": {
+          "mae_log_q": 0.365,
+          "rmse_log_q": 0.4791,
+          "mae_discharge_m3s": 449.838,
+          "rmse_discharge_m3s": 632.5,
+          "mae_depth_cm": 33.124,
+          "rmse_depth_cm": 44.042
+        },
+        "gbr": {
+          "mae_log_q": 0.3852,
+          "rmse_log_q": 0.5089,
+          "mae_discharge_m3s": 466.332,
+          "rmse_discharge_m3s": 650.198,
+          "mae_depth_cm": 35.174,
+          "rmse_depth_cm": 47.376
+        },
+        "hist_gbr": {
+          "mae_log_q": 0.3924,
+          "rmse_log_q": 0.519,
+          "mae_discharge_m3s": 476.556,
+          "rmse_discharge_m3s": 664.148,
+          "mae_depth_cm": 35.814,
+          "rmse_depth_cm": 48.17
+        },
+        "ensemble_ridge_hist_gbr": {
+          "mae_log_q": 0.3694,
+          "rmse_log_q": 0.484,
+          "mae_discharge_m3s": 451.256,
+          "rmse_discharge_m3s": 623.72,
+          "mae_depth_cm": 33.754,
+          "rmse_depth_cm": 44.94
+        }
+      },
+      "classification_mean": {
+        "naive_persistence": {
+          "roc_auc": 0.8528,
+          "pr_auc": 0.7993,
+          "brier_score": 0.1585
+        },
+        "seasonal_climatology": {
+          "roc_auc": 0.7049,
+          "pr_auc": 0.6605,
+          "brier_score": 0.219
+        },
+        "logistic_regression": {
+          "roc_auc": 0.8958,
+          "pr_auc": 0.8743,
+          "brier_score": 0.125
+        },
+        "gbc": {
+          "roc_auc": 0.9075,
+          "pr_auc": 0.8961,
+          "brier_score": 0.1226
+        },
+        "hist_gbc": {
+          "roc_auc": 0.9126,
+          "pr_auc": 0.8955,
+          "brier_score": 0.1193
+        },
+        "ensemble_logreg_hist_gbc": {
+          "roc_auc": 0.909,
+          "pr_auc": 0.8925,
+          "brier_score": 0.1177
+        }
+      }
+    },
+    "folds": [
+      {
+        "train_years": "2015-2020",
+        "val_year": 2021,
+        "train_rows": 2196,
+        "val_rows": 366,
+        "regression": {
+          "naive_persistence": {
+            "n_samples": 366,
+            "mae_log_q": 0.6497,
+            "rmse_log_q": 0.8533,
+            "mae_discharge_m3s": 867.92,
+            "rmse_discharge_m3s": 1349.32,
+            "mae_depth_cm": 56.33,
+            "rmse_depth_cm": 75.71
+          },
+          "seasonal_climatology": {
+            "n_samples": 366,
+            "mae_log_q": 0.7122,
+            "rmse_log_q": 0.886,
+            "mae_discharge_m3s": 813.71,
+            "rmse_discharge_m3s": 1196.43,
+            "mae_depth_cm": 55.87,
+            "rmse_depth_cm": 67.94
+          },
+          "ridge": {
+            "n_samples": 366,
+            "mae_log_q": 0.3845,
+            "rmse_log_q": 0.498,
+            "mae_discharge_m3s": 376.52,
+            "rmse_discharge_m3s": 572.16,
+            "mae_depth_cm": 28.63,
+            "rmse_depth_cm": 36.72
+          },
+          "gbr": {
+            "n_samples": 366,
+            "mae_log_q": 0.4114,
+            "rmse_log_q": 0.5355,
+            "mae_discharge_m3s": 396.81,
+            "rmse_discharge_m3s": 610.0,
+            "mae_depth_cm": 30.81,
+            "rmse_depth_cm": 40.01
+          },
+          "hist_gbr": {
+            "n_samples": 366,
+            "mae_log_q": 0.4191,
+            "rmse_log_q": 0.5435,
+            "mae_discharge_m3s": 408.49,
+            "rmse_discharge_m3s": 638.51,
+            "mae_depth_cm": 31.27,
+            "rmse_depth_cm": 40.43
+          },
+          "ensemble_ridge_hist_gbr": {
+            "n_samples": 366,
+            "mae_log_q": 0.3892,
+            "rmse_log_q": 0.5048,
+            "mae_discharge_m3s": 379.15,
+            "rmse_discharge_m3s": 580.0,
+            "mae_depth_cm": 28.98,
+            "rmse_depth_cm": 37.26
+          }
+        },
+        "classification": {
+          "naive_persistence": {
+            "n_samples": 366,
+            "positive_rate": 0.6421,
+            "roc_auc": 0.8731,
+            "pr_auc": 0.9276,
+            "brier_score": 0.2084
+          },
+          "seasonal_climatology": {
+            "n_samples": 366,
+            "positive_rate": 0.6421,
+            "roc_auc": 0.6026,
+            "pr_auc": 0.7444,
+            "brier_score": 0.2965
+          },
+          "logistic_regression": {
+            "n_samples": 366,
+            "positive_rate": 0.6421,
+            "roc_auc": 0.8773,
+            "pr_auc": 0.9314,
+            "brier_score": 0.1481
+          },
+          "gbc": {
+            "n_samples": 366,
+            "positive_rate": 0.6421,
+            "roc_auc": 0.8825,
+            "pr_auc": 0.9369,
+            "brier_score": 0.1459
+          },
+          "hist_gbc": {
+            "n_samples": 366,
+            "positive_rate": 0.6421,
+            "roc_auc": 0.8932,
+            "pr_auc": 0.9428,
+            "brier_score": 0.1399
+          },
+          "ensemble_logreg_hist_gbc": {
+            "n_samples": 366,
+            "positive_rate": 0.6421,
+            "roc_auc": 0.8883,
+            "pr_auc": 0.9393,
+            "brier_score": 0.1394
+          }
+        }
+      },
+      {
+        "train_years": "2015-2021",
+        "val_year": 2022,
+        "train_rows": 2562,
+        "val_rows": 366,
+        "regression": {
+          "naive_persistence": {
+            "n_samples": 366,
+            "mae_log_q": 0.4653,
+            "rmse_log_q": 0.6584,
+            "mae_discharge_m3s": 1021.51,
+            "rmse_discharge_m3s": 1421.9,
+            "mae_depth_cm": 55.35,
+            "rmse_depth_cm": 75.16
+          },
+          "seasonal_climatology": {
+            "n_samples": 366,
+            "mae_log_q": 0.7945,
+            "rmse_log_q": 1.0928,
+            "mae_discharge_m3s": 937.01,
+            "rmse_discharge_m3s": 1208.61,
+            "mae_depth_cm": 80.55,
+            "rmse_depth_cm": 112.84
+          },
+          "ridge": {
+            "n_samples": 366,
+            "mae_log_q": 0.4395,
+            "rmse_log_q": 0.5603,
+            "mae_discharge_m3s": 675.17,
+            "rmse_discharge_m3s": 922.92,
+            "mae_depth_cm": 48.12,
+            "rmse_depth_cm": 65.39
+          },
+          "gbr": {
+            "n_samples": 366,
+            "mae_log_q": 0.5093,
+            "rmse_log_q": 0.6791,
+            "mae_discharge_m3s": 730.92,
+            "rmse_discharge_m3s": 1001.27,
+            "mae_depth_cm": 55.58,
+            "rmse_depth_cm": 79.13
+          },
+          "hist_gbr": {
+            "n_samples": 366,
+            "mae_log_q": 0.5241,
+            "rmse_log_q": 0.6944,
+            "mae_discharge_m3s": 754.01,
+            "rmse_discharge_m3s": 1017.1,
+            "mae_depth_cm": 57.14,
+            "rmse_depth_cm": 79.99
+          },
+          "ensemble_ridge_hist_gbr": {
+            "n_samples": 366,
+            "mae_log_q": 0.4748,
+            "rmse_log_q": 0.6078,
+            "mae_discharge_m3s": 703.59,
+            "rmse_discharge_m3s": 940.37,
+            "mae_depth_cm": 52.25,
+            "rmse_depth_cm": 71.51
+          }
+        },
+        "classification": {
+          "naive_persistence": {
+            "n_samples": 366,
+            "positive_rate": 0.1776,
+            "roc_auc": 0.8255,
+            "pr_auc": 0.5832,
+            "brier_score": 0.1115
+          },
+          "seasonal_climatology": {
+            "n_samples": 366,
+            "positive_rate": 0.1776,
+            "roc_auc": 0.7533,
+            "pr_auc": 0.6096,
+            "brier_score": 0.1923
+          },
+          "logistic_regression": {
+            "n_samples": 366,
+            "positive_rate": 0.1776,
+            "roc_auc": 0.9362,
+            "pr_auc": 0.8264,
+            "brier_score": 0.0938
+          },
+          "gbc": {
+            "n_samples": 366,
+            "positive_rate": 0.1776,
+            "roc_auc": 0.9578,
+            "pr_auc": 0.8752,
+            "brier_score": 0.1047
+          },
+          "hist_gbc": {
+            "n_samples": 366,
+            "positive_rate": 0.1776,
+            "roc_auc": 0.9505,
+            "pr_auc": 0.8499,
+            "brier_score": 0.1033
+          },
+          "ensemble_logreg_hist_gbc": {
+            "n_samples": 366,
+            "positive_rate": 0.1776,
+            "roc_auc": 0.9501,
+            "pr_auc": 0.8535,
+            "brier_score": 0.0923
+          }
+        }
+      },
+      {
+        "train_years": "2015-2022",
+        "val_year": 2023,
+        "train_rows": 2928,
+        "val_rows": 366,
+        "regression": {
+          "naive_persistence": {
+            "n_samples": 366,
+            "mae_log_q": 0.5559,
+            "rmse_log_q": 0.7279,
+            "mae_discharge_m3s": 1130.45,
+            "rmse_discharge_m3s": 1671.93,
+            "mae_depth_cm": 61.55,
+            "rmse_depth_cm": 82.86
+          },
+          "seasonal_climatology": {
+            "n_samples": 366,
+            "mae_log_q": 0.5959,
+            "rmse_log_q": 0.7812,
+            "mae_discharge_m3s": 713.0,
+            "rmse_discharge_m3s": 872.06,
+            "mae_depth_cm": 52.9,
+            "rmse_depth_cm": 68.05
+          },
+          "ridge": {
+            "n_samples": 366,
+            "mae_log_q": 0.3384,
+            "rmse_log_q": 0.4534,
+            "mae_discharge_m3s": 427.6,
+            "rmse_discharge_m3s": 606.56,
+            "mae_depth_cm": 31.43,
+            "rmse_depth_cm": 42.38
+          },
+          "gbr": {
+            "n_samples": 366,
+            "mae_log_q": 0.3231,
+            "rmse_log_q": 0.423,
+            "mae_discharge_m3s": 417.38,
+            "rmse_discharge_m3s": 566.6,
+            "mae_depth_cm": 30.39,
+            "rmse_depth_cm": 40.54
+          },
+          "hist_gbr": {
+            "n_samples": 366,
+            "mae_log_q": 0.3201,
+            "rmse_log_q": 0.4165,
+            "mae_discharge_m3s": 422.71,
+            "rmse_discharge_m3s": 575.29,
+            "mae_depth_cm": 30.1,
+            "rmse_depth_cm": 40.19
+          },
+          "ensemble_ridge_hist_gbr": {
+            "n_samples": 366,
+            "mae_log_q": 0.3207,
+            "rmse_log_q": 0.4219,
+            "mae_discharge_m3s": 410.04,
+            "rmse_discharge_m3s": 559.69,
+            "mae_depth_cm": 29.94,
+            "rmse_depth_cm": 39.96
+          }
+        },
+        "classification": {
+          "naive_persistence": {
+            "n_samples": 366,
+            "positive_rate": 0.3934,
+            "roc_auc": 0.8961,
+            "pr_auc": 0.8547,
+            "brier_score": 0.1583
+          },
+          "seasonal_climatology": {
+            "n_samples": 366,
+            "positive_rate": 0.3934,
+            "roc_auc": 0.6732,
+            "pr_auc": 0.6241,
+            "brier_score": 0.2203
+          },
+          "logistic_regression": {
+            "n_samples": 366,
+            "positive_rate": 0.3934,
+            "roc_auc": 0.9083,
+            "pr_auc": 0.8802,
+            "brier_score": 0.1228
+          },
+          "gbc": {
+            "n_samples": 366,
+            "positive_rate": 0.3934,
+            "roc_auc": 0.928,
+            "pr_auc": 0.9067,
+            "brier_score": 0.1074
+          },
+          "hist_gbc": {
+            "n_samples": 366,
+            "positive_rate": 0.3934,
+            "roc_auc": 0.9278,
+            "pr_auc": 0.9062,
+            "brier_score": 0.1067
+          },
+          "ensemble_logreg_hist_gbc": {
+            "n_samples": 366,
+            "positive_rate": 0.3934,
+            "roc_auc": 0.9225,
+            "pr_auc": 0.8984,
+            "brier_score": 0.1111
+          }
+        }
+      },
+      {
+        "train_years": "2015-2023",
+        "val_year": 2024,
+        "train_rows": 3294,
+        "val_rows": 366,
+        "regression": {
+          "naive_persistence": {
+            "n_samples": 366,
+            "mae_log_q": 0.452,
+            "rmse_log_q": 0.6004,
+            "mae_discharge_m3s": 767.88,
+            "rmse_discharge_m3s": 1173.18,
+            "mae_depth_cm": 45.2,
+            "rmse_depth_cm": 62.38
+          },
+          "seasonal_climatology": {
+            "n_samples": 366,
+            "mae_log_q": 0.494,
+            "rmse_log_q": 0.6612,
+            "mae_discharge_m3s": 568.49,
+            "rmse_discharge_m3s": 749.57,
+            "mae_depth_cm": 43.04,
+            "rmse_depth_cm": 57.22
+          },
+          "ridge": {
+            "n_samples": 366,
+            "mae_log_q": 0.2996,
+            "rmse_log_q": 0.3914,
+            "mae_discharge_m3s": 342.39,
+            "rmse_discharge_m3s": 465.55,
+            "mae_depth_cm": 26.29,
+            "rmse_depth_cm": 35.04
+          },
+          "gbr": {
+            "n_samples": 366,
+            "mae_log_q": 0.314,
+            "rmse_log_q": 0.4015,
+            "mae_discharge_m3s": 346.03,
+            "rmse_discharge_m3s": 472.78,
+            "mae_depth_cm": 26.92,
+            "rmse_depth_cm": 34.66
+          },
+          "hist_gbr": {
+            "n_samples": 366,
+            "mae_log_q": 0.322,
+            "rmse_log_q": 0.4195,
+            "mae_discharge_m3s": 354.94,
+            "rmse_discharge_m3s": 490.79,
+            "mae_depth_cm": 27.67,
+            "rmse_depth_cm": 36.3
+          },
+          "ensemble_ridge_hist_gbr": {
+            "n_samples": 366,
+            "mae_log_q": 0.3055,
+            "rmse_log_q": 0.3932,
+            "mae_discharge_m3s": 342.01,
+            "rmse_discharge_m3s": 464.59,
+            "mae_depth_cm": 26.57,
+            "rmse_depth_cm": 34.85
+          }
+        },
+        "classification": {
+          "naive_persistence": {
+            "n_samples": 366,
+            "positive_rate": 0.4098,
+            "roc_auc": 0.8142,
+            "pr_auc": 0.774,
+            "brier_score": 0.1836
+          },
+          "seasonal_climatology": {
+            "n_samples": 366,
+            "positive_rate": 0.4098,
+            "roc_auc": 0.7495,
+            "pr_auc": 0.6746,
+            "brier_score": 0.1968
+          },
+          "logistic_regression": {
+            "n_samples": 366,
+            "positive_rate": 0.4098,
+            "roc_auc": 0.8689,
+            "pr_auc": 0.8509,
+            "brier_score": 0.1488
+          },
+          "gbc": {
+            "n_samples": 366,
+            "positive_rate": 0.4098,
+            "roc_auc": 0.8891,
+            "pr_auc": 0.8784,
+            "brier_score": 0.144
+          },
+          "hist_gbc": {
+            "n_samples": 366,
+            "positive_rate": 0.4098,
+            "roc_auc": 0.9037,
+            "pr_auc": 0.8911,
+            "brier_score": 0.1349
+          },
+          "ensemble_logreg_hist_gbc": {
+            "n_samples": 366,
+            "positive_rate": 0.4098,
+            "roc_auc": 0.8965,
+            "pr_auc": 0.8849,
+            "brier_score": 0.1364
+          }
+        }
+      },
+      {
+        "train_years": "2015-2024",
+        "val_year": 2025,
+        "train_rows": 3660,
+        "val_rows": 366,
+        "regression": {
+          "naive_persistence": {
+            "n_samples": 366,
+            "mae_log_q": 0.5586,
+            "rmse_log_q": 0.776,
+            "mae_discharge_m3s": 889.88,
+            "rmse_discharge_m3s": 1272.93,
+            "mae_depth_cm": 55.59,
+            "rmse_depth_cm": 75.84
+          },
+          "seasonal_climatology": {
+            "n_samples": 366,
+            "mae_log_q": 0.6207,
+            "rmse_log_q": 0.8166,
+            "mae_discharge_m3s": 680.69,
+            "rmse_discharge_m3s": 893.41,
+            "mae_depth_cm": 51.82,
+            "rmse_depth_cm": 64.14
+          },
+          "ridge": {
+            "n_samples": 366,
+            "mae_log_q": 0.363,
+            "rmse_log_q": 0.4925,
+            "mae_discharge_m3s": 427.51,
+            "rmse_discharge_m3s": 595.31,
+            "mae_depth_cm": 31.15,
+            "rmse_depth_cm": 40.68
+          },
+          "gbr": {
+            "n_samples": 366,
+            "mae_log_q": 0.3683,
+            "rmse_log_q": 0.5054,
+            "mae_discharge_m3s": 440.52,
+            "rmse_discharge_m3s": 600.34,
+            "mae_depth_cm": 32.17,
+            "rmse_depth_cm": 42.54
+          },
+          "hist_gbr": {
+            "n_samples": 366,
+            "mae_log_q": 0.3767,
+            "rmse_log_q": 0.521,
+            "mae_discharge_m3s": 442.63,
+            "rmse_discharge_m3s": 599.05,
+            "mae_depth_cm": 32.89,
+            "rmse_depth_cm": 43.94
+          },
+          "ensemble_ridge_hist_gbr": {
+            "n_samples": 366,
+            "mae_log_q": 0.357,
+            "rmse_log_q": 0.4924,
+            "mae_discharge_m3s": 421.49,
+            "rmse_discharge_m3s": 573.95,
+            "mae_depth_cm": 31.03,
+            "rmse_depth_cm": 41.12
+          }
+        },
+        "classification": {
+          "naive_persistence": {
+            "n_samples": 366,
+            "positive_rate": 0.3634,
+            "roc_auc": 0.8549,
+            "pr_auc": 0.8568,
+            "brier_score": 0.1306
+          },
+          "seasonal_climatology": {
+            "n_samples": 366,
+            "positive_rate": 0.3634,
+            "roc_auc": 0.7457,
+            "pr_auc": 0.6496,
+            "brier_score": 0.1891
+          },
+          "logistic_regression": {
+            "n_samples": 366,
+            "positive_rate": 0.3634,
+            "roc_auc": 0.8883,
+            "pr_auc": 0.8827,
+            "brier_score": 0.1113
+          },
+          "gbc": {
+            "n_samples": 366,
+            "positive_rate": 0.3634,
+            "roc_auc": 0.8799,
+            "pr_auc": 0.8834,
+            "brier_score": 0.1111
+          },
+          "hist_gbc": {
+            "n_samples": 366,
+            "positive_rate": 0.3634,
+            "roc_auc": 0.8876,
+            "pr_auc": 0.8877,
+            "brier_score": 0.1116
+          },
+          "ensemble_logreg_hist_gbc": {
+            "n_samples": 366,
+            "positive_rate": 0.3634,
+            "roc_auc": 0.8875,
+            "pr_auc": 0.8866,
+            "brier_score": 0.1091
+          }
+        }
+      }
+    ]
+  }
+}

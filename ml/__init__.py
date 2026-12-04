@@ -1,1 +1,1 @@
-"""Data & Forecasting package (Yaroslav's zone)."""
+"""Hydrometeorological open-data ingestion, walk-forward ML training, and offline forecasting."""

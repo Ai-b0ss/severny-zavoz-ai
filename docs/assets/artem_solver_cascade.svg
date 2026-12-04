@@ -1,69 +1,70 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 560" width="1400" height="560" font-family="Segoe UI, Arial, DejaVu Sans, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 570" width="1400" height="570" font-family="Segoe UI, Arial, DejaVu Sans, sans-serif">
   <defs>
     <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M 0 1 L 10 5 L 0 9 z" fill="#334155"/>
     </marker>
   </defs>
-  <rect width="1400" height="560" rx="16" fill="#F8FAFC"/>
-  <text x="36" y="44" font-size="22" font-weight="700" fill="#0F172A">Внутри solver/optimizer.py — Каскад мер и план апгрейда на 20/20</text>
-  <text x="36" y="68" font-size="13" fill="#475569">Слева — текущая детерминированная логика (baseline + fallback), справа — твои 4 шага апгрейда до MILP/TEN</text>
+  <rect width="1400" height="570" rx="16" fill="#F8FAFC"/>
+  <text x="34" y="42" font-size="21.5" font-weight="700" fill="#0F172A">Чемпионское ядро ML + Solver (из аудита 66 репо) — 2 волны внедрения</text>
+  <text x="34" y="66" font-size="13" fill="#475569">Слева — полный контур принятия решения с защитой от провалов на Q&amp;A, справа — план переноса доноров из docs/GOATWHISTLE_66_DEEP_AUDIT.md</text>
 
-  <rect x="30" y="92" width="845" height="438" rx="14" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
-  <text x="52" y="124" font-size="15" font-weight="700" fill="#1E293B">Каскад распределения дефицита на каждом узле (node)</text>
+  <rect x="28" y="88" width="846" height="452" rx="14" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="48" y="118" font-size="15" font-weight="700" fill="#1E293B">Сквозной контур решения на один регион (ml/ → solver/ → MandateGuard)</text>
 
-  <rect x="52" y="142" width="798" height="54" rx="10" fill="#F1F5F9" stroke="#94A3B8"/>
-  <text x="70" y="166" font-size="13" font-weight="700" fill="#0F172A">0. Базовый речной поток (RIVER_STANDARD, 1.0×)</text>
-  <text x="70" y="185" font-size="11.5" fill="#334155">Берём eff_depth из ML-прогноза → сначала закрываем Cat 1 (411-ФЗ), остатком мощности — Cat 2. Считаем дефицит c1_sf, c2_sf.</text>
-  <line x1="450" y1="196" x2="450" y2="216" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
+  <rect x="48" y="136" width="806" height="62" rx="10" fill="#FFFBEB" stroke="#F59E0B"/>
+  <text x="64" y="159" font-size="13" font-weight="700" fill="#92400E">1. Data Health &amp; CUSUM (ml/data_health.py · доноры: did, scrapeverse, ostrovok)</text>
+  <text x="64" y="180" font-size="11.3" fill="#78350F">isFlatlined/DROPOUT ловит 9 архивных постов Эвенкии → переключает на Open-Meteo + ДЗЗ; CUSUM даёт ранний алерт обмеления.</text>
+  <line x1="451" y1="198" x2="451" y2="216" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
 
-  <rect x="52" y="218" width="798" height="58" rx="10" fill="#EFF6FF" stroke="#3B82F6"/>
-  <text x="70" y="242" font-size="13" font-weight="700" fill="#1D4ED8">1. ACCELERATE_RIVER — Ускоренный ранний рейс (тариф ×1.08 · вовремя до льда)</text>
-  <text x="70" y="262" font-size="11.5" fill="#1E3A8A">Если normal_depth ≥ draft: за early_warning_days (14–21 сут) до спада воды ускоренно отгружаем часть дефицита Cat 1 по высокой воде.</text>
-  <line x1="450" y1="276" x2="450" y2="296" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
+  <rect x="48" y="218" width="806" height="68" rx="10" fill="#F0FDFA" stroke="#14B8A6"/>
+  <text x="64" y="241" font-size="13" font-weight="700" fill="#115E59">2. Гибридный прогноз: Физика Q→H + Residual ML + Split-Conformal (innoglobal, neftecode)</text>
+  <text x="64" y="261" font-size="11.3" fill="#134E4A">Рейтинг-кривая H = a·Q^b + c + сезонность + ML на остатках → конформные квантили p10 ≤ p50 ≤ p90 (клиппинг ≥ 60 см, 90% coverage).</text>
+  <text x="64" y="277" font-size="10.8" font-weight="700" fill="#0F766E">Решает слабость голого бустинга на экстремальных обмелениях 2026 года!</text>
+  <line x1="451" y1="286" x2="451" y2="304" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
 
-  <rect x="52" y="298" width="798" height="64" rx="10" fill="#FEF3C7" stroke="#D97706" stroke-width="1.8"/>
-  <text x="70" y="322" font-size="13" font-weight="700" fill="#92400E">2. LIGHTERAGE — Лихтеровка / паузка (1.5× · вовремя до льда) · ЖЁСТКИЙ ГЕЙТ ОСАДКИ</text>
-  <text x="70" y="342" font-size="11.5" fill="#78350F">Разрешено СТРОГО при allow_lighterage == True И eff_depth ≥ lighterage.draft_loaded_cm (215 / 130 см).</text>
-  <text x="70" y="357" font-size="11" font-weight="700" fill="#B91C1C">Если мелко (Сыпной Яр 195 см, Илимпия 105 см) — физическая блокировка, ноль тонн на лихтеровку!</text>
-  <line x1="450" y1="362" x2="450" y2="382" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
+  <rect x="48" y="306" width="806" height="72" rx="10" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.8"/>
+  <text x="64" y="329" font-size="13" font-weight="700" fill="#1D4ED8">3. TEN / MILP Оптимизатор (solver/optimizer.py · scipy.optimize.milp / HiGHS)</text>
+  <text x="64" y="349" font-size="11.3" fill="#1E3A8A">Граф порт→перекат→узел × декады · min(фрахт + простой ЛОРП/ЕРП + M·недовоз_Cat1) · TPC ~16.5 т/см · REALLOCATE_VESSEL.</text>
+  <text x="64" y="366" font-size="11" font-weight="700" fill="#0369A1">Жёстко: x = 0 при h &lt; d (осадка) · baseline под p10/p50, optimistic под p50/p90 · fallback на _compute_plan_core.</text>
+  <line x1="451" y1="378" x2="451" y2="396" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
 
-  <rect x="52" y="384" width="388" height="66" rx="10" fill="#FEE2E2" stroke="#DC2626"/>
-  <text x="68" y="408" font-size="12.5" font-weight="700" fill="#991B1B">3A. AVIATION_LAST_RESORT (19×–29×)</text>
-  <text x="68" y="427" font-size="11.2" fill="#7F1D1D">Только 4–8% остатка Cat 1 (критичный минимум</text>
-  <text x="68" y="442" font-size="11.2" fill="#7F1D1D">на «мёртвый зазор» 110–150 сут · вовремя)</text>
+  <rect x="48" y="398" width="394" height="68" rx="10" fill="#FEF2F2" stroke="#DC2626"/>
+  <text x="64" y="421" font-size="12.5" font-weight="700" fill="#991B1B">4A. MandateGuard / Gate (harness, tender)</text>
+  <text x="64" y="440" font-size="11" fill="#7F1D1D">Fail-closed проверка на Decimal → FEASIBLE или</text>
+  <text x="64" y="455" font-size="11" fill="#7F1D1D">INFEASIBLE_REFUSAL + массив rejected_measures[]</text>
 
-  <rect x="462" y="384" width="388" height="66" rx="10" fill="#F3E8FF" stroke="#9333EA"/>
-  <text x="478" y="408" font-size="12.5" font-weight="700" fill="#6B21A8">3B. WINTER_ROAD — Автозимник (2.4×–2.5×)</text>
-  <text x="478" y="427" font-size="11.2" fill="#581C87">92–96% некритичного резерва Cat 1 + весь остаток</text>
-  <text x="478" y="442" font-size="11.2" fill="#581C87">Cat 2 (не идёт в cat1_timely_pre_freeze_pct!)</text>
+  <rect x="460" y="398" width="394" height="68" rx="10" fill="#F3E8FF" stroke="#9333EA"/>
+  <text x="476" y="421" font-size="12.5" font-weight="700" fill="#6B21A8">4B. Robustness + Decimal (neftecode, Postupashki)</text>
+  <text x="476" y="440" font-size="11" fill="#581C87">allocate_units на Decimal (0 float-дрейфа) +</text>
+  <text x="476" y="455" font-size="11" fill="#581C87">RobustnessCheck (±20% тарифов/глубин) + 3 CF</text>
 
-  <rect x="52" y="464" width="798" height="50" rx="10" fill="#ECFDF5" stroke="#10B981"/>
-  <text x="70" y="486" font-size="12.5" font-weight="700" fill="#065F46">Выход: RerouteSummary (total vs timely_pre_freeze) + CorporateFleetMetrics (ЛОРП/ЕРП) + 3 Counterfactuals</text>
-  <text x="70" y="504" font-size="11" fill="#047857">Автоматические стресс-тесты: no_lighterage · late_warning_5d · no_winter_road → точные дельты ₽ и авиарейсов</text>
+  <rect x="48" y="478" width="806" height="48" rx="10" fill="#ECFDF5" stroke="#10B981"/>
+  <text x="64" y="500" font-size="12.5" font-weight="700" fill="#065F46">Выход: ReroutePlan (total vs pre_freeze, ЛОРП/ЕРП KPI, rejected_measures[], robustness, 3 Counterfactuals)</text>
+  <text x="64" y="517" font-size="11" fill="#047857">Проходит 10+ инвариантов pytest, AST-сторож test_layers.py и reference_parity (&lt; 250 мс на регион)</text>
 
-  <rect x="900" y="92" width="470" height="438" rx="14" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="2"/>
-  <rect x="900" y="92" width="470" height="44" rx="14" fill="#1D4ED8"/>
-  <rect x="900" y="122" width="470" height="14" fill="#1D4ED8"/>
-  <text x="920" y="120" font-size="15" font-weight="700" fill="#FFFFFF">План апгрейда Артёма (ветка feat/artem-ten-milp)</text>
+  <rect x="898" y="88" width="474" height="452" rx="14" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="2"/>
+  <rect x="898" y="88" width="474" height="44" rx="14" fill="#1D4ED8"/>
+  <rect x="898" y="118" width="474" height="14" fill="#1D4ED8"/>
+  <text x="918" y="116" font-size="15" font-weight="700" fill="#FFFFFF">План для Артёма (ветка feat/artem-ml-solver-v3)</text>
 
-  <rect x="920" y="152" width="430" height="84" rx="10" fill="#EFF6FF" stroke="#93C5FD"/>
-  <text x="936" y="175" font-size="13" font-weight="700" fill="#1D4ED8">Шаг 1 · Time-Expanded Network / MILP (HiGHS)</text>
-  <text x="936" y="195" font-size="11.5" fill="#1E293B">Заменить доли (0.62/0.78) на scipy.optimize.milp по графу</text>
-  <text x="936" y="212" font-size="11.5" fill="#1E293B">порт → перекат → узел × декады. Лимит судов: 88 ЛОРП / 18 ЕРП.</text>
-  <text x="936" y="228" font-size="11" font-weight="700" fill="#0369A1">Fallback на _compute_plan_core при infeasible.</text>
+  <rect x="916" y="148" width="438" height="94" rx="10" fill="#FEF2F2" stroke="#FCA5A5"/>
+  <text x="932" y="170" font-size="13" font-weight="700" fill="#991B1B">Волна 1A · Починить 3 бага baseline (15 мин)</text>
+  <text x="932" y="190" font-size="11.2" fill="#7F1D1D">1. ACCELERATE_RIVER: строго normal_depth ≥ 210 (Эвенкия)</text>
+  <text x="932" y="207" font-size="11.2" fill="#7F1D1D">2. Осадка лихтера 180/110 см + пропорция факта Cat1/Cat2</text>
+  <text x="932" y="224" font-size="11.2" fill="#7F1D1D">3. fact_emergency_aviation_flights: 57 вместо ceil(225/3.5)=65</text>
 
-  <rect x="920" y="248" width="430" height="80" rx="10" fill="#F0FDFA" stroke="#5EEAD4"/>
-  <text x="936" y="271" font-size="13" font-weight="700" fill="#0F766E">Шаг 2 · Квантили Ярослава p10 / p50 / p90 (#12)</text>
-  <text x="936" y="291" font-size="11.5" fill="#1E293B">Подхватить data/ml_forecast_2026.json: baseline по p10/p50,</text>
-  <text x="936" y="308" font-size="11.5" fill="#1E293B">optimistic по p50/p90 + Value of Early Warning (млн ₽ / сут).</text>
+  <rect x="916" y="254" width="438" height="84" rx="10" fill="#EFF6FF" stroke="#93C5FD"/>
+  <text x="932" y="276" font-size="13" font-weight="700" fill="#1D4ED8">Волна 1B · TEN/MILP + MandateGuard (60 мин)</text>
+  <text x="932" y="296" font-size="11.2" fill="#1E293B">scipy.optimize.milp (HiGHS) + TPC + REALLOCATE_VESSEL +</text>
+  <text x="932" y="313" font-size="11.2" fill="#1E293B">solver/gate.py (Decimal, rejected_measures[]) + Robustness ±20%.</text>
 
-  <rect x="920" y="340" width="430" height="80" rx="10" fill="#FFFBEB" stroke="#FCD34D"/>
-  <text x="936" y="363" font-size="13" font-weight="700" fill="#B45309">Шаг 3 · Недогруз TPC + REALLOCATE_VESSEL</text>
-  <text x="936" y="383" font-size="11.5" fill="#1E293B">Учесть TPC ≈ 16.5 т/см («Сибирский»: 290→220 см = −1 150 т)</text>
-  <text x="936" y="400" font-size="11.5" fill="#1E293B">и включить 5-ю меру переброски судна между плечами.</text>
+  <rect x="916" y="350" width="438" height="86" rx="10" fill="#F0FDFA" stroke="#5EEAD4"/>
+  <text x="932" y="372" font-size="13" font-weight="700" fill="#0F766E">Волна 2A · Гибридный ML + CUSUM (60 мин)</text>
+  <text x="932" y="392" font-size="11.2" fill="#1E293B">Побить benchmark PR #18 (ROC-AUC 0.8525): физика Q→H +</text>
+  <text x="932" y="409" font-size="11.2" fill="#1E293B">остатки + Split-Conformal p10/p50/p90 + SensorHealth/CUSUM.</text>
 
-  <rect x="920" y="432" width="430" height="82" rx="10" fill="#ECFDF5" stroke="#6EE7B7"/>
-  <text x="936" y="455" font-size="13" font-weight="700" fill="#065F46">Шаг 4 · Новые инварианты в tests/test_invariants.py</text>
-  <text x="936" y="475" font-size="11.5" fill="#1E293B">• Монотонность цены по water_drop и early_warning_days</text>
-  <text x="936" y="492" font-size="11.5" fill="#1E293B">• Стресс-тест (drop=120, no_lgt, no_win) • Скорость &lt; 250 мс</text>
+  <rect x="916" y="448" width="438" height="76" rx="10" fill="#ECFDF5" stroke="#6EE7B7"/>
+  <text x="932" y="470" font-size="13" font-weight="700" fill="#065F46">Волна 2B · Инварианты и AST-сторож (20 мин)</text>
+  <text x="932" y="490" font-size="11.2" fill="#1E293B">Монотонность + стресс drop=120 + скорость &lt; 250 мс +</text>
+  <text x="932" y="507" font-size="11.2" fill="#1E293B">tests/test_architecture.py (0 хардкода регионов в ml/ и solver/).</text>
 </svg>

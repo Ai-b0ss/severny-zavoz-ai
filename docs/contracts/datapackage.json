@@ -1,0 +1,79 @@
+{
+  "profile": "tabular-data-package",
+  "name": "severny-zavoz-ai-shadow-export",
+  "title": "Северный завоз AI — Штабная выгрузка плана корректировки (Shadow Mode)",
+  "version": "1.0.0",
+  "resources": [
+    {
+      "name": "yakutia_2026_plan",
+      "path": "sample_export_yakutia.csv",
+      "format": "csv",
+      "encoding": "utf-8-sig",
+      "dialect": {
+        "delimiter": ";",
+        "header": true
+      },
+      "schema": {
+        "fields": [
+          {
+            "name": "region_id",
+            "type": "string"
+          },
+          {
+            "name": "node_name",
+            "type": "string"
+          },
+          {
+            "name": "river",
+            "type": "string"
+          },
+          {
+            "name": "measure_type",
+            "type": "string"
+          },
+          {
+            "name": "cargo_category_411fz",
+            "type": "integer"
+          },
+          {
+            "name": "tons",
+            "type": "number"
+          },
+          {
+            "name": "cost_mln_rub",
+            "type": "number"
+          },
+          {
+            "name": "lead_time_days",
+            "type": "integer"
+          },
+          {
+            "name": "provenance",
+            "type": "string",
+            "constraints": {
+              "enum": [
+                "FACT_2026",
+                "MODEL",
+                "ASSUMPTION"
+              ]
+            }
+          },
+          {
+            "name": "explanation_ru",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "name": "evenkia_2026_plan",
+      "path": "sample_export_evenkia.csv",
+      "format": "csv",
+      "encoding": "utf-8-sig",
+      "dialect": {
+        "delimiter": ";",
+        "header": true
+      }
+    }
+  ]
+}

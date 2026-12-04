@@ -1,0 +1,307 @@
+{
+  "type": "FeatureCollection",
+  "name": "yakutia_yana_indigirka_2026",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "river_yana",
+        "name": "р. Яна",
+        "kind": "river",
+        "risk": "CRITICAL",
+        "completion_2026_pct": 72,
+        "provenance": "FACT_2026"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            133.3795,
+            67.5608
+          ],
+          [
+            134.6417,
+            67.655
+          ],
+          [
+            135.5497,
+            70.0014
+          ],
+          [
+            135.8,
+            70.67
+          ],
+          [
+            136.1469,
+            71.4406
+          ],
+          [
+            136.7175,
+            71.5469
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "river_indigirka",
+        "name": "р. Индигирка",
+        "kind": "river",
+        "risk": "CRITICAL",
+        "completion_2026_pct": 71,
+        "provenance": "FACT_2026"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            143.1356,
+            64.5453
+          ],
+          [
+            143.2197,
+            66.455
+          ],
+          [
+            146.1933,
+            68.5375
+          ],
+          [
+            146.6273,
+            68.219
+          ],
+          [
+            147.9022,
+            70.6192
+          ],
+          [
+            150.8608,
+            71.4456
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "yana_bar",
+        "name": "Бар р. Яна",
+        "river": "Яна",
+        "kind": "bar",
+        "river_km": 0,
+        "guaranteed_depth_cm": 300,
+        "note": "Замыт штормом 28-29.08.2026 (42 м/с)",
+        "risk": "CRITICAL",
+        "provenance": "FACT_2026"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          136.7175,
+          71.5469
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "nizhneyansk",
+        "name": "Нижнеянск (порт)",
+        "river": "Яна",
+        "kind": "port",
+        "river_km": 2,
+        "population": 207,
+        "risk": "HIGH",
+        "provenance": "FACT_2026"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          136.1469,
+          71.4406
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "diring_ayan",
+        "name": "Перекат Диринг-Аян",
+        "river": "Яна",
+        "kind": "shoal",
+        "guaranteed_depth_cm": 170,
+        "min_depth_cm": 160,
+        "risk": "CRITICAL",
+        "provenance": "FACT_2026"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          135.8,
+          70.67
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "ust_kuyga",
+        "name": "Усть-Куйга (база)",
+        "river": "Яна",
+        "kind": "port",
+        "river_km": 347,
+        "population": 680,
+        "risk": "HIGH",
+        "provenance": "FACT_2026"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          135.5497,
+          70.0014
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "batagay",
+        "name": "Батагай",
+        "river": "Яна",
+        "kind": "port",
+        "river_km": 726,
+        "population": 3724,
+        "risk": "MEDIUM",
+        "provenance": "FACT_2026"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          134.6417,
+          67.655
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "verkhoyansk",
+        "name": "Верхоянск",
+        "river": "Яна",
+        "kind": "settlement",
+        "river_km": 850,
+        "population": 745,
+        "risk": "HIGH",
+        "provenance": "FACT_2026"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          133.3795,
+          67.5608
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "indigirka_bar",
+        "name": "Бар р. Индигирка",
+        "river": "Индигирка",
+        "kind": "bar",
+        "river_km": 0,
+        "guaranteed_depth_cm": 200,
+        "risk": "HIGH",
+        "provenance": "FACT_2026"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          150.8608,
+          71.4456
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "chokurdakh",
+        "name": "Чокурдах",
+        "river": "Индигирка",
+        "kind": "port",
+        "river_km": 180,
+        "population": 1814,
+        "risk": "HIGH",
+        "provenance": "FACT_2026"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          147.9022,
+          70.6192
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "sypnoy_yar",
+        "name": "Перекат Сыпной Яр",
+        "river": "Индигирка",
+        "kind": "shoal",
+        "river_km": 465,
+        "note": "Остановка флота по ст. 77 КВВТ РФ",
+        "risk": "CRITICAL",
+        "provenance": "FACT_2026"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          146.6273,
+          68.219
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "belaya_gora",
+        "name": "Белая Гора (г/п)",
+        "river": "Индигирка",
+        "kind": "port",
+        "river_km": 604,
+        "population": 1847,
+        "risk": "HIGH",
+        "provenance": "FACT_2026"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          146.1933,
+          68.5375
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "khonuu",
+        "name": "Хонуу",
+        "river": "Индигирка",
+        "kind": "settlement",
+        "river_km": 1134,
+        "population": 2052,
+        "risk": "MEDIUM",
+        "provenance": "FACT_2026"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          143.2197,
+          66.455
+        ]
+      }
+    }
+  ]
+}

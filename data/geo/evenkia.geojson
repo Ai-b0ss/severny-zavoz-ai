@@ -1,0 +1,285 @@
+{
+  "type": "FeatureCollection",
+  "name": "evenkia_nizhnyaya_tunguska_2026",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "river_tunguska",
+        "name": "р. Нижняя Тунгуска",
+        "kind": "river",
+        "risk": "CRITICAL",
+        "note": "Все 9 г/п AllRivers в архиве с мая 2024; мониторинг через ДЗЗ Sentinel",
+        "provenance": "FACT_2026"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            87.9556,
+            65.7833
+          ],
+          [
+            90.02,
+            65.63
+          ],
+          [
+            93.7944,
+            64.2108
+          ],
+          [
+            96.45,
+            63.8167
+          ],
+          [
+            97.8292,
+            63.8717
+          ],
+          [
+            99.9178,
+            64.115
+          ],
+          [
+            100.2167,
+            64.2833
+          ],
+          [
+            103.9544,
+            63.5892
+          ],
+          [
+            105.6528,
+            63.3858
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "turukhansk",
+        "name": "Туруханск (устье)",
+        "kind": "port",
+        "river_km": 0,
+        "risk": "LOW",
+        "provenance": "FACT_2026"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.9556,
+          65.7833
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "bolshoy_porog",
+        "name": "Большой Порог (Орон)",
+        "kind": "shoal",
+        "river_km": 127,
+        "note": "Течение 3-5 м/с, траппы, проход только по высокой воде",
+        "risk": "CRITICAL",
+        "provenance": "FACT_2026"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          90.02,
+          65.63
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "tutonchany",
+        "name": "п. Тутончаны",
+        "kind": "settlement",
+        "river_km": 439,
+        "population": 190,
+        "risk": "HIGH",
+        "provenance": "FACT_2026"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          93.7944,
+          64.2108
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "uchami",
+        "name": "п. Учами / Учамский порог",
+        "kind": "shoal",
+        "river_km": 595,
+        "population": 73,
+        "risk": "CRITICAL",
+        "provenance": "FACT_2026"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          96.45,
+          63.8167
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "vivinsky_porog",
+        "name": "Вивинский порог",
+        "kind": "shoal",
+        "river_km": 707,
+        "risk": "CRITICAL",
+        "provenance": "FACT_2026"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          97.8292,
+          63.8717
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "nidym",
+        "name": "п. Нидым",
+        "kind": "settlement",
+        "river_km": 843,
+        "population": 128,
+        "risk": "HIGH",
+        "provenance": "FACT_2026"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          99.9178,
+          64.115
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "tura",
+        "name": "п. Тура (центр Эвенкии)",
+        "kind": "port",
+        "river_km": 867,
+        "population": 4377,
+        "note": "57 аварийных авиарейсов (225 т) осенью 2026",
+        "risk": "CRITICAL",
+        "provenance": "FACT_2026"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          100.2167,
+          64.2833
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "kislokan",
+        "name": "п. Кислокан",
+        "kind": "settlement",
+        "river_km": 1155,
+        "population": 126,
+        "risk": "HIGH",
+        "provenance": "FACT_2026"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          103.9544,
+          63.5892
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "yukta",
+        "name": "п. Юкта",
+        "kind": "settlement",
+        "river_km": 1281,
+        "population": 81,
+        "risk": "HIGH",
+        "provenance": "FACT_2026"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          105.6528,
+          63.3858
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "essey",
+        "name": "п. Ессей",
+        "kind": "settlement",
+        "population": 754,
+        "note": "Авиа / зимник (~480 км к С от Туры)",
+        "risk": "HIGH",
+        "provenance": "FACT_2026"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          102.1886,
+          68.465
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "ekonda",
+        "name": "п. Эконда",
+        "kind": "settlement",
+        "population": 329,
+        "note": "р. Вилюй, авиа / зимник",
+        "risk": "HIGH",
+        "provenance": "FACT_2026"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          105.3333,
+          65.7667
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "chirinda",
+        "name": "п. Чиринда",
+        "kind": "settlement",
+        "population": 229,
+        "note": "За Полярным кругом, авиа / зимник",
+        "risk": "HIGH",
+        "provenance": "FACT_2026"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          100.3833,
+          67.55
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://severny-zavoz-ai.local/schemas/export-contract.v1.json",
+  "title": "ShadowModeExportContractV1",
+  "type": "object",
+  "required": [
+    "contract_version",
+    "deployment_mode",
+    "fgis_modification_required",
+    "update_schedule",
+    "output_payload"
+  ],
+  "properties": {
+    "contract_version": {
+      "type": "string"
+    },
+    "deployment_mode": {
+      "type": "string",
+      "const": "STANDALONE_SHADOW_MODE"
+    },
+    "fgis_modification_required": {
+      "type": "boolean",
+      "const": false
+    },
+    "update_schedule": {
+      "type": "object"
+    },
+    "output_payload": {
+      "type": "object",
+      "required": [
+        "region_id",
+        "overall_risk_level",
+        "overall_disruption_probability",
+        "recommended_summary",
+        "recommended_actions"
+      ]
+    }
+  }
+}

@@ -3,7 +3,7 @@
 Zero-hallucination guarantee:
 - ALL economic and logistics figures come exclusively from the deterministic SciPy HiGHS MILP engine
   (`backend.stress_test.run_stress_test`).
-- Optional LLM tool-calling (`qwen3.8-27b` or `WHATIF_LLM_MODEL`) activates ONLY when BOTH
+- Optional LLM tool-calling (`deepseek-v4.1-flash` or `WHATIF_LLM_MODEL`) activates ONLY when BOTH
   (`WHATIF_LLM_API_KEY` or `OPENAI_API_KEY`) AND `WHATIF_LLM_BASE_URL` are explicitly set in env.
 - By default (no env keys, offline demo, or LLM timeout/error), a deterministic Russian + English
   NLU parser extracts perturbations and invokes the exact same `run_stress_test` tool offline.
@@ -603,7 +603,7 @@ def _call_llm_tool_parser(
     if not api_key or not base_url:
         return None
 
-    model_name = (os.environ.get("WHATIF_LLM_MODEL") or "qwen3.8-27b").strip()
+    model_name = (os.environ.get("WHATIF_LLM_MODEL") or "deepseek-v4.1-flash").strip()
     endpoint = f"{base_url.rstrip('/')}/chat/completions"
     region_list = ", ".join(sorted(available_regions.keys()))
     system_prompt = (

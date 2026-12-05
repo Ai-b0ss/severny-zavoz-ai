@@ -6232,6 +6232,39 @@
               }
             ]
           },
+          "explain_basis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Explain Basis"
+          },
+          "explain_as_of_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Explain As Of Date"
+          },
+          "explain_base_cost_mln_rub": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Explain Base Cost Mln Rub"
+          },
           "solver_diagnostics": {
             "anyOf": [
               {

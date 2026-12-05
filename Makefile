@@ -5,6 +5,8 @@ PYTHON ?= .venv/bin/python
 install:
 	pip install -r backend/requirements.txt
 
+# Для обучения и необязательного --benchmark-boosters: pip install -r ml/requirements-train.txt
+
 run:
 	$(PYTHON) -m uvicorn backend.main:app --reload --port 8000
 

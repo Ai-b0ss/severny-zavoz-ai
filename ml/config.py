@@ -1,12 +1,23 @@
 from pathlib import Path
 
 SEED = 42
+SERVING_CANDIDATES = ("climatology", "persistence", "linear", "histgbr")
 QUANTILES = (0.01, 0.02, 0.05, 0.10, 0.50)
 CDF_EXTRA_QUANTILES = (0.25, 0.75, 0.90)
 H_DAYS = 14
 DECADE_WINDOWS = ((15, 24), (25, 34), (35, 44), (45, 54), (55, 60))
 SEASON_ISSUE_MMDD = "04-15"
 OPEN_WATER_MMDD = ("05-01", "10-31")
+# ASSUMPTION: климатологическое начало безлёдного периода (вскрытие) по рекам для сезонного слоя:
+# - Яна: 01.06 (медиана вскрытия NSIDC G01187 ст. Юбилейная, n=47: 01.06; navigation_start_date 05.06);
+# - Индигирка: 01.06 (медиана вскрытия NSIDC G01187 ст. Воронцово, n=55: 03.06; принято 01.06 для рек Якутии);
+# - Нижняя Тунгуска: 20.05 (navigation_start_date Эвенкии в data/regions_2026.json, весенняя экспедиция ЕРП 20.05.2026).
+SEASON_BREAKUP_MMDD = {
+    "Яна": "06-01",
+    "Индигирка": "06-01",
+    "Нижняя Тунгуска": "05-20",
+}
+SEASON_RECESSION_CONSECUTIVE_DAYS = 7
 TRAIN_START = "1997-01-01"
 CV_TEST_YEARS = range(2012, 2026)
 TEST_YEAR = 2026

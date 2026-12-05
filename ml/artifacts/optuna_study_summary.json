@@ -4,317 +4,58 @@
     "histgbr": {
       "best_params": {
         "max_depth": 5,
-        "learning_rate": 0.11518604192418941
+        "learning_rate": 0.08717267077269387
       },
-      "best_value": 0.08977442088816953,
+      "best_value": 0.0927074851715299,
       "trials": [
         {
           "number": 0,
-          "value": 0.09055043656910355,
+          "value": 0.09436058004711467,
           "state": "TrialState.COMPLETE"
         },
         {
           "number": 1,
-          "value": 0.09210004638765724,
-          "state": "TrialState.COMPLETE"
+          "value": 0.10393792823754092,
+          "state": "TrialState.PRUNED"
         },
         {
           "number": 2,
-          "value": 0.09539229783149605,
+          "value": 0.09926539372085379,
           "state": "TrialState.COMPLETE"
         },
         {
           "number": 3,
-          "value": 0.09759253168532825,
+          "value": 0.0927074851715299,
           "state": "TrialState.COMPLETE"
         },
         {
           "number": 4,
-          "value": 0.10332608668924326,
-          "state": "TrialState.PRUNED"
-        },
-        {
-          "number": 5,
-          "value": 0.10291252706909602,
-          "state": "TrialState.PRUNED"
-        },
-        {
-          "number": 6,
-          "value": 0.10834396062257567,
-          "state": "TrialState.PRUNED"
-        },
-        {
-          "number": 7,
-          "value": 0.1113812719636452,
-          "state": "TrialState.PRUNED"
-        },
-        {
-          "number": 8,
-          "value": 0.11090177837844355,
-          "state": "TrialState.PRUNED"
-        },
-        {
-          "number": 9,
-          "value": 0.09461594415084054,
-          "state": "TrialState.COMPLETE"
-        },
-        {
-          "number": 10,
-          "value": 0.09403415950229654,
-          "state": "TrialState.COMPLETE"
-        },
-        {
-          "number": 11,
-          "value": 0.0899209736477008,
-          "state": "TrialState.COMPLETE"
-        },
-        {
-          "number": 12,
-          "value": 0.09845943493996959,
-          "state": "TrialState.COMPLETE"
-        },
-        {
-          "number": 13,
-          "value": 0.08977442088816953,
-          "state": "TrialState.COMPLETE"
-        },
-        {
-          "number": 14,
-          "value": 0.10757930725810003,
-          "state": "TrialState.PRUNED"
-        },
-        {
-          "number": 15,
-          "value": 0.11364153776832743,
-          "state": "TrialState.PRUNED"
-        },
-        {
-          "number": 16,
-          "value": 0.10785137611590492,
-          "state": "TrialState.PRUNED"
-        },
-        {
-          "number": 17,
-          "value": 0.09437809761229787,
-          "state": "TrialState.COMPLETE"
-        },
-        {
-          "number": 18,
-          "value": 0.09604275405329903,
-          "state": "TrialState.PRUNED"
-        },
-        {
-          "number": 19,
-          "value": 0.10547234477712482,
-          "state": "TrialState.PRUNED"
-        },
-        {
-          "number": 20,
-          "value": 0.10018189356476895,
-          "state": "TrialState.PRUNED"
-        },
-        {
-          "number": 21,
-          "value": 0.1007066454552716,
-          "state": "TrialState.PRUNED"
-        },
-        {
-          "number": 22,
-          "value": 0.10201163095560228,
-          "state": "TrialState.PRUNED"
-        },
-        {
-          "number": 23,
-          "value": 0.0952344286869766,
-          "state": "TrialState.COMPLETE"
-        },
-        {
-          "number": 24,
-          "value": 0.10404844690794353,
-          "state": "TrialState.PRUNED"
-        },
-        {
-          "number": 25,
-          "value": 0.10597977755468158,
-          "state": "TrialState.PRUNED"
-        },
-        {
-          "number": 26,
-          "value": 0.09229835604803818,
-          "state": "TrialState.COMPLETE"
-        },
-        {
-          "number": 27,
-          "value": 0.09875224980551875,
-          "state": "TrialState.PRUNED"
-        },
-        {
-          "number": 28,
-          "value": 0.11138789440429757,
-          "state": "TrialState.PRUNED"
-        },
-        {
-          "number": 29,
-          "value": 0.09850779800956906,
-          "state": "TrialState.PRUNED"
-        }
-      ]
-    },
-    "catboost": {
-      "best_params": {
-        "max_depth": 5,
-        "learning_rate": 0.11096502711967719
-      },
-      "best_value": 0.08768677122706493,
-      "trials": [
-        {
-          "number": 0,
-          "value": 0.09052197844545809,
-          "state": "TrialState.COMPLETE"
-        },
-        {
-          "number": 1,
-          "value": 0.0940112345864709,
-          "state": "TrialState.COMPLETE"
-        },
-        {
-          "number": 2,
-          "value": 0.10297041295530476,
-          "state": "TrialState.COMPLETE"
-        },
-        {
-          "number": 3,
-          "value": 0.10015705233117192,
-          "state": "TrialState.COMPLETE"
-        },
-        {
-          "number": 4,
-          "value": 0.10141454157452973,
+          "value": 0.09339313049797529,
           "state": "TrialState.COMPLETE"
         },
         {
           "number": 5,
-          "value": 0.10549418473183336,
-          "state": "TrialState.PRUNED"
+          "value": 0.09956951907579309,
+          "state": "TrialState.COMPLETE"
         },
         {
           "number": 6,
-          "value": 0.0965930575616703,
+          "value": 0.09926053249182018,
           "state": "TrialState.COMPLETE"
         },
         {
           "number": 7,
-          "value": 0.10482677760312792,
-          "state": "TrialState.PRUNED"
+          "value": 0.0929744151282825,
+          "state": "TrialState.COMPLETE"
         },
         {
           "number": 8,
-          "value": 0.09915868815594966,
-          "state": "TrialState.COMPLETE"
+          "value": 0.10494362786943018,
+          "state": "TrialState.PRUNED"
         },
         {
           "number": 9,
-          "value": 0.1029757308415039,
-          "state": "TrialState.COMPLETE"
-        },
-        {
-          "number": 10,
-          "value": 0.08768677122706493,
-          "state": "TrialState.COMPLETE"
-        },
-        {
-          "number": 11,
-          "value": 0.10042254680202484,
-          "state": "TrialState.COMPLETE"
-        },
-        {
-          "number": 12,
-          "value": 0.0912555811632139,
-          "state": "TrialState.COMPLETE"
-        },
-        {
-          "number": 13,
-          "value": 0.09002737705961894,
-          "state": "TrialState.COMPLETE"
-        },
-        {
-          "number": 14,
-          "value": 0.10025005108205731,
-          "state": "TrialState.COMPLETE"
-        },
-        {
-          "number": 15,
-          "value": 0.09075346865805684,
-          "state": "TrialState.COMPLETE"
-        },
-        {
-          "number": 16,
-          "value": 0.09597594077601596,
-          "state": "TrialState.COMPLETE"
-        },
-        {
-          "number": 17,
-          "value": 0.0971659382493065,
-          "state": "TrialState.PRUNED"
-        },
-        {
-          "number": 18,
-          "value": 0.10466853982272986,
-          "state": "TrialState.PRUNED"
-        },
-        {
-          "number": 19,
-          "value": 0.09160991707118804,
-          "state": "TrialState.COMPLETE"
-        },
-        {
-          "number": 20,
-          "value": 0.10598217867978811,
-          "state": "TrialState.PRUNED"
-        },
-        {
-          "number": 21,
-          "value": 0.11494383542171434,
-          "state": "TrialState.PRUNED"
-        },
-        {
-          "number": 22,
-          "value": 0.1143621472402456,
-          "state": "TrialState.PRUNED"
-        },
-        {
-          "number": 23,
-          "value": 0.10099398950253778,
-          "state": "TrialState.PRUNED"
-        },
-        {
-          "number": 24,
-          "value": 0.09150277739297852,
-          "state": "TrialState.COMPLETE"
-        },
-        {
-          "number": 25,
-          "value": 0.09359202491846046,
-          "state": "TrialState.COMPLETE"
-        },
-        {
-          "number": 26,
-          "value": 0.09814930809992348,
-          "state": "TrialState.COMPLETE"
-        },
-        {
-          "number": 27,
-          "value": 0.09261845901033708,
-          "state": "TrialState.COMPLETE"
-        },
-        {
-          "number": 28,
-          "value": 0.09680534440979566,
-          "state": "TrialState.COMPLETE"
-        },
-        {
-          "number": 29,
-          "value": 0.08823758396290923,
+          "value": 0.10047326790630204,
           "state": "TrialState.COMPLETE"
         }
       ]

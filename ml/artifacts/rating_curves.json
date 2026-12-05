@@ -2,18 +2,21 @@
   "evenkia_bolshoy_porog": {
     "b": 0.4,
     "h_ref_cm": 195.0,
-    "q_ref_m3s": 391.65,
+    "q_ref_m3s": 4465.84,
+    "q_ref_window": "05-01..10-31",
     "provenance": "ASSUMPTION",
     "n": 0,
     "fit_window": null,
     "prior": {
       "b": 0.4,
       "h_ref_cm": 195.0,
-      "q_ref_m3s": 391.65,
+      "q_ref_m3s": 4465.84,
+      "q_ref_window": "05-01..10-31",
       "provenance": "ASSUMPTION"
     },
     "available_from": null,
     "point_id": "evenkia_bolshoy_porog",
+    "river": "Нижняя Тунгуска",
     "bulletin_section": null,
     "b_selection": {
       "selected": "prior",
@@ -26,18 +29,21 @@
   "evenkia_ilimpiya_reach": {
     "b": 0.4,
     "h_ref_cm": 195.0,
-    "q_ref_m3s": 316.69,
+    "q_ref_m3s": 856.04,
+    "q_ref_window": "05-01..10-31",
     "provenance": "ASSUMPTION",
     "n": 0,
     "fit_window": null,
     "prior": {
       "b": 0.4,
       "h_ref_cm": 195.0,
-      "q_ref_m3s": 316.69,
+      "q_ref_m3s": 856.04,
+      "q_ref_window": "05-01..10-31",
       "provenance": "ASSUMPTION"
     },
     "available_from": null,
     "point_id": "evenkia_ilimpiya_reach",
+    "river": "Нижняя Тунгуска",
     "bulletin_section": null,
     "b_selection": {
       "selected": "prior",
@@ -50,18 +56,21 @@
   "evenkia_tura_reach": {
     "b": 0.4,
     "h_ref_cm": 195.0,
-    "q_ref_m3s": 221.33,
+    "q_ref_m3s": 2209.5550000000003,
+    "q_ref_window": "05-01..10-31",
     "provenance": "ASSUMPTION",
     "n": 0,
     "fit_window": null,
     "prior": {
       "b": 0.4,
       "h_ref_cm": 195.0,
-      "q_ref_m3s": 221.33,
+      "q_ref_m3s": 2209.5550000000003,
+      "q_ref_window": "05-01..10-31",
       "provenance": "ASSUMPTION"
     },
     "available_from": null,
     "point_id": "evenkia_tura_reach",
+    "river": "Нижняя Тунгуска",
     "bulletin_section": null,
     "b_selection": {
       "selected": "prior",
@@ -74,18 +83,21 @@
   "indigirka_bar_cut": {
     "b": 0.4,
     "h_ref_cm": 285.0,
-    "q_ref_m3s": 128.42,
+    "q_ref_m3s": 3279.95,
+    "q_ref_window": "05-01..10-31",
     "provenance": "ASSUMPTION",
     "n": 0,
     "fit_window": null,
     "prior": {
       "b": 0.4,
       "h_ref_cm": 285.0,
-      "q_ref_m3s": 128.42,
+      "q_ref_m3s": 3279.95,
+      "q_ref_window": "05-01..10-31",
       "provenance": "ASSUMPTION"
     },
     "available_from": null,
     "point_id": "indigirka_bar",
+    "river": "Индигирка",
     "bulletin_section": "в/п Немков – Восточно-Сибирское море",
     "b_selection": {
       "selected": "prior",
@@ -98,18 +110,21 @@
   "indigirka_belaya_gora_chokurdakh": {
     "b": 0.4,
     "h_ref_cm": 285.0,
-    "q_ref_m3s": 121.46,
+    "q_ref_m3s": 3075.1,
+    "q_ref_window": "05-01..10-31",
     "provenance": "ASSUMPTION",
     "n": 0,
     "fit_window": null,
     "prior": {
       "b": 0.4,
       "h_ref_cm": 285.0,
-      "q_ref_m3s": 121.46,
+      "q_ref_m3s": 3075.1,
+      "q_ref_window": "05-01..10-31",
       "provenance": "ASSUMPTION"
     },
     "available_from": null,
     "point_id": "indigirka_sypnoy",
+    "river": "Индигирка",
     "bulletin_section": "Белая Гора – Чокурдах",
     "b_selection": {
       "selected": "prior",
@@ -122,18 +137,21 @@
   "indigirka_chokurdakh_nemkov": {
     "b": 0.4,
     "h_ref_cm": 285.0,
-    "q_ref_m3s": 137.68,
+    "q_ref_m3s": 3231.215,
+    "q_ref_window": "05-01..10-31",
     "provenance": "ASSUMPTION",
     "n": 0,
     "fit_window": null,
     "prior": {
       "b": 0.4,
       "h_ref_cm": 285.0,
-      "q_ref_m3s": 137.68,
+      "q_ref_m3s": 3231.215,
+      "q_ref_window": "05-01..10-31",
       "provenance": "ASSUMPTION"
     },
     "available_from": null,
     "point_id": "indigirka_nemkov",
+    "river": "Индигирка",
     "bulletin_section": "Чокурдах – в/п Немков",
     "b_selection": {
       "selected": "prior",
@@ -153,11 +171,13 @@
     "prior": {
       "b": 0.4,
       "h_ref_cm": 295.0,
-      "q_ref_m3s": 1046.13,
+      "q_ref_m3s": 1985.1,
+      "q_ref_window": "05-01..10-31",
       "provenance": "ASSUMPTION"
     },
     "available_from": "2026-08-01",
     "point_id": "yana_bar",
+    "river": "Яна",
     "bulletin_section": "Уэдей – залив Янский",
     "b_selection": {
       "selected": "anchor",
@@ -174,18 +194,21 @@
   "yana_nizhneyansk_uedey": {
     "b": 0.4,
     "h_ref_cm": 295.0,
-    "q_ref_m3s": 1046.13,
+    "q_ref_m3s": 1985.1,
+    "q_ref_window": "05-01..10-31",
     "provenance": "ASSUMPTION",
     "n": 0,
     "fit_window": null,
     "prior": {
       "b": 0.4,
       "h_ref_cm": 295.0,
-      "q_ref_m3s": 1046.13,
+      "q_ref_m3s": 1985.1,
+      "q_ref_window": "05-01..10-31",
       "provenance": "ASSUMPTION"
     },
     "available_from": null,
     "point_id": "yana_uedey",
+    "river": "Яна",
     "bulletin_section": "Нижнеянск – Уэдей",
     "b_selection": {
       "selected": "prior",
@@ -205,11 +228,13 @@
     "prior": {
       "b": 0.4,
       "h_ref_cm": 295.0,
-      "q_ref_m3s": 1155.11,
+      "q_ref_m3s": 1980.53,
+      "q_ref_window": "05-01..10-31",
       "provenance": "ASSUMPTION"
     },
     "available_from": "2026-08-01",
     "point_id": "yana_samondon",
+    "river": "Яна",
     "bulletin_section": "Северный – Нижнеянск",
     "b_selection": {
       "selected": "prior",
@@ -233,11 +258,13 @@
     "prior": {
       "b": 0.4,
       "h_ref_cm": 295.0,
-      "q_ref_m3s": 1281.33,
+      "q_ref_m3s": 1948.84,
+      "q_ref_window": "05-01..10-31",
       "provenance": "ASSUMPTION"
     },
     "available_from": "2026-08-01",
     "point_id": "yana_kuyginsky",
+    "river": "Яна",
     "bulletin_section": "Усть-Куйга – Северный",
     "b_selection": {
       "selected": "rolling_fit",

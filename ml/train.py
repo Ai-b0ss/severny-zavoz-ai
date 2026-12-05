@@ -17,8 +17,8 @@ from typing import Any
 import joblib
 import numpy as np
 
-from ml.bundle import (apply_depth_calibration, calibrated_quantiles, cdf_below,
-                       predict_freeze_up)
+from ml.bundle import (apply_depth_calibration, apply_persistence_band,
+                       calibrated_quantiles, cdf_below, predict_freeze_up)
 from ml.config import (
     ALL_QUANTILES, ARTIFACTS_DIR, CV_TEST_YEARS, DATA_DIR, DECADE_WINDOWS,
     CLASSIFIER_LEARNING_RATE, CLASSIFIER_MAX_DEPTH, CLASSIFIER_TREES,
@@ -28,8 +28,10 @@ from ml.config import (
     MAX_TUNING_TRIALS, MIN_SEASONAL_SKILL, MIN_TUNED_RELATIVE_IMPROVEMENT,
     OPTUNA_TOTAL_TIMEOUT_SECONDS,
     MODEL_TREES, POINTS_DIR,
-    QUANTILES, RATING_B_PRIOR, SEASON_RIDGE_ALPHA, SEED, TEST_YEAR,
+    QUANTILES, RATING_B_PRIOR, SEASON_BREAKUP_MMDD,
+    SEASON_RECESSION_CONSECUTIVE_DAYS, SEASON_RIDGE_ALPHA, SEED, TEST_YEAR,
     TRAIN_DATE_STEP, TUNING_DATE_STEP, FREEZE_RIDGE_ALPHA,
+    SERVING_CANDIDATES,
 )
 from ml.dataset import TrainingRows, build_training_rows
 from ml.features import feature_names, fit_context
@@ -37,14 +39,15 @@ from ml.metrics import (classification_metrics, coverage, dangerous_miss,
                         fit_depth_corrections, independent_tail_episodes,
                         false_alarm, mae_p50, pinball, skill_by_h)
 from ml.models import QuantileModel
-from ml.rating import fit_rating, fit_route_ratings, load_bulletin_depths
+from ml.rating import (fit_persistence_bands, fit_rating, fit_route_ratings,
+                       load_bulletin_depths, open_water_q_reference)
 from ml.series import PointSeries, load_point_series
 
 
 LOGGER = logging.getLogger(__name__)
 TRAIN_JOBS = DEFAULT_MODEL_THREADS
 RIVERS = ("Яна", "Индигирка", "Нижняя Тунгуска")
-CANDIDATES = ("climatology", "persistence", "linear", "histgbr", "lightgbm", "xgboost", "catboost")
+BOOSTER_BENCHMARKS = ("lightgbm", "xgboost", "catboost")
 
 
 def _jsonable(value: Any) -> Any:
@@ -108,11 +111,11 @@ def _candidate_validation(series: dict[str, PointSeries], layer: str, step: int,
 
 
 def _evaluate_candidates(series: dict[str, PointSeries], trees: int, layer: str,
-                         step: int) -> tuple[list[dict[str, Any]], dict[str, dict[str, str]]]:
+                         step: int, benchmark_boosters: bool = False) -> tuple[list[dict[str, Any]], dict[str, dict[str, str]]]:
     report: list[dict[str, Any]] = []
     selected: dict[str, dict[str, str]] = {}
     for mode in ("pooled", "by_river"):
-        for name in CANDIDATES:
+        for name in SERVING_CANDIDATES + (BOOSTER_BENCHMARKS if benchmark_boosters else ()):
             LOGGER.info("%s candidate=%s mode=%s", layer, name, mode)
             for river in ((None,) if mode == "pooled" else RIVERS):
                 try:
@@ -138,7 +141,8 @@ def _evaluate_candidates(series: dict[str, PointSeries], trees: int, layer: str,
                                          for h in np.unique(all_horizons[local])},
                     })
     for river in RIVERS:
-        candidates = [item for item in report if item.get("river") == river and "pinball_mean" in item]
+        candidates = [item for item in report if item.get("river") == river and
+                      item.get("candidate") in SERVING_CANDIDATES and "pinball_mean" in item]
         best = min(candidates, key=lambda item: item["pinball_mean"])
         climate = next(item for item in candidates if item["candidate"] == "climatology" and item["mode"] == "pooled")
         if layer == "decade" and best["pinball_mean"] >= climate["pinball_mean"]:
@@ -152,12 +156,11 @@ def _tune(series: dict[str, PointSeries], report: list[dict[str, Any]],
     if trials <= 0:
         return {"status": "skipped", "trials": []}
     import optuna
+    from threadpoolctl import threadpool_limits
 
     optuna.logging.set_verbosity(optuna.logging.WARNING)
-    choices = sorted({item["candidate"] for item in report
-                      if item.get("candidate") in {"lightgbm", "xgboost", "catboost", "histgbr"}
-                      and "pinball_mean" in item},
-                     key=lambda name: min(item["pinball_mean"] for item in report if item.get("candidate") == name))[:2]
+    choices = ["histgbr"] if any(item.get("candidate") == "histgbr" and
+                                 "pinball_mean" in item for item in report) else []
     summaries: dict[str, Any] = {}
     deadline = time.monotonic() + OPTUNA_TOTAL_TIMEOUT_SECONDS
     LOGGER.info("Подготовка восьми временных фолдов для Optuna")
@@ -175,10 +178,12 @@ def _tune(series: dict[str, PointSeries], report: list[dict[str, Any]],
                       "learning_rate": trial.suggest_float("learning_rate", 0.035, 0.12, log=True)}
             losses: list[float] = []
             for fold_index, (rows, train, validation) in enumerate(folds):
-                # ASSUMPTION: один поток на trial оставляет 15 ядрам независимые попытки.
-                model = QuantileModel(name, trees=min(trees, 30), jobs=1, **params).fit(
-                    rows.X[train], rows.y[train], rows.years[train])
-                losses.append(_loss(rows.y[validation], model.predict_quantiles(rows.X[validation])))
+                # ASSUMPTION: один поток на trial (включая OpenMP для HistGBR) оставляет 15 ядрам независимые попытки.
+                with threadpool_limits(limits=1):
+                    model = QuantileModel(name, trees=min(trees, 30), jobs=1, **params).fit(
+                        rows.X[train], rows.y[train], rows.years[train])
+                    pred = model.predict_quantiles(rows.X[validation])
+                losses.append(_loss(rows.y[validation], pred))
                 trial.report(float(np.mean(losses)), fold_index)
                 if trial.should_prune():
                     raise optuna.TrialPruned()
@@ -261,7 +266,12 @@ def _oof(series: dict[str, PointSeries], layer: str, selected: dict[str, dict[st
         test_rivers = rows.rivers[test]
         for river in RIVERS:
             choice = selected[river]
-            key = (choice["name"], choice["mode"], tuple(sorted(choice.get("params", {}).items())))
+            key = (
+                choice["name"],
+                choice["mode"],
+                None if choice["mode"] == "pooled" else river,
+                tuple(sorted(choice.get("params", {}).items())),
+            )
             if key not in cache:
                 mask = train if choice["mode"] == "pooled" else train & (rows.rivers == river)
                 cache[key] = _fit(choice["name"], rows, mask, trees, choice.get("params"))
@@ -310,7 +320,12 @@ def _fit_final(rows: TrainingRows, selected: dict[str, dict[str, str]], trees: i
     train = rows.years <= 2025
     for river in RIVERS:
         choice = selected[river]
-        key = (choice["name"], choice["mode"], tuple(sorted(choice.get("params", {}).items())))
+        key = (
+            choice["name"],
+            choice["mode"],
+            None if choice["mode"] == "pooled" else river,
+            tuple(sorted(choice.get("params", {}).items())),
+        )
         if key not in cache:
             mask = train if choice["mode"] == "pooled" else train & (rows.rivers == river)
             cache[key] = _fit(choice["name"], rows, mask, trees, choice.get("params"))
@@ -360,7 +375,7 @@ def _metrics_by_river(data: dict[str, np.ndarray], prediction: np.ndarray) -> di
 
 def _probability_models(oof: dict[str, np.ndarray], calibrated_oof: np.ndarray,
                         final_rows: TrainingRows) -> tuple[dict[str, Any], dict[str, Any]]:
-    from lightgbm import LGBMClassifier
+    from sklearn.ensemble import HistGradientBoostingClassifier
     from sklearn.isotonic import IsotonicRegression
     from sklearn.metrics import brier_score_loss
 
@@ -387,11 +402,10 @@ def _probability_models(oof: dict[str, np.ndarray], calibrated_oof: np.ndarray,
     for year in range(2016, 2026):
         LOGGER.info("Вероятность ниже осадки, OOF %d", year)
         train_mask, test_mask = years < year, years == year
-        classifier = LGBMClassifier(n_estimators=CLASSIFIER_TREES,
-                                    max_depth=CLASSIFIER_MAX_DEPTH, num_leaves=LIGHTGBM_NUM_LEAVES,
-                                    learning_rate=CLASSIFIER_LEARNING_RATE,
-                                    min_child_samples=LIGHTGBM_MIN_CHILD_SAMPLES,
-                                    verbosity=-1, random_state=SEED, n_jobs=TRAIN_JOBS)
+        classifier = HistGradientBoostingClassifier(max_iter=CLASSIFIER_TREES,
+                        max_depth=CLASSIFIER_MAX_DEPTH, max_leaf_nodes=LIGHTGBM_NUM_LEAVES,
+                        learning_rate=CLASSIFIER_LEARNING_RATE,
+                        min_samples_leaf=LIGHTGBM_MIN_CHILD_SAMPLES, random_state=SEED)
         classifier.fit(X[train_mask], labels[train_mask])
         classifier_oof[test_mask] = classifier.predict_proba(X[test_mask])[:, 1]
     fit_mask = (years >= 2016) & (years <= 2023) & np.isfinite(classifier_oof)
@@ -401,15 +415,14 @@ def _probability_models(oof: dict[str, np.ndarray], calibrated_oof: np.ndarray,
     calibrated_classifier = calibrator.predict(classifier_oof[evaluation_mask])
     cdf_brier = float(brier_score_loss(labels[evaluation_mask], cdf[evaluation_mask]))
     classifier_brier = float(brier_score_loss(labels[evaluation_mask], calibrated_classifier))
-    method = "lightgbm_classifier" if classifier_brier < cdf_brier else "quantile_cdf"
+    method = "histgbr_classifier" if classifier_brier < cdf_brier else "quantile_cdf"
     final_mask = final_rows.years <= 2025
     final_X, final_y, _ = expanded(final_rows.X[final_mask], final_rows.point_ids[final_mask], final_rows.y[final_mask])
     assert final_y is not None
-    final_classifier = LGBMClassifier(n_estimators=CLASSIFIER_TREES,
-                                      max_depth=CLASSIFIER_MAX_DEPTH, num_leaves=LIGHTGBM_NUM_LEAVES,
-                                      learning_rate=CLASSIFIER_LEARNING_RATE,
-                                      min_child_samples=LIGHTGBM_MIN_CHILD_SAMPLES,
-                                      verbosity=-1, random_state=SEED, n_jobs=TRAIN_JOBS)
+    final_classifier = HistGradientBoostingClassifier(max_iter=CLASSIFIER_TREES,
+                        max_depth=CLASSIFIER_MAX_DEPTH, max_leaf_nodes=LIGHTGBM_NUM_LEAVES,
+                        learning_rate=CLASSIFIER_LEARNING_RATE,
+                        min_samples_leaf=LIGHTGBM_MIN_CHILD_SAMPLES, random_state=SEED)
     final_classifier.fit(final_X, final_y)
     return {"method": method, "cdf_brier_2024_2025": cdf_brier,
             "classifier_brier_2024_2025": classifier_brier,
@@ -420,13 +433,23 @@ def _probability_models(oof: dict[str, np.ndarray], calibrated_oof: np.ndarray,
                 "classifier": final_classifier, "isotonic": calibrator, "normal_depth_by_point": point_depth}
 
 
-def _bulletin_records(data: dict[str, np.ndarray], prediction: np.ndarray,
-                      series: dict[str, PointSeries], ratings: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+def _bulletin_records(
+    data: dict[str, np.ndarray],
+    prediction: np.ndarray,
+    series: dict[str, PointSeries],
+    ratings: dict[str, dict[str, Any]],
+    persistence_bands: dict[str, dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
     bulletin = load_bulletin_depths()
     routes = {route["segment_id"]: route for region in json.loads((DATA_DIR / "regions_2026.json").read_text())["regions"]
               for node in region["nodes"] for route in node["route"]}
     by_point = {route["point_id"]: (segment_id, route) for segment_id, route in routes.items()
                 if route.get("bulletin_section")}
+    band_bundle = (
+        {"persistence_band_enabled": True, "persistence_bands": persistence_bands}
+        if persistence_bands
+        else None
+    )
     official: dict[tuple[str, str], list[tuple[str, str, str, float]]] = defaultdict(list)
     with (DATA_DIR / "raw_cache" / "lena_bulletins" / "decade_forecast_2026.csv").open(encoding="utf-8") as handle:
         import csv
@@ -455,7 +478,12 @@ def _bulletin_records(data: dict[str, np.ndarray], prediction: np.ndarray,
             continue
         rating = ratings[segment_id]
         effective_rating = rating["prior"] if rating["available_from"] and issue_day < rating["available_from"] else rating
-        predicted = anchor * np.exp(effective_rating["b"] * prediction[i])
+        effective_b = float(effective_rating["b"])
+        if effective_b <= 1e-9 and band_bundle is not None:
+            banded = apply_persistence_band(band_bundle, segment_id, anchor, horizon, issue_day)
+            predicted = banded if banded is not None else anchor * np.exp(effective_b * prediction[i])
+        else:
+            predicted = anchor * np.exp(effective_b * prediction[i])
         official_values = [(released, start, end, value)
                            for released, start, end, value in official.get((ps.river, route["bulletin_section"]), [])
                            if released <= issue_day and start <= target_day <= end]
@@ -467,6 +495,103 @@ def _bulletin_records(data: dict[str, np.ndarray], prediction: np.ndarray,
                         "official_cm": latest_official[3] if latest_official else None,
                         "official_window": latest_official[1:3] if latest_official else None})
     return records
+
+
+def _validate_persistence_bands(
+    flat_records: list[dict[str, Any]],
+    ratings: dict[str, dict[str, Any]],
+    persistence_bands: dict[str, dict[str, Any]],
+) -> tuple[bool, dict[str, Any]]:
+    """Независимая проверка эмпирической полосы b=0 на авг–сен 2026 (F37)."""
+    b0_segments = sorted(seg_id for seg_id, rt in ratings.items() if float(rt.get("b", RATING_B_PRIOR)) <= 1e-9)
+    holdout = [
+        rec for rec in flat_records
+        if rec["segment_id"] in b0_segments and rec["issue_date"] >= DEPTH_CALIBRATION_START
+    ]
+    if not b0_segments or not holdout:
+        return False, {"b0_segments": b0_segments, "n_holdout_daily": 0, "accepted": False,
+                       "reason": "no_b0_holdout_pairs"}
+
+    band_bundle = {"persistence_band_enabled": True, "persistence_bands": persistence_bands}
+    actual = np.array([rec["actual_cm"] for rec in holdout], dtype=float)
+    anchor = np.array([rec["anchor_cm"] for rec in holdout], dtype=float)
+    before_pred = np.stack([rec["predicted_cm"] for rec in holdout])
+    after_pred = np.stack([
+        apply_persistence_band(band_bundle, rec["segment_id"], rec["anchor_cm"], rec["horizon"], rec["issue_date"])
+        for rec in holdout
+    ])
+    before_metrics = _depth_metric_set(actual, before_pred, anchor)
+    after_metrics = _depth_metric_set(actual, after_pred, anchor)
+
+    before_p05 = float(before_metrics["coverage"]["0.05"])
+    after_p05 = float(after_metrics["coverage"]["0.05"])
+    before_dm290 = float(before_metrics["drafts"]["290"]["dangerous_miss_rate"])
+    after_dm290 = float(after_metrics["drafts"]["290"]["dangerous_miss_rate"])
+    before_dm190 = float(before_metrics["drafts"]["190"]["dangerous_miss_rate"])
+    after_dm190 = float(after_metrics["drafts"]["190"]["dangerous_miss_rate"])
+    p05_closer = abs(after_p05 - 0.05) < abs(before_p05 - 0.05)
+    dm_not_worse = (after_dm290 <= before_dm290 + 1e-12) and (after_dm190 <= before_dm190 + 1e-12)
+    accepted = bool(p05_closer and dm_not_worse)
+
+    storm_idx = [i for i, rec in enumerate(holdout)
+                 if rec["point_id"] == "yana_bar" and "2026-08-25" <= rec["target_date"] <= "2026-09-10"]
+    storm_report: dict[str, Any] = {"n": len(storm_idx)}
+    if storm_idx:
+        si = np.asarray(storm_idx, dtype=int)
+        storm_report["before"] = _depth_metric_set(actual[si], before_pred[si], anchor[si])
+        storm_report["after"] = _depth_metric_set(actual[si], after_pred[si], anchor[si])
+
+    # Независимая проверка декад для b=0 на авг–сен 2026.
+    depths = load_bulletin_depths()
+    dec_actual: list[float] = []
+    dec_anchor: list[float] = []
+    dec_before: list[np.ndarray] = []
+    dec_after: list[np.ndarray] = []
+    for seg_id in b0_segments:
+        rt = ratings[seg_id]
+        section = rt.get("bulletin_section")
+        river = rt.get("river")
+        if not section or not river:
+            continue
+        sec_map = {day: val for (day, r, s), val in depths.items() if r == river and s == section}
+        cur = date.fromisoformat(DEPTH_CALIBRATION_START)
+        end = date.fromisoformat("2026-09-30")
+        while cur <= end:
+            anc = next((sec_map[(cur - timedelta(days=back)).isoformat()]
+                        for back in range(DEPTH_ANCHOR_MAX_AGE_DAYS + 1)
+                        if (cur - timedelta(days=back)).isoformat() in sec_map), None)
+            if anc is not None:
+                iso = cur.isoformat()
+                for window in DECADE_WINDOWS:
+                    tds = [(cur + timedelta(days=off)).isoformat() for off in range(window[0], window[1] + 1)]
+                    if all(td in sec_map for td in tds):
+                        dec_actual.append(float(min(sec_map[td] for td in tds)))
+                        dec_anchor.append(float(anc))
+                        dec_before.append(np.full(len(ALL_QUANTILES), float(anc)))
+                        banded = apply_persistence_band(band_bundle, seg_id, float(anc), window, iso)
+                        dec_after.append(banded if banded is not None else np.full(len(ALL_QUANTILES), float(anc)))
+            cur += timedelta(days=1)
+
+    decade_report: dict[str, Any] = {"n": len(dec_actual)}
+    if dec_actual:
+        da, danc = np.asarray(dec_actual), np.asarray(dec_anchor)
+        decade_report["before"] = _depth_metric_set(da, np.stack(dec_before), danc)
+        decade_report["after"] = _depth_metric_set(da, np.stack(dec_after), danc)
+
+    return accepted, {
+        "b0_segments": b0_segments,
+        "fit_window": "2026-06-01..2026-07-31",
+        "holdout_window": "2026-08-01..2026-09-30",
+        "n_holdout_daily": len(holdout),
+        "p05_closer_to_5pct": p05_closer,
+        "dangerous_miss_not_worse": dm_not_worse,
+        "accepted": accepted,
+        "daily_before": before_metrics,
+        "daily_after": after_metrics,
+        "yana_bar_storm": storm_report,
+        "decade_holdout": decade_report,
+        "bands": persistence_bands,
+    }
 
 
 def _bulletin_test(records: list[dict[str, Any]],
@@ -627,31 +752,36 @@ def _decade_calibration_residuals(data: dict[str, np.ndarray], prediction: np.nd
 def _freeze_and_season(series: dict[str, PointSeries]) -> tuple[dict[str, Any], dict[str, Any]]:
     from sklearn.linear_model import Ridge
 
+    regions = json.loads((DATA_DIR / "regions_2026.json").read_text(encoding="utf-8"))["regions"]
     freeze: dict[str, Any] = {}
     seasonal: dict[str, Any] = {}
     proxy_points = {"Яна": "yana_kuyginsky", "Индигирка": "indigirka_sypnoy",
                     "Нижняя Тунгуска": "evenkia_tura_reach"}
     for river in RIVERS:
         ps = series[proxy_points[river]]
+        dates_str = ps.dates.astype(str)
         freeze_dates: dict[int, int] = {}
         freeze_calendar_doy: dict[int, int] = {}
+        freeze_iso_dates: dict[int, str] = {}
         annual_volume: dict[int, float] = {}
         freeze_features: dict[int, list[float]] = {}
         for year in range(1997, 2027):
-            days = np.flatnonzero((ps.years == year) & (ps.dates.astype(str) >= f"{year}-09-01") &
-                                  (ps.dates.astype(str) <= f"{year}-11-30"))
+            days = np.flatnonzero((ps.years == year) & (dates_str >= f"{year}-09-01") &
+                                  (dates_str <= f"{year}-11-30"))
             if len(days):
                 fdd = np.cumsum(np.maximum(-np.nan_to_num(ps.temperature[days]), 0))
                 reached = np.flatnonzero(fdd >= FREEZE_FDD_THRESHOLD)
                 if len(reached):
                     freeze_idx = int(days[reached[0]])
                     freeze_dates[year] = int(ps.day_of_year[freeze_idx])
-                    observed = date.fromisoformat(str(ps.dates[freeze_idx]))
+                    freeze_iso = str(ps.dates[freeze_idx])
+                    freeze_iso_dates[year] = freeze_iso
+                    observed = date.fromisoformat(freeze_iso)
                     freeze_calendar_doy[year] = date(2026, observed.month, observed.day).timetuple().tm_yday
-            summer = (ps.years == year) & (ps.dates.astype(str) >= f"{year}-05-01") & (ps.dates.astype(str) <= f"{year}-07-31")
+            summer = (ps.years == year) & (dates_str >= f"{year}-05-01") & (dates_str <= f"{year}-07-31")
             if np.any(summer):
                 annual_volume[year] = float(np.nansum(ps.q[summer]))
-            july = (ps.years == year) & (ps.dates.astype(str) >= f"{year}-07-01") & (ps.dates.astype(str) <= f"{year}-07-31")
+            july = (ps.years == year) & (dates_str >= f"{year}-07-01") & (dates_str <= f"{year}-07-31")
             if np.any(july):
                 freeze_features[year] = [float(np.nanmean(ps.temperature[july])),
                                          float(np.nanmean(np.log(np.maximum(ps.q[july], 1))))]
@@ -689,13 +819,14 @@ def _freeze_and_season(series: dict[str, PointSeries]) -> tuple[dict[str, Any], 
             precipitation_values: list[float] = []
             temperature_values: list[float] = []
             for basin in basins:
-                spring = (basin.dates.astype(str) >= f"{year}-04-10") & (basin.dates.astype(str) <= f"{year}-04-15")
-                winter = (basin.dates.astype(str) >= f"{year - 1}-11-01") & (basin.dates.astype(str) <= f"{year}-03-31")
-                march_april = (basin.dates.astype(str) >= f"{year}-03-01") & (basin.dates.astype(str) <= f"{year}-04-15")
+                b_dates = basin.dates.astype(str)
+                spring = (b_dates >= f"{year}-04-10") & (b_dates <= f"{year}-04-15")
+                winter = (b_dates >= f"{year - 1}-11-01") & (b_dates <= f"{year}-03-31")
+                march_april = (b_dates >= f"{year}-03-01") & (b_dates <= f"{year}-04-15")
                 snow_values.extend(basin.snow_depth[spring & np.isfinite(basin.snow_depth)].tolist())
                 precipitation_values.append(float(np.nansum(basin.precipitation[winter])))
                 temperature_values.append(float(np.nanmean(basin.temperature[march_april])))
-            previous_autumn = (ps.dates.astype(str) >= f"{year - 1}-09-01") & (ps.dates.astype(str) <= f"{year - 1}-10-31")
+            previous_autumn = (dates_str >= f"{year - 1}-09-01") & (dates_str <= f"{year - 1}-10-31")
             annual_features[year] = [float(np.mean(snow_values)) if snow_values else 0.0,
                                      float(np.mean(precipitation_values)), float(np.mean(temperature_values)),
                                      float(np.nanmedian(np.log(np.maximum(ps.q[previous_autumn], 1))))]
@@ -718,41 +849,100 @@ def _freeze_and_season(series: dict[str, PointSeries]) -> tuple[dict[str, Any], 
         season_source = "MODEL" if seasonal_model_mae < (1 - MIN_SEASONAL_SKILL) * seasonal_climate_mae else "CLIMATOLOGY"
         forecast_2026 = (float(selected_season.predict([(np.array(annual_features[2026]) - feature_mean) / feature_std])[0])
                          if season_source == "MODEL" else float(np.median(season_y)))
-        q_reference = float(np.nanmedian(ps.q[(ps.years >= 1997) & (ps.years <= 2025) &
-                                               (ps.dates.astype(str) >= "1997-05-01")]))
-        normal_depth = next(float(route["normal_depth_cm"]) for region in json.loads(
-            (DATA_DIR / "regions_2026.json").read_text())["regions"] for node in region["nodes"]
-            for route in node["route"] if route["point_id"] == ps.point_id)
+
+        # F36 + F34: безлёдное окно [вскрытие, ледостав по прокси FDD) и открытоводный опорный расход.
+        region_cfg = next(reg for reg in regions if river in reg.get("rivers", []))
+        std_draft = float(next(f["draft_loaded_cm"] for f in region_cfg["fleet"] if f["type"] == "RIVER_STANDARD"))
+        lgt_draft = float(next(f["draft_loaded_cm"] for f in region_cfg["fleet"] if f["type"] == "LIGHTERAGE_BARGE"))
+        normal_depth = next(
+            float(route["normal_depth_cm"])
+            for node in region_cfg["nodes"]
+            for route in node["route"]
+            if route["point_id"] == ps.point_id
+        )
+        q_reference = open_water_q_reference(ps, cutoff_year=TEST_YEAR)
+        breakup_mmdd = SEASON_BREAKUP_MMDD[river]
+
         navigable: dict[int, dict[str, int]] = {}
         recession_days: dict[int, int] = {}
+        recession_iso_by_year: dict[int, str] = {}
+        ice_free_window_days: dict[int, int] = {}
         for year in range(1997, 2027):
-            season_mask = (ps.dates.astype(str) >= f"{year}-05-01") & (ps.dates.astype(str) <= f"{year}-10-31")
-            depth = normal_depth * (np.maximum(ps.q[season_mask], 0) / q_reference) ** RATING_B_PRIOR
-            navigable[year] = {"std": int(np.count_nonzero(depth >= 290)),
-                               "lighter": int(np.count_nonzero(depth >= 190))}
+            start_day = f"{year}-{breakup_mmdd}"
+            # Конец безлёдного окна — строго до дня ледостава по прокси FDD этого года (дни подо льдом исключены).
+            freeze_day = freeze_iso_dates.get(year, f"{year}-11-01")
+            season_mask = (dates_str >= start_day) & (dates_str < freeze_day)
+            season_indices = np.flatnonzero(season_mask)
+            if len(season_indices) == 0:
+                season_mask = (dates_str >= start_day) & (dates_str <= f"{year}-10-31")
+                season_indices = np.flatnonzero(season_mask)
+            ice_free_window_days[year] = int(len(season_indices))
+            depth = normal_depth * (np.maximum(ps.q[season_indices], 0.0) / q_reference) ** RATING_B_PRIOR
+            navigable[year] = {
+                "std": int(np.count_nonzero(depth >= std_draft)),
+                "lighter": int(np.count_nonzero(depth >= lgt_draft)),
+            }
             peak = int(np.nanargmax(depth))
-            recession = next((index for index in range(peak + 1, max(peak + 1, len(depth) - 6))
-                              if np.all(depth[index:index + 7] < 290)), len(depth) - 1)
-            recession_days[year] = int(ps.day_of_year[np.flatnonzero(season_mask)[recession]])
-        seasonal[river] = {"source": season_source, "issue_mmdd": "04-15",
-                           "volume_tercile_thresholds": [lower, upper], "volume_2026": value_2026,
-                           "forecast_volume_2026": forecast_2026,
-                           "class_2026": "low" if forecast_2026 < lower else "high" if forecast_2026 > upper else "normal",
-                           "model_loyo_mae_volume": seasonal_model_mae,
-                           "climatology_loyo_mae_volume": seasonal_climate_mae,
-                           "model_coefficients": selected_season.coef_.tolist(),
-                           "model_intercept": float(selected_season.intercept_),
-                           "feature_mean": feature_mean.tolist(), "feature_std": feature_std.tolist(),
-                           "navigable_days_std": {str(tau): float(np.quantile([navigable[year]["std"] for year in range(1997, 2026)], tau))
-                                                  for tau in (0.1, 0.5, 0.9)},
-                           "navigable_days_lighter": {str(tau): float(np.quantile([navigable[year]["lighter"] for year in range(1997, 2026)], tau))
-                                                      for tau in (0.1, 0.5, 0.9)},
-                           "actual_navigable_days_2026": navigable[2026],
-                           "navigable_days_source": "CLIMATOLOGY",
-                           "recession_date_doy": {str(tau): float(np.quantile([recession_days[year] for year in range(1997, 2026)], tau))
-                                                  for tau in (0.1, 0.5, 0.9)},
-                           "recession_source": "CLIMATOLOGY",
-                           "actual_recession_doy_2026": recession_days[2026]}
+            consec = SEASON_RECESSION_CONSECUTIVE_DAYS
+            recession = next(
+                (
+                    index
+                    for index in range(peak + 1, max(peak + 1, len(depth) - consec + 1))
+                    if np.all(depth[index : index + consec] < std_draft)
+                ),
+                len(depth) - 1,
+            )
+            rec_iso = str(ps.dates[season_indices[recession]])
+            rec_dt = date.fromisoformat(rec_iso)
+            recession_iso_by_year[year] = rec_iso
+            # Нормализация на невисокосный календарь 2026 исключает сдвиг дат на +1 день из-за високосных лет.
+            recession_days[year] = date(2026, rec_dt.month, rec_dt.day).timetuple().tm_yday
+
+        rec_quantiles = {
+            str(tau): float(np.quantile([recession_days[year] for year in range(1997, 2026)], tau))
+            for tau in (0.1, 0.5, 0.9)
+        }
+        rec_iso_quantiles = {
+            k: (date(2026, 1, 1) + timedelta(days=int(round(v)) - 1)).isoformat()
+            for k, v in rec_quantiles.items()
+        }
+        seasonal[river] = {
+            "source": season_source,
+            "issue_mmdd": "04-15",
+            "breakup_mmdd": breakup_mmdd,
+            "breakup_provenance": "ASSUMPTION",
+            "window_end_proxy": freeze[river]["proxy"],
+            "q_reference_m3s": q_reference,
+            "normal_depth_cm": normal_depth,
+            "std_draft_cm": std_draft,
+            "lighter_draft_cm": lgt_draft,
+            "ice_free_window_days": {
+                **{str(tau): float(np.quantile([ice_free_window_days[year] for year in range(1997, 2026)], tau))
+                   for tau in (0.1, 0.5, 0.9)},
+                "actual_2026": ice_free_window_days[2026],
+            },
+            "volume_tercile_thresholds": [lower, upper],
+            "volume_2026": value_2026,
+            "forecast_volume_2026": forecast_2026,
+            "class_2026": "low" if forecast_2026 < lower else "high" if forecast_2026 > upper else "normal",
+            "model_loyo_mae_volume": seasonal_model_mae,
+            "climatology_loyo_mae_volume": seasonal_climate_mae,
+            "model_coefficients": selected_season.coef_.tolist(),
+            "model_intercept": float(selected_season.intercept_),
+            "feature_mean": feature_mean.tolist(),
+            "feature_std": feature_std.tolist(),
+            "navigable_days_std": {str(tau): float(np.quantile([navigable[year]["std"] for year in range(1997, 2026)], tau))
+                                   for tau in (0.1, 0.5, 0.9)},
+            "navigable_days_lighter": {str(tau): float(np.quantile([navigable[year]["lighter"] for year in range(1997, 2026)], tau))
+                                       for tau in (0.1, 0.5, 0.9)},
+            "actual_navigable_days_2026": navigable[2026],
+            "navigable_days_source": "CLIMATOLOGY",
+            "recession_date_doy": rec_quantiles,
+            "recession_date_2026_quantiles": rec_iso_quantiles,
+            "recession_source": "CLIMATOLOGY",
+            "actual_recession_doy_2026": recession_days[2026],
+            "actual_recession_date_2026": recession_iso_by_year[2026],
+        }
     return freeze, seasonal
 
 
@@ -818,6 +1008,7 @@ def main() -> None:
     parser.add_argument("--jobs", type=int, default=-1)
     parser.add_argument("--optuna-trials", type=int, default=4)
     parser.add_argument("--fast", action="store_true")
+    parser.add_argument("--benchmark-boosters", action="store_true")
     args = parser.parse_args()
     TRAIN_JOBS = DEFAULT_MODEL_THREADS if args.jobs == -1 else max(1, args.jobs)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
@@ -834,7 +1025,7 @@ def main() -> None:
     candidate_reports: list[dict[str, Any]] = []
     for layer in ("daily", "decade"):
         LOGGER.info("Сравнение кандидатов: %s", layer)
-        report, selected[layer] = _evaluate_candidates(series, trees, layer, step)
+        report, selected[layer] = _evaluate_candidates(series, trees, layer, step, args.benchmark_boosters)
         candidate_reports.extend(report)
     tuning = _tune(series, candidate_reports, 0 if args.fast else min(args.optuna_trials, MAX_TUNING_TRIALS), trees)
     _write_json(ARTIFACTS_DIR / "optuna_study_summary.json", tuning)
@@ -923,12 +1114,35 @@ def main() -> None:
             persistence = QuantileModel("persistence").fit(final_rows.X[final_rows.years <= 2025], final_rows.y[final_rows.years <= 2025])
             evaluation[layer]["skill_by_h"] = skill_by_h(test["y"], calibrated_test[:, p50],
                 climate.predict_quantiles(test["X"])[:, p50], persistence.predict_quantiles(test["X"])[:, p50], test["horizons"])
-    LOGGER.info("Выбор показателей кривых и калибровка глубины по июню–июлю 2026")
+    LOGGER.info("Выбор показателей кривых, полоса b=0 и калибровка глубины по июню–июлю 2026")
     daily_records = _bulletin_records(test_data_by_layer["daily"], test_predictions_by_layer["daily"], series, ratings)
     _select_rating_exponents(ratings, daily_records, series)
     _write_json(ARTIFACTS_DIR / "rating_curves.json", ratings)
-    daily_records = _bulletin_records(test_data_by_layer["daily"], test_predictions_by_layer["daily"], series, ratings)
-    calibration_records = [record for record in daily_records if "2026-06-01" <= record["issue_date"] <= "2026-07-31"
+    daily_records_flat = _bulletin_records(
+        test_data_by_layer["daily"], test_predictions_by_layer["daily"], series, ratings
+    )
+    persistence_bands = fit_persistence_bands(ratings)
+    persistence_band_enabled, persistence_band_report = _validate_persistence_bands(
+        daily_records_flat, ratings, persistence_bands
+    )
+    LOGGER.info(
+        "Полоса b=0 (F37): accepted=%s (p05_closer=%s, dm_not_worse=%s)",
+        persistence_band_enabled,
+        persistence_band_report.get("p05_closer_to_5pct"),
+        persistence_band_report.get("dangerous_miss_not_worse"),
+    )
+    daily_records = (
+        _bulletin_records(
+            test_data_by_layer["daily"],
+            test_predictions_by_layer["daily"],
+            series,
+            ratings,
+            persistence_bands=persistence_bands,
+        )
+        if persistence_band_enabled
+        else daily_records_flat
+    )
+    calibration_records = [record for record in daily_records_flat if "2026-06-01" <= record["issue_date"] <= "2026-07-31"
                            and record["target_date"] <= "2026-07-31"]
     decade_residuals = _decade_calibration_residuals(
         test_data_by_layer["decade"], test_predictions_by_layer["decade"], series, ratings)
@@ -937,10 +1151,11 @@ def main() -> None:
         np.stack([record["predicted_cm"] for record in calibration_records]),
         np.array([record["horizon"] for record in calibration_records]), decade_residuals)
     LOGGER.info("Независимая проверка глубины на августе–сентябре 2026")
-    # Рабочий бандл калибровку глубины не применяет (F28) → главная метрика — без неё;
-    # вариант с калибровкой сохраняется как отрицательный эксперимент.
+    # Рабочий бандл калибровку глубины не применяет (F28) → главная метрика — без неё
+    # (но с принятой полосой persistence для b=0, если она прошла проверку F37).
     evaluation["daily"]["bulletin_2026"] = _bulletin_test(daily_records, None)
-    evaluation["daily"]["bulletin_2026_depth_calibration_experiment"] = _bulletin_test(daily_records, depth_calibration)
+    evaluation["daily"]["bulletin_2026_without_b0_band"] = _bulletin_test(daily_records_flat, None)
+    evaluation["daily"]["bulletin_2026_depth_calibration_experiment"] = _bulletin_test(daily_records_flat, depth_calibration)
     np.savez_compressed(ARTIFACTS_DIR / "predictions_train_test_v3.npz", **saved_predictions)
     freeze, seasonal = _freeze_and_season(series)
     freeze_checks: dict[str, Any] = {}
@@ -950,20 +1165,27 @@ def main() -> None:
                             ps.index_for(day), ps) for day in ("2026-09-01", "2026-09-15", "2026-10-01")}
     wind_check = _bar_wind_check(series, ratings)
     depth_climatology = _depth_climatology(series, ratings)
-    import sklearn, lightgbm, xgboost, catboost, optuna
-    library_versions = {"sklearn": sklearn.__version__, "lightgbm": lightgbm.__version__,
-                        "xgboost": xgboost.__version__, "catboost": catboost.__version__,
-                        "optuna": optuna.__version__}
+    import sklearn
+    library_versions = {"sklearn": sklearn.__version__}
     bundle = {"schema_version": "3.0", "seed": SEED, "all_quantiles": ALL_QUANTILES,
               "feature_names": feature_names(), "contexts": contexts_2025,
               "models": models, "conformal": conformal, "selected": selected,
               "decade_source": decade_source, "decade_climatology_model": decade_climate_model,
               "ratings": ratings, "freeze": freeze, "seasonal": seasonal,
+              "persistence_bands": persistence_bands,
+              "persistence_band_enabled": persistence_band_enabled,
               "depth_calibration": depth_calibration,
               "depth_calibration_enabled": False,
               "depth_calibration_source": "yakutia_bulletins_transfer",
-              "metadata": {"depth_calibration": "disabled: failed independent Aug-Sep 2026 validation (T05b)",
-                           "depth_calibration_source": "yakutia_bulletins_transfer"},
+              "metadata": {
+                  "depth_calibration": "disabled: failed independent Aug-Sep 2026 validation (T05b)",
+                  "depth_calibration_source": "yakutia_bulletins_transfer",
+                  "persistence_band": (
+                      "enabled: improved Aug-Sep 2026 p05 coverage and dangerous miss rate on b=0 segments (F37)"
+                      if persistence_band_enabled
+                      else "disabled: failed Aug-Sep 2026 acceptance criterion on b=0 segments (F37)"
+                  ),
+              },
               "depth_climatology": depth_climatology,
               "library_versions": library_versions,
               "probability_method": evaluation["daily"]["probability"]["method"],
@@ -980,11 +1202,17 @@ def main() -> None:
     _write_json(ARTIFACTS_DIR / "manifest.json", manifest)
     _write_json(ARTIFACTS_DIR / "metrics_report.json", {
         "candidate_comparison": candidate_reports, "selected": selected,
+        "booster_benchmarks": ({"status": "run", "candidates": BOOSTER_BENCHMARKS}
+                               if args.benchmark_boosters else
+                               {"status": "historical", "source": ".context/logs/T05c_report.md",
+                                "daily_oof_pinball": 0.0807, "daily_test_2026_pinball": 0.0743,
+                                "decade_test_2026_pinball": 0.1145}),
         "decade_source": decade_source, "layers": evaluation,
         "freeze": freeze, "freeze_checks_2026": freeze_checks,
         "depth_calibration_experiment": {"enabled_in_bundle": False,
                                          "reason": "failed independent Aug-Sep 2026 validation (T05b, F28)",
                                          "corrections": depth_calibration},
+        "b0_persistence_band_validation": persistence_band_report,
         "selection_guard_oof_2012_2025": selection_guard,
         "seasonal": seasonal, "bar_wind_check": wind_check,
         "training_seconds": manifest["training_seconds"],

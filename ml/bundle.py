@@ -7,11 +7,37 @@ from typing import Any
 
 import joblib
 import numpy as np
+from threadpoolctl import threadpool_limits
 
 from ml.config import (ALL_QUANTILES, ARTIFACTS_DIR, CDF_MAX_PROBABILITY,
-                       CDF_MIN_PROBABILITY, DECADE_WINDOWS, DEPTH_CALIBRATION_START, H_DAYS)
+                       CDF_MIN_PROBABILITY, DECADE_WINDOWS,
+                       DEPTH_CALIBRATION_HORIZON_BUCKETS,
+                       DEPTH_CALIBRATION_START, H_DAYS)
 from ml.features import build_feature_matrix
 from ml.series import PointSeries, load_point_series
+
+
+def _configure_single_thread_inference(bundle: dict[str, Any]) -> None:
+    """Переводит модели бандла в 1 поток для быстрой одиночной инференции без OpenMP-состязания."""
+    models_root = bundle.get("models") or {}
+    for layer_models in models_root.values():
+        if not isinstance(layer_models, dict):
+            continue
+        for qmodel in layer_models.values():
+            if not getattr(qmodel, "models", None):
+                continue
+            name = getattr(qmodel, "name", "")
+            if name in {"xgboost", "lightgbm"}:
+                for est in qmodel.models:
+                    if hasattr(est, "set_params"):
+                        est.set_params(n_jobs=1)
+            elif name == "catboost":
+                for est in qmodel.models:
+                    if hasattr(est, "set_params"):
+                        try:
+                            est.set_params(thread_count=1)
+                        except Exception:
+                            pass
 
 
 def load_bundle(path: Path | None = None) -> dict[str, Any]:
@@ -21,11 +47,21 @@ def load_bundle(path: Path | None = None) -> dict[str, Any]:
     bundle = joblib.load(bundle_path)
     if bundle.get("schema_version") != "3.0":
         raise ValueError(f"Неподдерживаемая версия бандла: {bundle.get('schema_version')}")
+    _configure_single_thread_inference(bundle)
     return bundle
 
 
 def calibrated_quantiles(prediction: np.ndarray, correction: np.ndarray) -> np.ndarray:
     return np.maximum.accumulate(np.asarray(prediction) + np.asarray(correction), axis=-1)
+
+
+def _predict_single_thread(model: Any, X: np.ndarray) -> np.ndarray:
+    """Вызов predict_quantiles в одном потоке (исключает 200x OpenMP-замедление HistGBR на 14 строках)."""
+    if getattr(model, "name", "") == "catboost" and getattr(model, "models", None):
+        raw = np.asarray(model.models[0].predict(X, thread_count=1))
+        return np.maximum.accumulate(raw, axis=1)
+    with threadpool_limits(limits=1):
+        return model.predict_quantiles(X)
 
 
 def _predict(bundle: dict[str, Any], point_id: str, ps: PointSeries, as_of_idx: int,
@@ -38,7 +74,7 @@ def _predict(bundle: dict[str, Any], point_id: str, ps: PointSeries, as_of_idx: 
     X[:, -1] = horizons
     river = ps.river
     model = bundle["models"][layer][river]
-    raw = model.predict_quantiles(X)
+    raw = _predict_single_thread(model, X)
     if layer == "decade":
         for i, horizon in enumerate(horizons):
             if bundle["decade_source"][river][str(horizon)] == "CLIMATOLOGY":
@@ -82,6 +118,64 @@ def cdf_below(quantiles: np.ndarray, threshold_log_ratio: float) -> float:
     return float(np.clip(probability, CDF_MIN_PROBABILITY, CDF_MAX_PROBABILITY))
 
 
+def _bucket_layer_and_key(horizon_or_window: int | tuple[int, int]) -> tuple[str, str]:
+    if isinstance(horizon_or_window, int):
+        if not 1 <= horizon_or_window <= H_DAYS:
+            raise ValueError(f"Горизонт вне 1..{H_DAYS}: {horizon_or_window}")
+        key = next(f"{start}-{end}" for start, end in DEPTH_CALIBRATION_HORIZON_BUCKETS
+                   if start <= horizon_or_window <= end)
+        return "daily", key
+    if horizon_or_window not in DECADE_WINDOWS:
+        raise ValueError(f"Неизвестное декадное окно: {horizon_or_window}")
+    return "decade", f"{horizon_or_window[0]}-{horizon_or_window[1]}"
+
+
+def _persistence_band_unclamped(
+    bundle: dict[str, Any],
+    segment_id: str | None,
+    anchor_depth_cm: float,
+    horizon_or_window: int | tuple[int, int],
+    as_of_date: str,
+) -> np.ndarray | None:
+    """Неотсечённые квантили глубины (см) для участка с b=0 по эмпирической полосе persistence (F37)."""
+    if not segment_id or not bundle.get("persistence_band_enabled", False):
+        return None
+    bands = bundle.get("persistence_bands") or {}
+    band = bands.get(segment_id)
+    if not isinstance(band, dict):
+        return None
+    available_from = band.get("available_from") or DEPTH_CALIBRATION_START
+    if as_of_date < str(available_from):
+        return None
+    layer, key = _bucket_layer_and_key(horizon_or_window)
+    entry = (band.get(layer) or {}).get(key)
+    if not isinstance(entry, dict) or "offsets_cm" not in entry:
+        return None
+    offsets = np.asarray(entry["offsets_cm"], dtype=float)
+    if offsets.shape != (len(ALL_QUANTILES),):
+        raise ValueError(f"Неверная форма offsets_cm для {segment_id}/{layer}/{key}")
+    return np.maximum.accumulate(float(anchor_depth_cm) + offsets)
+
+
+def apply_persistence_band(
+    bundle: dict[str, Any],
+    segment_id: str,
+    anchor_depth_cm: float,
+    horizon_or_window: int | tuple[int, int],
+    as_of_date: str,
+    water_drop_cm: float = 0.0,
+) -> np.ndarray | None:
+    """Возвращает монотонные неотрицательные квантили глубины (см) для участка с b=0 или None."""
+    if anchor_depth_cm < 0 or water_drop_cm < 0:
+        raise ValueError("Глубина якоря и water_drop_cm не могут быть отрицательными")
+    unclamped = _persistence_band_unclamped(
+        bundle, segment_id, anchor_depth_cm, horizon_or_window, as_of_date
+    )
+    if unclamped is None:
+        return None
+    return np.maximum(0.0, unclamped - float(water_drop_cm))
+
+
 def predict_below_probability_from_quantiles(
     bundle: dict[str, Any],
     quantiles: np.ndarray,
@@ -92,6 +186,7 @@ def predict_below_probability_from_quantiles(
     as_of_date: str,
     region_kind: str = "yakutia",
     water_drop_cm: float = 0.0,
+    segment_id: str | None = None,
 ) -> float:
     """Вероятность глубины ниже осадки по уже вычисленным квантилям log(Q_future/Q_today)."""
     if anchor_depth_cm <= 0 or draft_cm <= 0:
@@ -99,6 +194,18 @@ def predict_below_probability_from_quantiles(
     if water_drop_cm < 0:
         raise ValueError("water_drop_cm не может быть отрицательным")
     b_val = float(b)
+    if b_val <= 1e-9:
+        band_unclamped = _persistence_band_unclamped(
+            bundle, segment_id, anchor_depth_cm, horizon_or_window, as_of_date
+        )
+        if band_unclamped is not None:
+            if bundle.get("depth_calibration_enabled", False):
+                band_pos = np.maximum(0.0, band_unclamped)
+                cal_unclamped = apply_depth_calibration(
+                    bundle, band_pos, horizon_or_window, as_of_date, region_kind, water_drop_cm=0.0
+                )
+                return cdf_below(cal_unclamped - float(water_drop_cm), float(draft_cm))
+            return cdf_below(band_unclamped - float(water_drop_cm), float(draft_cm))
     if bundle.get("depth_calibration_enabled", False):
         depth = anchor_depth_cm * np.exp(b_val * np.asarray(quantiles, dtype=float))
         cal_unclamped = apply_depth_calibration(
@@ -121,9 +228,13 @@ def predict_below_probability(bundle: dict[str, Any], point_id: str, as_of_idx: 
     if anchor_depth_cm <= 0 or draft_cm <= 0:
         raise ValueError("Глубина якоря и осадка должны быть положительными")
     point = ps or load_point_series(point_id)
-    rating = next((value for value in bundle["ratings"].values() if value["point_id"] == point_id), None)
-    if rating is None:
+    found = next(
+        ((seg_id, value) for seg_id, value in bundle["ratings"].items() if value["point_id"] == point_id),
+        None,
+    )
+    if found is None:
         raise ValueError(f"Нет кривой глубины для {point_id}")
+    segment_id, rating = found
     as_of_date = str(point.dates[as_of_idx])
     if rating.get("available_from") and as_of_date < rating["available_from"]:
         rating = rating["prior"]
@@ -140,10 +251,16 @@ def predict_below_probability(bundle: dict[str, Any], point_id: str, as_of_idx: 
             as_of_date=as_of_date,
             region_kind=region_kind,
             water_drop_cm=water_drop_cm,
+            segment_id=segment_id,
         )
     b_val = float(rating["b"])
     effective_draft = float(draft_cm) + float(water_drop_cm)
     if b_val <= 1e-9:
+        band_unclamped = _persistence_band_unclamped(
+            bundle, segment_id, anchor_depth_cm, horizon, as_of_date
+        )
+        if band_unclamped is not None:
+            return cdf_below(band_unclamped - float(water_drop_cm), float(draft_cm))
         return float(
             CDF_MAX_PROBABILITY if float(anchor_depth_cm) < effective_draft else CDF_MIN_PROBABILITY
         )

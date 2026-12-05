@@ -155,9 +155,12 @@ def optimize(
                                                      minimum_load_fraction, default_season_risk)
                     if fraction:
                         capacity = float(vessel["capacity_tons"])
-                        daily_capacity = float(vessel.get("vessels_count", DEFAULT_VESSELS_COUNT)) * capacity / (
-                            2 * transit + float(vessel.get("loading_days", DEFAULT_LOADING_DAYS)))
-                        daily_rows[(mode, current)] = daily_capacity
+                        # Флот как поток судо-суток: рейс узла n с загрузкой f занимает судно на цикл
+                        # 2*transit_n + loading; в день отправления суммарно ≤ vessels_count судо-циклов.
+                        # Это обобщает «vessels*capacity/cycle» на узлы с разным плечом (раньше ёмкость дня
+                        # перезаписывалась плечом последнего узла).
+                        cycle_days = 2 * transit + float(vessel.get("loading_days") or DEFAULT_LOADING_DAYS)
+                        daily_rows[(mode, current)] = float(vessel.get("vessels_count") or DEFAULT_VESSELS_COUNT)
                         tariff = float(vessel["tariff_rub_per_ton"])
                         fallback = float(fleet["AVIATION_AN26"]["tariff_rub_per_ton"])
                         cost = tariff / fraction + risk * max(0.0, fallback - tariff) + (
@@ -165,7 +168,8 @@ def optimize(
                         variables.append({"node": node_id, "category": category, "mode": mode,
                                           "date": current, "arrival": current + timedelta(days=transit),
                                           "fraction": fraction, "checks": checks, "cost": cost,
-                                          "transport_cost": tariff / fraction, "daily_coef": 1.0 / fraction,
+                                          "transport_cost": tariff / fraction,
+                                          "daily_coef": cycle_days / (fraction * capacity),
                                           "upper": None})
                     current += timedelta(days=1)
             if allow_winter_road:

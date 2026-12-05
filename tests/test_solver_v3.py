@@ -119,3 +119,29 @@ def test_validator_and_region_independence() -> None:
                       measure_label_ru="a", cargo_category=1, tons=1, cost_mln_rub=1,
                       lead_time_days=1, physical_depth_cm=100, required_draft_cm=110,
                       explanation_ru="a")
+
+
+def test_fleet_vessel_days_respect_node_cycles():
+    """Σ tons·(2·transit_n+loading)/(f·capacity) per departure day ≤ vessels_count (разные плечи узлов)."""
+    from collections import defaultdict
+
+    from solver.lp_engine import optimize
+
+    region = copy.deepcopy(REGIONS[0])
+    forecast = _flat_forecast(region, 400.0)
+    decision = date.fromisoformat(forecast["as_of_date"])
+    result = optimize(region, forecast, decision)
+    fleet = {item["type"]: item for item in region["fleet"]}
+    nodes = {node["id"]: node for node in region["nodes"]}
+    used: dict[tuple[str, date], float] = defaultdict(float)
+    for item in result.shipments:
+        if item.mode not in ("RIVER_STANDARD", "LIGHTERAGE_BARGE"):
+            continue
+        vessel = fleet[item.mode]
+        node = nodes[item.node_id]
+        transit = node["river_transit_days"] if item.mode == "RIVER_STANDARD" else node["lighterage_transit_days"]
+        cycle = 2 * transit + float(vessel.get("loading_days") or 2)
+        used[(item.mode, item.departure_date)] += item.tons * cycle / (item.load_fraction * vessel["capacity_tons"])
+    assert used, "ожидались речные отправления"
+    for (mode, _day), vessel_cycles in used.items():
+        assert vessel_cycles <= float(fleet[mode]["vessels_count"]) + 1e-6

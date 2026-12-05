@@ -164,6 +164,7 @@ export function ContractPanel({
         regionId={regionId}
         regionName={regionName}
         request={request}
+        seasonFilter={seasonFilter}
         contract={contract}
         health={healthQuery.data ?? null}
         plan={plan}

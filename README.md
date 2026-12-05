@@ -27,4 +27,30 @@ uvicorn backend.main:app --host 127.0.0.1 --port 8000
 
 Для обучения установите зависимости из `ml/requirements-train.txt` и выполните `make train`. Загрузка исходных рядов и бюллетеней: `make fetch` и `make fetch-bulletins`. Готовый интерфейс доступен по `http://127.0.0.1:8000/`, спецификация API по `/docs`.
 
-Подробности: [архитектура](docs/ARCHITECTURE_FOR_ARTEM.md), [контракт](CONTRACT.md), [формат интеграции](docs/integration-contract.md), [ограничения](docs/limitations.md).
+Все зависимости и предрасчёт выполняются на этапе сборки [`Dockerfile`](Dockerfile) (без `pip install` при старте контейнера), встроен `HEALTHCHECK` по `/api/health`.
+
+- **Стандартный запуск:**
+  ```bash
+  docker compose up --build
+  ```
+- **Офлайн-стенд (сборка заранее, запуск без интернета):**
+  ```bash
+  docker compose -f docker-compose.offline.yml build
+  docker compose -f docker-compose.offline.yml up --no-build
+  ```
+
+## Точки входа после запуска
+
+- Интерфейс (4 экрана для жюри): `http://127.0.0.1:8000/`
+- Swagger / OpenAPI: `http://127.0.0.1:8000/docs`
+- Проверка готовности (Healthcheck + SHA-256): `http://127.0.0.1:8000/api/health`
+
+## Документация, презентация и верификация
+
+- [docs/for-jury.md](docs/for-jury.md) — навигатор соответствия 100-балльной рубрике.
+- [pitch/deck_v2.pdf](pitch/deck_v2.pdf) · [pitch/deck_v2_selfcontained.html](pitch/deck_v2_selfcontained.html) — финальная 10-слайдовая презентация (PDF + автономный HTML).
+- [docs/README.md](docs/README.md) — полный каталог документации, контрактов и экономических моделей.
+- [docs/architecture.md](docs/architecture.md) — архитектура (ML v3 + единый HiGHS LP + FastAPI + SPA), [docs/integration-contract.md](docs/integration-contract.md) — формат интеграции, [docs/limitations.md](docs/limitations.md) — ограничения.
+- [CONTRACT.md](CONTRACT.md) — спецификация JSON/REST контракта, таблицы Вход/Выход и режима параллельного расчёта.
+- [TEAM_WORKFLOW.md](TEAM_WORKFLOW.md) — состав команды, единые роли и инженерный регламент.
+- [docs/ACCEPTANCE_REPORT.md](docs/ACCEPTANCE_REPORT.md) — отчёт автоматической приёмки (`python scripts/acceptance_gate.py`) и браузерного E2E (`tests/test_e2e_browser.py`).

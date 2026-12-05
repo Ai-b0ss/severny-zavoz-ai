@@ -57,6 +57,15 @@ const CORRIDOR_KIND_RU: Record<string, string> = {
   aviation: "Экстренный авиамост",
 };
 
+function escapeHtml(raw: unknown): string {
+  return String(raw ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 function prefersReducedMotion(): boolean {
   return (
     typeof window !== "undefined" &&
@@ -771,10 +780,10 @@ export function ArcticMap({
       const el = document.createElement("div");
       el.className = `shoal-marker ${selectedNodeId === n.node_id ? "selected" : ""}`;
       el.innerHTML = `
-        <span class="shoal-dot ${liveRisk}"></span>
+        <span class="shoal-dot ${escapeHtml(liveRisk)}"></span>
         <span class="shoal-pill">
-          <span>${cleanNodeShort(n.node_name)}</span>
-          <span class="shoal-depth ${liveRisk}">${liveDepth} см</span>
+          <span>${escapeHtml(cleanNodeShort(n.node_name))}</span>
+          <span class="shoal-depth ${escapeHtml(liveRisk)}">${escapeHtml(liveDepth)} см</span>
         </span>
       `;
 
@@ -784,12 +793,12 @@ export function ArcticMap({
 
       const popup = new maplibregl.Popup({ offset: 18, closeOnClick: false }).setHTML(`
         <div style="min-width:225px">
-          <div style="font-weight:700;font-size:13px;margin-bottom:4px">${n.node_name}</div>
-          <div style="font-size:11px;opacity:0.78;margin-bottom:7px">${hydroLabel}</div>
-          <div>Перекат: <strong>${n.limiting_shoal}</strong></div>
-          <div>Глубина (${periods[seasonIndex] ?? "прогноз"}): <strong style="font-family:var(--font-mono)">${liveDepth} см</strong></div>
-          <div>Осадка в грузу: <strong style="font-family:var(--font-mono)">${n.required_loaded_draft_cm} см</strong> · Лихтеровка: <strong style="font-family:var(--font-mono)">${n.lighterage_draft_cm} см</strong></div>
-          <div>Риск срыва: <strong>${Math.round(n.disruption_probability * 100)}% (${RISK_LABEL_RU[n.risk_level]})</strong></div>
+          <div style="font-weight:700;font-size:13px;margin-bottom:4px">${escapeHtml(n.node_name)}</div>
+          <div style="font-size:11px;opacity:0.78;margin-bottom:7px">${escapeHtml(hydroLabel)}</div>
+          <div>Перекат: <strong>${escapeHtml(n.limiting_shoal)}</strong></div>
+          <div>Глубина (${escapeHtml(periods[seasonIndex] ?? "прогноз")}): <strong style="font-family:var(--font-mono)">${escapeHtml(liveDepth)} см</strong></div>
+          <div>Осадка в грузу: <strong style="font-family:var(--font-mono)">${escapeHtml(n.required_loaded_draft_cm)} см</strong> · Лихтеровка: <strong style="font-family:var(--font-mono)">${escapeHtml(n.lighterage_draft_cm)} см</strong></div>
+          <div>Риск срыва: <strong>${escapeHtml(Math.round(n.disruption_probability * 100))}% (${escapeHtml(RISK_LABEL_RU[n.risk_level])})</strong></div>
         </div>
       `);
 

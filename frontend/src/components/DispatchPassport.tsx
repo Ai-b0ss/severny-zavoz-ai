@@ -8,13 +8,16 @@ import {
   fmtSigned,
   type HealthResponse,
   type RegionForecast,
+  type RerouteAction,
   type ReroutePlan,
   type RerouteRequest,
   scenarioLabelForRegion,
+  SEASON_LABEL_RU,
+  type SeasonFilter,
 } from "../api/client";
 import {
   DISPOSITION_LABEL_RU,
-  makeActionDispositionKey,
+  makeActionDispositionKeys,
   summarizeDispositions,
   useDispositions,
 } from "../utils/dispositions";
@@ -23,6 +26,7 @@ interface DispatchPassportProps {
   regionId: string;
   regionName: string;
   request: RerouteRequest;
+  seasonFilter?: SeasonFilter;
   contract: ExportContractResponse;
   health: HealthResponse | null;
   plan: ReroutePlan | null;
@@ -37,6 +41,7 @@ export function DispatchPassport({
   regionId,
   regionName,
   request,
+  seasonFilter = "all",
   contract,
   health,
   plan,
@@ -45,7 +50,14 @@ export function DispatchPassport({
   onPrint,
 }: DispatchPassportProps) {
   const { dispositions } = useDispositions();
-  const actions = plan?.actions ?? [];
+  const contractFullActions = Array.isArray(contract.output_payload?.recommended_actions)
+    ? (contract.output_payload.recommended_actions as RerouteAction[])
+    : null;
+  const actions: RerouteAction[] =
+    seasonFilter !== "all" && contractFullActions && contractFullActions.length > 0
+      ? contractFullActions
+      : (plan?.actions ?? []);
+  const actionDispKeys = makeActionDispositionKeys(regionId, actions);
   const summary = plan?.summary ?? null;
   const fm = plan?.fleet_metrics ?? null;
   const diag = plan?.solver_diagnostics ?? null;
@@ -156,6 +168,11 @@ export function DispatchPassport({
               <span>
                 HITL: Принято {dispSummary.accepted} / Изм. {dispSummary.modified} / Откл. {dispSummary.rejected}
               </span>
+              {seasonFilter !== "all" && (
+                <span data-testid="passport-season-scope">
+                  Паспорт: полный сезон (фильтр карты: {SEASON_LABEL_RU[seasonFilter]})
+                </span>
+              )}
               {shoalDual && (
                 <span>
                   Перекат: {fmtShadowPrice(shoalDual.shadow_price_rub_per_unit, shoalDual.unit)}
@@ -175,7 +192,11 @@ export function DispatchPassport({
             </div>
             <h1 className="passport-a4-title">{regionName}</h1>
             <div className="passport-a4-sub">
-              Сценарий: <strong>{scenarioTitle}</strong> · Сформировано:{" "}
+              Сценарий: <strong>{scenarioTitle}</strong>
+              {seasonFilter !== "all" && (
+                <> · Охват: <strong>полный сезон</strong> (фильтр карты: {SEASON_LABEL_RU[seasonFilter]})</>
+              )}{" "}
+              · Сформировано:{" "}
               <span className="mono">{contract.generated_at_utc}</span>
             </div>
           </div>
@@ -276,7 +297,7 @@ export function DispatchPassport({
                 </thead>
                 <tbody>
                   {actions.slice(0, MAX_PRINT_ACTIONS).map((a, idx) => {
-                    const key = makeActionDispositionKey(regionId, a, idx);
+                    const key = actionDispKeys[idx];
                     const st = dispositions[key]?.status ?? "PENDING";
                     return (
                       <tr key={key}>

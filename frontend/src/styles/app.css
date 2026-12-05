@@ -745,8 +745,13 @@ body,
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px 10px;
   margin-bottom: 12px;
+}
+
+.card-head > div {
+  min-width: 0;
 }
 
 .card-title {
@@ -1617,6 +1622,12 @@ textarea:focus-visible,
   border-top: 1px solid var(--hairline);
   font-size: 11px;
   color: var(--text-secondary);
+}
+
+.draft-physics-footer .badge {
+  white-space: normal;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 /* ==================== SENTINEL-2 INTERACTIVE WIPE SLIDER & LIGHTBOX ==================== */
@@ -3011,6 +3022,36 @@ textarea:focus-visible,
   }
   .season-scrubber {
     display: none;
+  }
+  .card-head .badge {
+    white-space: normal;
+    max-width: 100%;
+  }
+  .sentinel-toolbar .segmented {
+    flex-wrap: wrap;
+  }
+  .sentinel-toolbar .seg-btn {
+    flex: 1 1 auto;
+    white-space: normal;
+    text-align: center;
+    line-height: 15px;
+  }
+  .sentinel-delta-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sentinel-delta-grid-4 .sentinel-delta-cell:nth-child(odd) {
+    border-left: none;
+  }
+  .sentinel-delta-grid-4 .sentinel-delta-cell:nth-child(n + 3) {
+    border-top: 1px solid var(--hairline);
+  }
+  .sentinel-delta-label {
+    overflow-wrap: anywhere;
+  }
+  .sentinel-corner-pill {
+    max-width: calc(50% - 12px);
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }
 

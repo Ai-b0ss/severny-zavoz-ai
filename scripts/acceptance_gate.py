@@ -105,7 +105,9 @@ CORE_PYTHON_SOURCE_FILES = [
     "tests/test_seasonal_and_sentinel.py",
     "tests/test_unseen_region_and_ast.py",
     "tests/test_phase4_regressions.py",
+    "tests/test_audit_hardening.py",
     "tests/test_e2e_browser.py",
+    "tests/test_e2e_extreme.py",
 ]
 
 REQUIRED_ARTIFACTS = [
@@ -163,7 +165,7 @@ def _check_toxic_files_and_tokens() -> tuple[bool, str]:
         found_files.append(f"docs/{_FORBIDDEN_SW}/")
 
     token_hits: list[str] = []
-    skip_dirs = {".git", ".context", ".plans", "artem", "__pycache__", ".pytest_cache", ".venv", "venv", "node_modules"}
+    skip_dirs = {".git", ".context", "__pycache__", ".pytest_cache", ".venv", "venv", "node_modules"}
     text_exts = {
         ".py",
         ".md",
@@ -852,7 +854,9 @@ def _check_no_legacy_denials() -> tuple[bool, str]:
     return True, f"0 legacy denials across {len(files_to_scan)} docs/pitch files"
 
 
-def _extract_pytest_summary(stdout: str, stderr: str) -> tuple[int, str]:
+def _extract_pytest_summary(stdout: str | None, stderr: str | None) -> tuple[int, str]:
+    stdout = stdout or ""
+    stderr = stderr or ""
     stdout_lines = [ln.strip() for ln in stdout.splitlines() if ln.strip()]
     passed_match = re.search(r"(\d+)\s+passed", stdout)
     passed_cnt = int(passed_match.group(1)) if passed_match else 0
@@ -878,32 +882,45 @@ def _run_pytest(*, ignore_e2e: bool = True) -> tuple[bool, str]:
         "error::pydantic.PydanticDeprecatedSince20",
     ]
     if ignore_e2e:
-        cmd.extend(["--ignore=tests/test_e2e_browser.py", "--ignore=tests/test_e2e_killer_features.py"])
+        cmd.extend(
+            [
+                "--ignore=tests/test_e2e_browser.py",
+                "--ignore=tests/test_e2e_extreme.py",
+                "--ignore=tests/test_e2e_killer_features.py",
+            ]
+        )
     try:
         proc = subprocess.run(
             cmd,
             cwd=ROOT,
             capture_output=True,
             text=True,
-            timeout=300,
+            encoding="utf-8",
+            errors="replace",
+            timeout=600,
         )
     except subprocess.TimeoutExpired:
-        return False, "pytest timed out after 90s"
+        return False, "pytest timed out after 600s"
     except OSError as exc:
         return False, f"Failed to execute pytest: {exc}"
 
     passed_cnt, summary = _extract_pytest_summary(proc.stdout, proc.stderr)
     if proc.returncode != 0 or passed_cnt == 0:
-        out_lines = [ln.strip() for ln in (proc.stdout + "\n" + proc.stderr).splitlines() if ln.strip()]
+        out_lines = [ln.strip() for ln in ((proc.stdout or "") + "\n" + (proc.stderr or "")).splitlines() if ln.strip()]
         tail = " | ".join(out_lines[-3:])[:240]
         return False, f"rc={proc.returncode}, passed={passed_cnt}: {tail}"
     return True, summary
 
 
 def _run_e2e_pytest() -> tuple[bool, str]:
-    e2e_file = ROOT / "tests" / "test_e2e_browser.py"
-    if not e2e_file.is_file():
-        return False, "tests/test_e2e_browser.py missing"
+    e2e_files = [
+        ROOT / "tests" / "test_e2e_browser.py",
+        ROOT / "tests" / "test_e2e_extreme.py",
+        ROOT / "tests" / "test_e2e_killer_features.py",
+    ]
+    missing = [p.relative_to(ROOT).as_posix() for p in e2e_files if not p.is_file()]
+    if missing:
+        return False, f"Missing Playwright E2E suite(s): {', '.join(missing)}"
     try:
         proc = subprocess.run(
             [
@@ -911,7 +928,7 @@ def _run_e2e_pytest() -> tuple[bool, str]:
                 "-B",
                 "-m",
                 "pytest",
-                str(e2e_file),
+                *[str(p) for p in e2e_files],
                 "-q",
                 "-p",
                 "no:cacheprovider",
@@ -921,16 +938,18 @@ def _run_e2e_pytest() -> tuple[bool, str]:
             cwd=ROOT,
             capture_output=True,
             text=True,
-            timeout=120,
+            encoding="utf-8",
+            errors="replace",
+            timeout=240,
         )
     except subprocess.TimeoutExpired:
-        return False, "Playwright E2E pytest timed out after 120s"
+        return False, "Playwright E2E pytest timed out after 240s"
     except OSError as exc:
         return False, f"Failed to execute Playwright E2E pytest: {exc}"
 
     passed_cnt, summary = _extract_pytest_summary(proc.stdout, proc.stderr)
     if proc.returncode != 0 or passed_cnt == 0:
-        out_lines = [ln.strip() for ln in (proc.stdout + "\n" + proc.stderr).splitlines() if ln.strip()]
+        out_lines = [ln.strip() for ln in ((proc.stdout or "") + "\n" + (proc.stderr or "")).splitlines() if ln.strip()]
         tail = " | ".join(out_lines[-3:])[:240]
         return False, f"rc={proc.returncode}, passed={passed_cnt}: {tail}"
     return True, summary
@@ -969,7 +988,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--with-e2e",
         action="store_true",
-        help="Also run real-browser Playwright E2E suite (tests/test_e2e_browser.py).",
+        help="Also run real-browser Playwright E2E suites (tests/test_e2e_browser.py & tests/test_e2e_extreme.py).",
     )
     parser.add_argument(
         "--write-report",
@@ -1055,7 +1074,13 @@ def main(argv: list[str] | None = None) -> int:
         # 13. Optional Playwright real-browser E2E verification
         if args.with_e2e:
             ok, detail = _run_e2e_pytest()
-            checks.append(("Playwright E2E браузерный прогон (tests/test_e2e_browser.py)", ok, detail))
+            checks.append(
+                (
+                    "Playwright E2E браузерный прогон (test_e2e_browser.py + test_e2e_extreme.py)",
+                    ok,
+                    detail,
+                )
+            )
 
     passed = sum(1 for _, is_ok, _ in checks if is_ok)
     total = len(checks)

@@ -1,18 +1,56 @@
 from __future__ import annotations
 
+import os
+
+# Pin native BLAS/OpenMP worker pools before importing sklearn/scipy/ml so
+# concurrent FastAPI AnyIO worker threads do not oversubscribe CPU cores.
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+os.environ.setdefault("MKL_NUM_THREADS", "1")
+
+import copy
 import csv
 import hashlib
 import io
 import json
 import math
-import os
 import re
+import threading
 import time
-from datetime import datetime, timezone
+from collections import OrderedDict
+from datetime import date, datetime, timezone
+from decimal import InvalidOperation
 from pathlib import Path
+
+def _load_local_dotenv() -> None:
+    """Load local gitignored .env into os.environ (skipped under pytest for deterministic offline tests)."""
+    import sys as _sys
+    if os.environ.get("PYTEST_CURRENT_TEST") or "pytest" in _sys.modules:
+        return
+    env_path = Path(__file__).resolve().parent.parent / ".env"
+    if not env_path.is_file():
+        return
+    try:
+        for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            k = k.strip()
+            v = v.strip().strip('"').strip("'")
+            if k and v:
+                os.environ.setdefault(k, v)
+    except OSError:
+        pass
+
+
+_load_local_dotenv()
+
 from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -33,7 +71,12 @@ from backend.dropin_region import (
 )
 from backend.stress_test import StressTestRequest, StressTestResponse, run_stress_test
 from backend.whatif_agent import WhatIfAgentRequest, WhatIfAgentResponse, run_whatif_agent
-from ml.forecast_model import ALERT_THRESHOLD, build_region_forecast
+from ml.forecast_model import (
+    ALERT_THRESHOLD,
+    BUNDLE_PATH as ML_BUNDLE_PATH,
+    METRICS_REPORT_PATH as ML_METRICS_PATH,
+    build_region_forecast,
+)
 from solver.models import (
     CorporateFleetMetrics,
     CounterfactualImpact,
@@ -50,6 +93,7 @@ from solver.models import (
     SolverDiagnostics,
     to_dict,
 )
+from solver.optimizer import _decision_date as _solver_decision_date
 from solver.optimizer import compare_2026_retrospective, compute_counterfactuals, solve_reroute
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -252,9 +296,9 @@ class HealthResponse(BaseModel):
 
 
 class RegionCenter(BaseModel):
-    lat: float
-    lon: float
-    zoom: float
+    lat: float = Field(allow_inf_nan=False)
+    lon: float = Field(allow_inf_nan=False)
+    zoom: float = Field(allow_inf_nan=False)
 
 
 class RegionListItem(BaseModel):
@@ -264,9 +308,9 @@ class RegionListItem(BaseModel):
     year: int
     rivers: list[str]
     center: RegionCenter
-    planned_tons: float
-    delivered_fact_tons: float
-    fact_completion_pct: float
+    planned_tons: float = Field(allow_inf_nan=False)
+    delivered_fact_tons: float = Field(allow_inf_nan=False)
+    fact_completion_pct: float = Field(allow_inf_nan=False)
     sentinel_available: bool = False
     total_arctic_fleet_vessels: int | None = None
     affected_vessels_count: int | None = None
@@ -299,12 +343,12 @@ class ForecastTimelinePoint(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     period: str
-    depth_cm: float
-    depth_p02_cm: float | None = None
-    depth_p05_cm: float | None = None
-    depth_p10_cm: float | None = None
-    depth_p50_cm: float | None = None
-    depth_p90_cm: float | None = None
+    depth_cm: float = Field(allow_inf_nan=False)
+    depth_p02_cm: float | None = Field(default=None, allow_inf_nan=False)
+    depth_p05_cm: float | None = Field(default=None, allow_inf_nan=False)
+    depth_p10_cm: float | None = Field(default=None, allow_inf_nan=False)
+    depth_p50_cm: float | None = Field(default=None, allow_inf_nan=False)
+    depth_p90_cm: float | None = Field(default=None, allow_inf_nan=False)
 
 
 class SensorHealthInfo(BaseModel):
@@ -321,8 +365,8 @@ class SensorHealthInfo(BaseModel):
     active_source_chain: list[str] = Field(default_factory=list)
     cusum_early_drop_signal: bool = False
     cusum_trigger_date: str | None = None
-    cusum_drop_stat: float = 0.0
-    cusum_rise_stat: float = 0.0
+    cusum_drop_stat: float = Field(default=0.0, allow_inf_nan=False)
+    cusum_rise_stat: float = Field(default=0.0, allow_inf_nan=False)
     summary_ru: str = ""
     provenance: Provenance = "MODEL"
 
@@ -454,8 +498,8 @@ class ForecastNode(BaseModel):
     node_id: str
     node_name: str
     river: str
-    lat: float
-    lon: float
+    lat: float = Field(allow_inf_nan=False)
+    lon: float = Field(allow_inf_nan=False)
     limiting_shoal: str
     hydropost_status: str
     normal_depth_cm: int
@@ -466,18 +510,18 @@ class ForecastNode(BaseModel):
     forecast_depth_p02_cm: int | None = None
     depth_p05_cm: int | None = None
     depth_p02_cm: int | None = None
-    forecast_min_discharge_m3s: float | None = None
-    forecast_discharge_p10_m3s: float | None = None
-    forecast_discharge_p90_m3s: float | None = None
+    forecast_min_discharge_m3s: float | None = Field(default=None, allow_inf_nan=False)
+    forecast_discharge_p10_m3s: float | None = Field(default=None, allow_inf_nan=False)
+    forecast_discharge_p90_m3s: float | None = Field(default=None, allow_inf_nan=False)
     station_id: str | None = None
     station_match_method: str | None = None
-    station_distance_km: float | None = None
+    station_distance_km: float | None = Field(default=None, allow_inf_nan=False)
     depth_provenance: Provenance | None = None
     required_loaded_draft_cm: int
     lighterage_draft_cm: int
     depth_deficit_cm: int
     navigable_window_days: int
-    disruption_probability: float = Field(ge=0.0, le=1.0)
+    disruption_probability: float = Field(ge=0.0, le=1.0, allow_inf_nan=False)
     risk_level: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
     timeline: list[ForecastTimelinePoint]
     sensor_health: SensorHealthInfo | None = None
@@ -493,23 +537,23 @@ class ForecastMetrics(BaseModel):
 
     model_type: str
     horizon_days: int
-    alert_threshold: float = ALERT_THRESHOLD
-    mae_depth_cm: float | None = None
-    rmse_depth_cm: float | None = None
-    mae_log_q: float | None = None
-    rmse_log_q: float | None = None
-    mae_discharge_m3s: float | None = None
-    nse_depth: float | None = None
-    pinball_p10: float | None = None
-    pinball_p50: float | None = None
-    pinball_p90: float | None = None
-    roc_auc_disruption: float | None = None
-    pr_auc_disruption: float | None = None
-    brier_score: float | None = None
-    ece_disruption: float | None = None
-    coverage_p10_p90: float | None = None
-    coverage_p05_lower: float | None = None
-    coverage_p02_lower: float | None = None
+    alert_threshold: float = Field(default=ALERT_THRESHOLD, allow_inf_nan=False)
+    mae_depth_cm: float | None = Field(default=None, allow_inf_nan=False)
+    rmse_depth_cm: float | None = Field(default=None, allow_inf_nan=False)
+    mae_log_q: float | None = Field(default=None, allow_inf_nan=False)
+    rmse_log_q: float | None = Field(default=None, allow_inf_nan=False)
+    mae_discharge_m3s: float | None = Field(default=None, allow_inf_nan=False)
+    nse_depth: float | None = Field(default=None, allow_inf_nan=False)
+    pinball_p10: float | None = Field(default=None, allow_inf_nan=False)
+    pinball_p50: float | None = Field(default=None, allow_inf_nan=False)
+    pinball_p90: float | None = Field(default=None, allow_inf_nan=False)
+    roc_auc_disruption: float | None = Field(default=None, allow_inf_nan=False)
+    pr_auc_disruption: float | None = Field(default=None, allow_inf_nan=False)
+    brier_score: float | None = Field(default=None, allow_inf_nan=False)
+    ece_disruption: float | None = Field(default=None, allow_inf_nan=False)
+    coverage_p10_p90: float | None = Field(default=None, allow_inf_nan=False)
+    coverage_p05_lower: float | None = Field(default=None, allow_inf_nan=False)
+    coverage_p02_lower: float | None = Field(default=None, allow_inf_nan=False)
     conformal_calibration: dict[str, Any] | None = None
     target_provenance_note_ru: str | None = None
     per_region_test_2026: dict[str, Any] | None = None
@@ -564,15 +608,15 @@ class ForecastResponse(BaseModel):
     disruption_date: str | None = None
     disruption_label_ru: str | None = None
     sentinel_available: bool = False
-    alert_threshold: float = ALERT_THRESHOLD
+    alert_threshold: float = Field(default=ALERT_THRESHOLD, allow_inf_nan=False)
     first_alert_date: str | None = None
     cusum_early_drop_date: str | None = None
     cusum_lead_days_to_historical_disruption: int | None = None
     cusum_anchor_method: str | None = None
     cusum_historical_seasons_2015_2025: int | None = None
     cusum_historical_triggered_2015_2025: int | None = None
-    cusum_historical_trigger_rate_2015_2025: float | None = None
-    cusum_non_drought_far_2015_2025: float | None = None
+    cusum_historical_trigger_rate_2015_2025: float | None = Field(default=None, allow_inf_nan=False)
+    cusum_non_drought_far_2015_2025: float | None = Field(default=None, allow_inf_nan=False)
     cusum_note_ru: str | None = None
     crisis_peak_date: str | None = None
     hydro_onset_date: str | None = None
@@ -581,9 +625,9 @@ class ForecastResponse(BaseModel):
     computed_lead_warning_days: int | None = None
     lead_days_to_hydro_onset: int | None = None
     lead_days_to_historical_disruption: int | None = None
-    summer_false_alarm_rate: float | None = None
+    summer_false_alarm_rate: float | None = Field(default=None, allow_inf_nan=False)
     lead_warning_note_ru: str | None = None
-    overall_disruption_probability: float = Field(ge=0.0, le=1.0)
+    overall_disruption_probability: float = Field(ge=0.0, le=1.0, allow_inf_nan=False)
     overall_risk_level: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
     nodes: list[ForecastNode]
     metrics: ForecastMetrics
@@ -640,15 +684,15 @@ class AsWas2026(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     summary_ru: str
-    planned_tons: float
-    river_delivered_tons: float
-    river_completion_pct: float
-    shortfall_tons: float
-    emergency_aviation_tons: float
+    planned_tons: float = Field(allow_inf_nan=False)
+    river_delivered_tons: float = Field(allow_inf_nan=False)
+    river_completion_pct: float = Field(allow_inf_nan=False)
+    shortfall_tons: float = Field(allow_inf_nan=False)
+    emergency_aviation_tons: float = Field(allow_inf_nan=False)
     emergency_aviation_flights: int
-    emergency_aviation_cost_mln_rub: float | None = None
-    estimated_total_cost_mln_rub: float
-    extra_emergency_cost_mln_rub: float
+    emergency_aviation_cost_mln_rub: float | None = Field(default=None, allow_inf_nan=False)
+    estimated_total_cost_mln_rub: float = Field(allow_inf_nan=False)
+    extra_emergency_cost_mln_rub: float = Field(allow_inf_nan=False)
     climate_dead_gap_days: int | None = None
     logistics_cutoff_gap_days: int | None = None
     field_provenance: dict[str, Provenance] = Field(default_factory=dict)
@@ -659,18 +703,18 @@ class AsWas2026(BaseModel):
 class CompareDeltas(BaseModel):
     model_config = ConfigDict(extra="allow")
 
-    baseline_cost_saving_mln_rub: float
-    optimistic_cost_saving_mln_rub: float
-    baseline_aviation_cost_saving_mln_rub: float | None = None
-    optimistic_aviation_cost_saving_mln_rub: float | None = None
+    baseline_cost_saving_mln_rub: float = Field(allow_inf_nan=False)
+    optimistic_cost_saving_mln_rub: float = Field(allow_inf_nan=False)
+    baseline_aviation_cost_saving_mln_rub: float | None = Field(default=None, allow_inf_nan=False)
+    optimistic_aviation_cost_saving_mln_rub: float | None = Field(default=None, allow_inf_nan=False)
     baseline_avia_flights_avoided: int
     optimistic_avia_flights_avoided: int
-    cat1_completion_baseline_pct: float
-    cat1_timely_baseline_pct: float
-    cat1_completion_optimistic_pct: float
-    cat1_timely_optimistic_pct: float | None = None
-    demurrage_saving_baseline_mln_rub: float
-    demurrage_saving_optimistic_mln_rub: float | None = None
+    cat1_completion_baseline_pct: float = Field(allow_inf_nan=False)
+    cat1_timely_baseline_pct: float = Field(allow_inf_nan=False)
+    cat1_completion_optimistic_pct: float = Field(allow_inf_nan=False)
+    cat1_timely_optimistic_pct: float | None = Field(default=None, allow_inf_nan=False)
+    demurrage_saving_baseline_mln_rub: float = Field(allow_inf_nan=False)
+    demurrage_saving_optimistic_mln_rub: float | None = Field(default=None, allow_inf_nan=False)
     provenance: Provenance
 
 
@@ -723,9 +767,9 @@ class ShadowModeStage(BaseModel):
 class ExportOutputPayload(BaseModel):
     region_id: str
     overall_risk_level: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
-    overall_disruption_probability: float = Field(ge=0.0, le=1.0)
+    overall_disruption_probability: float = Field(ge=0.0, le=1.0, allow_inf_nan=False)
     solver_backend: Literal["scipy_highs_milp", "deterministic_fallback"] = "scipy_highs_milp"
-    cat1_timely_pre_freeze_pct: float = Field(default=0.0, ge=0.0, le=100.0)
+    cat1_timely_pre_freeze_pct: float = Field(default=0.0, ge=0.0, le=100.0, allow_inf_nan=False)
     fleet_metrics: CorporateFleetMetrics
     recommended_summary: RerouteSummary
     solver_diagnostics: SolverDiagnostics | None = None
@@ -741,18 +785,18 @@ class ExportOutputPayload(BaseModel):
 class SensitivityGridCell(BaseModel):
     water_drop_cm: int = Field(ge=0)
     early_warning_days: int = Field(ge=1)
-    total_cost_mln_rub: float = Field(ge=0.0)
+    total_cost_mln_rub: float = Field(ge=0.0, allow_inf_nan=False)
     aviation_flights: int = Field(ge=0)
-    lighterage_tons: float = Field(ge=0.0)
-    cat1_timely_pre_freeze_pct: float = Field(ge=0.0, le=100.0)
+    lighterage_tons: float = Field(ge=0.0, allow_inf_nan=False)
+    cat1_timely_pre_freeze_pct: float = Field(ge=0.0, le=100.0, allow_inf_nan=False)
     groundings: int = Field(ge=0)
-    solve_ms: float = Field(ge=0.0)
+    solve_ms: float = Field(ge=0.0, allow_inf_nan=False)
 
 
 class ForecastBiasSensitivityRow(BaseModel):
     bias_cm: int
-    total_cost_mln_rub: float = Field(ge=0.0)
-    delta_cost_mln_rub: float
+    total_cost_mln_rub: float = Field(ge=0.0, allow_inf_nan=False)
+    delta_cost_mln_rub: float = Field(allow_inf_nan=False)
     aviation_flights: int = Field(ge=0)
     groundings: int = Field(ge=0)
 
@@ -761,10 +805,10 @@ class Base21dScenarioSummary(BaseModel):
     scenario: str = "optimistic"
     scenario_label_ru: str
     early_warning_days: int = 21
-    total_cost_mln_rub: float = Field(ge=0.0)
+    total_cost_mln_rub: float = Field(ge=0.0, allow_inf_nan=False)
     aviation_flights: int = Field(ge=0)
-    lighterage_tons: float = Field(ge=0.0)
-    cat1_timely_pre_freeze_pct: float = Field(ge=0.0, le=100.0)
+    lighterage_tons: float = Field(ge=0.0, allow_inf_nan=False)
+    cat1_timely_pre_freeze_pct: float = Field(ge=0.0, le=100.0, allow_inf_nan=False)
     groundings: int = Field(ge=0)
 
 
@@ -776,12 +820,12 @@ class RegionSensitivityResponse(BaseModel):
     grid: list[SensitivityGridCell]
     base_21d_scenario: Base21dScenarioSummary | None = None
     forecast_bias_sensitivity: list[ForecastBiasSensitivityRow] = Field(default_factory=list)
-    latency_p50_ms: float = Field(ge=0.0)
-    latency_p95_ms: float = Field(ge=0.0)
+    latency_p50_ms: float = Field(ge=0.0, allow_inf_nan=False)
+    latency_p95_ms: float = Field(ge=0.0, allow_inf_nan=False)
     computed_lead_warning_days: int | None = None
     first_alert_date: str | None = None
     crisis_peak_date: str | None = None
-    summer_false_alarm_rate: float | None = None
+    summer_false_alarm_rate: float | None = Field(default=None, allow_inf_nan=False)
     provenance: Provenance = "MODEL"
 
 
@@ -849,17 +893,17 @@ class SentinelSceneMetrics(BaseModel):
 
     stac_id: str
     date: str
-    cloud_cover_pct: float = Field(ge=0.0, le=100.0)
-    water_pixel_ratio: float = Field(ge=0.0)
-    water_width_proxy_m: float = Field(ge=0.0)
+    cloud_cover_pct: float = Field(ge=0.0, le=100.0, allow_inf_nan=False)
+    water_pixel_ratio: float = Field(ge=0.0, allow_inf_nan=False)
+    water_width_proxy_m: float = Field(ge=0.0, allow_inf_nan=False)
     phase: str
 
 
 class SentinelDelta(BaseModel):
     model_config = ConfigDict(extra="allow")
 
-    water_area_change_pct: float
-    width_change_pct: float
+    water_area_change_pct: float = Field(allow_inf_nan=False)
+    width_change_pct: float = Field(allow_inf_nan=False)
     days_between: int
     summary_ru: str
 
@@ -907,6 +951,34 @@ app.add_middleware(
 )
 
 
+def _sanitize_non_finite(obj: Any, _depth: int = 0) -> Any:
+    """Replace NaN/Infinity floats and BaseException values so 422 JSON encoding never fails."""
+    if _depth > 32:
+        return repr(obj)
+    if isinstance(obj, float) and not math.isfinite(obj):
+        return str(obj)
+    if isinstance(obj, BaseException):
+        return str(obj)
+    if isinstance(obj, dict):
+        return {k: _sanitize_non_finite(v, _depth + 1) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_sanitize_non_finite(v, _depth + 1) for v in obj]
+    if isinstance(obj, tuple):
+        return [_sanitize_non_finite(v, _depth + 1) for v in obj]
+    return obj
+
+
+@app.exception_handler(RequestValidationError)
+async def _request_validation_exception_handler(
+    _request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    safe_errors = _sanitize_non_finite(exc.errors())
+    return JSONResponse(
+        status_code=422,
+        content={"detail": jsonable_encoder(safe_errors)},
+    )
+
+
 @app.exception_handler(Exception)
 async def _unhandled_exception_handler(_request: Request, _exc: Exception) -> JSONResponse:
     return JSONResponse(
@@ -916,15 +988,70 @@ async def _unhandled_exception_handler(_request: Request, _exc: Exception) -> JS
 
 
 # ---------------------------------------------------------------------------
-# Region Data Loading (mtime-cached, duplicate-safe) & Helpers
+# Region Data Loading (atomic mtime-cached, copy-safe) & Helpers
 # ---------------------------------------------------------------------------
 
-_REGIONS_CACHE_KEY: tuple[int, int] | None = None
-_REGIONS_CACHE: dict[str, dict[str, Any]] | None = None
+_REGIONS_CACHE_LOCK = threading.Lock()
+_REGIONS_CACHE_STATE: tuple[tuple[str, int, int], dict[str, dict[str, Any]]] | None = None
+
+_SENSITIVITY_CACHE_LOCK = threading.Lock()
+_SENSITIVITY_CACHE_STATE: tuple[tuple[str, int, int], dict[str, Any]] | None = None
+
+_PRECOMPUTED_CACHE_LOCK = threading.Lock()
+_PRECOMPUTED_CACHE_STATE: tuple[tuple[str, int, int], dict[str, Any]] | None = None
+
+_GEO_CACHE_LOCK = threading.Lock()
+_GEO_CACHE: OrderedDict[tuple[str, int, int], dict[str, Any]] = OrderedDict()
+_GEO_CACHE_MAXSIZE = 32
+
+_COMPUTE_CACHE_LOCK = threading.Lock()
+_COMPUTE_CACHE: OrderedDict[tuple[Any, ...], Any] = OrderedDict()
+_COMPUTE_CACHE_MAXSIZE = 256
 
 
-def _load_regions() -> dict[str, dict[str, Any]]:
-    global _REGIONS_CACHE_KEY, _REGIONS_CACHE
+def _file_sig(path: Path) -> tuple[str, int, int]:
+    try:
+        st = path.stat()
+        return (str(path), st.st_mtime_ns, st.st_size)
+    except OSError:
+        return (str(path), -1, -1)
+
+
+def _artifact_version_key() -> tuple[Any, ...]:
+    return (
+        _file_sig(DATA_PATH),
+        _file_sig(ML_BUNDLE_PATH),
+        _file_sig(ML_METRICS_PATH),
+    )
+
+
+def _clone_cached_value(val: Any) -> Any:
+    if isinstance(val, BaseModel):
+        return val.model_copy(deep=True)
+    return copy.deepcopy(val)
+
+
+def _compute_cache_get(key: tuple[Any, ...]) -> tuple[bool, Any]:
+    with _COMPUTE_CACHE_LOCK:
+        if key in _COMPUTE_CACHE:
+            _COMPUTE_CACHE.move_to_end(key)
+            cached = _COMPUTE_CACHE[key]
+        else:
+            return False, None
+    return True, _clone_cached_value(cached)
+
+
+def _compute_cache_set(key: tuple[Any, ...], value: Any) -> None:
+    stored = _clone_cached_value(value)
+    with _COMPUTE_CACHE_LOCK:
+        _COMPUTE_CACHE[key] = stored
+        _COMPUTE_CACHE.move_to_end(key)
+        while len(_COMPUTE_CACHE) > _COMPUTE_CACHE_MAXSIZE:
+            _COMPUTE_CACHE.popitem(last=False)
+
+
+def _load_regions_ref() -> dict[str, dict[str, Any]]:
+    global _REGIONS_CACHE_STATE
     try:
         st = DATA_PATH.stat()
     except OSError as exc:
@@ -933,34 +1060,42 @@ def _load_regions() -> dict[str, dict[str, Any]]:
             detail="Реестр регионов data/regions_2026.json недоступен",
         ) from exc
 
-    key = (st.st_mtime_ns, st.st_size)
-    if _REGIONS_CACHE is not None and _REGIONS_CACHE_KEY == key:
-        return _REGIONS_CACHE
+    key = (str(DATA_PATH), st.st_mtime_ns, st.st_size)
+    state = _REGIONS_CACHE_STATE
+    if state is not None and state[0] == key:
+        return state[1]
 
-    try:
-        raw = json.loads(DATA_PATH.read_text(encoding="utf-8"))
-        regions_list = raw["regions"]
-        if not isinstance(regions_list, list):
-            raise TypeError("regions must be a list")
-        result: dict[str, dict[str, Any]] = {}
-        for r in regions_list:
-            rid = r["region_id"]
-            if not isinstance(rid, str) or not rid.strip():
-                raise ValueError("Invalid region_id")
-            if rid in result:
-                raise ValueError(f"Duplicate region_id: {rid}")
-            result[rid] = r
-    except HTTPException:
-        raise
-    except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
-        raise HTTPException(
-            status_code=503,
-            detail="Ошибка структуры реестра регионов data/regions_2026.json",
-        ) from exc
+    with _REGIONS_CACHE_LOCK:
+        state = _REGIONS_CACHE_STATE
+        if state is not None and state[0] == key:
+            return state[1]
+        try:
+            raw = json.loads(DATA_PATH.read_text(encoding="utf-8"))
+            regions_list = raw["regions"]
+            if not isinstance(regions_list, list):
+                raise TypeError("regions must be a list")
+            result: dict[str, dict[str, Any]] = {}
+            for r in regions_list:
+                rid = r["region_id"]
+                if not isinstance(rid, str) or not rid.strip():
+                    raise ValueError("Invalid region_id")
+                if rid in result:
+                    raise ValueError(f"Duplicate region_id: {rid}")
+                result[rid] = r
+        except HTTPException:
+            raise
+        except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+            raise HTTPException(
+                status_code=503,
+                detail="Ошибка структуры реестра регионов data/regions_2026.json",
+            ) from exc
 
-    _REGIONS_CACHE_KEY = key
-    _REGIONS_CACHE = result
-    return result
+        _REGIONS_CACHE_STATE = (key, result)
+        return result
+
+
+def _load_regions() -> dict[str, dict[str, Any]]:
+    return copy.deepcopy(_load_regions_ref())
 
 
 def _load_all_regions() -> dict[str, dict[str, Any]]:
@@ -972,11 +1107,14 @@ def _load_all_regions() -> dict[str, dict[str, Any]]:
 
 
 def _get(rid: str) -> dict[str, Any]:
-    regs = _load_all_regions()
-    if rid not in regs:
-        safe_rid = rid[:64]
-        raise HTTPException(status_code=404, detail=f"Регион '{safe_rid}' не найден")
-    return regs[rid]
+    regs = _load_regions_ref()
+    if rid in regs:
+        return copy.deepcopy(regs[rid])
+    dynamic = get_dynamic_regions()
+    if rid in dynamic:
+        return copy.deepcopy(dynamic[rid])
+    safe_rid = rid[:64]
+    raise HTTPException(status_code=404, detail=f"Регион '{safe_rid}' не найден")
 
 
 def _region_list_item(r: dict[str, Any], season: SeasonFilter = "all") -> dict[str, Any]:
@@ -1020,14 +1158,51 @@ def _resolve_geo_path(region_id: str, region: dict[str, Any]) -> Path:
     return candidate
 
 
+def _load_geo_payload(geo_path: Path) -> dict[str, Any]:
+    try:
+        st = geo_path.stat()
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail="Повреждён файл GeoJSON") from exc
+
+    key = (str(geo_path), st.st_mtime_ns, st.st_size)
+    with _GEO_CACHE_LOCK:
+        cached = _GEO_CACHE.get(key)
+        if cached is not None:
+            _GEO_CACHE.move_to_end(key)
+            return copy.deepcopy(cached)
+
+    try:
+        parsed = json.loads(geo_path.read_text(encoding="utf-8"))
+        if not isinstance(parsed, dict):
+            raise ValueError("GeoJSON root must be an object")
+    except (OSError, json.JSONDecodeError, ValueError) as exc:
+        raise HTTPException(status_code=500, detail="Повреждён файл GeoJSON") from exc
+
+    with _GEO_CACHE_LOCK:
+        _GEO_CACHE[key] = copy.deepcopy(parsed)
+        _GEO_CACHE.move_to_end(key)
+        while len(_GEO_CACHE) > _GEO_CACHE_MAXSIZE:
+            _GEO_CACHE.popitem(last=False)
+    return parsed
+
+
 def _csv_safe(val: Any) -> Any:
-    if isinstance(val, str) and val and val[0] in ("=", "+", "-", "@", "\t", "\r"):
-        return "'" + val
+    if isinstance(val, str) and val:
+        stripped = val.lstrip(" \t\r\n")
+        if val[0] in ("=", "+", "-", "@", "\t", "\r", "\n") or (
+            stripped and stripped[0] in ("=", "+", "-", "@")
+        ):
+            return "'" + val
     return val
 
 
 def _is_finite_number(val: Any) -> bool:
-    return isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(float(val))
+    if not isinstance(val, (int, float)) or isinstance(val, bool):
+        return False
+    try:
+        return math.isfinite(float(val))
+    except OverflowError:
+        return False
 
 
 def _is_strict_int(val: Any) -> bool:
@@ -1041,6 +1216,12 @@ def _find_non_finite_paths(obj: Any, path: str = "$", depth: int = 0, out: list[
         return out
     if isinstance(obj, float) and not math.isfinite(obj):
         out.append(f"{path}={obj!r}")
+    elif isinstance(obj, int) and not isinstance(obj, bool):
+        try:
+            if not math.isfinite(float(obj)):
+                out.append(f"{path}=<overflow int>")
+        except OverflowError:
+            out.append(f"{path}=<overflow int>")
     elif isinstance(obj, dict):
         for k, v in obj.items():
             _find_non_finite_paths(v, f"{path}.{k}", depth + 1, out)
@@ -1054,8 +1235,6 @@ def _find_non_finite_paths(obj: Any, path: str = "$", depth: int = 0, out: list[
     return out
 
 
-_SENSITIVITY_CACHE_KEY: tuple[int, int] | None = None
-_SENSITIVITY_CACHE: dict[str, Any] | None = None
 _SCRUBBER_CACHE_KEY: tuple[int, int] | None = None
 _SCRUBBER_CACHE: dict[str, Any] | None = None
 
@@ -1080,48 +1259,148 @@ def _load_scrubber_payload() -> dict[str, Any] | None:
 
 
 def _load_sensitivity_payload() -> dict[str, Any] | None:
-    global _SENSITIVITY_CACHE_KEY, _SENSITIVITY_CACHE
+    global _SENSITIVITY_CACHE_STATE
     if not SENSITIVITY_PATH.is_file():
         return None
     try:
         st = SENSITIVITY_PATH.stat()
-        key = (st.st_mtime_ns, st.st_size)
-        if _SENSITIVITY_CACHE is not None and _SENSITIVITY_CACHE_KEY == key:
-            return _SENSITIVITY_CACHE
-        parsed = json.loads(SENSITIVITY_PATH.read_text(encoding="utf-8"))
-        if not isinstance(parsed, dict) or not isinstance(parsed.get("regions"), dict):
-            return None
-        _SENSITIVITY_CACHE_KEY = key
-        _SENSITIVITY_CACHE = parsed
-        return parsed
+        key = (str(SENSITIVITY_PATH), st.st_mtime_ns, st.st_size)
+        state = _SENSITIVITY_CACHE_STATE
+        if state is not None and state[0] == key:
+            return copy.deepcopy(state[1])
+        with _SENSITIVITY_CACHE_LOCK:
+            state = _SENSITIVITY_CACHE_STATE
+            if state is not None and state[0] == key:
+                return copy.deepcopy(state[1])
+            parsed = json.loads(SENSITIVITY_PATH.read_text(encoding="utf-8"))
+            if not isinstance(parsed, dict) or not isinstance(parsed.get("regions"), dict):
+                return None
+            _SENSITIVITY_CACHE_STATE = (key, parsed)
+            return copy.deepcopy(parsed)
     except (OSError, json.JSONDecodeError):
         return None
 
 
 def _load_precomputed_status() -> dict[str, Any]:
+    global _PRECOMPUTED_CACHE_STATE
     if not PRECOMPUTED_PATH.is_file():
         return {"available": False, "sha256": None, "regions": [], "valid_json": False}
-    raw = PRECOMPUTED_PATH.read_bytes()
-    digest = hashlib.sha256(raw).hexdigest()
     try:
-        parsed = json.loads(raw.decode("utf-8"))
-        regions_obj = (
-            parsed.get("regions")
-            if isinstance(parsed, dict) and isinstance(parsed.get("regions"), dict)
-            else parsed
-        )
-        valid = isinstance(regions_obj, dict) and len(regions_obj) > 0 and all(
-            isinstance(v, dict) and "forecast" in v and "compare_2026" in v
-            for v in regions_obj.values()
-        )
-        return {
-            "available": True,
-            "sha256": digest,
-            "regions": sorted(regions_obj.keys()) if valid else [],
-            "valid_json": valid,
-        }
-    except Exception:
-        return {"available": True, "sha256": digest, "regions": [], "valid_json": False}
+        st = PRECOMPUTED_PATH.stat()
+    except OSError:
+        return {"available": False, "sha256": None, "regions": [], "valid_json": False}
+
+    key = (str(PRECOMPUTED_PATH), st.st_mtime_ns, st.st_size)
+    state = _PRECOMPUTED_CACHE_STATE
+    if state is not None and state[0] == key:
+        return copy.deepcopy(state[1])
+
+    with _PRECOMPUTED_CACHE_LOCK:
+        state = _PRECOMPUTED_CACHE_STATE
+        if state is not None and state[0] == key:
+            return copy.deepcopy(state[1])
+        try:
+            raw = PRECOMPUTED_PATH.read_bytes()
+        except OSError:
+            return {"available": False, "sha256": None, "regions": [], "valid_json": False}
+        digest = hashlib.sha256(raw).hexdigest()
+        try:
+            parsed = json.loads(raw.decode("utf-8"))
+            regions_obj = (
+                parsed.get("regions")
+                if isinstance(parsed, dict) and isinstance(parsed.get("regions"), dict)
+                else parsed
+            )
+            valid = isinstance(regions_obj, dict) and len(regions_obj) > 0 and all(
+                isinstance(v, dict) and "forecast" in v and "compare_2026" in v
+                for v in regions_obj.values()
+            )
+            result = {
+                "available": True,
+                "sha256": digest,
+                "regions": sorted(regions_obj.keys()) if valid else [],
+                "valid_json": valid,
+            }
+        except Exception:
+            result = {"available": True, "sha256": digest, "regions": [], "valid_json": False}
+        _PRECOMPUTED_CACHE_STATE = (key, result)
+        return copy.deepcopy(result)
+
+
+def _req_cache_tuple(req: RerouteRequest) -> tuple[Any, ...]:
+    return (
+        int(req.water_drop_cm),
+        int(req.early_warning_days),
+        bool(req.storm_disruption),
+        bool(req.allow_lighterage),
+        bool(req.allow_winter_road),
+        str(req.scenario),
+        req.as_of_date,
+    )
+
+
+def _cached_region_forecast(
+    region_id: str,
+    region: dict[str, Any],
+    water_drop_cm: int,
+    as_of_date: str | None = None,
+) -> dict[str, Any]:
+    key = ("forecast", _artifact_version_key(), region_id, int(water_drop_cm), as_of_date)
+    hit, val = _compute_cache_get(key)
+    if hit:
+        return val
+    fc = _build_forecast_or_422(region, water_drop_cm=water_drop_cm, as_of_date=as_of_date)
+    _compute_cache_set(key, fc)
+    return copy.deepcopy(fc)
+
+
+def _explicit_forecast_for_request(region_id: str, region: dict[str, Any], req: RerouteRequest) -> dict[str, Any] | None:
+    """Explicit ``as_of_date`` -> forecast issued on that date (422 on bad date).
+
+    Without ``as_of_date`` the solver itself issues the ML v3 forecast on its decision date
+    (``disruption_date - early_warning_days``), so a 14- and a 21-day request never share one forecast.
+    """
+    if req.as_of_date is None:
+        return None
+    return _cached_region_forecast(region_id, region, req.water_drop_cm, req.as_of_date)
+
+
+def _cached_reroute_plan(
+    region_id: str,
+    region: dict[str, Any],
+    req: RerouteRequest,
+    *,
+    with_counterfactuals: bool = True,
+) -> ReroutePlan:
+    key = ("reroute", _artifact_version_key(), region_id, _req_cache_tuple(req), bool(with_counterfactuals))
+    hit, val = _compute_cache_get(key)
+    if hit:
+        return val
+    fc = _explicit_forecast_for_request(region_id, region, req)
+    plan = solve_reroute(region, req, forecast=fc, with_counterfactuals=with_counterfactuals)
+    _compute_cache_set(key, plan)
+    return plan.model_copy(deep=True)
+
+
+def _cached_counterfactuals(region_id: str, region: dict[str, Any], req: RerouteRequest) -> CounterfactualReport:
+    key = ("counterfactuals", _artifact_version_key(), region_id, _req_cache_tuple(req))
+    hit, val = _compute_cache_get(key)
+    if hit:
+        return val
+    fc = _explicit_forecast_for_request(region_id, region, req)
+    report = compute_counterfactuals(region, req, forecast=fc)
+    _compute_cache_set(key, report)
+    return report.model_copy(deep=True)
+
+
+def _cached_compare_2026(region_id: str, region: dict[str, Any]) -> dict[str, Any]:
+    key = ("compare_2026", _artifact_version_key(), region_id)
+    hit, val = _compute_cache_get(key)
+    if hit:
+        return val
+    res = compare_2026_retrospective(region)
+    _compute_cache_set(key, res)
+    return copy.deepcopy(res)
 
 
 def _season_meta(region: dict[str, Any], season: SeasonFilter) -> dict[str, Any]:
@@ -1373,13 +1652,10 @@ def get_region_geo(
     region = _get(region_id)
     dyn_geo = get_dynamic_geojson(region_id)
     if dyn_geo is not None:
-        data = dyn_geo
+        data = copy.deepcopy(dyn_geo)
     else:
         geo_path = _resolve_geo_path(region_id, region)
-        try:
-            data = json.loads(geo_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            raise HTTPException(status_code=500, detail="Повреждён файл GeoJSON") from exc
+        data = _load_geo_payload(geo_path)
     allowed_kinds = SEASON_SPECS[season]["geo_kinds"]
     if allowed_kinds is not None and isinstance(data.get("features"), list):
         data["features"] = [
@@ -1419,7 +1695,7 @@ def get_forecast(
     ),
 ) -> dict[str, Any]:
     region = _get(region_id)
-    fc = _build_forecast_or_422(region, water_drop_cm=water_drop_cm, as_of_date=as_of_date)
+    fc = _cached_region_forecast(region_id, region, water_drop_cm, as_of_date)
     return _apply_season_to_forecast(fc, region, season)
 
 
@@ -1456,12 +1732,7 @@ def post_reroute(
     ),
 ) -> ReroutePlan:
     region = _get(region_id)
-    fc = (
-        _build_forecast_or_422(region, water_drop_cm=req.water_drop_cm, as_of_date=req.as_of_date)
-        if req.as_of_date is not None
-        else None
-    )
-    plan = solve_reroute(region, req, forecast=fc)
+    plan = _cached_reroute_plan(region_id, region, req, with_counterfactuals=True)
     allowed_measures = SEASON_SPECS[season]["measure_types"]
     if allowed_measures is not None:
         filtered = [a for a in plan.actions if a.measure_type in allowed_measures]
@@ -1479,12 +1750,7 @@ def post_reroute(
 )
 def post_counterfactuals(region_id: str, req: RerouteRequest) -> CounterfactualReport:
     region = _get(region_id)
-    fc = (
-        _build_forecast_or_422(region, water_drop_cm=req.water_drop_cm, as_of_date=req.as_of_date)
-        if req.as_of_date is not None
-        else None
-    )
-    return compute_counterfactuals(region, req, forecast=fc)
+    return _cached_counterfactuals(region_id, region, req)
 
 
 @app.get(
@@ -1493,7 +1759,8 @@ def post_counterfactuals(region_id: str, req: RerouteRequest) -> CounterfactualR
     responses={404: {"model": ErrorResponse, "description": "Регион не найден"}},
 )
 def get_compare_2026(region_id: str) -> dict[str, Any]:
-    return compare_2026_retrospective(_get(region_id))
+    region = _get(region_id)
+    return _cached_compare_2026(region_id, region)
 
 
 @app.get(
@@ -1526,8 +1793,47 @@ def get_region_sensitivity(region_id: str) -> dict[str, Any]:
     return entry
 
 
+def _validate_finite_range(
+    val: Any,
+    field_name: str,
+    *,
+    min_val: float | None = None,
+    max_val: float | None = None,
+    strict_positive: bool = False,
+) -> float:
+    if not _is_finite_number(val):
+        raise HTTPException(
+            status_code=422,
+            detail=f"Поле '{field_name}' должно быть конечным числом",
+        )
+    fval = float(val)
+    if strict_positive and fval <= 0.0:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Поле '{field_name}' должно быть строго больше 0",
+        )
+    if min_val is not None and fval < min_val:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Поле '{field_name}' должно быть >= {min_val}",
+        )
+    if max_val is not None and fval > max_val:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Поле '{field_name}' должно быть <= {max_val}",
+        )
+    return fval
+
+
 def _validate_simulate_region_payload(region: dict[str, Any]) -> None:
-    """Validate arbitrary region payload types upfront so malformed nested fields return HTTP 422, never 500."""
+    """Validate arbitrary region payload types and physical bounds upfront so bad inputs return HTTP 422, never 500."""
+    non_finite = _find_non_finite_paths(region)
+    if non_finite:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Обнаружены некорректные нечисловые значения (NaN/Infinity/overflow): {', '.join(non_finite)}",
+        )
+
     for str_key in ("region_id", "name"):
         val = region.get(str_key)
         if not isinstance(val, str) or not val.strip():
@@ -1535,13 +1841,19 @@ def _validate_simulate_region_payload(region: dict[str, Any]) -> None:
                 status_code=422,
                 detail=f"В конфигурации региона поле '{str_key}' должно быть непустой строкой",
             )
+
     if "year" in region and region["year"] is not None:
         yr = region["year"]
-        if isinstance(yr, bool) or not isinstance(yr, int) or not (1900 <= yr <= 2200):
+        if not _is_strict_int(yr) or yr < 1900 or yr > 2100:
             raise HTTPException(
                 status_code=422,
-                detail="Поле 'year' должно быть целым годом в диапазоне 1900..2200",
+                detail="Поле 'year' должно быть целым числом в диапазоне [1900, 2100]",
             )
+
+    for opt_num in ("planned_tons", "delivered_fact_tons"):
+        if region.get(opt_num) is not None:
+            _validate_finite_range(region[opt_num], opt_num, min_val=0.0, max_val=1e9)
+
     for list_key in ("nodes", "fleet"):
         val = region.get(list_key)
         if not isinstance(val, list) or len(val) == 0 or not all(isinstance(item, dict) for item in val):
@@ -1549,15 +1861,25 @@ def _validate_simulate_region_payload(region: dict[str, Any]) -> None:
                 status_code=422,
                 detail=f"В конфигурации региона поле '{list_key}' должно быть непустым списком объектов",
             )
-    for opt_dict_key in ("historical_2026", "carrier", "constraints", "navigation_constraints"):
+
+    for opt_dict_key in ("historical_2026", "carrier", "constraints", "navigation_constraints", "center"):
         val = region.get(opt_dict_key)
         if val is not None and not isinstance(val, dict):
             raise HTTPException(
                 status_code=422,
                 detail=f"Поле '{opt_dict_key}' должно быть JSON-объектом или null",
             )
+
+    center = region.get("center")
+    if isinstance(center, dict):
+        if center.get("lat") is not None:
+            _validate_finite_range(center["lat"], "center.lat", min_val=-90.0, max_val=90.0)
+        if center.get("lon") is not None:
+            _validate_finite_range(center["lon"], "center.lon", min_val=-180.0, max_val=180.0)
+
     hist = region.get("historical_2026")
     if isinstance(hist, dict):
+        parsed_dates: dict[str, date] = {}
         for opt_str in (
             "storm_date",
             "disruption_type",
@@ -1573,12 +1895,195 @@ def _validate_simulate_region_payload(region: dict[str, Any]) -> None:
                     status_code=422,
                     detail=f"Поле historical_2026.{opt_str} должно быть строкой или null",
                 )
-        dg = hist.get("dead_gap_days")
-        if dg is not None and (isinstance(dg, bool) or not isinstance(dg, int)):
+            if isinstance(v, str) and v.strip() and opt_str.endswith("_date"):
+                try:
+                    parsed_dates[opt_str] = date.fromisoformat(v.strip())
+                except ValueError as exc:
+                    raise HTTPException(
+                        status_code=422,
+                        detail=f"Поле historical_2026.{opt_str} должно быть корректной ISO-датой YYYY-MM-DD",
+                    ) from exc
+
+        if "freeze_up_date" in parsed_dates and "winter_road_open_date" in parsed_dates:
+            if parsed_dates["winter_road_open_date"] < parsed_dates["freeze_up_date"]:
+                raise HTTPException(
+                    status_code=422,
+                    detail="Дата открытия автозимника historical_2026.winter_road_open_date не может предшествовать freeze_up_date",
+                )
+
+        for gap_key in ("dead_gap_days", "climate_dead_gap_days", "logistics_cutoff_gap_days"):
+            dg = hist.get(gap_key)
+            if dg is not None and (not _is_strict_int(dg) or dg < 0 or dg > 3660):
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Поле historical_2026.{gap_key} должно быть неотрицательным целым числом (<= 3660)",
+                )
+
+        for fact_num in (
+            "fact_shortfall_tons",
+            "fact_emergency_aviation_tons",
+            "fact_emergency_aviation_flights",
+            "fact_emergency_aviation_cost_mln_rub",
+            "fact_emergency_winter_road_tons",
+        ):
+            if hist.get(fact_num) is not None:
+                _validate_finite_range(hist[fact_num], f"historical_2026.{fact_num}", min_val=0.0, max_val=1e9)
+
+    nav = region.get("navigation_constraints")
+    if isinstance(nav, dict):
+        if nav.get("under_keel_clearance_cm") is not None:
+            _validate_finite_range(
+                nav["under_keel_clearance_cm"], "navigation_constraints.under_keel_clearance_cm", min_val=0.0, max_val=200.0
+            )
+        if nav.get("cat1_perishable_aviation_share") is not None:
+            _validate_finite_range(
+                nav["cat1_perishable_aviation_share"],
+                "navigation_constraints.cat1_perishable_aviation_share",
+                min_val=0.0,
+                max_val=1.0,
+            )
+        if nav.get("calm_navigation_recovery_share") is not None:
+            _validate_finite_range(
+                nav["calm_navigation_recovery_share"],
+                "navigation_constraints.calm_navigation_recovery_share",
+                min_val=0.0,
+                max_val=1.0,
+            )
+        if nav.get("accelerate_cost_premium_pct") is not None:
+            _validate_finite_range(
+                nav["accelerate_cost_premium_pct"],
+                "navigation_constraints.accelerate_cost_premium_pct",
+                min_val=0.0,
+                max_val=1000.0,
+            )
+        if nav.get("unmet_cat2_penalty_rub_per_ton") is not None:
+            _validate_finite_range(
+                nav["unmet_cat2_penalty_rub_per_ton"],
+                "navigation_constraints.unmet_cat2_penalty_rub_per_ton",
+                min_val=0.0,
+                max_val=1e10,
+            )
+
+    carrier = region.get("carrier")
+    if isinstance(carrier, dict):
+        for rate_key in ("daily_operating_cost_rub", "demurrage_rate_rub_per_day"):
+            if carrier.get(rate_key) is not None:
+                _validate_finite_range(carrier[rate_key], f"carrier.{rate_key}", min_val=0.0, max_val=1e12)
+        for v_key in ("affected_vessels_count", "total_arctic_fleet_vessels"):
+            vv = carrier.get(v_key)
+            if vv is not None and (not _is_strict_int(vv) or vv < 1 or vv > 100000):
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Поле carrier.{v_key} должно быть целым числом в [1, 100000]",
+                )
+        for lf_key in ("base_load_factor_pct", "lighterage_load_factor_pct"):
+            if carrier.get(lf_key) is not None:
+                _validate_finite_range(carrier[lf_key], f"carrier.{lf_key}", min_val=0.0, max_val=100.0)
+
+    for idx, node in enumerate(region["nodes"]):
+        for sk in ("id", "name", "river"):
+            sv = node.get(sk)
+            if not isinstance(sv, str) or not sv.strip():
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Поле nodes[{idx}].{sk} должно быть непустой строкой",
+                )
+        _validate_finite_range(node.get("lat"), f"nodes[{idx}].lat", min_val=-90.0, max_val=90.0)
+        _validate_finite_range(node.get("lon"), f"nodes[{idx}].lon", min_val=-180.0, max_val=180.0)
+        _validate_finite_range(
+            node.get("normal_depth_cm"),
+            f"nodes[{idx}].normal_depth_cm",
+            strict_positive=True,
+            max_val=100000.0,
+        )
+        if node.get("fact_2026_min_depth_cm") is not None:
+            _validate_finite_range(
+                node["fact_2026_min_depth_cm"],
+                f"nodes[{idx}].fact_2026_min_depth_cm",
+                min_val=0.0,
+                max_val=100000.0,
+            )
+        _validate_finite_range(
+            node.get("demand_cat1_tons"),
+            f"nodes[{idx}].demand_cat1_tons",
+            min_val=0.0,
+            max_val=1e9,
+        )
+        _validate_finite_range(
+            node.get("demand_cat2_tons"),
+            f"nodes[{idx}].demand_cat2_tons",
+            min_val=0.0,
+            max_val=1e9,
+        )
+        for opt_tons in ("delivered_fact_tons", "delivered_fact_cat1_tons", "delivered_fact_cat2_tons"):
+            if node.get(opt_tons) is not None:
+                _validate_finite_range(node[opt_tons], f"nodes[{idx}].{opt_tons}", min_val=0.0, max_val=1e9)
+        for opt_days in ("dead_gap_days", "logistics_cutoff_gap_days", "river_transit_days", "lighterage_transit_days"):
+            if node.get(opt_days) is not None:
+                _validate_finite_range(node[opt_days], f"nodes[{idx}].{opt_days}", min_val=0.0, max_val=3660.0)
+
+    required_fleet_types = {"RIVER_STANDARD", "LIGHTERAGE_BARGE", "WINTER_ROAD", "AVIATION_AN26"}
+    seen_fleet_types: set[str] = set()
+    for idx, fitem in enumerate(region["fleet"]):
+        ftype = fitem.get("type")
+        if not isinstance(ftype, str) or not ftype.strip():
             raise HTTPException(
                 status_code=422,
-                detail="Поле historical_2026.dead_gap_days должно быть целым числом или null",
+                detail=f"Поле fleet[{idx}].type должно быть непустой строкой",
             )
+        seen_fleet_types.add(ftype)
+        _validate_finite_range(
+            fitem.get("tariff_rub_per_ton"),
+            f"fleet[{idx}].tariff_rub_per_ton",
+            strict_positive=True,
+            max_val=1e10,
+        )
+        _validate_finite_range(
+            fitem.get("capacity_tons"),
+            f"fleet[{idx}].capacity_tons",
+            strict_positive=True,
+            max_val=1e8,
+        )
+        is_river_fleet = ftype in ("RIVER_STANDARD", "LIGHTERAGE_BARGE")
+        if is_river_fleet or fitem.get("draft_loaded_cm") is not None:
+            _validate_finite_range(
+                fitem.get("draft_loaded_cm"),
+                f"fleet[{idx}].draft_loaded_cm",
+                min_val=0.0,
+                max_val=10000.0,
+                strict_positive=is_river_fleet,
+            )
+        for opt_draft in ("draft_empty_cm", "draft_hull_cm"):
+            if fitem.get(opt_draft) is not None:
+                _validate_finite_range(fitem[opt_draft], f"fleet[{idx}].{opt_draft}", min_val=0.0, max_val=10000.0)
+        if fitem.get("max_seasonal_capacity_tons") is not None:
+            _validate_finite_range(
+                fitem["max_seasonal_capacity_tons"],
+                f"fleet[{idx}].max_seasonal_capacity_tons",
+                min_val=0.0,
+                max_val=1e9,
+            )
+        if fitem.get("max_daily_flights") is not None:
+            mdf = fitem["max_daily_flights"]
+            if not _is_strict_int(mdf) or mdf < 1 or mdf > 100000:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Поле fleet[{idx}].max_daily_flights должно быть целым числом в [1, 100000]",
+                )
+        if fitem.get("cost_per_flight_rub") is not None:
+            _validate_finite_range(
+                fitem["cost_per_flight_rub"],
+                f"fleet[{idx}].cost_per_flight_rub",
+                strict_positive=True,
+                max_val=1e12,
+            )
+
+    missing_fleet = sorted(required_fleet_types - seen_fleet_types)
+    if missing_fleet:
+        raise HTTPException(
+            status_code=422,
+            detail=f"В fleet отсутствуют обязательные типы транспорта: {', '.join(missing_fleet)}",
+        )
 
 
 @app.post(
@@ -1609,7 +2114,16 @@ def post_simulate_region(payload: SimulateRegionRequest) -> SimulateRegionRespon
                 "provenance": "MODEL",
             }
         )
-    except (AttributeError, KeyError, OverflowError, TypeError, ValueError, ValidationError) as exc:
+    except (
+        AttributeError,
+        InvalidOperation,
+        KeyError,
+        OverflowError,
+        TypeError,
+        ValueError,
+        ValidationError,
+        ZeroDivisionError,
+    ) as exc:
         raise HTTPException(status_code=422, detail=f"Ошибка конфигурации региона: {exc}") from exc
 
 
@@ -1636,8 +2150,11 @@ def get_export_contract(
         allow_winter_road=allow_winter_road,
         scenario=scenario,
     )
-    fc = build_region_forecast(region, water_drop_cm=req.water_drop_cm)
-    pl = solve_reroute(region, req, forecast=fc)
+    # Forecast summary is issued on the plan's own decision date (disruption − early_warning_days).
+    fc = _cached_region_forecast(
+        region_id, region, req.water_drop_cm, _solver_decision_date(region, req).isoformat()
+    )
+    pl = _cached_reroute_plan(region_id, region, req, with_counterfactuals=True)
     return {
         "contract_version": CONTRACT_VERSION,
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
@@ -1728,8 +2245,7 @@ def get_export_csv(
         allow_winter_road=allow_winter_road,
         scenario=scenario,
     )
-    fc = build_region_forecast(region, water_drop_cm=req.water_drop_cm)
-    pl = solve_reroute(region, req, forecast=fc, with_counterfactuals=False)
+    pl = _cached_reroute_plan(region_id, region, req, with_counterfactuals=False)
     allowed_measures = SEASON_SPECS[season]["measure_types"]
     actions = (
         [a for a in pl.actions if a.measure_type in allowed_measures]
@@ -2046,6 +2562,13 @@ def validate_contract(payload: dict[str, Any]) -> dict[str, Any]:
 def _resolve_sentinel_json_path(region_id: str) -> Path:
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", region_id):
         raise HTTPException(status_code=404, detail=f"Артефакт ДЗЗ для региона '{region_id[:64]}' не найден")
+    if region_id == "evenkia_2026":
+        if not SENTINEL_EVENKIA_DATA_PATH.is_file():
+            raise HTTPException(
+                status_code=404,
+                detail="Артефакт ДЗЗ data/sentinel_evenkia_2026.json не найден",
+            )
+        return SENTINEL_EVENKIA_DATA_PATH
     data_root = (ROOT_DIR / "data").resolve()
     candidate = (data_root / f"sentinel_{region_id}.json").resolve()
     try:
@@ -2069,18 +2592,7 @@ def _resolve_sentinel_json_path(region_id: str) -> Path:
     },
 )
 def get_sentinel_evenkia_2026() -> dict[str, Any]:
-    if not SENTINEL_EVENKIA_DATA_PATH.is_file():
-        raise HTTPException(
-            status_code=404,
-            detail="Артефакт ДЗЗ data/sentinel_evenkia_2026.json не найден",
-        )
-    try:
-        return json.loads(SENTINEL_EVENKIA_DATA_PATH.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise HTTPException(
-            status_code=500,
-            detail="Повреждён артефакт ДЗЗ data/sentinel_evenkia_2026.json",
-        ) from exc
+    return get_sentinel_by_region("evenkia_2026")
 
 
 @app.get(
@@ -2102,12 +2614,7 @@ def get_sentinel_evenkia_2026() -> dict[str, Any]:
     },
 )
 def get_sentinel_evenkia_2026_image() -> FileResponse:
-    if not SENTINEL_EVENKIA_IMAGE_PATH.is_file():
-        raise HTTPException(
-            status_code=404,
-            detail="Изображение ДЗЗ docs/assets/sentinel_evenkia_compare.png не найдено",
-        )
-    return FileResponse(str(SENTINEL_EVENKIA_IMAGE_PATH), media_type="image/png")
+    return get_sentinel_by_region_image("evenkia_2026")
 
 
 @app.get(
@@ -2155,6 +2662,13 @@ def get_sentinel_by_region(region_id: str) -> dict[str, Any]:
 )
 def get_sentinel_by_region_image(region_id: str) -> FileResponse:
     meta = get_sentinel_by_region(region_id)
+    if region_id == "evenkia_2026":
+        if not SENTINEL_EVENKIA_IMAGE_PATH.is_file():
+            raise HTTPException(
+                status_code=404,
+                detail="Изображение ДЗЗ docs/assets/sentinel_evenkia_compare.png не найдено",
+            )
+        return FileResponse(str(SENTINEL_EVENKIA_IMAGE_PATH), media_type="image/png")
     rel_img = str(meta.get("repo_image_path", "")).strip()
     if not rel_img:
         raise HTTPException(status_code=404, detail="Путь к изображению ДЗЗ не указан")

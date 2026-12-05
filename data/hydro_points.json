@@ -103,8 +103,8 @@
       "role": "segment",
       "lat": 64.270227,
       "lon": 100.207565,
-      "snapped_lat": null,
-      "snapped_lon": null,
+      "snapped_lat": 64.275,
+      "snapped_lon": 100.125,
       "note_ru": "ASSUMPTION: лимитирующие перекаты у Туры; исходная точка — OSM relation/7897468 (64.270227, 100.207565), snapping выбирает главное русло.",
       "provenance": "ASSUMPTION"
     },
@@ -114,8 +114,8 @@
       "role": "segment",
       "lat": 63.61,
       "lon": 103.97,
-      "snapped_lat": null,
-      "snapped_lon": null,
+      "snapped_lat": 63.625,
+      "snapped_lon": 104.125,
       "note_ru": "ASSUMPTION: верхний участок у Илимпийской группы; координата узла из regions_2026.json, snapping к главному руслу Нижней Тунгуски.",
       "provenance": "ASSUMPTION"
     },

@@ -52,6 +52,108 @@
       "snow_aggregation": "ERA5-Land instantaneous value at 00:00 UTC",
       "validation": "ok"
     },
+    "evenkia_ilimpiya_reach": {
+      "point_id": "evenkia_ilimpiya_reach",
+      "role": "segment",
+      "river": "Нижняя Тунгуска",
+      "requested_lat": 63.61,
+      "requested_lon": 103.97,
+      "snapped_lat": 63.625,
+      "snapped_lon": 104.125,
+      "csv": "evenkia_ilimpiya_reach.csv",
+      "sha256": "7a538b185f05b46a365a075e16b588810beab0c021d0bfc13c155995a6df0b34",
+      "url_templates": {
+        "glofas_v4_consolidated": "https://flood-api.open-meteo.com/v1/flood?latitude={snapped_lat}&longitude={snapped_lon}&daily=river_discharge&start_date=1996-01-01&end_date=2026-11-30&timezone=GMT&cell_selection=nearest",
+        "era5_daily": "https://archive-api.open-meteo.com/v1/archive?latitude={lat}&longitude={lon}&daily=temperature_2m_mean,precipitation_sum,snowfall_sum,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant&start_date={chunk_start}&end_date={chunk_end}&wind_speed_unit=ms&timezone=GMT&models=era5&cell_selection=nearest",
+        "era5_land_snow_hourly": "https://archive-api.open-meteo.com/v1/archive?latitude={lat}&longitude={lon}&hourly=snow_depth,snow_depth_water_equivalent&start_date={chunk_start}&end_date={chunk_end}&timezone=GMT&models=era5_land&cell_selection=nearest"
+      },
+      "downloaded_at_utc": "2026-12-05T06:56:04.645781+00:00",
+      "models": {
+        "discharge": "GloFAS v4 seamless/consolidated river_discharge; no ensemble",
+        "daily_weather": "era5",
+        "daily_weather_variables": [
+          "temperature_2m_mean",
+          "precipitation_sum",
+          "snowfall_sum",
+          "wind_speed_10m_max",
+          "wind_gusts_10m_max",
+          "wind_direction_10m_dominant"
+        ],
+        "snow": "era5_land"
+      },
+      "swe_note": "Open-Meteo may return snow_depth_water_equivalent with unit 'undefined' and nulls; undefined values are kept missing rather than assigned an invented unit.",
+      "rows": 11292,
+      "start_date": "1996-01-01",
+      "end_date": "2026-11-30",
+      "missing_fraction": {
+        "river_discharge_m3s": 0.032412,
+        "temperature_2m_mean_c": 8.9e-05,
+        "precipitation_sum_mm": 8.9e-05,
+        "snowfall_sum_cm": 8.9e-05,
+        "wind_speed_10m_max_ms": 8.9e-05,
+        "wind_gusts_10m_max_ms": 8.9e-05,
+        "wind_direction_10m_dominant_deg": 8.9e-05,
+        "snow_depth_m": 1.0,
+        "swe_mm": 1.0
+      },
+      "glofas_consolidated_start": "1997-01-01",
+      "glofas_missing_fraction_since_1997": 0.0,
+      "summer_median_discharge_m3s": 868.96,
+      "wind_speed_unit": "m/s",
+      "snow_aggregation": "ERA5-Land instantaneous value at 00:00 UTC",
+      "validation": "ok"
+    },
+    "evenkia_tura_reach": {
+      "point_id": "evenkia_tura_reach",
+      "role": "segment",
+      "river": "Нижняя Тунгуска",
+      "requested_lat": 64.270227,
+      "requested_lon": 100.207565,
+      "snapped_lat": 64.275,
+      "snapped_lon": 100.125,
+      "csv": "evenkia_tura_reach.csv",
+      "sha256": "c28e21acdde9d6649d38c877321fc2f2ec393107ab4d3a06750b12b0a8e717c7",
+      "url_templates": {
+        "glofas_v4_consolidated": "https://flood-api.open-meteo.com/v1/flood?latitude={snapped_lat}&longitude={snapped_lon}&daily=river_discharge&start_date=1996-01-01&end_date=2026-11-30&timezone=GMT&cell_selection=nearest",
+        "era5_daily": "https://archive-api.open-meteo.com/v1/archive?latitude={lat}&longitude={lon}&daily=temperature_2m_mean,precipitation_sum,snowfall_sum,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant&start_date={chunk_start}&end_date={chunk_end}&wind_speed_unit=ms&timezone=GMT&models=era5&cell_selection=nearest",
+        "era5_land_snow_hourly": "https://archive-api.open-meteo.com/v1/archive?latitude={lat}&longitude={lon}&hourly=snow_depth,snow_depth_water_equivalent&start_date={chunk_start}&end_date={chunk_end}&timezone=GMT&models=era5_land&cell_selection=nearest"
+      },
+      "downloaded_at_utc": "2026-12-05T06:56:04.423484+00:00",
+      "models": {
+        "discharge": "GloFAS v4 seamless/consolidated river_discharge; no ensemble",
+        "daily_weather": "era5",
+        "daily_weather_variables": [
+          "temperature_2m_mean",
+          "precipitation_sum",
+          "snowfall_sum",
+          "wind_speed_10m_max",
+          "wind_gusts_10m_max",
+          "wind_direction_10m_dominant"
+        ],
+        "snow": "era5_land"
+      },
+      "swe_note": "Open-Meteo may return snow_depth_water_equivalent with unit 'undefined' and nulls; undefined values are kept missing rather than assigned an invented unit.",
+      "rows": 11292,
+      "start_date": "1996-01-01",
+      "end_date": "2026-11-30",
+      "missing_fraction": {
+        "river_discharge_m3s": 0.032412,
+        "temperature_2m_mean_c": 8.9e-05,
+        "precipitation_sum_mm": 8.9e-05,
+        "snowfall_sum_cm": 8.9e-05,
+        "wind_speed_10m_max_ms": 8.9e-05,
+        "wind_gusts_10m_max_ms": 8.9e-05,
+        "wind_direction_10m_dominant_deg": 8.9e-05,
+        "snow_depth_m": 1.0,
+        "swe_mm": 1.0
+      },
+      "glofas_consolidated_start": "1997-01-01",
+      "glofas_missing_fraction_since_1997": 0.0,
+      "summer_median_discharge_m3s": 2386.81,
+      "wind_speed_unit": "m/s",
+      "snow_aggregation": "ERA5-Land instantaneous value at 00:00 UTC",
+      "validation": "ok"
+    },
     "indigirka_bar": {
       "point_id": "indigirka_bar",
       "role": "segment",
@@ -99,6 +201,150 @@
       "glofas_consolidated_start": "1997-01-01",
       "glofas_missing_fraction_since_1997": 0.0,
       "summer_median_discharge_m3s": 4167.69,
+      "wind_speed_unit": "m/s",
+      "snow_aggregation": "ERA5-Land instantaneous value at 00:00 UTC",
+      "validation": "ok"
+    },
+    "indigirka_basin_khonuu": {
+      "point_id": "indigirka_basin_khonuu",
+      "role": "basin",
+      "river": "Индигирка",
+      "requested_lat": 66.455612,
+      "requested_lon": 143.223007,
+      "snapped_lat": null,
+      "snapped_lon": null,
+      "csv": "indigirka_basin_khonuu.csv",
+      "sha256": "c2182f61aa392397f16d9b6b501fb002e0d1db8b34c54826b8c6c20117ba88db",
+      "url_templates": {
+        "glofas_v4_consolidated": "https://flood-api.open-meteo.com/v1/flood?latitude={snapped_lat}&longitude={snapped_lon}&daily=river_discharge&start_date=1996-01-01&end_date=2026-11-30&timezone=GMT&cell_selection=nearest",
+        "era5_daily": "https://archive-api.open-meteo.com/v1/archive?latitude={lat}&longitude={lon}&daily=temperature_2m_mean,precipitation_sum,snowfall_sum,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant&start_date={chunk_start}&end_date={chunk_end}&wind_speed_unit=ms&timezone=GMT&models=era5&cell_selection=nearest",
+        "era5_land_snow_hourly": "https://archive-api.open-meteo.com/v1/archive?latitude={lat}&longitude={lon}&hourly=snow_depth,snow_depth_water_equivalent&start_date={chunk_start}&end_date={chunk_end}&timezone=GMT&models=era5_land&cell_selection=nearest"
+      },
+      "downloaded_at_utc": "2026-12-05T07:01:21.581885+00:00",
+      "models": {
+        "discharge": "GloFAS v4 seamless/consolidated river_discharge; no ensemble",
+        "daily_weather": "era5",
+        "daily_weather_variables": [
+          "temperature_2m_mean",
+          "precipitation_sum",
+          "snowfall_sum"
+        ],
+        "snow": "era5_land"
+      },
+      "swe_note": "Open-Meteo may return snow_depth_water_equivalent with unit 'undefined' and nulls; undefined values are kept missing rather than assigned an invented unit.",
+      "rows": 11292,
+      "start_date": "1996-01-01",
+      "end_date": "2026-11-30",
+      "missing_fraction": {
+        "river_discharge_m3s": 1.0,
+        "temperature_2m_mean_c": 8.9e-05,
+        "precipitation_sum_mm": 8.9e-05,
+        "snowfall_sum_cm": 8.9e-05,
+        "wind_speed_10m_max_ms": 1.0,
+        "wind_gusts_10m_max_ms": 1.0,
+        "wind_direction_10m_dominant_deg": 1.0,
+        "snow_depth_m": 0.981403,
+        "swe_mm": 1.0
+      },
+      "glofas_consolidated_start": "1997-01-01",
+      "glofas_missing_fraction_since_1997": 1.0,
+      "summer_median_discharge_m3s": null,
+      "wind_speed_unit": "m/s",
+      "snow_aggregation": "ERA5-Land instantaneous value at 00:00 UTC",
+      "validation": "ok"
+    },
+    "indigirka_basin_oymyakon": {
+      "point_id": "indigirka_basin_oymyakon",
+      "role": "basin",
+      "river": "Индигирка",
+      "requested_lat": 63.462947,
+      "requested_lon": 142.786969,
+      "snapped_lat": null,
+      "snapped_lon": null,
+      "csv": "indigirka_basin_oymyakon.csv",
+      "sha256": "40bc1d6ce18ef7aefc03f89ab71f163367c48c54710c622c0c4b10109629818e",
+      "url_templates": {
+        "glofas_v4_consolidated": "https://flood-api.open-meteo.com/v1/flood?latitude={snapped_lat}&longitude={snapped_lon}&daily=river_discharge&start_date=1996-01-01&end_date=2026-11-30&timezone=GMT&cell_selection=nearest",
+        "era5_daily": "https://archive-api.open-meteo.com/v1/archive?latitude={lat}&longitude={lon}&daily=temperature_2m_mean,precipitation_sum,snowfall_sum,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant&start_date={chunk_start}&end_date={chunk_end}&wind_speed_unit=ms&timezone=GMT&models=era5&cell_selection=nearest",
+        "era5_land_snow_hourly": "https://archive-api.open-meteo.com/v1/archive?latitude={lat}&longitude={lon}&hourly=snow_depth,snow_depth_water_equivalent&start_date={chunk_start}&end_date={chunk_end}&timezone=GMT&models=era5_land&cell_selection=nearest"
+      },
+      "downloaded_at_utc": "2026-12-05T07:00:21.480596+00:00",
+      "models": {
+        "discharge": "GloFAS v4 seamless/consolidated river_discharge; no ensemble",
+        "daily_weather": "era5",
+        "daily_weather_variables": [
+          "temperature_2m_mean",
+          "precipitation_sum",
+          "snowfall_sum"
+        ],
+        "snow": "era5_land"
+      },
+      "swe_note": "Open-Meteo may return snow_depth_water_equivalent with unit 'undefined' and nulls; undefined values are kept missing rather than assigned an invented unit.",
+      "rows": 11292,
+      "start_date": "1996-01-01",
+      "end_date": "2026-11-30",
+      "missing_fraction": {
+        "river_discharge_m3s": 1.0,
+        "temperature_2m_mean_c": 8.9e-05,
+        "precipitation_sum_mm": 8.9e-05,
+        "snowfall_sum_cm": 8.9e-05,
+        "wind_speed_10m_max_ms": 1.0,
+        "wind_gusts_10m_max_ms": 1.0,
+        "wind_direction_10m_dominant_deg": 1.0,
+        "snow_depth_m": 0.981403,
+        "swe_mm": 1.0
+      },
+      "glofas_consolidated_start": "1997-01-01",
+      "glofas_missing_fraction_since_1997": 1.0,
+      "summer_median_discharge_m3s": null,
+      "wind_speed_unit": "m/s",
+      "snow_aggregation": "ERA5-Land instantaneous value at 00:00 UTC",
+      "validation": "ok"
+    },
+    "indigirka_basin_ust_nera": {
+      "point_id": "indigirka_basin_ust_nera",
+      "role": "basin",
+      "river": "Индигирка",
+      "requested_lat": 64.566376,
+      "requested_lon": 143.237839,
+      "snapped_lat": null,
+      "snapped_lon": null,
+      "csv": "indigirka_basin_ust_nera.csv",
+      "sha256": "9ecce0123e757ceb0c7d4846ab2bbcb22a3c2dd0c61b16f4ce5bc809069b6f42",
+      "url_templates": {
+        "glofas_v4_consolidated": "https://flood-api.open-meteo.com/v1/flood?latitude={snapped_lat}&longitude={snapped_lon}&daily=river_discharge&start_date=1996-01-01&end_date=2026-11-30&timezone=GMT&cell_selection=nearest",
+        "era5_daily": "https://archive-api.open-meteo.com/v1/archive?latitude={lat}&longitude={lon}&daily=temperature_2m_mean,precipitation_sum,snowfall_sum,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant&start_date={chunk_start}&end_date={chunk_end}&wind_speed_unit=ms&timezone=GMT&models=era5&cell_selection=nearest",
+        "era5_land_snow_hourly": "https://archive-api.open-meteo.com/v1/archive?latitude={lat}&longitude={lon}&hourly=snow_depth,snow_depth_water_equivalent&start_date={chunk_start}&end_date={chunk_end}&timezone=GMT&models=era5_land&cell_selection=nearest"
+      },
+      "downloaded_at_utc": "2026-12-05T07:00:34.709224+00:00",
+      "models": {
+        "discharge": "GloFAS v4 seamless/consolidated river_discharge; no ensemble",
+        "daily_weather": "era5",
+        "daily_weather_variables": [
+          "temperature_2m_mean",
+          "precipitation_sum",
+          "snowfall_sum"
+        ],
+        "snow": "era5_land"
+      },
+      "swe_note": "Open-Meteo may return snow_depth_water_equivalent with unit 'undefined' and nulls; undefined values are kept missing rather than assigned an invented unit.",
+      "rows": 11292,
+      "start_date": "1996-01-01",
+      "end_date": "2026-11-30",
+      "missing_fraction": {
+        "river_discharge_m3s": 1.0,
+        "temperature_2m_mean_c": 8.9e-05,
+        "precipitation_sum_mm": 8.9e-05,
+        "snowfall_sum_cm": 8.9e-05,
+        "wind_speed_10m_max_ms": 1.0,
+        "wind_gusts_10m_max_ms": 1.0,
+        "wind_direction_10m_dominant_deg": 1.0,
+        "snow_depth_m": 0.981403,
+        "swe_mm": 1.0
+      },
+      "glofas_consolidated_start": "1997-01-01",
+      "glofas_missing_fraction_since_1997": 1.0,
+      "summer_median_discharge_m3s": null,
       "wind_speed_unit": "m/s",
       "snow_aggregation": "ERA5-Land instantaneous value at 00:00 UTC",
       "validation": "ok"
@@ -337,6 +583,150 @@
       "snow_aggregation": "ERA5-Land instantaneous value at 00:00 UTC",
       "validation": "ok"
     },
+    "tunguska_basin_uchami": {
+      "point_id": "tunguska_basin_uchami",
+      "role": "basin",
+      "river": "Нижняя Тунгуска",
+      "requested_lat": 63.812748,
+      "requested_lon": 96.445068,
+      "snapped_lat": null,
+      "snapped_lon": null,
+      "csv": "tunguska_basin_uchami.csv",
+      "sha256": "cbdd3ac9cf324250babcbf29d7f3602903e049d3e6ebbc2fffa07e35090cc6f9",
+      "url_templates": {
+        "glofas_v4_consolidated": "https://flood-api.open-meteo.com/v1/flood?latitude={snapped_lat}&longitude={snapped_lon}&daily=river_discharge&start_date=1996-01-01&end_date=2026-11-30&timezone=GMT&cell_selection=nearest",
+        "era5_daily": "https://archive-api.open-meteo.com/v1/archive?latitude={lat}&longitude={lon}&daily=temperature_2m_mean,precipitation_sum,snowfall_sum,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant&start_date={chunk_start}&end_date={chunk_end}&wind_speed_unit=ms&timezone=GMT&models=era5&cell_selection=nearest",
+        "era5_land_snow_hourly": "https://archive-api.open-meteo.com/v1/archive?latitude={lat}&longitude={lon}&hourly=snow_depth,snow_depth_water_equivalent&start_date={chunk_start}&end_date={chunk_end}&timezone=GMT&models=era5_land&cell_selection=nearest"
+      },
+      "downloaded_at_utc": "2026-12-05T07:02:10.717808+00:00",
+      "models": {
+        "discharge": "GloFAS v4 seamless/consolidated river_discharge; no ensemble",
+        "daily_weather": "era5",
+        "daily_weather_variables": [
+          "temperature_2m_mean",
+          "precipitation_sum",
+          "snowfall_sum"
+        ],
+        "snow": "era5_land"
+      },
+      "swe_note": "Open-Meteo may return snow_depth_water_equivalent with unit 'undefined' and nulls; undefined values are kept missing rather than assigned an invented unit.",
+      "rows": 11292,
+      "start_date": "1996-01-01",
+      "end_date": "2026-11-30",
+      "missing_fraction": {
+        "river_discharge_m3s": 1.0,
+        "temperature_2m_mean_c": 8.9e-05,
+        "precipitation_sum_mm": 8.9e-05,
+        "snowfall_sum_cm": 8.9e-05,
+        "wind_speed_10m_max_ms": 1.0,
+        "wind_gusts_10m_max_ms": 1.0,
+        "wind_direction_10m_dominant_deg": 1.0,
+        "snow_depth_m": 0.981403,
+        "swe_mm": 1.0
+      },
+      "glofas_consolidated_start": "1997-01-01",
+      "glofas_missing_fraction_since_1997": 1.0,
+      "summer_median_discharge_m3s": null,
+      "wind_speed_unit": "m/s",
+      "snow_aggregation": "ERA5-Land instantaneous value at 00:00 UTC",
+      "validation": "ok"
+    },
+    "tunguska_basin_upper": {
+      "point_id": "tunguska_basin_upper",
+      "role": "basin",
+      "river": "Нижняя Тунгуска",
+      "requested_lat": 58.045,
+      "requested_lon": 105.6775,
+      "snapped_lat": null,
+      "snapped_lon": null,
+      "csv": "tunguska_basin_upper.csv",
+      "sha256": "e9c67563c4dc9c4901bb7b79f813b281db8dd1936b55bf34dc02adc1aca1acfc",
+      "url_templates": {
+        "glofas_v4_consolidated": "https://flood-api.open-meteo.com/v1/flood?latitude={snapped_lat}&longitude={snapped_lon}&daily=river_discharge&start_date=1996-01-01&end_date=2026-11-30&timezone=GMT&cell_selection=nearest",
+        "era5_daily": "https://archive-api.open-meteo.com/v1/archive?latitude={lat}&longitude={lon}&daily=temperature_2m_mean,precipitation_sum,snowfall_sum,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant&start_date={chunk_start}&end_date={chunk_end}&wind_speed_unit=ms&timezone=GMT&models=era5&cell_selection=nearest",
+        "era5_land_snow_hourly": "https://archive-api.open-meteo.com/v1/archive?latitude={lat}&longitude={lon}&hourly=snow_depth,snow_depth_water_equivalent&start_date={chunk_start}&end_date={chunk_end}&timezone=GMT&models=era5_land&cell_selection=nearest"
+      },
+      "downloaded_at_utc": "2026-12-05T07:02:12.440115+00:00",
+      "models": {
+        "discharge": "GloFAS v4 seamless/consolidated river_discharge; no ensemble",
+        "daily_weather": "era5",
+        "daily_weather_variables": [
+          "temperature_2m_mean",
+          "precipitation_sum",
+          "snowfall_sum"
+        ],
+        "snow": "era5_land"
+      },
+      "swe_note": "Open-Meteo may return snow_depth_water_equivalent with unit 'undefined' and nulls; undefined values are kept missing rather than assigned an invented unit.",
+      "rows": 11292,
+      "start_date": "1996-01-01",
+      "end_date": "2026-11-30",
+      "missing_fraction": {
+        "river_discharge_m3s": 1.0,
+        "temperature_2m_mean_c": 8.9e-05,
+        "precipitation_sum_mm": 8.9e-05,
+        "snowfall_sum_cm": 8.9e-05,
+        "wind_speed_10m_max_ms": 1.0,
+        "wind_gusts_10m_max_ms": 1.0,
+        "wind_direction_10m_dominant_deg": 1.0,
+        "snow_depth_m": 0.981403,
+        "swe_mm": 1.0
+      },
+      "glofas_consolidated_start": "1997-01-01",
+      "glofas_missing_fraction_since_1997": 1.0,
+      "summer_median_discharge_m3s": null,
+      "wind_speed_unit": "m/s",
+      "snow_aggregation": "ERA5-Land instantaneous value at 00:00 UTC",
+      "validation": "ok"
+    },
+    "tunguska_basin_yerbogachen": {
+      "point_id": "tunguska_basin_yerbogachen",
+      "role": "basin",
+      "river": "Нижняя Тунгуска",
+      "requested_lat": 61.275021,
+      "requested_lon": 108.009712,
+      "snapped_lat": null,
+      "snapped_lon": null,
+      "csv": "tunguska_basin_yerbogachen.csv",
+      "sha256": "ee7d2227076ed6179f18633f08b924ef39bce95e56edeb018d71b74815e51d2d",
+      "url_templates": {
+        "glofas_v4_consolidated": "https://flood-api.open-meteo.com/v1/flood?latitude={snapped_lat}&longitude={snapped_lon}&daily=river_discharge&start_date=1996-01-01&end_date=2026-11-30&timezone=GMT&cell_selection=nearest",
+        "era5_daily": "https://archive-api.open-meteo.com/v1/archive?latitude={lat}&longitude={lon}&daily=temperature_2m_mean,precipitation_sum,snowfall_sum,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant&start_date={chunk_start}&end_date={chunk_end}&wind_speed_unit=ms&timezone=GMT&models=era5&cell_selection=nearest",
+        "era5_land_snow_hourly": "https://archive-api.open-meteo.com/v1/archive?latitude={lat}&longitude={lon}&hourly=snow_depth,snow_depth_water_equivalent&start_date={chunk_start}&end_date={chunk_end}&timezone=GMT&models=era5_land&cell_selection=nearest"
+      },
+      "downloaded_at_utc": "2026-12-05T07:01:26.383121+00:00",
+      "models": {
+        "discharge": "GloFAS v4 seamless/consolidated river_discharge; no ensemble",
+        "daily_weather": "era5",
+        "daily_weather_variables": [
+          "temperature_2m_mean",
+          "precipitation_sum",
+          "snowfall_sum"
+        ],
+        "snow": "era5_land"
+      },
+      "swe_note": "Open-Meteo may return snow_depth_water_equivalent with unit 'undefined' and nulls; undefined values are kept missing rather than assigned an invented unit.",
+      "rows": 11292,
+      "start_date": "1996-01-01",
+      "end_date": "2026-11-30",
+      "missing_fraction": {
+        "river_discharge_m3s": 1.0,
+        "temperature_2m_mean_c": 8.9e-05,
+        "precipitation_sum_mm": 8.9e-05,
+        "snowfall_sum_cm": 8.9e-05,
+        "wind_speed_10m_max_ms": 1.0,
+        "wind_gusts_10m_max_ms": 1.0,
+        "wind_direction_10m_dominant_deg": 1.0,
+        "snow_depth_m": 0.981403,
+        "swe_mm": 1.0
+      },
+      "glofas_consolidated_start": "1997-01-01",
+      "glofas_missing_fraction_since_1997": 1.0,
+      "summer_median_discharge_m3s": null,
+      "wind_speed_unit": "m/s",
+      "snow_aggregation": "ERA5-Land instantaneous value at 00:00 UTC",
+      "validation": "ok"
+    },
     "yana_bar": {
       "point_id": "yana_bar",
       "role": "segment",
@@ -384,6 +774,198 @@
       "glofas_consolidated_start": "1997-01-01",
       "glofas_missing_fraction_since_1997": 0.0,
       "summer_median_discharge_m3s": 2593.18,
+      "wind_speed_unit": "m/s",
+      "snow_aggregation": "ERA5-Land instantaneous value at 00:00 UTC",
+      "validation": "ok"
+    },
+    "yana_basin_adyecha": {
+      "point_id": "yana_basin_adyecha",
+      "role": "basin",
+      "river": "Яна",
+      "requested_lat": 66.790599,
+      "requested_lon": 136.683333,
+      "snapped_lat": null,
+      "snapped_lon": null,
+      "csv": "yana_basin_adyecha.csv",
+      "sha256": "23a2b876b56d47663ebe36a7b053ca0543c42b232273344a31afa4b5f8361f76",
+      "url_templates": {
+        "glofas_v4_consolidated": "https://flood-api.open-meteo.com/v1/flood?latitude={snapped_lat}&longitude={snapped_lon}&daily=river_discharge&start_date=1996-01-01&end_date=2026-11-30&timezone=GMT&cell_selection=nearest",
+        "era5_daily": "https://archive-api.open-meteo.com/v1/archive?latitude={lat}&longitude={lon}&daily=temperature_2m_mean,precipitation_sum,snowfall_sum,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant&start_date={chunk_start}&end_date={chunk_end}&wind_speed_unit=ms&timezone=GMT&models=era5&cell_selection=nearest",
+        "era5_land_snow_hourly": "https://archive-api.open-meteo.com/v1/archive?latitude={lat}&longitude={lon}&hourly=snow_depth,snow_depth_water_equivalent&start_date={chunk_start}&end_date={chunk_end}&timezone=GMT&models=era5_land&cell_selection=nearest"
+      },
+      "downloaded_at_utc": "2026-12-05T06:58:37.707363+00:00",
+      "models": {
+        "discharge": "GloFAS v4 seamless/consolidated river_discharge; no ensemble",
+        "daily_weather": "era5",
+        "daily_weather_variables": [
+          "temperature_2m_mean",
+          "precipitation_sum",
+          "snowfall_sum"
+        ],
+        "snow": "era5_land"
+      },
+      "swe_note": "Open-Meteo may return snow_depth_water_equivalent with unit 'undefined' and nulls; undefined values are kept missing rather than assigned an invented unit.",
+      "rows": 11292,
+      "start_date": "1996-01-01",
+      "end_date": "2026-11-30",
+      "missing_fraction": {
+        "river_discharge_m3s": 1.0,
+        "temperature_2m_mean_c": 8.9e-05,
+        "precipitation_sum_mm": 8.9e-05,
+        "snowfall_sum_cm": 8.9e-05,
+        "wind_speed_10m_max_ms": 1.0,
+        "wind_gusts_10m_max_ms": 1.0,
+        "wind_direction_10m_dominant_deg": 1.0,
+        "snow_depth_m": 0.981403,
+        "swe_mm": 1.0
+      },
+      "glofas_consolidated_start": "1997-01-01",
+      "glofas_missing_fraction_since_1997": 1.0,
+      "summer_median_discharge_m3s": null,
+      "wind_speed_unit": "m/s",
+      "snow_aggregation": "ERA5-Land instantaneous value at 00:00 UTC",
+      "validation": "ok"
+    },
+    "yana_basin_batagay": {
+      "point_id": "yana_basin_batagay",
+      "role": "basin",
+      "river": "Яна",
+      "requested_lat": 67.654907,
+      "requested_lon": 134.635071,
+      "snapped_lat": null,
+      "snapped_lon": null,
+      "csv": "yana_basin_batagay.csv",
+      "sha256": "75f2517363527c9f7a807ac1303b8af6acf2f4b78acf5d478b5959927cd474bd",
+      "url_templates": {
+        "glofas_v4_consolidated": "https://flood-api.open-meteo.com/v1/flood?latitude={snapped_lat}&longitude={snapped_lon}&daily=river_discharge&start_date=1996-01-01&end_date=2026-11-30&timezone=GMT&cell_selection=nearest",
+        "era5_daily": "https://archive-api.open-meteo.com/v1/archive?latitude={lat}&longitude={lon}&daily=temperature_2m_mean,precipitation_sum,snowfall_sum,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant&start_date={chunk_start}&end_date={chunk_end}&wind_speed_unit=ms&timezone=GMT&models=era5&cell_selection=nearest",
+        "era5_land_snow_hourly": "https://archive-api.open-meteo.com/v1/archive?latitude={lat}&longitude={lon}&hourly=snow_depth,snow_depth_water_equivalent&start_date={chunk_start}&end_date={chunk_end}&timezone=GMT&models=era5_land&cell_selection=nearest"
+      },
+      "downloaded_at_utc": "2026-12-05T06:57:53.801564+00:00",
+      "models": {
+        "discharge": "GloFAS v4 seamless/consolidated river_discharge; no ensemble",
+        "daily_weather": "era5",
+        "daily_weather_variables": [
+          "temperature_2m_mean",
+          "precipitation_sum",
+          "snowfall_sum"
+        ],
+        "snow": "era5_land"
+      },
+      "swe_note": "Open-Meteo may return snow_depth_water_equivalent with unit 'undefined' and nulls; undefined values are kept missing rather than assigned an invented unit.",
+      "rows": 11292,
+      "start_date": "1996-01-01",
+      "end_date": "2026-11-30",
+      "missing_fraction": {
+        "river_discharge_m3s": 1.0,
+        "temperature_2m_mean_c": 8.9e-05,
+        "precipitation_sum_mm": 8.9e-05,
+        "snowfall_sum_cm": 8.9e-05,
+        "wind_speed_10m_max_ms": 1.0,
+        "wind_gusts_10m_max_ms": 1.0,
+        "wind_direction_10m_dominant_deg": 1.0,
+        "snow_depth_m": 0.981403,
+        "swe_mm": 1.0
+      },
+      "glofas_consolidated_start": "1997-01-01",
+      "glofas_missing_fraction_since_1997": 1.0,
+      "summer_median_discharge_m3s": null,
+      "wind_speed_unit": "m/s",
+      "snow_aggregation": "ERA5-Land instantaneous value at 00:00 UTC",
+      "validation": "ok"
+    },
+    "yana_basin_sartang": {
+      "point_id": "yana_basin_sartang",
+      "role": "basin",
+      "river": "Яна",
+      "requested_lat": 64.346667,
+      "requested_lon": 133.544722,
+      "snapped_lat": null,
+      "snapped_lon": null,
+      "csv": "yana_basin_sartang.csv",
+      "sha256": "b425d5f37aeb0cd9eb7f4efdd1af5e71b5465ac1d348373c32d13a9a32ed8326",
+      "url_templates": {
+        "glofas_v4_consolidated": "https://flood-api.open-meteo.com/v1/flood?latitude={snapped_lat}&longitude={snapped_lon}&daily=river_discharge&start_date=1996-01-01&end_date=2026-11-30&timezone=GMT&cell_selection=nearest",
+        "era5_daily": "https://archive-api.open-meteo.com/v1/archive?latitude={lat}&longitude={lon}&daily=temperature_2m_mean,precipitation_sum,snowfall_sum,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant&start_date={chunk_start}&end_date={chunk_end}&wind_speed_unit=ms&timezone=GMT&models=era5&cell_selection=nearest",
+        "era5_land_snow_hourly": "https://archive-api.open-meteo.com/v1/archive?latitude={lat}&longitude={lon}&hourly=snow_depth,snow_depth_water_equivalent&start_date={chunk_start}&end_date={chunk_end}&timezone=GMT&models=era5_land&cell_selection=nearest"
+      },
+      "downloaded_at_utc": "2026-12-05T06:58:31.649681+00:00",
+      "models": {
+        "discharge": "GloFAS v4 seamless/consolidated river_discharge; no ensemble",
+        "daily_weather": "era5",
+        "daily_weather_variables": [
+          "temperature_2m_mean",
+          "precipitation_sum",
+          "snowfall_sum"
+        ],
+        "snow": "era5_land"
+      },
+      "swe_note": "Open-Meteo may return snow_depth_water_equivalent with unit 'undefined' and nulls; undefined values are kept missing rather than assigned an invented unit.",
+      "rows": 11292,
+      "start_date": "1996-01-01",
+      "end_date": "2026-11-30",
+      "missing_fraction": {
+        "river_discharge_m3s": 1.0,
+        "temperature_2m_mean_c": 8.9e-05,
+        "precipitation_sum_mm": 8.9e-05,
+        "snowfall_sum_cm": 8.9e-05,
+        "wind_speed_10m_max_ms": 1.0,
+        "wind_gusts_10m_max_ms": 1.0,
+        "wind_direction_10m_dominant_deg": 1.0,
+        "snow_depth_m": 0.981403,
+        "swe_mm": 1.0
+      },
+      "glofas_consolidated_start": "1997-01-01",
+      "glofas_missing_fraction_since_1997": 1.0,
+      "summer_median_discharge_m3s": null,
+      "wind_speed_unit": "m/s",
+      "snow_aggregation": "ERA5-Land instantaneous value at 00:00 UTC",
+      "validation": "ok"
+    },
+    "yana_basin_verkhoyansk": {
+      "point_id": "yana_basin_verkhoyansk",
+      "role": "basin",
+      "river": "Яна",
+      "requested_lat": 67.549507,
+      "requested_lon": 133.387462,
+      "snapped_lat": null,
+      "snapped_lon": null,
+      "csv": "yana_basin_verkhoyansk.csv",
+      "sha256": "b37c5ee1d27cd28283503e2b8ed2da82c2b4a01130f95ea2974f26e8debb5cb9",
+      "url_templates": {
+        "glofas_v4_consolidated": "https://flood-api.open-meteo.com/v1/flood?latitude={snapped_lat}&longitude={snapped_lon}&daily=river_discharge&start_date=1996-01-01&end_date=2026-11-30&timezone=GMT&cell_selection=nearest",
+        "era5_daily": "https://archive-api.open-meteo.com/v1/archive?latitude={lat}&longitude={lon}&daily=temperature_2m_mean,precipitation_sum,snowfall_sum,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant&start_date={chunk_start}&end_date={chunk_end}&wind_speed_unit=ms&timezone=GMT&models=era5&cell_selection=nearest",
+        "era5_land_snow_hourly": "https://archive-api.open-meteo.com/v1/archive?latitude={lat}&longitude={lon}&hourly=snow_depth,snow_depth_water_equivalent&start_date={chunk_start}&end_date={chunk_end}&timezone=GMT&models=era5_land&cell_selection=nearest"
+      },
+      "downloaded_at_utc": "2026-12-05T06:57:48.945061+00:00",
+      "models": {
+        "discharge": "GloFAS v4 seamless/consolidated river_discharge; no ensemble",
+        "daily_weather": "era5",
+        "daily_weather_variables": [
+          "temperature_2m_mean",
+          "precipitation_sum",
+          "snowfall_sum"
+        ],
+        "snow": "era5_land"
+      },
+      "swe_note": "Open-Meteo may return snow_depth_water_equivalent with unit 'undefined' and nulls; undefined values are kept missing rather than assigned an invented unit.",
+      "rows": 11292,
+      "start_date": "1996-01-01",
+      "end_date": "2026-11-30",
+      "missing_fraction": {
+        "river_discharge_m3s": 1.0,
+        "temperature_2m_mean_c": 8.9e-05,
+        "precipitation_sum_mm": 8.9e-05,
+        "snowfall_sum_cm": 8.9e-05,
+        "wind_speed_10m_max_ms": 1.0,
+        "wind_gusts_10m_max_ms": 1.0,
+        "wind_direction_10m_dominant_deg": 1.0,
+        "snow_depth_m": 0.981403,
+        "swe_mm": 1.0
+      },
+      "glofas_consolidated_start": "1997-01-01",
+      "glofas_missing_fraction_since_1997": 1.0,
+      "summer_median_discharge_m3s": null,
       "wind_speed_unit": "m/s",
       "snow_aggregation": "ERA5-Land instantaneous value at 00:00 UTC",
       "validation": "ok"
@@ -778,5 +1360,5 @@
     "snow_depth_m",
     "swe_mm"
   ],
-  "generated_at_utc": "2026-12-05T06:29:59.001398+00:00"
+  "generated_at_utc": "2026-12-05T07:02:12.443394+00:00"
 }

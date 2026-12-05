@@ -4970,6 +4970,20 @@
               }
             ]
           },
+          "freeze_up_by_river": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/ForecastFreezeUp"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Freeze Up By River"
+          },
           "winter_road_open_date": {
             "type": "string",
             "title": "Winter Road Open Date"
@@ -8675,6 +8689,13 @@
             "type": "number",
             "title": "Idle Vessel Days"
           },
+          "actual_depth_source_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Actual Depth Source Counts"
+          },
           "cat1_timely_pre_freeze_pct": {
             "type": "number",
             "title": "Cat1 Timely Pre Freeze Pct"
@@ -8708,11 +8729,18 @@
             "title": "Issued At"
           },
           "flood_volume_class": {
-            "type": "string",
-            "enum": [
-              "low",
-              "normal",
-              "high"
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "normal",
+                  "high"
+                ]
+              },
+              {
+                "type": "null"
+              }
             ],
             "title": "Flood Volume Class"
           },
@@ -8803,6 +8831,29 @@
               "ASSUMPTION"
             ],
             "title": "Source"
+          },
+          "method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method"
+          },
+          "age_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age Days"
           }
         },
         "type": "object",
@@ -9652,6 +9703,13 @@
             "type": "number",
             "title": "Idle Vessel Days"
           },
+          "actual_depth_source_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Actual Depth Source Counts"
+          },
           "cat1_timely_pre_freeze_pct": {
             "type": "number",
             "title": "Cat1 Timely Pre Freeze Pct"
@@ -10069,6 +10127,19 @@
             "minimum": 0.0,
             "title": "As Was 2026 Cost Rub"
           },
+          "comparison_base_cost_rub": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Comparison Base Cost Rub"
+          },
+          "comparison_base": {
+            "type": "string",
+            "enum": [
+              "status_quo_2026",
+              "as_was_2026"
+            ],
+            "title": "Comparison Base"
+          },
           "delta_cost_rub": {
             "type": "number",
             "title": "Delta Cost Rub"
@@ -10203,6 +10274,8 @@
           "baseline_cost_rub",
           "baseline_cost_mln_rub",
           "as_was_2026_cost_rub",
+          "comparison_base_cost_rub",
+          "comparison_base",
           "delta_cost_rub",
           "delta_cost_mln_rub",
           "delta_cost_pct",

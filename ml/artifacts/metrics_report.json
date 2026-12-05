@@ -4307,7 +4307,9 @@
           }
         }
       }
-    }
+    },
+    "enabled_in_bundle": true,
+    "selection_basis": "enabled: fitted on June-July 2026; Aug-Sep used only for evaluation (F37)"
   },
   "selection_guard_oof_2012_2025": {
     "decade": {

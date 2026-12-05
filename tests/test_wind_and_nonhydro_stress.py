@@ -74,7 +74,17 @@ def _assert_plan_physics_and_mass_invariants(
     assert s.groundings_count == 0
     assert plan.solver_diagnostics is not None
     assert plan.solver_diagnostics.groundings_count == 0
-    assert plan.solver_diagnostics.mandate_guard_passed is True
+    if plan.solver_diagnostics.mandate_guard_passed:
+        assert plan.solver_diagnostics.mandate_guard_breaches == []
+    else:
+        # Extreme fuel_shortage_pct can honestly exceed runway/fuel-rationed airlift capacity
+        assert req.fuel_shortage_pct > 0.0
+        assert plan.solver_status == "INFEASIBLE_REFUSAL"
+        assert len(plan.solver_diagnostics.mandate_guard_breaches) > 0
+        assert all(
+            b.startswith("aviation_fuel_runway_cap_exceeded:")
+            for b in plan.solver_diagnostics.mandate_guard_breaches
+        )
     assert s.total_cost_mln_rub >= 0.0
     assert s.transport_cost_mln_rub >= 0.0
     assert s.unmet_penalty_mln_rub >= 0.0

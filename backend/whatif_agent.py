@@ -85,6 +85,33 @@ DataGapReasonCode = Literal[
     "UNSUPPORTED_ACTION",
 ]
 
+VALID_DATA_GAP_REASON_CODES: frozenset[str] = frozenset(
+    {
+        "FGIS_WRITE_FORBIDDEN",
+        "OUT_OF_SCOPE_REGION",
+        "IMPOSSIBLE_PARAMETERS",
+        "PROMPT_INJECTION_BLOCKED",
+        "INSUFFICIENT_DATA",
+        "UNSUPPORTED_ACTION",
+    }
+)
+VALID_BREAKING_POINT_METRICS: frozenset[str] = frozenset(
+    {
+        "aviation_flights",
+        "lighterage_saturation",
+        "unmet_demand",
+        "any_critical",
+    }
+)
+VALID_EXPLAIN_FOCUSES: frozenset[str] = frozenset(
+    {
+        "all",
+        "shadow_prices",
+        "rejected_measures",
+        "forecast_drivers",
+    }
+)
+
 # Strict ASCII/EN JSON tool schemas (BabelArena best practice: ASCII/EN keys & enums).
 # IMPORTANT: `run_stress_test` MUST remain index 0 in `AGENT_TOOL_SCHEMAS`.
 RUN_STRESS_TEST_TOOL_SCHEMA: dict[str, Any] = {
@@ -389,8 +416,24 @@ def _fmt_signed_num(val: float, decimals: int = 1, unit: str = "") -> str:
     return f"{sign}{_fmt_num(abs(val), decimals)}{suffix}"
 
 
-def _clamp(val: float, lo: float, hi: float) -> float:
-    return max(lo, min(hi, val))
+def _safe_finite_float(val: Any, default: float = 0.0) -> float:
+    if isinstance(val, bool) or val is None:
+        return default
+    try:
+        f = float(val)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    return f if math.isfinite(f) else default
+
+
+def _clamp(val: float, lo: float, hi: float, default: float | None = None) -> float:
+    try:
+        f = float(val)
+    except (TypeError, ValueError, OverflowError):
+        f = default if default is not None else max(lo, min(hi, 0.0))
+    if not math.isfinite(f):
+        f = default if default is not None else max(lo, min(hi, 0.0))
+    return max(lo, min(hi, f))
 
 
 def _to_float(num_str: str) -> float:
@@ -705,6 +748,9 @@ _DOMAIN_TERMS: tuple[str, ...] = (
     "фрахт",
     "сценари",
     "шторм",
+    "ветер",
+    "ветр",
+    "сгон",
     "маловод",
     "межень",
     "обмел",
@@ -732,6 +778,7 @@ _DOMAIN_TERMS: tuple[str, ...] = (
     "baseline",
     "optimistic",
     "storm",
+    "wind",
     "tariff",
     "plan",
     "scenario",
@@ -836,8 +883,8 @@ def _check_impossible_parameters(norm: str) -> tuple[str, str] | None:
                 "Поддерживаются реальные возмущения: глубина [−50..+30 см], ледостав [−14..+14 сут], тариф авиации [−20..+40%].",
             )
 
-    # Check extreme depth values (> 120 cm drop or > 100 cm rise)
-    for m in re.finditer(r"([+-]?\d+(?:[.,]\d+)?)\s*(см|cm|сантиметр\w*|м(?![а-яa-z])|m(?![a-z])|метр\w*)", norm):
+    # Check extreme depth values (> 120 cm drop or > 100 cm rise); do not match wind speeds ("м/с", "m/s")
+    for m in re.finditer(r"([+-]?\d+(?:[.,]\d+)?)\s*(см|cm|сантиметр\w*|м(?![а-яa-z/])|m(?![a-z/])|метр\w*)", norm):
         raw_v = _to_float(m.group(1))
         unit = m.group(2).lower()
         cm_val = raw_v if unit.startswith(("см", "cm", "сантиметр")) else raw_v * 100.0
@@ -1047,9 +1094,9 @@ def parse_whatif_query_offline(
         scenario = "baseline"
         matched_rules.append("scenario=baseline")
 
-    # 3. Depth shift extraction (cm or m -> cm)
+    # 3. Depth shift extraction (cm or m -> cm; exclude wind speeds "м/с" / "m/s")
     depth_shift: float | None = None
-    depth_unit_re = r"(см|cm|сантиметр\w*|м(?![а-яa-z])|m(?![a-z])|метр\w*)"
+    depth_unit_re = r"(см|cm|сантиметр\w*|м(?![а-яa-z/])|m(?![a-z/])|метр\w*)"
 
     def _unit_to_cm(raw_num: float, unit: str) -> float:
         u = unit.lower()
@@ -1767,9 +1814,9 @@ def execute_stress_test_tool(
     rid = str(region["region_id"])
     req = StressTestRequest(
         region_id=rid,
-        depth_shift_cm=round(_clamp(float(depth_shift_cm), -50.0, 30.0), 1),
-        freeze_shift_days=int(_clamp(int(round(freeze_shift_days)), -14, 14)),
-        aviation_tariff_pct=round(_clamp(float(aviation_tariff_pct), -20.0, 40.0), 1),
+        depth_shift_cm=round(_clamp(_safe_finite_float(depth_shift_cm, 0.0), -50.0, 30.0, default=0.0), 1),
+        freeze_shift_days=int(round(_clamp(_safe_finite_float(freeze_shift_days, 0.0), -14.0, 14.0, default=0.0))),
+        aviation_tariff_pct=round(_clamp(_safe_finite_float(aviation_tariff_pct, 0.0), -20.0, 40.0, default=0.0), 1),
         scenario=scenario,
     )
     res = run_stress_test(region, req)
@@ -2506,9 +2553,9 @@ def _normalize_compare_side(
     raw_side: dict[str, Any],
     default_scenario: Literal["baseline", "optimistic"],
 ) -> tuple[StressTestRequest, str]:
-    d_cm = round(_clamp(float(raw_side.get("depth_shift_cm", 0.0)), -50.0, 30.0), 1)
-    f_days = int(_clamp(int(round(float(raw_side.get("freeze_shift_days", 0)))), -14, 14))
-    a_pct = round(_clamp(float(raw_side.get("aviation_tariff_pct", 0.0)), -20.0, 40.0), 1)
+    d_cm = round(_clamp(_safe_finite_float(raw_side.get("depth_shift_cm", 0.0), 0.0), -50.0, 30.0, default=0.0), 1)
+    f_days = int(round(_clamp(_safe_finite_float(raw_side.get("freeze_shift_days", 0), 0.0), -14.0, 14.0, default=0.0)))
+    a_pct = round(_clamp(_safe_finite_float(raw_side.get("aviation_tariff_pct", 0.0), 0.0), -20.0, 40.0, default=0.0), 1)
     scen_raw = str(raw_side.get("scenario") or default_scenario).strip().lower()
     scen: Literal["baseline", "optimistic"] = "optimistic" if scen_raw == "optimistic" else "baseline"
     label = str(raw_side.get("label_ru") or _scenario_label(d_cm, f_days, a_pct, scen))
@@ -2721,9 +2768,13 @@ def execute_report_data_gap_tool(
     """Tool 5: Explicit fail-closed refusal/uncertainty handler. ALWAYS enforces fgis_write_back = False."""
     t0 = time.perf_counter()
     clean_status: Literal["refuse", "unsure"] = "unsure" if status == "unsure" else "refuse"
+    raw_rc = str(reason_code or "").strip()
+    clean_reason_code: DataGapReasonCode = (
+        raw_rc if raw_rc in VALID_DATA_GAP_REASON_CODES else "INSUFFICIENT_DATA"  # type: ignore[assignment]
+    )
     data_gap = {
         "status": clean_status,
-        "reason_code": reason_code,
+        "reason_code": clean_reason_code,
         "reason_ru": reason_ru,
         "missing_data_ru": missing_data_ru,
         "requested_entity": requested_entity,
@@ -2734,20 +2785,20 @@ def execute_report_data_gap_tool(
     refusal_widget = {
         "type": "refusal_card",
         "status": clean_status,
-        "reason_code": reason_code,
+        "reason_code": clean_reason_code,
         "reason_ru": reason_ru,
         "fgis_write_back": False,
         "missing_data_ru": missing_data_ru,
     }
     prefix = "Отказ (Fail-Closed)" if clean_status == "refuse" else "Недостаточно данных (Unsure)"
-    answer_ru = f"[{prefix} · {reason_code} · fgis_write_back = false]\n• {reason_ru}\n• {missing_data_ru}"
+    answer_ru = f"[{prefix} · {clean_reason_code} · fgis_write_back = false]\n• {reason_ru}\n• {missing_data_ru}"
     action_ru = missing_data_ru
     return {
         "status": clean_status,
         "data_gap": data_gap,
         "tool_args": {
             "status": clean_status,
-            "reason_code": reason_code,
+            "reason_code": clean_reason_code,
             "reason_ru": reason_ru,
             "missing_data_ru": missing_data_ru,
             **({"requested_entity": requested_entity} if requested_entity else {}),
@@ -2767,22 +2818,22 @@ def execute_report_data_gap_tool(
 
 
 def _resolve_llm_config() -> tuple[str, str, str, Literal["local_slm", "remote_llm"]] | None:
-    """Resolve optional LLM endpoint; respects OFFLINE_MODE=1 by blocking non-loopback network calls."""
-    offline = _is_offline_mode_enabled()
+    """Resolve optional LLM endpoint; OFFLINE_MODE=1 consistently skips all external and loopback HTTP LLM calls."""
+    if _is_offline_mode_enabled():
+        return None
+
     api_key = (os.environ.get("WHATIF_LLM_API_KEY") or os.environ.get("OPENAI_API_KEY") or "").strip()
     base_url = (os.environ.get("WHATIF_LLM_BASE_URL") or "").strip()
 
     if api_key and base_url:
         is_local = _is_loopback_url(base_url)
-        if offline and not is_local:
-            return None
         model_name = (os.environ.get("WHATIF_LLM_MODEL") or "deepseek-v4.1-flash").strip()
         engine: Literal["local_slm", "remote_llm"] = "local_slm" if is_local else "remote_llm"
         return api_key, base_url, model_name, engine
 
     # Optional local SLM endpoint (disabled when OFFLINE_MODE=1)
     local_url = (os.environ.get("LOCAL_LLM_URL") or "").strip()
-    if local_url and not offline and _is_loopback_url(local_url):
+    if local_url and _is_loopback_url(local_url):
         local_key = (os.environ.get("LOCAL_LLM_API_KEY") or "local-slm").strip()
         local_model = (os.environ.get("LOCAL_LLM_MODEL") or "local-slm").strip()
         return local_key, local_url, local_model, "local_slm"
@@ -3048,9 +3099,9 @@ def run_whatif_agent(
             scen_val: Literal["baseline", "optimistic"] = "optimistic" if scen_raw == "optimistic" else "baseline"
             parsed = WhatIfParsedParams(
                 region_id=target_rid,
-                depth_shift_cm=round(_clamp(float(tool_args_raw.get("depth_shift_cm", 0.0)), -50.0, 30.0), 1),
-                freeze_shift_days=int(_clamp(int(round(float(tool_args_raw.get("freeze_shift_days", 0)))), -14, 14)),
-                aviation_tariff_pct=round(_clamp(float(tool_args_raw.get("aviation_tariff_pct", 0.0)), -20.0, 40.0), 1),
+                depth_shift_cm=round(_clamp(_safe_finite_float(tool_args_raw.get("depth_shift_cm", 0.0), 0.0), -50.0, 30.0, default=0.0), 1),
+                freeze_shift_days=int(round(_clamp(_safe_finite_float(tool_args_raw.get("freeze_shift_days", 0), 0.0), -14.0, 14.0, default=0.0))),
+                aviation_tariff_pct=round(_clamp(_safe_finite_float(tool_args_raw.get("aviation_tariff_pct", 0.0), 0.0), -20.0, 40.0, default=0.0), 1),
                 scenario=scen_val,
                 region_switched=(target_rid != req.region_id),
                 matched_rules=[f"llm_tool_call:{llm_model}:{selected_tool}"],
@@ -3068,9 +3119,13 @@ def run_whatif_agent(
 
     # 2. Dispatch strictly to one of the 5 closed-registry deterministic tools
     if selected_tool == "report_data_gap":
+        raw_rc = str(tool_args_raw.get("reason_code") or "INSUFFICIENT_DATA").strip()
+        safe_rc: DataGapReasonCode = (
+            raw_rc if raw_rc in VALID_DATA_GAP_REASON_CODES else "INSUFFICIENT_DATA"  # type: ignore[assignment]
+        )
         gap_out = execute_report_data_gap_tool(
             status=tool_args_raw.get("status", "refuse"),
-            reason_code=tool_args_raw.get("reason_code", "INSUFFICIENT_DATA"),
+            reason_code=safe_rc,
             reason_ru=str(tool_args_raw.get("reason_ru", "Запрос отклонён из-за нехватки верифицированных данных.")),
             missing_data_ru=str(tool_args_raw.get("missing_data_ru", "Уточните параметры в пределах загруженных регионов.")),
             requested_entity=tool_args_raw.get("requested_entity"),
@@ -3108,12 +3163,16 @@ def run_whatif_agent(
     target_region = _get_region(parsed.region_id)
 
     if selected_tool == "find_breaking_point":
+        raw_metric = str(tool_args_raw.get("target_metric") or "any_critical").strip()
+        safe_metric: BreakingPointMetric = (
+            raw_metric if raw_metric in VALID_BREAKING_POINT_METRICS else "any_critical"  # type: ignore[assignment]
+        )
         bp_out = execute_find_breaking_point_tool(
             target_region,
-            target_metric=tool_args_raw.get("target_metric", "any_critical"),
-            max_aviation_flights=int(tool_args_raw.get("max_aviation_flights", 40)),
-            freeze_shift_days=int(tool_args_raw.get("freeze_shift_days", parsed.freeze_shift_days)),
-            aviation_tariff_pct=float(tool_args_raw.get("aviation_tariff_pct", parsed.aviation_tariff_pct)),
+            target_metric=safe_metric,
+            max_aviation_flights=int(round(_clamp(_safe_finite_float(tool_args_raw.get("max_aviation_flights", 40), 40.0), 1.0, 500.0, default=40.0))),
+            freeze_shift_days=int(round(_clamp(_safe_finite_float(tool_args_raw.get("freeze_shift_days", parsed.freeze_shift_days), float(parsed.freeze_shift_days)), -14.0, 14.0, default=float(parsed.freeze_shift_days)))),
+            aviation_tariff_pct=round(_clamp(_safe_finite_float(tool_args_raw.get("aviation_tariff_pct", parsed.aviation_tariff_pct), float(parsed.aviation_tariff_pct)), -20.0, 40.0, default=float(parsed.aviation_tariff_pct)), 1),
             scenario=parsed.scenario,
         )
         bp_depth = float(bp_out["breaking_point"]["threshold_cm"])
@@ -3161,13 +3220,17 @@ def run_whatif_agent(
         if resolved_fc is None or resolved_fc.get("region_id") != parsed.region_id:
             resolved_fc = _invoke_optional_resolver(forecast_resolver, parsed.region_id)
 
+        raw_focus = str(tool_args_raw.get("focus") or "all").strip()
+        safe_focus: ExplainFocus = (
+            raw_focus if raw_focus in VALID_EXPLAIN_FOCUSES else "all"  # type: ignore[assignment]
+        )
         exp_out = execute_explain_decision_tool(
             target_region,
             scenario=parsed.scenario,
-            focus=tool_args_raw.get("focus", "all"),
-            depth_shift_cm=float(tool_args_raw.get("depth_shift_cm", parsed.depth_shift_cm)),
-            freeze_shift_days=int(tool_args_raw.get("freeze_shift_days", parsed.freeze_shift_days)),
-            aviation_tariff_pct=float(tool_args_raw.get("aviation_tariff_pct", parsed.aviation_tariff_pct)),
+            focus=safe_focus,
+            depth_shift_cm=round(_clamp(_safe_finite_float(tool_args_raw.get("depth_shift_cm", parsed.depth_shift_cm), float(parsed.depth_shift_cm)), -50.0, 30.0, default=float(parsed.depth_shift_cm)), 1),
+            freeze_shift_days=int(round(_clamp(_safe_finite_float(tool_args_raw.get("freeze_shift_days", parsed.freeze_shift_days), float(parsed.freeze_shift_days)), -14.0, 14.0, default=float(parsed.freeze_shift_days)))),
+            aviation_tariff_pct=round(_clamp(_safe_finite_float(tool_args_raw.get("aviation_tariff_pct", parsed.aviation_tariff_pct), float(parsed.aviation_tariff_pct)), -20.0, 40.0, default=float(parsed.aviation_tariff_pct)), 1),
             baseline_plan=resolved_plan,
             forecast=resolved_fc,
         )

@@ -521,7 +521,9 @@ def _resolve_station_clim_causal(
         }
 
     if station_series.station_id in cached_clims:
-        return cached_clims[station_series.station_id]
+        cached = cached_clims[station_series.station_id]
+        if int(cached.get("max_train_year", 9999)) < as_of_dt.year:
+            return cached
 
     if len(prior_doys) == 1:
         return {
@@ -566,15 +568,20 @@ def predict_probabilistic_ice_closure(
 
     # Clamp training cutoff strictly before as_of_date.year (never peeking into forecast year)
     train_cutoff = min(2025, req_dt.year - 1)
-    if train_cutoff < 2018:
-        train_cutoff = 2024
-    bundle = _get_fitted_ice_bundle(max_train_year=train_cutoff)
-    model = bundle["model"]
-
     idx = _find_causal_index(station_series, req_dt)
     used_dt = station_series.dates[idx]
     doy = int(station_series.doys[idx])
-    clim = _resolve_station_clim_causal(station_series, used_dt, bundle["clims"])
+
+    if train_cutoff >= 2018:
+        bundle = _get_fitted_ice_bundle(max_train_year=train_cutoff)
+        model = bundle["model"]
+        cached_clims = bundle["clims"]
+    else:
+        # Strictly zero future leakage for historical dates <= 2018: do NOT fall back to 2024 weights/clims.
+        model = None
+        cached_clims = {}
+
+    clim = _resolve_station_clim_causal(station_series, used_dt, cached_clims)
     thermal = _extract_thermal_state(station_series, idx)
 
     obs_freeze_dt, _ = detect_observed_freeze_up_in_year(
@@ -591,6 +598,14 @@ def predict_probabilistic_ice_closure(
             dtype=np.float64,
         )
         expected_freeze_dt = obs_freeze_dt
+    elif model is None:
+        # Causal climatology-only fallback (uses strictly years < used_dt.year or static priors)
+        clim_probs_list = [_conditional_clim_prob(doy, h, clim) for h in sorted_horizons]
+        probs_clim = np.clip(np.maximum.accumulate(np.asarray(clim_probs_list, dtype=np.float64)), 0.0, 1.0)
+        probs_model = probs_clim.copy()
+        expected_freeze_dt = date(used_dt.year, 1, 1) + timedelta(
+            days=int(round(float(clim["freeze_doy_median"]))) - 1
+        )
     else:
         feat_rows: list[list[float]] = []
         clim_probs_list: list[float] = []

@@ -28,9 +28,13 @@ import { StressTestPanel } from "./components/StressTestPanel";
 
 type DockTab = "windows" | "forecast" | "reroute" | "stress" | "compare" | "contract";
 
-/** Inspector width on desktop; on phones it becomes a bottom sheet. */
-const INSPECTOR_W = 380;
+/** Inspector width on desktop (440px >=1440px, 380px <=1439px, 360px <=960px); bottom sheet on phones. */
 const INSPECTOR_GAP = 16;
+function getInspectorWidth(viewportW: number): number {
+  if (viewportW >= 1440) return 440;
+  if (viewportW <= 960) return 360;
+  return 380;
+}
 
 const DEFAULT_REQUEST: RerouteRequest = {
   water_drop_cm: 0,
@@ -135,12 +139,13 @@ export function App() {
     message: string;
     regionId: string;
   } | null>(null);
-  const [wideViewport, setWideViewport] = useState<boolean>(() => window.innerWidth > 640);
+  const [viewportWidth, setViewportWidth] = useState<number>(() => window.innerWidth);
+  const wideViewport = viewportWidth > 640;
   const [theme, setTheme] = useState<"light" | "dark">(() =>
     document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light"
   );
   useEffect(() => {
-    const onResize = () => setWideViewport(window.innerWidth > 640);
+    const onResize = () => setViewportWidth(window.innerWidth);
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
@@ -555,7 +560,7 @@ export function App() {
   }, [forecastQuery.data, selectedNodeId]);
   const windowsRisk = rerouteQuery.data?.risk_profile?.find((r) => r.node_id === windowsNode?.node_id) ?? null;
   const liveShiftCm = effectiveFlowSnapshot?.isLiveOverride ? (effectiveFlowSnapshot.depthShiftCm ?? 0) : 0;
-  const overlayRight = dockVisible && wideViewport ? INSPECTOR_W + INSPECTOR_GAP : 0;
+  const overlayRight = dockVisible && wideViewport ? getInspectorWidth(viewportWidth) + INSPECTOR_GAP : 0;
   const flightsDelta =
     execStrip.aviaFlights != null && execStrip.factFlights != null ? execStrip.aviaFlights - execStrip.factFlights : null;
 

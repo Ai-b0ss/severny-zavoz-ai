@@ -31,10 +31,10 @@ export function DraftCrossSection({
   // Scale tightly to active live depth & loaded draft so clearance (depth - draft) is crisp
   const maxScaleCm = Math.max(liveDepthCm + 28, loadedReqCm + 18, 220);
   const svgW = 440;
-  const svgH = 212;
-  // Dedicated top header band y=0..52 for storm legend + above-hull vessel labels
-  const topY = 54;
-  const bedY = 182;
+  const svgH = 228;
+  // Dedicated top header band y=0..62 for storm legend + above-hull vessel labels
+  const topY = 64;
+  const bedY = 196;
   const usableH = bedY - topY;
   const pxPerCm = usableH / maxScaleCm;
 
@@ -127,20 +127,20 @@ export function DraftCrossSection({
           {stormSurgeCm > 0 && surgeY < bedY - 4 && (
             <g>
               <line
-                x1="286"
-                y1="9"
-                x2="304"
-                y2="9"
+                x1="226"
+                y1="9.5"
+                x2="244"
+                y2="9.5"
                 stroke="var(--status-danger)"
                 strokeWidth="1.5"
                 strokeDasharray="4 2"
               />
               <text
                 x="432"
-                y="12"
+                y="13"
                 textAnchor="end"
                 fill="var(--status-danger)"
-                fontSize="8.8"
+                fontSize="11.5"
                 fontWeight="700"
                 fontFamily="var(--font-mono)"
               >
@@ -153,10 +153,10 @@ export function DraftCrossSection({
           <g>
             <text
               x="100"
-              y="23"
+              y="28"
               textAnchor="middle"
               fill="var(--text-primary)"
-              fontSize="10"
+              fontSize="12"
               fontWeight="700"
               fontFamily="var(--font-sans)"
             >
@@ -164,19 +164,19 @@ export function DraftCrossSection({
             </text>
             <text
               x="100"
-              y="35"
+              y="43"
               textAnchor="middle"
               fill={loadedPasses ? "var(--status-success)" : "var(--status-danger)"}
-              fontSize="9.5"
+              fontSize="11.5"
               fontWeight="700"
               fontFamily="var(--font-mono)"
             >
               {loadedHullCm}+{ukcCm} УКЦ = {loadedReqCm} см
             </text>
-            {v1CabinTopY > 40 && (
+            {v1CabinTopY > 48 && (
               <line
                 x1="100"
-                y1="39"
+                y1="47"
                 x2="100"
                 y2={v1CabinTopY - 2}
                 stroke="var(--border-strong)"
@@ -189,10 +189,10 @@ export function DraftCrossSection({
           <g>
             <text
               x="258"
-              y="23"
+              y="28"
               textAnchor="middle"
               fill="var(--text-primary)"
-              fontSize="10"
+              fontSize="12"
               fontWeight="700"
               fontFamily="var(--font-sans)"
             >
@@ -200,19 +200,19 @@ export function DraftCrossSection({
             </text>
             <text
               x="258"
-              y="35"
+              y="43"
               textAnchor="middle"
               fill={lighterPasses ? "var(--status-success)" : "var(--status-danger)"}
-              fontSize="9.5"
+              fontSize="11.5"
               fontWeight="700"
               fontFamily="var(--font-mono)"
             >
               {lighterHullCm}+{ukcCm} УКЦ = {lighterReqCm} см
             </text>
-            {v2CabinTopY > 40 && (
+            {v2CabinTopY > 48 && (
               <line
                 x1="258"
-                y1="39"
+                y1="47"
                 x2="258"
                 y2={v2CabinTopY - 2}
                 stroke="var(--border-strong)"
@@ -350,10 +350,10 @@ export function DraftCrossSection({
                 <line x1="308" y1={v2UkcBottomY} x2="316" y2={v2UkcBottomY} stroke="var(--status-success)" strokeWidth="1.2" />
                 <line x1="308" y1={bedY} x2="316" y2={bedY} stroke="var(--status-success)" strokeWidth="1.2" />
                 <text
-                  x="319"
-                  y={Math.min(bedY - 2, (v2UkcBottomY + bedY) / 2 + 3)}
+                  x="318"
+                  y={Math.min(bedY - 2, (v2UkcBottomY + bedY) / 2 + 4)}
                   fill="var(--status-success)"
-                  fontSize="8.8"
+                  fontSize="11.5"
                   fontWeight="700"
                   fontFamily="var(--font-mono)"
                 >
@@ -377,20 +377,20 @@ export function DraftCrossSection({
             <line x1="358" y1={surfaceY} x2="370" y2={surfaceY} stroke="var(--text-primary)" strokeWidth="1.5" />
             <line x1="358" y1={bedY} x2="370" y2={bedY} stroke="var(--text-primary)" strokeWidth="1.5" />
             <text
-              x="374"
+              x="372"
               y={(surfaceY + bedY) / 2 - 2}
               fill="var(--text-primary)"
-              fontSize="12"
+              fontSize="13"
               fontWeight="700"
               fontFamily="var(--font-mono)"
             >
               {liveDepthCm} см
             </text>
             <text
-              x="374"
-              y={(surfaceY + bedY) / 2 + 11}
+              x="372"
+              y={(surfaceY + bedY) / 2 + 14}
               fill="var(--text-muted)"
-              fontSize="9.5"
+              fontSize="11.5"
               fontFamily="var(--font-sans)"
             >
               глубина
@@ -398,7 +398,7 @@ export function DraftCrossSection({
           </g>
 
           {/* Bed label */}
-          <text x="12" y={svgH - 10} fill="var(--text-muted)" fontSize="9.5" fontFamily="var(--font-mono)">
+          <text x="12" y={svgH - 11} fill="var(--text-muted)" fontSize="11.5" fontFamily="var(--font-mono)">
             Норма {node.normal_depth_cm} см · Проходная (с УКЦ +{ukcCm} см): {loadedReqCm} / {lighterReqCm} см
           </text>
         </svg>

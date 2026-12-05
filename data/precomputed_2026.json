@@ -162,7 +162,7 @@
             "flatline_max_run_days": 2,
             "active_source_chain": [
               "LIVE_HYDROPOST_ALLRIVERS",
-              "SENTINEL_2_L2A_STAC",
+              "SENTINEL_1_SAR",
               "OPEN_METEO_GLOFAS_V4",
               "ERA5"
             ],
@@ -243,7 +243,7 @@
             "flatline_max_run_days": 2,
             "active_source_chain": [
               "LIVE_HYDROPOST_ALLRIVERS",
-              "SENTINEL_2_L2A_STAC",
+              "SENTINEL_1_SAR",
               "OPEN_METEO_GLOFAS_V4",
               "ERA5"
             ],
@@ -324,7 +324,7 @@
             "flatline_max_run_days": 1,
             "active_source_chain": [
               "LIVE_HYDROPOST_ALLRIVERS",
-              "SENTINEL_2_L2A_STAC",
+              "SENTINEL_1_SAR",
               "OPEN_METEO_GLOFAS_V4",
               "ERA5"
             ],

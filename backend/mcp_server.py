@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import math
 from typing import Any, Callable
 
 from backend.whatif_agent import (
@@ -342,15 +343,45 @@ def handle_mcp_jsonrpc(
             return _jsonrpc_error(req_id, -32602, f"Unable to resolve region '{region_id}': not found")
 
         try:
+            def _require_finite_float(mapping: dict[str, Any], key: str, default: float = 0.0) -> float:
+                raw = mapping.get(key, default)
+                if raw is None:
+                    return float(default)
+                if isinstance(raw, bool):
+                    raise TypeError(f"Field '{key}' must be a finite number, not bool")
+                val = float(raw)
+                if not math.isfinite(val):
+                    raise ValueError(f"Field '{key}' must be a finite number (got {raw!r})")
+                return val
+
+            def _require_finite_int(mapping: dict[str, Any], key: str, default: int = 0) -> int:
+                val = _require_finite_float(mapping, key, float(default))
+                return int(round(val))
+
+            def _assert_finite_tree(obj: Any, path: str = "arguments") -> None:
+                if isinstance(obj, bool) or obj is None:
+                    return
+                if isinstance(obj, float):
+                    if not math.isfinite(obj):
+                        raise ValueError(f"Non-finite float at '{path}': {obj!r}")
+                    return
+                if isinstance(obj, dict):
+                    for k, v in obj.items():
+                        _assert_finite_tree(v, f"{path}.{k}")
+                elif isinstance(obj, list):
+                    for i, v in enumerate(obj):
+                        _assert_finite_tree(v, f"{path}[{i}]")
+
+            _assert_finite_tree(args)
             scen_raw = str(args.get("scenario") or "baseline").strip().lower()
             scenario = "optimistic" if scen_raw == "optimistic" else "baseline"
 
             if tool_name == "run_stress_test":
                 st = execute_stress_test_tool(
                     region,
-                    depth_shift_cm=float(args.get("depth_shift_cm", 0.0)),
-                    freeze_shift_days=int(round(float(args.get("freeze_shift_days", 0)))),
-                    aviation_tariff_pct=float(args.get("aviation_tariff_pct", 0.0)),
+                    depth_shift_cm=_require_finite_float(args, "depth_shift_cm", 0.0),
+                    freeze_shift_days=_require_finite_int(args, "freeze_shift_days", 0),
+                    aviation_tariff_pct=_require_finite_float(args, "aviation_tariff_pct", 0.0),
                     scenario=scenario,  # type: ignore[arg-type]
                 )
                 return _jsonrpc_ok(
@@ -380,9 +411,9 @@ def handle_mcp_jsonrpc(
                 bp = execute_find_breaking_point_tool(
                     region,
                     target_metric=metric_raw,  # type: ignore[arg-type]
-                    max_aviation_flights=int(args.get("max_aviation_flights", 40)),
-                    freeze_shift_days=int(round(float(args.get("freeze_shift_days", 0)))),
-                    aviation_tariff_pct=float(args.get("aviation_tariff_pct", 0.0)),
+                    max_aviation_flights=_require_finite_int(args, "max_aviation_flights", 40),
+                    freeze_shift_days=_require_finite_int(args, "freeze_shift_days", 0),
+                    aviation_tariff_pct=_require_finite_float(args, "aviation_tariff_pct", 0.0),
                     scenario=scenario,  # type: ignore[arg-type]
                 )
                 return _jsonrpc_ok(
@@ -417,9 +448,9 @@ def handle_mcp_jsonrpc(
                     region,
                     scenario=scenario,  # type: ignore[arg-type]
                     focus=focus_raw,  # type: ignore[arg-type]
-                    depth_shift_cm=float(args.get("depth_shift_cm", 0.0)),
-                    freeze_shift_days=int(round(float(args.get("freeze_shift_days", 0)))),
-                    aviation_tariff_pct=float(args.get("aviation_tariff_pct", 0.0)),
+                    depth_shift_cm=_require_finite_float(args, "depth_shift_cm", 0.0),
+                    freeze_shift_days=_require_finite_int(args, "freeze_shift_days", 0),
+                    aviation_tariff_pct=_require_finite_float(args, "aviation_tariff_pct", 0.0),
                     baseline_plan=base_plan,
                     forecast=fc,
                 )
@@ -449,6 +480,10 @@ def handle_mcp_jsonrpc(
                         -32602,
                         "Invalid params: 'compare_counterfactuals' requires object fields 'scenario_a' and 'scenario_b'",
                     )
+                for side_name, side_obj in (("scenario_a", scen_a), ("scenario_b", scen_b)):
+                    for fld in ("depth_shift_cm", "freeze_shift_days", "aviation_tariff_pct"):
+                        if fld in side_obj and side_obj[fld] is not None:
+                            _require_finite_float(side_obj, fld, 0.0)
                 cmp = execute_compare_counterfactuals_tool(
                     region,
                     scenario_a=scen_a,
@@ -471,7 +506,7 @@ def handle_mcp_jsonrpc(
                         },
                     ),
                 )
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, OverflowError) as exc:
             return _jsonrpc_error(req_id, -32602, f"Invalid params for '{tool_name}': {exc}")
 
     return _jsonrpc_error(req_id, -32601, f"Method not found: '{method}'")

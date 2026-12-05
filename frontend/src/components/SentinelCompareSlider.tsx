@@ -28,23 +28,6 @@ interface CroppedPanels {
   shoalsUrl: string;
 }
 
-interface VerifiedSarEvidence {
-  sensorLabel: string;
-  bandLabel: string;
-  dateIso: string;
-  dateShort: string;
-  sceneId: string;
-  channelAreaKm2: number;
-  waterPixels: number;
-  lakesExcludedPixels: number;
-  transect1Label: string;
-  transect1WidthM: number;
-  transect2Label: string;
-  transect2WidthM: number;
-  glofasDischargeM3s: number;
-  crossCheckNote: string;
-}
-
 // Exact verified panel geometry inside 1920x1040 composite (cropped below y=206 to exclude baked top pills)
 const SRC_W = 1920;
 const SRC_H = 1040;
@@ -56,24 +39,6 @@ const SPLIT_MIN = 5;
 const SPLIT_MAX = 95;
 const SPLIT_INITIAL = 52;
 const VIEW_MODES: readonly SentinelViewMode[] = ["wipe", "shoals", "full"];
-
-// Verified ESA Copernicus Sentinel-1C SAR RTC (C-band, VV, 10 m) observation for Tura / Lower Tunguska (docs/DZZ_EVIDENCE_2026.md)
-const VERIFIED_SAR_TURA_2026: VerifiedSarEvidence = {
-  sensorLabel: "Sentinel-1C SAR RTC",
-  bandLabel: "C-band VV · 10 м · всепогодный радар",
-  dateIso: "2026-08-14",
-  dateShort: "14.08.2026",
-  sceneId: "S1C_IW_GRDH_1SDV_20260814T234403_20260814T234428_008998_011DC1_rtc",
-  channelAreaKm2: 2.85,
-  waterPixels: 28480,
-  lakesExcludedPixels: 842,
-  transect1Label: "Створ Т1 (Н. Тунгуска)",
-  transect1WidthM: 220,
-  transect2Label: "Створ Т2 (Кочечум)",
-  transect2WidthM: 175,
-  glofasDischargeM3s: 531.1,
-  crossCheckNote: "Совпадение 1-в-1 с оптикой Sentinel-2 MNDWI по створу Т2 (~175 м) сквозь сплошную облачность",
-};
 
 const FMT_FIXED2 = new Intl.NumberFormat("ru-RU", {
   minimumFractionDigits: 2,
@@ -121,12 +86,29 @@ function fmtShortDate(iso: string): string {
   return `${parts[2]}.${parts[1]}`;
 }
 
-function deriveSentinelTitle(location?: string): string {
+function fmtFullDateRu(iso?: string | null): string {
+  if (!iso) return "—";
+  const parts = iso.split("-");
+  if (parts.length !== 3) return iso;
+  return `${parts[2]}.${parts[1]}.${parts[0]}`;
+}
+
+function parseGridResolutionM(methodology: string | undefined, isSarPrimary: boolean): number {
+  const m = (methodology ?? "").match(/сетка\s*(\d+)\s*м/i);
+  if (m) {
+    const parsed = Number(m[1]);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return isSarPrimary ? 25 : 20;
+}
+
+function deriveSentinelTitle(location: string | undefined, isSarPrimary: boolean): string {
+  const prefix = isSarPrimary ? "ДЗЗ Sentinel-1 SAR" : "ДЗЗ Sentinel-2";
   const raw = (location ?? "").trim();
-  if (!raw) return "ДЗЗ Sentinel-2 / SAR";
+  if (!raw) return prefix;
   const parenMatch = raw.match(/\(([^)]+)\)/);
   const candidate = (parenMatch ? parenMatch[1] : raw).split(",")[0].trim();
-  return candidate ? `ДЗЗ Sentinel-2: ${candidate}` : "ДЗЗ Sentinel-2";
+  return candidate ? `${prefix}: ${candidate}` : prefix;
 }
 
 function extractPanelDataUrl(
@@ -196,11 +178,28 @@ export const SentinelCompareSlider = memo(function SentinelCompareSlider({
         ? Math.max(0, exposedShoals - netShrinkKm2)
         : null;
 
-    const isTuraTile =
-      sentinel.region_id === "evenkia_2026" || sentinel.mgrs_tile === "47WNM";
+    const isSarPrimary =
+      /SENTINEL1|SAR/i.test(sentinel.provenance ?? "") ||
+      /Sentinel-1|SAR/i.test(sentinel.source ?? "");
+    const sensorShort = isSarPrimary ? "Sentinel-1 SAR RTC" : "Sentinel-2 L2A";
+    const resolutionM = parseGridResolutionM(sentinel.methodology, isSarPrimary);
+    const sar = sentinel.sar_radar ?? null;
+    const sarRivers = Array.from(
+      new Set((sar?.corridors ?? []).map((c) => c.river).filter((r): r is string => Boolean(r)))
+    );
+    const sarPols = sar?.polarizations?.length ? sar.polarizations.join("/") : "VV/VH";
+    const sarOrbitDir =
+      sar?.orbit_direction === "descending"
+        ? "desc."
+        : sar?.orbit_direction === "ascending"
+          ? "asc."
+          : (sar?.orbit_direction ?? "");
 
     return {
-      title: deriveSentinelTitle(sentinel.location),
+      isSarPrimary,
+      sensorShort,
+      resolutionM,
+      title: deriveSentinelTitle(sentinel.location, isSarPrimary),
       hiDateShort,
       loDateShort,
       hiWidthM,
@@ -219,8 +218,11 @@ export const SentinelCompareSlider = memo(function SentinelCompareSlider({
         { key: "high" as const, scene: hi, tone: "high" as const },
         { key: "low" as const, scene: lo, tone: "low" as const },
       ],
-      sarRecord: isTuraTile ? VERIFIED_SAR_TURA_2026 : null,
-      sliderAriaLabel: `Шторка сравнения Sentinel-2: паводок ${hiDateShort} и межень ${loDateShort}`,
+      sar,
+      sarRivers,
+      sarPols,
+      sarOrbitDir,
+      sliderAriaLabel: `Шторка сравнения ${sensorShort}: паводок ${hiDateShort} и межень ${loDateShort}`,
     };
   }, [sentinel]);
 
@@ -462,12 +464,15 @@ export const SentinelCompareSlider = memo(function SentinelCompareSlider({
           <div className="card-sub tabular-nums">
             {sentinel.location}
             {derived.transects ? ` · ${fmtInt(derived.transects)} створов` : ""}
-            {derived.tile ? ` · тайл ${derived.tile}` : ""} · сетка 20 м / SAR 10 м
+            {derived.tile ? ` · ${derived.isSarPrimary ? "орбита" : "тайл"} ${derived.tile}` : ""} ·{" "}
+            {derived.sensorShort} · {derived.resolutionM} м
           </div>
         </div>
         <div style={BADGE_ROW_STYLE}>
           <span className="badge badge-FACT_2026 mono tabular-nums">FACT_2026</span>
-          <span className="badge badge-FACT_SENTINEL2_STAC mono tabular-nums">
+          <span
+            className={`badge ${derived.isSarPrimary ? "badge-sar" : "badge-FACT_SENTINEL2_STAC"} mono tabular-nums`}
+          >
             {sentinel.provenance}
           </span>
         </div>
@@ -478,7 +483,7 @@ export const SentinelCompareSlider = memo(function SentinelCompareSlider({
         <div
           className="segmented"
           role="tablist"
-          aria-label="Режим просмотра ДЗЗ Sentinel-2"
+          aria-label={`Режим просмотра ДЗЗ ${derived.sensorShort}`}
           onKeyDown={onTabListKeyDown}
         >
           <button
@@ -497,7 +502,7 @@ export const SentinelCompareSlider = memo(function SentinelCompareSlider({
             className={`seg-btn ${mode === "shoals" ? "active" : ""}`}
             onClick={handleModeShoals}
           >
-            Отмели MNDWI
+            {derived.isSarPrimary ? `Отмели SAR ${derived.sarPols}` : "Отмели MNDWI"}
           </button>
           <button
             type="button"
@@ -517,7 +522,7 @@ export const SentinelCompareSlider = memo(function SentinelCompareSlider({
           <div className="state-error sentinel-img-fallback" role="alert">
             <AlertTriangle size={16} style={ICON_NO_SHRINK} aria-hidden="true" />
             <div>
-              <div className="state-title">Снимок Sentinel-2 временно недоступен</div>
+              <div className="state-title">Снимок {derived.sensorShort} временно недоступен</div>
               <div className="state-desc">
                 Локальный артефакт ДЗЗ не загрузился. Телеметрия STAC ниже актуальна.
               </div>
@@ -547,7 +552,7 @@ export const SentinelCompareSlider = memo(function SentinelCompareSlider({
             {/* Base layer: Low Water */}
             <img
               src={crops?.lowUrl ?? sentinel.asset_image}
-              alt={`Sentinel-2 L2A межень ${sentinel.low_water.date}: ${sentinel.location}`}
+              alt={`${derived.sensorShort} межень ${sentinel.low_water.date}: ${sentinel.location}`}
               className="sentinel-wipe-img"
               draggable={false}
               loading="eager"
@@ -559,7 +564,7 @@ export const SentinelCompareSlider = memo(function SentinelCompareSlider({
               <img
                 ref={topImgRef}
                 src={crops.highUrl}
-                alt={`Sentinel-2 L2A паводок ${sentinel.high_water.date}: ${sentinel.location}`}
+                alt={`${derived.sensorShort} паводок ${sentinel.high_water.date}: ${sentinel.location}`}
                 className="sentinel-wipe-img sentinel-wipe-top"
                 style={topImgStyle}
                 draggable={false}
@@ -597,7 +602,7 @@ export const SentinelCompareSlider = memo(function SentinelCompareSlider({
           <div className="sentinel-single-stage">
             <img
               src={crops?.shoalsUrl ?? sentinel.asset_image}
-              alt={`MNDWI-дифференциал обнажённых отмелей у ${sentinel.location}`}
+              alt={`${derived.isSarPrimary ? "SAR-дифференциал" : "MNDWI-дифференциал"} обнажённых отмелей у ${sentinel.location}`}
               className="sentinel-img"
               loading="eager"
               onError={handleImgError}
@@ -622,7 +627,7 @@ export const SentinelCompareSlider = memo(function SentinelCompareSlider({
           <div className="sentinel-full-stage">
             <img
               src={sentinel.asset_image}
-              alt={`Sentinel-2 L2A полный отчёт (3 панели): ${sentinel.location}`}
+              alt={`${derived.sensorShort} полный отчёт (3 панели): ${sentinel.location}`}
               className="sentinel-img sentinel-clickable"
               loading="eager"
               onClick={handleOpenLightbox}
@@ -678,21 +683,29 @@ export const SentinelCompareSlider = memo(function SentinelCompareSlider({
             {derived.exposedShoals != null ? `${fmtFixed2(derived.exposedShoals)} км²` : "—"}
           </strong>
           <span className="mono tabular-nums" style={DELTA_SUB_STYLE}>
-            MNDWI · 20 м (±20 м)
+            {derived.isSarPrimary
+              ? `Sentinel-1 SAR RTC · ${derived.resolutionM} м`
+              : `MNDWI · ${derived.resolutionM} м (±${derived.resolutionM} м)`}
           </span>
         </div>
         <div className="sentinel-delta-cell">
-          <span className="sentinel-delta-label">Интервал / тайл</span>
+          <span className="sentinel-delta-label">
+            {derived.isSarPrimary ? "Интервал / орбита" : "Интервал / тайл"}
+          </span>
           <strong className="mono tabular-nums sentinel-delta-val">
             {sentinel.delta.days_between} сут{derived.tile ? ` · ${derived.tile}` : ""}
           </strong>
           <span className="mono tabular-nums" style={DELTA_SUB_STYLE}>
-            {derived.transects ? `${fmtInt(derived.transects)} створов` : "STAC L2A"}
+            {derived.transects
+              ? `${fmtInt(derived.transects)} створов`
+              : derived.isSarPrimary
+                ? `SAR RTC ${derived.sarPols}`
+                : "STAC L2A"}
           </span>
         </div>
       </div>
 
-      {/* Optical Sentinel-2B Scene Pair */}
+      {/* Primary Sensor Scene Pair */}
       <div className="sentinel-scenes-grid">
         {derived.scenes.map(({ key, scene, tone }) => (
           <div key={key} className="sentinel-scene-box">
@@ -703,7 +716,10 @@ export const SentinelCompareSlider = memo(function SentinelCompareSlider({
               </strong>
             </div>
             <div className="sentinel-scene-metrics mono tabular-nums">
-              Облака {fmt2(scene.cloud_cover_pct)}% ·{" "}
+              {scene.optical_cloud_cover_pct != null
+                ? `Облака S2 ${fmt(scene.optical_cloud_cover_pct)}% (SAR 0%)`
+                : `Облака ${fmt2(scene.cloud_cover_pct)}%`}{" "}
+              ·{" "}
               {scene.water_area_km2 != null
                 ? `${fmt2(scene.water_area_km2)} км²`
                 : `вода ${fmt2(scene.water_pixel_ratio * 100)}%`}{" "}
@@ -721,69 +737,95 @@ export const SentinelCompareSlider = memo(function SentinelCompareSlider({
               {scene.phase}: {scene.stac_id}
             </div>
           ))}
-          {derived.sarRecord && (
-            <div className="sentinel-stac mono" style={STAC_WRAP_STYLE}>
-              Sentinel-1 SAR: {derived.sarRecord.sceneId}
-            </div>
-          )}
+          {derived.sar?.scene_id &&
+            derived.sar.scene_id !== sentinel.low_water.stac_id &&
+            derived.sar.scene_id !== sentinel.high_water.stac_id && (
+              <div className="sentinel-stac mono" style={STAC_WRAP_STYLE}>
+                Sentinel-1 SAR: {derived.sar.scene_id}
+              </div>
+            )}
+          {derived.sar?.reference_scene_id &&
+            derived.sar.reference_scene_id !== sentinel.high_water.stac_id && (
+              <div className="sentinel-stac mono" style={STAC_WRAP_STYLE}>
+                Sentinel-1 SAR (база): {derived.sar.reference_scene_id}
+              </div>
+            )}
         </div>
       </details>
 
-      {/* All-Weather Sentinel-1 SAR C-Band Cross-Sensor Radar Verification */}
+      {/* All-Weather Sentinel-1 SAR C-Band Radar Verification (driven by live sentinel.sar_radar JSON) */}
       <div className="sentinel-sar-box" data-testid="sentinel-sar-panel">
         <div className="sentinel-sar-head row-between">
           <div style={{ display: "inline-flex", alignItems: "center", gap: 6, minWidth: 0 }}>
             <Radar size={14} style={ICON_NO_SHRINK} aria-hidden="true" />
             <strong style={{ fontSize: 12 }}>
-              {derived.sarRecord
-                ? `${derived.sarRecord.sensorLabel} · C-band радар сквозь облака`
+              {derived.sar
+                ? `Sentinel-1 SAR RTC · C-band (${derived.sarPols}) сквозь облака`
                 : "Sentinel-1 SAR (C-band · всепогодный контур Арктики)"}
             </strong>
           </div>
           <div style={BADGE_ROW_STYLE}>
-            <span className="badge badge-sar mono tabular-nums">SAR 10 м</span>
-            <span className="badge badge-FACT_2026 mono tabular-nums">FACT_2026</span>
+            <span className="badge badge-sar mono tabular-nums">
+              {derived.isSarPrimary ? `SAR ${derived.resolutionM} м` : `SAR ${derived.sarPols}`}
+            </span>
+            <span className="badge badge-FACT_2026 mono tabular-nums">
+              {derived.sar?.provenance ?? "FACT_SENTINEL1_SAR"}
+            </span>
           </div>
         </div>
 
-        {derived.sarRecord ? (
+        {derived.sar ? (
           <>
             <div className="sentinel-sar-grid">
               <div className="sentinel-sar-cell">
-                <span className="sentinel-delta-label">Дата / канал</span>
+                <span className="sentinel-delta-label">Орбита / каналы</span>
                 <strong className="mono tabular-nums">
-                  {derived.sarRecord.dateShort} · VV
+                  {fmtFullDateRu(derived.sar.date_utc)} · {derived.sarPols}
                 </strong>
                 <span className="mono tabular-nums" style={DELTA_SUB_STYLE}>
-                  C-band · 10 м
+                  {derived.sar.relative_orbit != null
+                    ? `R${String(derived.sar.relative_orbit).padStart(3, "0")} ${derived.sarOrbitDir}`
+                    : "C-band RTC"}
+                  {derived.isSarPrimary ? ` · ${derived.resolutionM} м` : ""}
                 </span>
               </div>
               <div className="sentinel-sar-cell">
-                <span className="sentinel-delta-label">Створы Т1 / Т2</span>
+                <span className="sentinel-delta-label">Отмели SAR (RFC 7946)</span>
                 <strong className="mono tabular-nums">
-                  ~{fmtInt(derived.sarRecord.transect1WidthM)} / ~{fmtInt(derived.sarRecord.transect2WidthM)} м
+                  {derived.sar.shoals_count != null ? `${fmtInt(derived.sar.shoals_count)} полиг.` : "—"}
+                  {derived.sar.total_shoal_area_km2 != null
+                    ? ` · ${fmtFixed2(derived.sar.total_shoal_area_km2)} км²`
+                    : ""}
                 </strong>
                 <span className="mono tabular-nums" style={DELTA_SUB_STYLE}>
-                  {fmt2(derived.sarRecord.channelAreaKm2)} км² · 1-в-1 с S2
+                  {derived.sarRivers.length > 0
+                    ? derived.sarRivers.join(" + ")
+                    : "векторизовано на карте"}
                 </span>
               </div>
               <div className="sentinel-sar-cell">
-                <span className="sentinel-delta-label">Пиксели / GloFAS</span>
+                <span className="sentinel-delta-label">Облачность S2 / фильтр</span>
                 <strong className="mono tabular-nums">
-                  {fmtInt(derived.sarRecord.waterPixels)} пикс.
+                  {derived.sar.concurrent_s2_cloud_pct != null
+                    ? `S2 ${Math.round(derived.sar.concurrent_s2_cloud_pct)}% (пробито)`
+                    : "Всепогодный SAR"}
                 </strong>
                 <span className="mono tabular-nums" style={DELTA_SUB_STYLE}>
-                  {fmt(derived.sarRecord.glofasDischargeM3s)} м³/с · −{fmtInt(derived.sarRecord.lakesExcludedPixels)} оз.
+                  {derived.sar.stage2_outliers_removed != null
+                    ? `−${fmtInt(derived.sar.stage2_outliers_removed)} выброс. (2-stage)`
+                    : (derived.sar.optical_cloud_note_ru ?? "Lee + CC cleanup")}
                 </span>
               </div>
             </div>
             <div className="meta-line tabular-nums">
-              {derived.sarRecord.crossCheckNote}.
+              {derived.sar.optical_cloud_note_ru
+                ? `Оптика S2 (${derived.sar.optical_cloud_note_ru}) перекрыта облачностью — радар Sentinel-1 SAR пробивает облака без потерь.`
+                : "Радар Sentinel-1 SAR (C-band, VV/VH) подтверждает контуры отмелей сквозь арктическую облачность."}
             </div>
           </>
         ) : (
           <div className="meta-line tabular-nums">
-            Радар Sentinel-1 SAR (C-band, 10 м, VV/VH) обеспечивает всепогодный контроль ширины русла и ледостава при плотной арктической облачности и в полярную ночь.
+            Радар Sentinel-1 SAR (C-band, VV/VH) обеспечивает всепогодный контроль ширины русла и ледостава при плотной арктической облачности и в полярную ночь.
           </div>
         )}
       </div>
@@ -802,7 +844,13 @@ export const SentinelCompareSlider = memo(function SentinelCompareSlider({
         )}
       <div className="meta-line">
         <strong>
-          Методика ({derived.transects ? `${fmtInt(derived.transects)} створов` : "MNDWI"}):
+          Методика (
+          {derived.transects
+            ? `${fmtInt(derived.transects)} створов`
+            : derived.isSarPrimary
+              ? "SAR RTC"
+              : "MNDWI"}
+          ):
         </strong>{" "}
         {sentinel.methodology}
       </div>
@@ -813,7 +861,7 @@ export const SentinelCompareSlider = memo(function SentinelCompareSlider({
           className="modal-backdrop"
           role="dialog"
           aria-modal="true"
-          aria-label="Спутниковый отчёт Sentinel-2 L2A (полное разрешение)"
+          aria-label={`Спутниковый отчёт ${derived.sensorShort} (полное разрешение)`}
           onPointerDown={onBackdropPointerDown}
           onClick={onBackdropClick}
         >
@@ -821,11 +869,11 @@ export const SentinelCompareSlider = memo(function SentinelCompareSlider({
             <div className="row-between" style={LIGHTBOX_HEAD_STYLE}>
               <div>
                 <strong style={LIGHTBOX_TITLE_STYLE}>
-                  Sentinel-2B L2A · {sentinel.location}
+                  {derived.sensorShort} · {sentinel.location}
                 </strong>
                 <div className="card-sub tabular-nums">
                   {sentinel.high_water.date} ↔ {sentinel.low_water.date}
-                  {derived.tile ? ` · тайл ${derived.tile}` : ""}
+                  {derived.tile ? ` · ${derived.isSarPrimary ? "орбита" : "тайл"} ${derived.tile}` : ""}
                   {derived.transects ? ` · ${fmtInt(derived.transects)} створов` : ""}
                 </div>
               </div>
@@ -841,7 +889,7 @@ export const SentinelCompareSlider = memo(function SentinelCompareSlider({
             </div>
             <img
               src={sentinel.asset_image}
-              alt={`Sentinel-2 L2A полный снимок: ${sentinel.location}`}
+              alt={`${derived.sensorShort} полный снимок: ${sentinel.location}`}
               className="sentinel-lightbox-img"
             />
           </div>

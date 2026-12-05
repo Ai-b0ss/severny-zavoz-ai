@@ -9,6 +9,7 @@ PORT="${PORT:-8000}"
 APP_URL="http://${HOST}:${PORT}/"
 HEALTH_URL="http://${HOST}:${PORT}/api/health"
 MAX_RETRIES="${MAX_RETRIES:-30}"
+export OFFLINE_MODE="${OFFLINE_MODE:-1}"
 
 echo "[Severny Zavoz AI] Запуск локального офлайн-прототипа..."
 
@@ -50,7 +51,7 @@ else
 fi
 
 echo "[Severny Zavoz AI] Выполнение офлайн-предрасчёта scripts/precompute.py..."
-"$PYTHON_BIN" scripts/precompute.py
+"$PYTHON_BIN" scripts/precompute.py --skip-openapi
 
 SERVER_PID=""
 cleanup() {

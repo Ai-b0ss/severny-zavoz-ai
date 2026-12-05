@@ -35,7 +35,7 @@
   --layer-toast: 55;
   --layer-tooltip: 60;
 
-  --backdrop-glass: blur(14px) saturate(1.35);
+  --backdrop-glass: blur(8px) saturate(1.15);
 
   --shadow-ring: inset 0 0 0 1px var(--border-strong);
   --shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.05);

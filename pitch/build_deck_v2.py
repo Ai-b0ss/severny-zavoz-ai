@@ -1329,7 +1329,7 @@ def render_deck_html(
         <div class="pipe-col">
           <div class="pipe-num">03 · ОПТИМИЗАТОР</div>
           <div class="pipe-title">HiGHS MILP</div>
-          <div class="pipe-metric">~{fmt_ru(v['p50_yak_ms'], 1)} мс · 0 мелей</div>
+          <div class="pipe-metric">CPU · офлайн · 0 мелей</div>
           <ul style="gap:16px;">
             <li>Точный линейно-целочисленный решатель на обычном CPU.</li>
             <li>Жёсткие инварианты: баланс массы Δ=0 т, осадка + 15 см УКЦ, 411-ФЗ.</li>
@@ -1356,7 +1356,7 @@ def render_deck_html(
       <div class="panel dark" style="padding:20px 28px; display:flex; justify-content:space-between; align-items:center; gap:24px;">
         <p style="font-size:20px; color:#FFFFFF;">
           <strong>Принцип архитектуры:</strong> «Языковая модель переводит вопрос — она ничего не решает».
-          <span style="color:#CBD5E1;">Tufts 2026: 95% точности против 34% у чистых LLM (−99% энергии).</span>
+          <span style="color:#CBD5E1;">Собственный бенчмарк (BENCHMARKS_2026): 200/200 OPTIMAL, 0 мелей, Δ массы = 0,0 т.</span>
         </p>
         <span class="badge b-cyan" style="font-size:14.5px; padding:7px 16px;">0 галлюцинаций · 100% офлайн</span>
       </div>
@@ -1469,7 +1469,7 @@ def render_deck_html(
         <div class="media-box">
           <div class="media-head">
             <span>Живой React 19 интерфейс · Экран плана корректировки 411-ФЗ</span>
-            <span class="badge b-cyan">CPU · ~{fmt_ru(v['p50_yak_ms'], 1)} мс</span>
+            <span class="badge b-cyan">CPU · офлайн</span>
           </div>
           <div style="flex:1; display:flex; align-items:center; justify-content:center; min-height:0;">
             <img class="media-img" src="{imgs['screen3_crop']}" alt="HiGHS MILP UI" style="max-height:635px;" />
@@ -1625,7 +1625,7 @@ def render_deck_html(
               </svg>
               <div style="display:flex; flex-direction:column; gap:8px; font-size:15px; color:var(--ink-2);">
                 <div><strong>Фиксированный бюджет Этапа 1</strong> — всего ~3% от программы оптимизации ЛОРП (337 млн ₽/год).</div>
-                <div style="color:var(--muted);"><strong>Этап 2 (187-ФЗ КИИ + GPU-узел):</strong> {esc(STATIC_BUSINESS_VARS['tco_stage2_range'])} совместно перевозчики и регионы.</div>
+                <div style="color:var(--muted);"><strong>Этап 2 (187-ФЗ КИИ · on-prem):</strong> {esc(STATIC_BUSINESS_VARS['tco_stage2_range'])} совместно перевозчики и регионы.</div>
               </div>
             </div>
           </div>
@@ -1710,12 +1710,12 @@ def render_deck_html(
     </div>
   </section>
 
-  <!-- ==================== SLIDE 10: SECURITY & 4 BENCHMARKS 2026 ==================== -->
+  <!-- ==================== SLIDE 10: SECURITY & VERIFIED BENCHMARKS 2026 ==================== -->
   <section class="slide">
-    {top_bar(10, "Безопасность 187-ФЗ КИИ и факты надёжности 2026")}
+    {top_bar(10, "Безопасность 187-ФЗ КИИ и верифицированные бенчмарки")}
 
     <div class="body">
-      <h2>Архитектура снимает 4 главных риска ИИ в критической инфраструктуре</h2>
+      <h2>Архитектура и собственные бенчмарки подтверждают готовность к критической инфраструктуре</h2>
 
       <div class="grid-2-40" style="flex:1; align-items:stretch;">
         <div class="panel" style="display:flex; flex-direction:column; justify-content:space-between;">
@@ -1725,7 +1725,7 @@ def render_deck_html(
               <li><strong>Shadow Mode (без записи во ФГИС):</strong> ноль риска повредить госреестры; экспорт сводки <code>CSV / JSON / OpenAPI 3.1</code>.</li>
               <li><strong>Ноль персональных данных:</strong> работаем только с партиями грузов и гидропостами — 152-ФЗ и ФСТЭК № 21 не затрагиваются.</li>
               <li><strong>100% автономность:</strong> работает без интернета и внешних CDN при обрыве связи в Арктике.</li>
-              <li><strong>Автоматический контроль качества:</strong> эмбарго 225 сут, AST-проверка без хардкода, единый приёмочный гейт.</li>
+              <li><strong>Автоматический контроль качества:</strong> эмбарго 225 сут, AST-проверка без хардкода, 69 автотестов и страж паритета 234/234.</li>
             </ul>
           </div>
           <div style="padding-top:16px; border-top:1px solid var(--line); font-family:var(--font-mono); font-size:14.5px; font-weight:700; color:var(--ink);">
@@ -1736,29 +1736,29 @@ def render_deck_html(
         <div class="grid-2" style="gap:20px;">
           <div class="panel cyan-tint" style="display:flex; flex-direction:column; justify-content:space-between;">
             <div>
-              <div class="stat-label" style="color:var(--t1-cyan-deep);">Tufts · arXiv:2602.19260</div>
-              <div class="stat-num md cyan-deep">95% vs 34%</div>
-              <p style="font-size:16.5px; margin-top:10px;">Точность нейросимволики против чистых LLM (0% на сложных задачах; −99% энергии).</p>
+              <div class="stat-label" style="color:var(--t1-cyan-deep);">BENCHMARKS_2026 · HiGHS MILP</div>
+              <div class="stat-num md cyan-deep">200/200 OPTIMAL</div>
+              <p style="font-size:16.5px; margin-top:10px;">100% детерминизм, Δ массы = 0,0 т, 0 мелей на 144 сценариях сетки и 22 стресс-шоках (сгон до 120 см, топливо, поломки).</p>
             </div>
-            <div style="font-size:15.5px; font-weight:700; color:var(--ink); padding-top:12px; border-top:1px solid rgba(0,170,230,0.22);">→ Считает строго HiGHS MILP</div>
+            <div style="font-size:15.5px; font-weight:700; color:var(--ink); padding-top:12px; border-top:1px solid rgba(0,170,230,0.22);">→ Считает строго HiGHS MILP (CPU)</div>
           </div>
 
-          <div class="panel" style="background:#FFF1F2; display:flex; flex-direction:column; justify-content:space-between;">
+          <div class="panel ok-tint" style="display:flex; flex-direction:column; justify-content:space-between;">
             <div>
-              <div class="stat-label" style="color:var(--danger);">FAA SMART · нояб. 2026</div>
-              <div class="stat-num md danger">1 913 отмен</div>
-              <p style="font-size:16.5px; margin-top:10px;">Рейсов сорвано из-за отказа облачного ИИ (+10 494 задержек); агентный код расходится в shadow.</p>
+              <div class="stat-label" style="color:var(--ok);">BENCHMARKS_2026 · ML + Лёд</div>
+              <div class="stat-num md ok">8 моделей · 0,998</div>
+              <p style="font-size:16.5px; margin-top:10px;">Бенчмарк 8 моделей (вкл. GPR: p05 95,1% на Эвенкии) + вероятностная модель ледостава ERA5 FDD (ROC-AUC 0,998, Brier 0,021).</p>
             </div>
-            <div style="font-size:15.5px; font-weight:700; color:var(--ink); padding-top:12px; border-top:1px solid rgba(225,29,72,0.18);">→ Локальный CPU + Shadow Mode</div>
+            <div style="font-size:15.5px; font-weight:700; color:var(--ink); padding-top:12px; border-top:1px solid rgba(5,150,105,0.20);">→ Локальный CPU + Shadow Mode</div>
           </div>
 
           <div class="panel" style="display:flex; flex-direction:column; justify-content:space-between;">
             <div>
-              <div class="stat-label">Stanford MIRAGE · 2026</div>
-              <div class="stat-num md">60–100%</div>
-              <p style="font-size:16.5px; margin-top:10px;">Галлюцинаций VLM-моделей на пустых или сложных спутниковых снимках.</p>
+              <div class="stat-label">BENCHMARKS_2026 · ДЗЗ + API</div>
+              <div class="stat-num md">270/270 HTTP 200</div>
+              <p style="font-size:16.5px; margin-top:10px;">CPU-радиометрия Sentinel-2B MNDWI + Sentinel-1 SAR (8 S2 + 6 S1, 13/25 отмелей) и 0 ошибок 5xx под нагрузкой 18 эндпоинтов.</p>
             </div>
-            <div style="font-size:15.5px; font-weight:700; color:var(--ink); padding-top:12px; border-top:1px solid var(--line);">→ CPU-радиометрия MNDWI/SAR + SHA-256</div>
+            <div style="font-size:15.5px; font-weight:700; color:var(--ink); padding-top:12px; border-top:1px solid var(--line);">→ Детерминированный ДЗЗ + SHA-256</div>
           </div>
 
           <div class="panel" style="background:#FFFBEB; display:flex; flex-direction:column; justify-content:space-between;">
@@ -1774,12 +1774,12 @@ def render_deck_html(
     </div>
   </section>
 
-  <!-- ==================== SLIDE 11: ROADMAP PILOT 2027 + SOVEREIGN STACK ==================== -->
+  <!-- ==================== SLIDE 11: ROADMAP PILOT 2027 + ON-PREM STACK ==================== -->
   <section class="slide">
-    {top_bar(11, "Roadmap «Пилот 2027» и суверенный стек")}
+    {top_bar(11, "Roadmap «Пилот 2027» и on-premise стек 187-ФЗ")}
 
     <div class="body">
-      <h2>Поэтапный путь: быстрый CPU-пилот в мае 2027 → суверенный контур 187&#8209;ФЗ КИИ</h2>
+      <h2>Поэтапный путь: быстрый CPU-пилот в мае 2027 → промышленный контур 187&#8209;ФЗ КИИ</h2>
 
       <div class="grid-2">
         <div class="panel ok-tint">
@@ -1794,17 +1794,17 @@ def render_deck_html(
         <div class="panel cyan-tint">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
             <div class="stat-label" style="color:var(--t1-cyan-deep); margin:0;">Этап 2 · 2027–2028 · 25–40 млн ₽</div>
-            <span class="badge b-cyan">187-ФЗ КИИ + GPU-узел</span>
+            <span class="badge b-cyan">187-ФЗ КИИ · on-prem</span>
           </div>
           <h3>Масштабирование на АО «ЕРП» и 5+ бассейнов</h3>
-          <p style="font-size:17px;">Аттестация ФСТЭК № 235/239 + выделенный GPU-узел, всепогодный Sentinel-1 SAR + Copernicus DEM 30 м + коммерч. 2,5 м/пикс (36–72 спутника, 2 сцены/сут) + CV-сегментация перекатов + интеграция АСУ флота.</p>
+          <p style="font-size:17px;">Аттестация ФСТЭК № 235/239, всепогодный Sentinel-1 SAR RTC + Copernicus DEM 30 м + коммерч. 2,5 м/пикс, R&amp;D ассимиляция ДЗЗ в ML-модель и интеграция с АСУ флота и 1С/ЭДО.</p>
         </div>
       </div>
 
       <div class="panel" style="padding:18px 26px; display:grid; grid-template-columns:1fr 1fr; gap:28px;">
         <div>
           <span class="badge b-ok" style="margin-right:10px;">Критерии Go</span>
-          <span style="font-size:16.5px; color:var(--ink);"><strong>AUC ≥ 0,85</strong> на промерах АЛБВВП, <strong>0</strong> нарушений осадки и 411-ФЗ, эффект К1 ≥ TCO пилота.</span>
+          <span style="font-size:16.5px; color:var(--ink);"><strong>AUC ≥ 0,85</strong> и <strong>MAE ≤ 30–35 см</strong> на промерах АЛБВВП, <strong>0</strong> нарушений осадки и 411-ФЗ, эффект К1 ≥ TCO пилота.</span>
         </div>
         <div style="border-left:1px solid var(--line); padding-left:24px;">
           <span class="badge b-warn" style="margin-right:10px;">План No-Go</span>
@@ -1814,37 +1814,37 @@ def render_deck_html(
 
       <div>
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
-          <h3 style="margin:0;">Опции суверенного on-premise стека для Этапа 2</h3>
-          <span class="badge b-cyan">Выбирается 1 модель на слой в контуре заказчика</span>
+          <h3 style="margin:0;">Реалистичный on-premise CPU-стек для Этапа 1 и Этапа 2 (187-ФЗ КИИ)</h3>
+          <span class="badge b-cyan">Без облачной зависимости и вендор-лока</span>
         </div>
         <table class="compact">
           <thead>
             <tr>
-              <th style="width:21%;">Слой системы</th>
-              <th style="width:27%;">Этап 1 (CPU-only, 10 млн ₽)</th>
-              <th style="width:52%;">Суверенные / открытые опции Этапа 2 (187-ФЗ КИИ)</th>
+              <th style="width:22%;">Слой системы</th>
+              <th style="width:31%;">Этап 1 (CPU-only, 10 млн ₽)</th>
+              <th style="width:47%;">Промышленный on-prem контур Этапа 2 (187-ФЗ КИИ)</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td><strong>What-If и Поиск</strong></td>
-              <td>Офлайн NLU / DeepSeek V4.1 Flash</td>
-              <td><strong>AliceAI-Foundation-80B-A3B-Base</strong> / <strong>T-Lite 2.1</strong> / <strong>T-Decision-1</strong> / <strong>Ternary-Bonsai-2-27B</strong> · <strong>T-Search</strong></td>
+              <td><strong>What-If и интерфейс</strong></td>
+              <td>Детерминированный офлайн NLU-парсер</td>
+              <td>Офлайн NLU + локальный инструмент JSON-вызова MILP в закрытом контуре (0 галлюцинаций)</td>
             </tr>
             <tr>
-              <td><strong>OCR документов</strong></td>
-              <td>Структурированный CSV / JSON</td>
-              <td><strong>GLM-OCR 0.9B</strong> или <strong>Indra OCR</strong> (сканы путевых листов АЛБВВП, коносаменты)</td>
+              <td><strong>Путевые листы и обмен</strong></td>
+              <td>Структурированный импорт/экспорт CSV UTF-8 BOM, JSON</td>
+              <td>Шлюзы обмена с 1С/ЭДО, путевыми бюллетенями АЛБВВП и отчётностью ФГИС (Shadow Mode)</td>
             </tr>
             <tr>
-              <td><strong>Гидрология и ДЗЗ</strong></td>
-              <td>Ridge + HistGBR · Sentinel-2B / S1</td>
-              <td><strong>Mistral Timestral</strong> / <strong>TimesFM-3</strong> · <strong>Ai2 OlmoEarth v1.2</strong> / <strong>HiRO-ACEv2</strong> / <strong>SatWeave / PARDIG</strong></td>
+              <td><strong>Гидрология, лёд и ДЗЗ</strong></td>
+              <td>Ridge + HistGBR · ERA5 FDD · Sentinel-2B / S1 SAR</td>
+              <td>Калибровка на промерах АЛБВВП + GPR/CQR · Sentinel-1 SAR RTC + Copernicus DEM 30 м + 2,5 м/пикс</td>
             </tr>
             <tr>
-              <td><strong>Оптимизация и Платформа</strong></td>
-              <td>HiGHS MILP (CPU) · FastAPI + React</td>
-              <td><strong>HiGHS MILP + FastScheduler</strong> · <strong>YTsaurus Flow</strong>, <strong>Yandex Stackland</strong>, <strong>AIRI MAESTRO</strong>, <strong>NVIDIA OpenShell</strong></td>
+              <td><strong>Оптимизация и ИБ</strong></td>
+              <td>HiGHS MILP (CPU) · FastAPI + React 19 (0 CDN)</td>
+              <td>HiGHS MILP (посудовое расписание) · отечественная ОС (Astra Linux), СЗИ и аттестация ФСТЭК № 235/239</td>
             </tr>
           </tbody>
         </table>
@@ -1890,10 +1890,10 @@ def render_deck_html(
           </div>
 
           <div style="display:grid; grid-template-columns:repeat(4,1fr); gap:16px; padding-top:16px; border-top:1px solid var(--line-dark);">
-            <div><strong style="color:#FFFFFF; font-size:16.5px;">Игорь · Тимлид</strong><div class="stat-sub" style="margin-top:4px;">Архитектура, ИБ, MILP</div></div>
-            <div><strong style="color:#FFFFFF; font-size:16.5px;">Артём · ML / OR</strong><div class="stat-sub" style="margin-top:4px;">Прогноз H/P, солвер</div></div>
-            <div><strong style="color:#FFFFFF; font-size:16.5px;">Семён · Фронтенд</strong><div class="stat-sub" style="margin-top:4px;">React 19, карта, демо</div></div>
-            <div><strong style="color:#FFFFFF; font-size:16.5px;">Ярослав · ДЗЗ / Бизнес</strong><div class="stat-sub" style="margin-top:4px;">Sentinel-2/S1, TCO/ROI</div></div>
+            <div><strong style="color:#FFFFFF; font-size:16.5px;">Игорь · Тимлид</strong><div class="stat-sub" style="margin-top:4px;">Продукт, К1/К2, ИБ, пилот</div></div>
+            <div><strong style="color:#FFFFFF; font-size:16.5px;">Артём · ML / OR</strong><div class="stat-sub" style="margin-top:4px;">Прогноз H/лёд/p05, MILP</div></div>
+            <div><strong style="color:#FFFFFF; font-size:16.5px;">Семён · API / UI</strong><div class="stat-sub" style="margin-top:4px;">React 19, 3D→2D ГИС, паспорт</div></div>
+            <div><strong style="color:#FFFFFF; font-size:16.5px;">Ярослав · ДЗЗ / QA</strong><div class="stat-sub" style="margin-top:4px;">Sentinel-1/2, реки, TCO/ROI</div></div>
           </div>
         </div>
 
@@ -1914,7 +1914,7 @@ def render_deck_html(
           </div>
 
           <div style="font-size:15.5px; color:#CBD5E1; line-height:1.5;">
-            <strong style="color:#FFFFFF;">Живое демо (40 сек):</strong><br/>
+            <strong style="color:#FFFFFF;">Живое демо (готово к Q&amp;A):</strong><br/>
             Стресс −30 см → What-If → <span class="mono" style="color:var(--t1-cyan);">kolyma_2026</span><br/>
             <span class="mono" style="font-size:13.5px; color:#94A3B8; display:inline-block; margin-top:8px;">github.com/Ai-b0ss/severny-zavoz-ai</span>
           </div>

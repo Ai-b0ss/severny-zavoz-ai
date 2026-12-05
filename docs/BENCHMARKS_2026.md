@@ -5,7 +5,7 @@
 - **Run Timestamp (UTC):** `2026-12-05T19:11:35Z`
 - **Runtime Environment:** Windows 10/11 (PowerShell 5.1), Python `3.13.9`, `scikit-learn 1.7.2`, `scipy` (HiGHS MILP), `numpy`, `fastapi`, `httpx`
 - **End-to-End `scripts/run_benchmarks.py` Wall Time:** `114.626 s` (all 6 suites, schema `2.0.0`)
-- **Strict Pitch & Docs Parity (`scripts/verify_pitch_numbers.py --strict`):** `274/274` checks passed (`100.00%`, `0` drift)
+- **Strict Pitch & Docs Parity (`scripts/verify_pitch_numbers.py --strict`):** `234/234` checks passed (`100.00%`, `0` drift)
 - **Verification Gate (`pytest`, 6 suites):** `69 passed in 39.87s` (`0` failed)
 
 ---
@@ -90,7 +90,7 @@ Exact GPR scales as $O(N^3)$, so deterministic uniform chronological stride subs
 
 - **Model Method:** `PROBABILISTIC_ERA5_FDD_THERMAL_LOGREG` (monotone-constrained L2 logistic regression fitted via convex L-BFGS-B; positive weights guarantee $P(\text{closure} \le t_1) \le P(\text{closure} \le t_2)$ for $t_1 < t_2$ and higher cumulative FDD / colder air strictly increases freeze probability)
 - **Objective Freeze-Up Onset Definition:** First autumn day (Sep–Nov) where the 7-day rolling mean ERA5 2m air temperature drops to $\le -2.0\,^\circ\text{C}$
-- **Horizons:** `{+7d, +14d, +21d, +30d}`
+- **Horizons:** `{+7d, +14d, +21d, +30d}` *(Note: `+21d/+30d` in `ice_model` are seasonal thermal FDD freeze-up climatology horizons based on ERA5 cumulative freezing degree-days and DOY climatology; the operational hydrological water-level forecast and MILP rerouting horizon remain strictly **`<= 14 days`**.)*
 - **Zero-Leakage Guarantees:** Station freeze-up climatologies fit strictly on `years <= max_train_year`; all thermal features (`fdd_cum_h`, `neg_temp_min_7d`, `neg_temp_mean_14d`, `cooling_trend_7d`, `target_doy_rel`, `horizon_norm`, `clim_logit`) computed strictly on ERA5 dates $\le t_0$; `72` right-censored 2026 samples whose target date exceeds cached ERA5 horizon (`2026-10-15`) without observed freeze-up are explicitly excluded (never imputed).
 - **Fitted Monotone Weights (`train <= 2025`, `n = 7,336`):** `clim_logit = 3.4561`, `neg_temp_min_7d = 0.8979`, `horizon_norm = 0.6731`, `target_doy_rel = 0.6561`, `neg_temp_mean_14d = 0.3222`, `cooling_trend_7d = 0.1968`, `fdd_cum_h = 0.1057`, `bias = -2.6063`
 - **Measured Latency:** `fit (train <= 2025) = 158.081 ms`, `predict (holdout 2026, n=592) = 0.270 ms`, full benchmark `1537.95 ms`
@@ -300,6 +300,6 @@ Exact GPR scales as $O(N^3)$, so deterministic uniform chronological stride subs
 | `tests/test_dzz_assimilation.py` | Real Sentinel-1 SAR / Sentinel-2 MNDWI provenance, causality, gating & ablation | **23 passed** |
 | `tests/test_wind_and_nonhydro_stress.py` | Estuarine wind setdown physics + fuel/vessel breakdown MILP property sweeps | **11 passed** |
 | **Combined 6-file `pytest` Gate** | `pytest -q tests/test_invariants.py ... tests/test_wind_and_nonhydro_stress.py` | **69 passed in 39.87s (exit 0)** |
-| `python scripts/verify_pitch_numbers.py --strict` | Live docs & artifact numeric parity (README, ECONOMICS, DZZ_EVIDENCE) | **274/274 passed (exit 0)** |
+| `python scripts/verify_pitch_numbers.py --strict` | Live docs & artifact numeric parity (README, ECONOMICS, DZZ_EVIDENCE) | **234/234 passed (exit 0)** |
 | `python scripts/benchmark_solver.py` | 40-cell 2D sensitivity sweep + 6-point forecast bias asymmetry | **40/40 solves passed in 4.68s (exit 0)** |
 | `python scripts/run_benchmarks.py` | Full 6-suite ML + GPR + Ice + DZZ + Wind/Non-Hydro + MILP + API benchmark | **100% passed in 114.626s (exit 0)** |

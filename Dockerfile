@@ -2,7 +2,8 @@ FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1
+    PIP_NO_CACHE_DIR=1 \
+    OFFLINE_MODE=1
 
 WORKDIR /app
 
@@ -11,7 +12,7 @@ RUN pip install --no-cache-dir -r backend/requirements.txt
 
 COPY . .
 
-RUN python scripts/precompute.py
+RUN python scripts/precompute.py --skip-openapi
 
 EXPOSE 8000
 

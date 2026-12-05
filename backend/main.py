@@ -222,6 +222,7 @@ APPLICABILITY_BOUNDARIES_RU: list[str] = [
 PROVENANCE_LEGEND_RU: dict[str, str] = {
     "FACT_2026": "Верифицированный факт 2026 года (официальные сводки, Росгидромет, AllRivers, ГБУ).",
     "FACT_SENTINEL1_SAR": "Всепогодная радарная съёмка Sentinel-1 SAR RTC (VV/VH, 2-этапный локальный контраст).",
+    "FACT_SENTINEL2_STAC": "Оптическая спутниковая съёмка Sentinel-2 L2A STAC (20 м, индекс открытой воды MNDWI).",
     "MODEL": "Детерминированный расчёт ML-прогноза (conformal p05/p02) или оптимизатора SciPy HiGHS MILP.",
     "ASSUMPTION": "Экспертное допущение / модельный тариф, подлежащий сверке с фактическими договорами 2027 г.",
 }
@@ -1452,6 +1453,10 @@ def _req_cache_tuple(req: RerouteRequest) -> tuple[Any, ...]:
         tuple(req.excluded_actions),
         caps_key,
         bool(req.pareto_mode),
+        float(req.wind_speed_ms),
+        float(req.wind_direction_deg),
+        float(req.fuel_shortage_pct),
+        int(req.vessel_breakdown_count),
     )
 
 

@@ -495,6 +495,7 @@ export interface SentinelSceneMeta {
   date: string;
   cloud_cover_pct: number;
   bbox_cloud_cover_pct?: number;
+  optical_cloud_cover_pct?: number;
   water_pixel_ratio: number;
   water_area_km2?: number;
   water_width_proxy_m: number;
@@ -507,6 +508,49 @@ export interface SentinelDeltaMeta {
   exposed_shoals_km2?: number;
   days_between: number;
   summary_ru: string;
+}
+
+export interface SentinelSarCorridorMeta {
+  corridor_id: string;
+  corridor_name: string;
+  river: string;
+  bbox: number[];
+  scene_id: string;
+  date_utc: string;
+  reference_scene_id?: string;
+  reference_date_utc?: string;
+  orbit_direction?: string;
+  relative_orbit?: number;
+  polarizations?: string[];
+  concurrent_s2_cloud_pct?: number;
+  shoals_count: number;
+  total_shoal_area_km2: number;
+  stage1_candidate_px?: number;
+  stage2_outliers_removed?: number;
+  lakes_excluded_px?: number;
+  provenance?: string;
+}
+
+export interface SentinelSarRadarMeta {
+  provenance?: string;
+  collection?: string;
+  detector?: string;
+  polarizations?: string[];
+  orbit_direction?: string;
+  relative_orbit?: number;
+  reference_scene_id?: string;
+  reference_date_utc?: string;
+  scene_id?: string;
+  date_utc?: string;
+  concurrent_s2_cloud_pct?: number;
+  optical_cloud_note_ru?: string;
+  shoals_geojson_path?: string;
+  shoals_geojson_url?: string;
+  shoals_count?: number;
+  total_shoal_area_km2?: number;
+  stage2_outliers_removed?: number;
+  corridors?: SentinelSarCorridorMeta[];
+  generated_at_utc?: string;
 }
 
 export interface SentinelEvenkiaResponse {
@@ -524,6 +568,9 @@ export interface SentinelEvenkiaResponse {
   delta: SentinelDeltaMeta;
   methodology: string;
   provenance: string;
+  sar_radar?: SentinelSarRadarMeta | null;
+  shoals_geojson_path?: string;
+  shoals_geojson_url?: string;
   generated_at_utc?: string;
 }
 

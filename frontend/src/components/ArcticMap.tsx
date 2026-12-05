@@ -26,7 +26,6 @@ import {
   GLOBE_EXIT_ZOOM,
   GLOBE_DESCENT,
   GLOBE_SPIN_DEG_PER_S,
-  GLOBE_SPIN_RESUME_MS,
   nextProjectionMode,
   smoothstep,
   globeSlant,
@@ -497,6 +496,7 @@ function buildStyleFromTokens(basemap: BasemapMode): StyleSpecification {
               id: "bluemarble-raster",
               type: "raster" as const,
               source: "bluemarble",
+              maxzoom: 6.2,
               paint: { "raster-fade-duration": rasterFadeMs },
             },
             {
@@ -504,6 +504,7 @@ function buildStyleFromTokens(basemap: BasemapMode): StyleSpecification {
               type: "raster" as const,
               source: "bluemarble-arctic",
               minzoom: 4.4,
+              maxzoom: 6.2,
               paint: { "raster-fade-duration": rasterFadeMs },
             },
           ]
@@ -751,10 +752,28 @@ export function ArcticMap({
   onResetFlowOverride,
   onProjectionChange,
 }: ArcticMapProps) {
+  const mapStageRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const loadedRef = useRef(false);
   const markersRef = useRef<maplibregl.Marker[]>([]);
+  const markerEntriesRef = useRef<{
+    regionId: string;
+    key: string;
+    items: Array<{
+      nodeId: string;
+      node: ForecastNode;
+      marker: maplibregl.Marker;
+      el: HTMLDivElement;
+      dotEl: HTMLSpanElement;
+      nameEl: HTMLSpanElement;
+      depthEl: HTMLSpanElement;
+      popup: maplibregl.Popup;
+      lastPopupHtml: string;
+      lon: number;
+      lat: number;
+    }>;
+  }>({ regionId: "", key: "", items: [] });
   const sarMarkersRef = useRef<maplibregl.Marker[]>([]);
   const sarCacheRef = useRef<Record<string, SarShoalsGeoJson>>({});
   const [loaded, setLoaded] = useState(false);
@@ -781,11 +800,16 @@ export function ArcticMap({
   const modeSwitchRef = useRef<HTMLDivElement | null>(null);
   const hudDockRef = useRef<HTMLDivElement | null>(null);
   const hudTlRef = useRef<HTMLDivElement | null>(null);
+  const hudLeftStackRef = useRef<HTMLDivElement | null>(null);
   const modeIndicatorRef = useSlidingIndicator(modeSwitchRef, mapMode, "data-mode", { padX: 0, fullHeight: true, radius: 6 });
   const [fallbackView, setFallbackView] = useState<"basin" | "globe">("basin");
   const [hoveredBeacon, setHoveredBeacon] = useState<{ rid: string; name: string; x: number; y: number } | null>(null);
   const onSelectRegionRef = useRef(onSelectRegion);
   onSelectRegionRef.current = onSelectRegion;
+  const onSelectNodeRef = useRef(onSelectNode);
+  onSelectNodeRef.current = onSelectNode;
+  const is3DRef = useRef(is3D);
+  is3DRef.current = is3D;
   const onSelectVehicleRef = useRef(onSelectVehicle);
   onSelectVehicleRef.current = onSelectVehicle;
   const currentRegionRef = useRef(currentRegion);
@@ -955,7 +979,7 @@ export function ArcticMap({
         minZoom: 1.4,
         // Sentinel-2 is 10 m/px: past z12.5 at these latitudes the imagery only gets blurrier
         maxZoom: 12.5,
-        pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+        pixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
       });
       mapRef.current = map;
       governor = new QualityGovernor(map);
@@ -993,15 +1017,23 @@ export function ArcticMap({
           })
           .catch(() => undefined);
       });
+      const setMovingClass = (active: boolean) => {
+        const stage = mapStageRef.current;
+        if (!stage) return;
+        stage.classList.toggle("is-moving", active);
+        stage.closest(".hud-shell")?.classList.toggle("is-moving", active);
+      };
       map.on("zoom", syncProjection);
       map.on("movestart", () => {
         moving = true;
+        setMovingClass(true);
         setHoverText(null);
         clearBeaconHover();
         governor?.onMoveStart();
       });
       map.on("moveend", () => {
         moving = false;
+        setMovingClass(false);
         syncTelemetry();
         syncProjection();
         governor?.onMoveEnd();
@@ -1112,22 +1144,31 @@ export function ArcticMap({
           setWebglUnavailable(true);
         }
       });
-      // Hidden tab → stop camera animation; rAF loops pause themselves on document.hidden
+      // Hidden tab → stop camera animation and pause fleet rAF loop
       stopVisibilityWatch = watchMapVisibility(
-        () => map?.stop(),
-        () => undefined
+        () => {
+          map?.stop();
+          fleetRef.current?.pause();
+        },
+        () => {
+          fleetRef.current?.resume();
+        }
       );
     } catch {
       setWebglUnavailable(true);
     }
     return () => {
       if (hoverRaf) cancelAnimationFrame(hoverRaf);
+      const stage = mapStageRef.current;
+      stage?.classList.remove("is-moving");
+      stage?.closest(".hud-shell")?.classList.remove("is-moving");
       governor?.dispose();
       stopVisibilityWatch?.();
       fleetRef.current?.dispose();
       fleetRef.current = null;
       markersRef.current.forEach((m) => m.remove());
       markersRef.current = [];
+      markerEntriesRef.current = { regionId: "", key: "", items: [] };
       sarMarkersRef.current.forEach((m) => m.remove());
       sarMarkersRef.current = [];
       map?.remove();
@@ -1730,73 +1771,63 @@ export function ArcticMap({
     onProjectionChangeRef.current?.(webglUnavailable ? "mercator" : projectionMode);
   }, [projectionMode, webglUnavailable]);
 
-  // Calm idle spin over the globe (~5°/s). It is one long linear easeTo per 60° segment, so
-  // React never re-renders per frame; the first pointer/wheel/key/focus stops it instantly and
-  // it resumes only after GLOBE_SPIN_RESUME_MS of idleness while still on the globe.
+  // Calm one-shot idle spin over the globe (~8 s, smooth ease-out to rest) so we never burn
+  // 60 FPS forever; the first pointer/wheel/touch/key/focus stops it immediately.
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !loaded || projectionMode !== "globe" || webglUnavailable || prefersReducedMotion()) return;
     const container = map.getContainer();
     let spinning = false;
     let disposed = false;
-    let resumeTimer = 0;
-    const SEGMENT_DEG = 60;
+    let startTimer = 0;
+    const SPIN_DURATION_MS = 8000;
+    const SPIN_DEG = (GLOBE_SPIN_DEG_PER_S * SPIN_DURATION_MS) / 1000;
 
-    const spinSegment = () => {
+    const startSpin = () => {
+      startTimer = 0;
       if (disposed || document.visibilityState !== "visible") return;
-      if (map.isMoving() || map.getZoom() >= GLOBE_EXIT_ZOOM) return schedule(1500);
+      if (map.isMoving() || map.getZoom() >= GLOBE_EXIT_ZOOM) return;
       const c = map.getCenter();
       spinning = true;
       map.easeTo({
-        center: [c.lng + SEGMENT_DEG, c.lat],
-        duration: (SEGMENT_DEG / GLOBE_SPIN_DEG_PER_S) * 1000,
-        easing: (t) => t,
+        center: [c.lng + SPIN_DEG, c.lat],
+        duration: SPIN_DURATION_MS,
+        easing: smoothstep,
         essential: false,
       });
       map.once("moveend", () => {
-        const wasOurs = spinning;
         spinning = false;
-        // Defer: if a programmatic flight interrupted us, it is moving by then and we back off.
-        if (wasOurs && !disposed && !resumeTimer) schedule(0);
       });
     };
-    const schedule = (ms: number) => {
-      window.clearTimeout(resumeTimer);
-      resumeTimer = window.setTimeout(() => {
-        resumeTimer = 0;
-        spinSegment();
-      }, ms);
-    };
     const stop = () => {
+      window.clearTimeout(startTimer);
+      startTimer = 0;
       if (spinning) {
         spinning = false;
         map.stop();
       }
-      schedule(GLOBE_SPIN_RESUME_MS);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Shift" || e.key === "Alt" || e.key === "Meta") return;
       stop();
     };
     container.addEventListener("pointerdown", stop, true);
-    container.addEventListener("pointermove", stop, { passive: true });
     container.addEventListener("wheel", stop, { capture: true, passive: true });
     container.addEventListener("touchstart", stop, { capture: true, passive: true });
     window.addEventListener("keydown", onKey, true);
     document.addEventListener("focusin", stop, true);
     document.addEventListener("visibilitychange", stop);
-    // Let the arrival flight (globe overview / zoom-out) settle before the first turn
-    schedule(1800);
+    // Let the arrival flight (globe overview / zoom-out) settle before the calm showcase turn
+    startTimer = window.setTimeout(startSpin, 1400);
 
     return () => {
       disposed = true;
-      window.clearTimeout(resumeTimer);
+      window.clearTimeout(startTimer);
       if (spinning) {
         spinning = false;
         map.stop();
       }
       container.removeEventListener("pointerdown", stop, true);
-      container.removeEventListener("pointermove", stop);
       container.removeEventListener("wheel", stop, true);
       container.removeEventListener("touchstart", stop, true);
       window.removeEventListener("keydown", onKey, true);
@@ -1811,15 +1842,18 @@ export function ArcticMap({
     const map = mapRef.current;
     if (!map || !loaded) return;
     let raf = 0;
+    let wasCulled = true;
     const CULL_BELOW_ZOOM = 3.6;
     const cull = () => {
       raf = 0;
       const zoom = map.getZoom();
-      const els = markersRef.current.map((m) => m.getElement());
       if (zoom >= CULL_BELOW_ZOOM) {
-        for (const el of els) el.classList.remove("is-culled");
+        if (!wasCulled) return;
+        for (const m of markersRef.current) m.getElement().classList.remove("is-culled");
+        wasCulled = false;
         return;
       }
+      wasCulled = true;
       const center = map.getCenter();
       const onSphere = zoom < GLOBE_EXIT_ZOOM + 0.65;
       const candidates = markersRef.current
@@ -1854,7 +1888,7 @@ export function ArcticMap({
       map.off("move", request);
       if (raf) cancelAnimationFrame(raf);
     };
-  }, [loaded, forecast, seasonIndex, selectedNodeId, mapLayer, is3D]);
+  }, [loaded, forecast?.region_id, forecast?.nodes.length]);
 
   // Analytical layers live in the tactical view: switching to SAR / risk on the globe descends first
   useEffect(() => {
@@ -1863,19 +1897,25 @@ export function ArcticMap({
     if (map && map.getZoom() < 3.8) flyToRegion();
   }, [mapLayer, loaded]);
 
-  // Islands stacked next to the dock (KPI pill) and under the top-left island (legend popover
-  // on phones) follow their real heights
+  // Islands stacked next to the dock (KPI pill) and under the top-left island (left stack,
+  // dropin toast, legend popover on phones) follow their real heights
   useEffect(() => {
     const dock = hudDockRef.current;
     const tl = hudTlRef.current;
+    const leftStack = hudLeftStackRef.current;
     if (!dock || !tl || typeof ResizeObserver === "undefined") return;
     const root = document.documentElement.style;
-    const ro = new ResizeObserver(() => {
+    const syncHeights = () => {
       root.setProperty("--hud-dock-h", `${Math.round(dock.offsetHeight)}px`);
       root.setProperty("--hud-tl-h", `${Math.round(tl.offsetHeight)}px`);
-    });
+      const lh = leftStack ? Math.round(leftStack.offsetHeight) : 0;
+      root.setProperty("--hud-left-stack-h", lh > 0 ? `${lh + 8}px` : "0px");
+    };
+    const ro = new ResizeObserver(syncHeights);
     ro.observe(dock);
     ro.observe(tl);
+    if (leftStack) ro.observe(leftStack);
+    syncHeights();
     return () => ro.disconnect();
   }, []);
 
@@ -1891,16 +1931,83 @@ export function ArcticMap({
     });
   }, [overlayRight, loaded]);
 
-  // Render markers with live seasonal scrubber depth (+ live stress depth shift & risk badges)
+  // Render / update HTML markers in place (never destroy/recreate on horizonDay or risk ticks)
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !loaded || !forecast) return;
-    markersRef.current.forEach((m) => m.remove());
-    markersRef.current = [];
 
     const depthDelta = flowMetrics.isLiveOverride ? flowMetrics.depthShiftCm : 0;
+    const nodes = forecast.nodes;
+    const nextKey = `${forecast.region_id}|${nodes.map((n) => n.node_id).join(",")}`;
+    const periodLabel = periods[seasonIndex] ?? "прогноз";
 
-    forecast.nodes.forEach((n) => {
+    const buildPopupHtml = (n: ForecastNode, liveDepth: number, probPct: number) => {
+      const hydroLabel = n.hydropost_status.includes("SENTINEL")
+        ? "Спутник Sentinel-2 / SAR (пост в архиве)"
+        : "Гидропост AllRivers + GloFAS";
+      return `
+        <div style="min-width:225px">
+          <div style="font-weight:600;font-size:13px;margin-bottom:4px">${escapeHtml(n.node_name)}</div>
+          <div style="font-size:11px;opacity:0.78;margin-bottom:7px">${escapeHtml(hydroLabel)}</div>
+          <div>Перекат: <strong>${escapeHtml(n.limiting_shoal)}</strong></div>
+          <div>Глубина (${escapeHtml(periodLabel)}): <strong style="font-family:var(--font-mono)">${escapeHtml(liveDepth)} см</strong>${depthDelta !== 0 ? ` <span style="opacity:0.8">(${depthDelta > 0 ? `+${depthDelta}` : depthDelta} см стресс)</span>` : ""}</div>
+          <div>Осадка в грузу: <strong style="font-family:var(--font-mono)">${escapeHtml(n.required_loaded_draft_cm)} см</strong> · Лихтеровка: <strong style="font-family:var(--font-mono)">${escapeHtml(n.lighterage_draft_cm)} см</strong></div>
+          <div>Риск срыва: <strong>${escapeHtml(probPct)}% (${escapeHtml(RISK_LABEL_RU[n.risk_level])})</strong></div>
+        </div>
+      `;
+    };
+
+    const existing = markerEntriesRef.current;
+    if (existing.key === nextKey && existing.items.length === nodes.length) {
+      for (let i = 0; i < nodes.length; i++) {
+        const n = nodes[i];
+        const entry = existing.items[i];
+        entry.node = n;
+        const liveDepth = nodeDepthCm(n, seasonIndex, lastPeriodIdx, horizonDay, depthDelta);
+        const liveRisk =
+          liveDepth < n.lighterage_draft_cm
+            ? "CRITICAL"
+            : liveDepth < n.required_loaded_draft_cm
+              ? "HIGH"
+              : "LOW";
+        const probPct = Math.round(n.disruption_probability * 100);
+        const riskHighlight = mapLayer === "disruption_risk" && n.disruption_probability >= 0.45;
+        const shortName = cleanNodeShort(n.node_name);
+
+        entry.el.classList.toggle("selected", selectedNodeId === n.node_id);
+        entry.el.classList.toggle("risk-alert", riskHighlight);
+        entry.el.dataset.label = shortName;
+        entry.el.dataset.importance = String(0.35 + 0.65 * Math.min(1, Math.max(0, n.disruption_probability)));
+        entry.el.setAttribute("data-disruption-prob", String(n.disruption_probability));
+
+        const nextDotClass = `shoal-dot ${liveRisk}`;
+        if (entry.dotEl.className !== nextDotClass) entry.dotEl.className = nextDotClass;
+        if (entry.nameEl.textContent !== shortName) entry.nameEl.textContent = shortName;
+        const nextDepthClass = `shoal-depth readout ${liveRisk}`;
+        if (entry.depthEl.className !== nextDepthClass) entry.depthEl.className = nextDepthClass;
+        const nextMetric = mapLayer === "disruption_risk" ? `P=${probPct}%` : `${liveDepth} см`;
+        if (entry.depthEl.textContent !== nextMetric) entry.depthEl.textContent = nextMetric;
+
+        if (entry.lon !== n.lon || entry.lat !== n.lat) {
+          entry.lon = n.lon;
+          entry.lat = n.lat;
+          entry.marker.setLngLat([n.lon, n.lat]);
+        }
+
+        const popupHtml = buildPopupHtml(n, liveDepth, probPct);
+        if (entry.lastPopupHtml !== popupHtml) {
+          entry.lastPopupHtml = popupHtml;
+          entry.popup.setHTML(popupHtml);
+        }
+      }
+      return;
+    }
+
+    markersRef.current.forEach((m) => m.remove());
+    markersRef.current = [];
+    const nextItems: typeof markerEntriesRef.current.items = [];
+
+    nodes.forEach((n) => {
       const liveDepth = nodeDepthCm(n, seasonIndex, lastPeriodIdx, horizonDay, depthDelta);
       const liveRisk =
         liveDepth < n.lighterage_draft_cm
@@ -1910,40 +2017,31 @@ export function ArcticMap({
             : "LOW";
       const probPct = Math.round(n.disruption_probability * 100);
       const riskHighlight = mapLayer === "disruption_risk" && n.disruption_probability >= 0.45;
+      const shortName = cleanNodeShort(n.node_name);
 
       const el = document.createElement("div");
       el.className = `shoal-marker ${selectedNodeId === n.node_id ? "selected" : ""} ${riskHighlight ? "risk-alert" : ""}`;
       // Globe label budget (horizon culling): label text + importance = disruption risk
-      el.dataset.label = cleanNodeShort(n.node_name);
+      el.dataset.label = shortName;
       el.dataset.importance = String(0.35 + 0.65 * Math.min(1, Math.max(0, n.disruption_probability)));
       el.setAttribute("data-node-id", n.node_id);
       el.setAttribute("data-disruption-prob", String(n.disruption_probability));
-      el.innerHTML = `
-        <span class="shoal-dot ${escapeHtml(liveRisk)}"></span>
-        <span class="shoal-pill">
-          <span class="shoal-name">${escapeHtml(cleanNodeShort(n.node_name))}</span>
-          <span class="shoal-depth readout ${escapeHtml(liveRisk)}">${
-            mapLayer === "disruption_risk"
-              ? `P=${escapeHtml(probPct)}%`
-              : `${escapeHtml(liveDepth)} см`
-          }</span>
-        </span>
-      `;
 
-      const hydroLabel = n.hydropost_status.includes("SENTINEL")
-        ? "Спутник Sentinel-2 / SAR (пост в архиве)"
-        : "Гидропост AllRivers + GloFAS";
+      const dotEl = document.createElement("span");
+      dotEl.className = `shoal-dot ${liveRisk}`;
+      const pillEl = document.createElement("span");
+      pillEl.className = "shoal-pill";
+      const nameEl = document.createElement("span");
+      nameEl.className = "shoal-name";
+      nameEl.textContent = shortName;
+      const depthEl = document.createElement("span");
+      depthEl.className = `shoal-depth readout ${liveRisk}`;
+      depthEl.textContent = mapLayer === "disruption_risk" ? `P=${probPct}%` : `${liveDepth} см`;
+      pillEl.append(nameEl, depthEl);
+      el.append(dotEl, pillEl);
 
-      const popup = new maplibregl.Popup({ offset: 18, closeOnClick: false }).setHTML(`
-        <div style="min-width:225px">
-          <div style="font-weight:600;font-size:13px;margin-bottom:4px">${escapeHtml(n.node_name)}</div>
-          <div style="font-size:11px;opacity:0.78;margin-bottom:7px">${escapeHtml(hydroLabel)}</div>
-          <div>Перекат: <strong>${escapeHtml(n.limiting_shoal)}</strong></div>
-          <div>Глубина (${escapeHtml(periods[seasonIndex] ?? "прогноз")}): <strong style="font-family:var(--font-mono)">${escapeHtml(liveDepth)} см</strong>${depthDelta !== 0 ? ` <span style="opacity:0.8">(${depthDelta > 0 ? `+${depthDelta}` : depthDelta} см стресс)</span>` : ""}</div>
-          <div>Осадка в грузу: <strong style="font-family:var(--font-mono)">${escapeHtml(n.required_loaded_draft_cm)} см</strong> · Лихтеровка: <strong style="font-family:var(--font-mono)">${escapeHtml(n.lighterage_draft_cm)} см</strong></div>
-          <div>Риск срыва: <strong>${escapeHtml(probPct)}% (${escapeHtml(RISK_LABEL_RU[n.risk_level])})</strong></div>
-        </div>
-      `);
+      const popupHtml = buildPopupHtml(n, liveDepth, probPct);
+      const popup = new maplibregl.Popup({ offset: 18, closeOnClick: false }).setHTML(popupHtml);
 
       // The status dot sits exactly on the node; the label pill trails to the right of the channel point
       const marker = new maplibregl.Marker({ element: el, anchor: "left", offset: [-NODE_DOT_RADIUS, 0] })
@@ -1951,18 +2049,43 @@ export function ArcticMap({
         .setPopup(popup)
         .addTo(map);
 
+      const entry = {
+        nodeId: n.node_id,
+        node: n,
+        marker,
+        el,
+        dotEl,
+        nameEl,
+        depthEl,
+        popup,
+        lastPopupHtml: popupHtml,
+        lon: n.lon,
+        lat: n.lat,
+      };
+
       el.addEventListener("click", () => {
-        onSelectNode(n);
+        const currentNode = entry.node;
+        onSelectNodeRef.current(currentNode);
         if (prefersReducedMotion()) {
-          map.jumpTo({ center: [n.lon, n.lat], zoom: 6.1, pitch: is3D ? 30 : 0 });
+          map.jumpTo({ center: [currentNode.lon, currentNode.lat], zoom: 6.1, pitch: is3DRef.current ? 30 : 0 });
         } else {
-          map.flyTo({ center: [n.lon, n.lat], zoom: 6.1, pitch: is3D ? 30 : 0, speed: 1.2, easing: smoothstep, essential: true });
+          map.flyTo({
+            center: [currentNode.lon, currentNode.lat],
+            zoom: 6.1,
+            pitch: is3DRef.current ? 30 : 0,
+            speed: 1.2,
+            easing: smoothstep,
+            essential: true,
+          });
         }
       });
 
       markersRef.current.push(marker);
+      nextItems.push(entry);
     });
-  }, [forecast, loaded, seasonIndex, lastPeriodIdx, horizonDay, selectedNodeId, periods, is3D, mapLayer, flowMetrics.isLiveOverride, flowMetrics.depthShiftCm]);
+
+    markerEntriesRef.current = { regionId: forecast.region_id, key: nextKey, items: nextItems };
+  }, [forecast, loaded, seasonIndex, lastPeriodIdx, horizonDay, selectedNodeId, periods, mapLayer, flowMetrics.isLiveOverride, flowMetrics.depthShiftCm]);
 
   const handleGlobeOverview = () => {
     if (webglUnavailable) {
@@ -2017,6 +2140,50 @@ export function ArcticMap({
   const fbW = 960;
   const fbH = 640;
   const fbZoom = fbCam.zoom - 0.25 + fallbackZoomDelta;
+  const fbCenterLon = fbCam.center[0];
+  const fbCenterLat = fbCam.center[1];
+
+  // Memoize SVG fallback geometry paths so horizon/hover/mode re-renders never re-project GeoJSON
+  const fallbackPaths = useMemo(() => {
+    if (!webglUnavailable || !fallbackGeo) return null;
+    const center: [number, number] = [fbCenterLon, fbCenterLat];
+    return {
+      land: fallbackGeo.land.map((feat) => featureToSvgPath(feat, center, fbZoom, fbW, fbH)),
+      riversCtx: fallbackGeo.riversCtx.map((feat) => featureToSvgPath(feat, center, fbZoom, fbW, fbH)),
+      corridors: fallbackGeo.corridors
+        .filter((feat) => feat.properties?.region_id === currentRegion)
+        .map((feat) => ({
+          kind: String(feat.properties?.kind ?? ""),
+          d: featureToSvgPath(feat, center, fbZoom, fbW, fbH),
+        })),
+      riversTarget: fallbackGeo.riversTarget.map((feat) => ({
+        isActive: feat.properties?.region_id === currentRegion,
+        d: featureToSvgPath(feat, center, fbZoom, fbW, fbH),
+      })),
+    };
+  }, [webglUnavailable, fallbackGeo, fbCenterLon, fbCenterLat, fbZoom, currentRegion]);
+
+  const dynamicFallbackPaths = useMemo(() => {
+    if (!webglUnavailable || !isDynamicRegion || !dynamicGeoFeatures.length) return [];
+    const center: [number, number] = [fbCenterLon, fbCenterLat];
+    return dynamicGeoFeatures
+      .map((feat) => ({
+        kind: String(feat.properties?.kind ?? ""),
+        d: featureToSvgPath(feat, center, fbZoom, fbW, fbH),
+      }))
+      .filter((item) => Boolean(item.d));
+  }, [webglUnavailable, isDynamicRegion, dynamicGeoFeatures, fbCenterLon, fbCenterLat, fbZoom]);
+
+  const sarFallbackPaths = useMemo(() => {
+    if (!webglUnavailable || mapLayer !== "sar_shoals" || !sarShoals?.features?.length) return [];
+    const center: [number, number] = [fbCenterLon, fbCenterLat];
+    return sarShoals.features
+      .map((feat) => ({
+        feat,
+        d: featureToSvgPath(feat as unknown as FallbackGeoFeature, center, fbZoom, fbW, fbH),
+      }))
+      .filter((item) => Boolean(item.d));
+  }, [webglUnavailable, mapLayer, sarShoals, fbCenterLon, fbCenterLat, fbZoom]);
 
   const zoomAttr = webglUnavailable ? fbZoom.toFixed(2) : telemetry.zoom;
   const centerAttr = webglUnavailable
@@ -2058,6 +2225,7 @@ export function ArcticMap({
 
   return (
     <div
+      ref={mapStageRef}
       className="map-stage"
       data-map-surface="true"
       data-region={currentRegion}
@@ -2096,70 +2264,65 @@ export function ArcticMap({
         <div className="map-fallback" role="region" aria-label="Офлайн-карта арктического бассейна (SVG-режим)">
           <svg viewBox={`0 0 ${fbW} ${fbH}`} preserveAspectRatio="xMidYMid slice" className="map-fallback-svg">
             <rect x="0" y="0" width={fbW} height={fbH} fill="var(--map-ocean)" />
-            {fallbackGeo ? (
+            {fallbackPaths ? (
               <>
-                {fallbackGeo.land.map((feat, i) => (
+                {fallbackPaths.land.map((dPath, i) => (
                   <path
                     key={`land-${i}`}
-                    d={featureToSvgPath(feat, fbCam.center, fbZoom, fbW, fbH)}
+                    d={dPath}
                     fill="var(--map-land)"
                     stroke="var(--map-coast)"
                     strokeWidth="1.2"
                   />
                 ))}
-                {fallbackGeo.riversCtx.map((feat, i) => (
+                {fallbackPaths.riversCtx.map((dPath, i) => (
                   <path
                     key={`rctx-${i}`}
-                    d={featureToSvgPath(feat, fbCam.center, fbZoom, fbW, fbH)}
+                    d={dPath}
                     fill="none"
                     stroke="var(--map-river-ctx)"
                     strokeWidth="1.2"
                     opacity="0.8"
                   />
                 ))}
-                {fallbackGeo.corridors
-                  .filter((feat) => feat.properties?.region_id === currentRegion)
-                  .map((feat, i) => {
-                    const kind = String(feat.properties?.kind ?? "");
-                    const stroke =
-                      kind === "smp"
-                        ? "var(--map-smp)"
-                        : kind === "winter_road"
-                          ? "var(--map-winter)"
-                          : "var(--map-avia)";
-                    const dash = kind === "smp" ? "8 5" : kind === "winter_road" ? "6 4" : "5 5";
-                    const flowTons =
-                      kind === "winter_road"
-                        ? flowMetrics.winterRoadTons
-                        : kind === "aviation"
-                          ? flowMetrics.aviationTons
-                          : flowMetrics.riverTons;
-                    const strokeW =
-                      kind === "winter_road"
-                        ? flowMetrics.winterWidth
-                        : kind === "aviation"
-                          ? flowMetrics.aviationWidth
-                          : 2.2;
-                    const isAnimated = mapLayer === "milp_flows" && (kind === "aviation" ? flowMetrics.aviationFlights > 0 || flowTons > 0.5 : flowTons > 0.5);
-                    return (
-                      <path
-                        key={`cor-${i}`}
-                        d={featureToSvgPath(feat, fbCam.center, fbZoom, fbW, fbH)}
-                        fill="none"
-                        stroke={stroke}
-                        strokeWidth={strokeW}
-                        strokeDasharray={dash}
-                        opacity={corridorOpacity(kind)}
-                        className={isAnimated ? "svg-flow-animated" : undefined}
-                        data-flow-mode={kind === "winter_road" || kind === "aviation" ? kind : undefined}
-                        data-flow-tons={kind === "winter_road" || kind === "aviation" ? String(Math.round(flowTons)) : undefined}
-                        data-flow-width={String(strokeW)}
-                      />
-                    );
-                  })}
-                {fallbackGeo.riversTarget.map((feat, i) => {
-                  const isActive = feat.properties?.region_id === currentRegion;
-                  const dPath = featureToSvgPath(feat, fbCam.center, fbZoom, fbW, fbH);
+                {fallbackPaths.corridors.map(({ kind, d: dPath }, i) => {
+                  const stroke =
+                    kind === "smp"
+                      ? "var(--map-smp)"
+                      : kind === "winter_road"
+                        ? "var(--map-winter)"
+                        : "var(--map-avia)";
+                  const dash = kind === "smp" ? "8 5" : kind === "winter_road" ? "6 4" : "5 5";
+                  const flowTons =
+                    kind === "winter_road"
+                      ? flowMetrics.winterRoadTons
+                      : kind === "aviation"
+                        ? flowMetrics.aviationTons
+                        : flowMetrics.riverTons;
+                  const strokeW =
+                    kind === "winter_road"
+                      ? flowMetrics.winterWidth
+                      : kind === "aviation"
+                        ? flowMetrics.aviationWidth
+                        : 2.2;
+                  const isAnimated = mapLayer === "milp_flows" && (kind === "aviation" ? flowMetrics.aviationFlights > 0 || flowTons > 0.5 : flowTons > 0.5);
+                  return (
+                    <path
+                      key={`cor-${i}`}
+                      d={dPath}
+                      fill="none"
+                      stroke={stroke}
+                      strokeWidth={strokeW}
+                      strokeDasharray={dash}
+                      opacity={corridorOpacity(kind)}
+                      className={isAnimated ? "svg-flow-animated" : undefined}
+                      data-flow-mode={kind === "winter_road" || kind === "aviation" ? kind : undefined}
+                      data-flow-tons={kind === "winter_road" || kind === "aviation" ? String(Math.round(flowTons)) : undefined}
+                      data-flow-width={String(strokeW)}
+                    />
+                  );
+                })}
+                {fallbackPaths.riversTarget.map(({ isActive, d: dPath }, i) => {
                   const activeStroke =
                     mapLayer === "disruption_risk"
                       ? "#d97706"
@@ -2209,10 +2372,7 @@ export function ArcticMap({
                   );
                 })}
                 {isDynamicRegion &&
-                  dynamicGeoFeatures.map((feat, i) => {
-                    const kind = String(feat.properties?.kind ?? "");
-                    const dPath = featureToSvgPath(feat, fbCam.center, fbZoom, fbW, fbH);
-                    if (!dPath) return null;
+                  dynamicFallbackPaths.map(({ kind, d: dPath }, i) => {
                     if (kind === "river" && !hasSurveyedRiver) {
                       const activeStroke = mapMode === "plan" ? "var(--map-rescued)" : "var(--map-river-active)";
                       return (
@@ -2285,9 +2445,7 @@ export function ArcticMap({
 
             {/* SVG Fallback: Sentinel-1 SAR Shoals Polygons (layer: sar_shoals) */}
             {mapLayer === "sar_shoals" &&
-              sarShoals?.features.map((feat, idx) => {
-                const dPath = featureToSvgPath(feat as unknown as FallbackGeoFeature, fbCam.center, fbZoom, fbW, fbH);
-                if (!dPath) return null;
+              sarFallbackPaths.map(({ feat, d: dPath }, idx) => {
                 const p = feat.properties;
                 return (
                   <path
@@ -2443,70 +2601,73 @@ export function ArcticMap({
         </div>
       </div>
 
-      {flowMetrics.isLiveOverride && (
-        <div className="map-live-override-chip floatingSurface" data-testid="map-live-override-chip" role="status">
-          <span className="map-live-dot" />
-          <span className="map-live-label">{flowMetrics.labelRu}</span>
-          {onResetFlowOverride && (
-            <button
-              type="button"
-              className="map-live-reset-btn"
-              data-testid="map-reset-baseline-btn"
-              onClick={onResetFlowOverride}
-              title="Вернуть карту к базовому плану 411-ФЗ"
-            >
-              <X size={11} /> К базе
-            </button>
-          )}
-        </div>
-      )}
+      {/* Left overlay stack below top-left island: zero overlap across live override, SAR card & hover chip */}
+      <div ref={hudLeftStackRef} className="hud-left-stack">
+        {flowMetrics.isLiveOverride && (
+          <div className="map-live-override-chip floatingSurface" data-testid="map-live-override-chip" role="status">
+            <span className="map-live-dot" />
+            <span className="map-live-label">{flowMetrics.labelRu}</span>
+            {onResetFlowOverride && (
+              <button
+                type="button"
+                className="map-live-reset-btn"
+                data-testid="map-reset-baseline-btn"
+                onClick={onResetFlowOverride}
+                title="Вернуть карту к базовому плану 411-ФЗ"
+              >
+                <X size={11} /> К базе
+              </button>
+            )}
+          </div>
+        )}
 
-      {/* Sentinel-1 SAR Shoal Interactive Metadata Tooltip Card */}
-      {mapLayer === "sar_shoals" && (hoveredSar || (sarShoals && sarShoals.features.length > 0)) && (
-        <div
-          className="map-sar-card"
-          data-testid="map-sar-tooltip"
-          role="status"
-          aria-live="polite"
-        >
-          {hoveredSar ? (
-            <>
-              <div className="map-sar-head">
-                <strong>{hoveredSar.name}</strong>
-                <span className="badge badge-sar mono">{hoveredSar.provenance}</span>
-              </div>
-              <div className="map-sar-meta mono">
-                <span>{hoveredSar.sensor}</span>
-                <span>· {hoveredSar.orbitDate}</span>
-              </div>
-              <div className="map-sar-grid mono">
-                <span>Площадь: <strong>{fmtSarArea(hoveredSar.areaKm2)}</strong></span>
-                <span><strong>{fmtSarSignal(hoveredSar)}</strong></span>
+        {/* Sentinel-1 SAR Shoal Interactive Metadata Tooltip Card */}
+        {mapLayer === "sar_shoals" && (hoveredSar || (sarShoals && sarShoals.features.length > 0)) && (
+          <div
+            className="map-sar-card"
+            data-testid="map-sar-tooltip"
+            role="status"
+            aria-live="polite"
+          >
+            {hoveredSar ? (
+              <>
+                <div className="map-sar-head">
+                  <strong>{hoveredSar.name}</strong>
+                  <span className="badge badge-sar mono">{hoveredSar.provenance}</span>
+                </div>
+                <div className="map-sar-meta mono">
+                  <span>{hoveredSar.sensor}</span>
+                  <span>· {hoveredSar.orbitDate}</span>
+                </div>
+                <div className="map-sar-grid mono">
+                  <span>Площадь: <strong>{fmtSarArea(hoveredSar.areaKm2)}</strong></span>
+                  <span><strong>{fmtSarSignal(hoveredSar)}</strong></span>
+                  <span>
+                    Облачность S2: <strong>{hoveredSar.cloudPct !== null ? `${Math.round(hoveredSar.cloudPct)}%` : "—"}</strong>
+                  </span>
+                  <span>{hoveredSar.detector}</span>
+                </div>
+                {hoveredSar.summary && <div className="map-sar-desc">{hoveredSar.summary}</div>}
+              </>
+            ) : (
+              <div className="map-sar-summary-line">
+                <Radio size={13} className="map-sar-icon" aria-hidden="true" />
                 <span>
-                  Облачность S2: <strong>{hoveredSar.cloudPct !== null ? `${Math.round(hoveredSar.cloudPct)}%` : "—"}</strong>
+                  <strong>Sentinel-1 SAR (VV/VH):</strong> {sarLoading ? "загрузка…" : `${sarCount} отмелей · наведите на полигон`}
                 </span>
-                <span>{hoveredSar.detector}</span>
+                <span className="badge badge-sar mono">FACT_SENTINEL1_SAR</span>
               </div>
-              {hoveredSar.summary && <div className="map-sar-desc">{hoveredSar.summary}</div>}
-            </>
-          ) : (
-            <div className="map-sar-summary-line">
-              <Radio size={13} className="map-sar-icon" aria-hidden="true" />
-              <span>
-                <strong>Sentinel-1 SAR (VV/VH):</strong> {sarLoading ? "загрузка…" : `${sarCount} отмелей · наведите на полигон`}
-              </span>
-              <span className="badge badge-sar mono">FACT_SENTINEL1_SAR</span>
-            </div>
-          )}
-        </div>
-      )}
+            )}
+          </div>
+        )}
 
-      {/* Subtle rAF-throttled corridor hover telemetry chip */}
-      {hoverText && mapLayer !== "sar_shoals" && (
-        <div className="map-hover-chip" role="status" aria-live="polite">
-          {hoverText}
-        </div>
-      )}
+        {/* Subtle rAF-throttled corridor hover telemetry chip */}
+        {hoverText && mapLayer !== "sar_shoals" && (
+          <div className="map-hover-chip" role="status" aria-live="polite">
+            {hoverText}
+          </div>
+        )}
+      </div>
 
       {/* Top-right control stack; slides left while the inspector is open */}
       <div className="map-controls-tr hud-stack floatingSurface" role="toolbar" aria-label="Управление картой" aria-orientation="vertical">

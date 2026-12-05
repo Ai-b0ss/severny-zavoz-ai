@@ -664,6 +664,8 @@ def _prepare_node_contexts(
         else:
             depth_p02 = max(0, min(depth_p05, int(round(eff_depth_raw - 2.05375 * sigma_fallback * dzz_sigma_mult))))
 
+        depth_p05_pre_wind = depth_p05
+        depth_p02_pre_wind = depth_p02
         if wind_setdown_cm > 0:
             depth_p10 = max(0, min(eff_depth, depth_p10 - wind_setdown_cm))
             depth_p05 = max(0, min(depth_p10, depth_p05 - wind_setdown_cm))
@@ -681,8 +683,15 @@ def _prepare_node_contexts(
             )
         )
         storm_surge_cm = int(node.get("storm_surge_cm", 25)) if is_estuary_bar else 0
-        trough_p05 = max(0, depth_p05 - storm_surge_cm)
-        trough_p02 = max(0, depth_p02 - storm_surge_cm)
+        # Avoid double-counting explicit wind_setdown_cm + generic storm_surge_cm on estuarine bars:
+        # both represent offshore wind drawdown on the bar, so apply max(storm_surge_cm, wind_setdown_cm).
+        if wind_setdown_cm > 0:
+            effective_bar_drawdown_cm = max(storm_surge_cm, wind_setdown_cm)
+            trough_p05 = max(0, min(depth_p05, depth_p05_pre_wind - effective_bar_drawdown_cm))
+            trough_p02 = max(0, min(depth_p02, depth_p02_pre_wind - effective_bar_drawdown_cm))
+        else:
+            trough_p05 = max(0, depth_p05 - storm_surge_cm)
+            trough_p02 = max(0, depth_p02 - storm_surge_cm)
 
         # Return-passage depth over limiting shoal (empty vessel exiting after unloading, gated at conformal p05)
         recede_frac = min(1.0, river_transit / max(1.0, float(req.early_warning_days)))
@@ -1798,7 +1807,21 @@ def _run_mandate_guard(
     if shallow_barge_total > lgt_cap + 1.0:
         breaches.append(f"lighterage_cap_exceeded:{shallow_barge_total}>{lgt_cap}")
 
-    # 5. Finite non-negative numeric sanity
+    # 5. Aviation runway & fuel-rationing feasibility check under active fuel shortage
+    fuel_factor = float(params.get("fuel_factor", 1.0))
+    if fuel_factor < 1.0 and summary.aviation_flights_count > 0:
+        avia_daily_cap = max(1, int(params.get("avia_daily_cap", 3)))
+        max_window_days = max((int(c.cutoff_gap) for c in contexts), default=0)
+        if max_window_days > 0:
+            max_fuel_scaled_flights = int(math.floor(max_window_days * avia_daily_cap * fuel_factor))
+            if summary.aviation_flights_count > max_fuel_scaled_flights:
+                breaches.append(
+                    f"aviation_fuel_runway_cap_exceeded:{summary.aviation_flights_count}"
+                    f">{max_fuel_scaled_flights}(daily_cap={avia_daily_cap},"
+                    f"window_days={max_window_days},fuel_factor={fuel_factor:.2f})"
+                )
+
+    # 6. Finite non-negative numeric sanity
     for val in (
         summary.total_cost_mln_rub,
         summary.transport_cost_mln_rub,
@@ -2435,6 +2458,10 @@ def _compute_plan_core(
         params=params,
         acc_shallow_tons=acc_shallow_t,
     )
+    if any(b.startswith("aviation_fuel_runway_cap_exceeded:") for b in guard_breaches):
+        dead_gap_protected_all = False
+        fuel_warn = next(b for b in guard_breaches if b.startswith("aviation_fuel_runway_cap_exceeded:"))
+        guard_warnings.append(f"AVIATION_FUEL_CAPACITY_EXCEEDED:{fuel_warn}")
     if groundings > 0:
         summary = summary.model_copy(update={"groundings_count": groundings})
 

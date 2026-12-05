@@ -34,11 +34,11 @@ interface ForecastPanelProps {
 
 const EMPTY_RISK_PROFILES: NodeRiskProfile[] = [];
 const CHART_W = 440;
-const CHART_H = 204;
-const PAD_L = 38;
-const PAD_R = 26;
-const PAD_T = 18;
-const PAD_B = 26;
+const CHART_H = 220;
+const PAD_L = 44;
+const PAD_R = 30;
+const PAD_T = 20;
+const PAD_B = 30;
 const SERIES_PALETTE = [
   "var(--accent-primary)",
   "var(--status-warning)",
@@ -763,24 +763,44 @@ export const ForecastPanel = memo(function ForecastPanel({
                 {forecast.first_alert_date && (
                   <>
                     ML <strong>{fmtDayMonth(forecast.first_alert_date)}</strong> (осенний спад
-                    {forecast.computed_lead_warning_days != null
-                      ? ` · ${forecast.computed_lead_warning_days} сут до пика межени`
+                    {forecast.computed_lead_warning_days != null &&
+                    Number.isFinite(forecast.computed_lead_warning_days) &&
+                    forecast.computed_lead_warning_days > 0
+                      ? forecast.computed_lead_warning_days > 14
+                        ? " · горизонт ≤14 сут"
+                        : ` · ${Math.round(forecast.computed_lead_warning_days)} сут до пика межени`
                       : ""}
-                    ; шторм {fmtDayMonth(forecast.storm_date)} — синоптика 3–5 сут)
+                    {forecast.storm_date
+                      ? `; шторм ${fmtDayMonth(forecast.storm_date)} — синоптика 3–5 сут`
+                      : "; штормовой сгон — синоптика 3–5 сут"}
+                    )
                   </>
                 )}
               </span>
             ) : (
               <span className="val-item highlight">
-                ML-сигнал <strong>{fmtDayMonth(forecast.first_alert_date)}</strong>:{" "}
-                {forecast.computed_lead_warning_days != null && (
-                  <strong>{forecast.computed_lead_warning_days} сут до пика межени</strong>
-                )}
+                ML-сигнал <strong>{fmtDayMonth(forecast.first_alert_date)}</strong>
+                {forecast.computed_lead_warning_days != null &&
+                  Number.isFinite(forecast.computed_lead_warning_days) &&
+                  forecast.computed_lead_warning_days > 0 && (
+                    <>
+                      :{" "}
+                      <strong>
+                        {forecast.computed_lead_warning_days > 14
+                          ? "горизонт ≤14 сут"
+                          : `${Math.round(forecast.computed_lead_warning_days)} сут до пика межени`}
+                      </strong>
+                    </>
+                  )}
                 {forecast.lead_days_to_historical_disruption != null &&
+                  Number.isFinite(forecast.lead_days_to_historical_disruption) &&
                   forecast.lead_days_to_historical_disruption > 0 && (
                     <>
                       {" "}
-                      ({forecast.lead_days_to_historical_disruption} сут до закрытия навигации{" "}
+                      (
+                      {forecast.lead_days_to_historical_disruption > 14
+                        ? "закрытие навигации"
+                        : `${Math.round(forecast.lead_days_to_historical_disruption)} сут до закрытия навигации`}{" "}
                       {fmtDayMonth(forecast.historical_disruption_date ?? forecast.disruption_date)})
                     </>
                   )}
@@ -937,9 +957,9 @@ export const ForecastPanel = memo(function ForecastPanel({
               />
               <text
                 x={PAD_L - 6}
-                y={chartGeom.yFor(t) + 3}
+                y={chartGeom.yFor(t) + 4}
                 textAnchor="end"
-                fontSize="9.5"
+                fontSize="11.5"
                 fill="var(--text-muted)"
                 fontFamily="var(--font-mono)"
               >
@@ -969,9 +989,9 @@ export const ForecastPanel = memo(function ForecastPanel({
                     ? chartGeom.xFor(3) + (chartGeom.xFor(4) - chartGeom.xFor(3)) / 2 - 4
                     : chartGeom.xFor(1) + (chartGeom.xFor(2) - chartGeom.xFor(1)) / 2
                 }
-                y={PAD_T + 10}
+                y={PAD_T + 12}
                 textAnchor="middle"
-                fontSize="8.5"
+                fontSize="11.5"
                 fontWeight="600"
                 fill={hasStorm ? "var(--status-danger)" : "var(--status-warning)"}
                 fontFamily="var(--font-sans)"
@@ -1028,9 +1048,9 @@ export const ForecastPanel = memo(function ForecastPanel({
                     />
                     <text
                       x={chartGeom.uncertaintyCone.xLast - 8}
-                      y={Math.min(CHART_H - PAD_B - 3, chartGeom.uncertaintyCone.yP05 + 3)}
+                      y={Math.min(CHART_H - PAD_B - 4, chartGeom.uncertaintyCone.yP05 + 4)}
                       textAnchor="end"
-                      fontSize="8.5"
+                      fontSize="11.5"
                       fontWeight="700"
                       fill="var(--status-danger)"
                       fontFamily="var(--font-mono)"
@@ -1069,9 +1089,9 @@ export const ForecastPanel = memo(function ForecastPanel({
               />
               <text
                 x={CHART_W - PAD_R - 6}
-                y={chartGeom.yFor(activeNode.required_loaded_draft_cm) - 4}
+                y={chartGeom.yFor(activeNode.required_loaded_draft_cm) - 5}
                 textAnchor="end"
-                fontSize="9"
+                fontSize="11.5"
                 fontWeight="700"
                 fill="var(--status-danger)"
                 fontFamily="var(--font-mono)"
@@ -1091,8 +1111,8 @@ export const ForecastPanel = memo(function ForecastPanel({
               />
               <text
                 x={PAD_L + 6}
-                y={chartGeom.yFor(activeNode.lighterage_draft_cm) + 11}
-                fontSize="9"
+                y={chartGeom.yFor(activeNode.lighterage_draft_cm) + 13}
+                fontSize="11.5"
                 fontWeight="700"
                 fill="var(--status-warning)"
                 fontFamily="var(--font-mono)"
@@ -1134,9 +1154,9 @@ export const ForecastPanel = memo(function ForecastPanel({
             <text
               key={p}
               x={chartGeom.xFor(i)}
-              y={CHART_H - 6}
+              y={CHART_H - 8}
               textAnchor="middle"
-              fontSize="9"
+              fontSize="11.5"
               fontWeight={i === seasonIndex ? "700" : "500"}
               fill={i === seasonIndex ? "var(--accent-primary)" : "var(--text-muted)"}
               style={POINTER_STYLE}

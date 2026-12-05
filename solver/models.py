@@ -70,7 +70,15 @@ class RerouteRequest(BaseModel):
 
     @property
     def has_opt_in_overrides(self) -> bool:
-        return bool(self.excluded_actions or self.node_caps or self.pareto_mode)
+        return bool(
+            self.excluded_actions
+            or self.node_caps
+            or self.pareto_mode
+            or self.wind_speed_ms > 0.0
+            or self.wind_direction_deg != 180.0
+            or self.fuel_shortage_pct > 0.0
+            or self.vessel_breakdown_count > 0
+        )
 
     def model_dump(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         data = super().model_dump(*args, **kwargs)

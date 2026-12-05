@@ -12,11 +12,17 @@ Provides deterministic telemetry health scoring for hydrological nodes:
 from __future__ import annotations
 
 from datetime import date, timedelta
+from functools import lru_cache
+import json
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 
 from ml.features import StationSeries, predict_ice_calendar_for_year
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+DATA_DIR = ROOT_DIR / "data"
 
 OPEN_WATER_MONTHS = (6, 7, 8, 9)
 
@@ -232,6 +238,53 @@ def evaluate_cusum_historical_seasons(
     }
 
 
+@lru_cache(maxsize=16)
+def _load_sentinel_metadata_provenance(region_id: str) -> str | None:
+    """Read sentinel provenance/source tag from data/sentinel_{region_id}.json if present."""
+    if not region_id:
+        return None
+    meta_path = DATA_DIR / f"sentinel_{region_id}.json"
+    if not meta_path.is_file():
+        return None
+    try:
+        doc = json.loads(meta_path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    prov = str(doc.get("provenance") or "").strip().upper()
+    if prov:
+        return prov
+    src = str(doc.get("source") or "").strip().upper()
+    if "SENTINEL-1" in src or "SAR" in src:
+        return "FACT_SENTINEL1_SAR"
+    if "SENTINEL-2" in src:
+        return "FACT_SENTINEL2_STAC"
+    return None
+
+
+def resolve_sentinel_source_tag(
+    region: dict[str, Any] | None = None,
+    *,
+    sentinel_provenance: str | None = None,
+) -> str:
+    """Resolve the active DZZ sensor source tag from sentinel metadata/provenance (SAR vs Optical)."""
+    prov = (sentinel_provenance or "").strip().upper()
+    if not prov and isinstance(region, dict):
+        explicit = str(region.get("sentinel_source") or "").strip().upper()
+        if explicit:
+            return explicit
+        rid = str(region.get("region_id") or "").strip()
+        if rid:
+            meta_prov = _load_sentinel_metadata_provenance(rid)
+            if meta_prov:
+                prov = meta_prov
+        if not prov and region.get("sentinel_optical_narrowing") is False:
+            return "SENTINEL_1_SAR"
+
+    if "SENTINEL1" in prov or "SENTINEL_1" in prov or "SAR" in prov:
+        return "SENTINEL_1_SAR"
+    return "SENTINEL_2_L2A_STAC"
+
+
 def evaluate_node_sensor_health(
     node: dict[str, Any],
     series: StationSeries | None,
@@ -240,10 +293,25 @@ def evaluate_node_sensor_health(
     *,
     station_distance_km: float | None = None,
     sentinel_available: bool = False,
+    sentinel_source: str | None = None,
+    region: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Evaluate hydropost telemetry health, fallback source chain, flatline risk, and CUSUM."""
     raw_status = str(node.get("hydropost_status", "LIVE_HYDROPOST")).upper()
     is_archived = ("ARCHIVED" in raw_status) or ("SENTINEL" in raw_status) or ("OFFLINE" in raw_status)
+
+    if sentinel_source:
+        dzz_source_tag = str(sentinel_source).strip().upper()
+    elif region is not None:
+        dzz_source_tag = resolve_sentinel_source_tag(region)
+    elif node.get("sentinel_source"):
+        dzz_source_tag = str(node["sentinel_source"]).strip().upper()
+    elif "SAR" in raw_status:
+        dzz_source_tag = "SENTINEL_1_SAR"
+    elif node.get("region_id"):
+        dzz_source_tag = resolve_sentinel_source_tag({"region_id": str(node["region_id"])})
+    else:
+        dzz_source_tag = "SENTINEL_2_L2A_STAC"
 
     flatline_detected = False
     max_flatline_run = 0
@@ -272,17 +340,17 @@ def evaluate_node_sensor_health(
     if series is None:
         source_chain = ["REGION_CONFIG_PASSPORT"]
         if sentinel_available:
-            source_chain.insert(0, "SENTINEL_2_L2A_STAC")
+            source_chain.insert(0, dzz_source_tag)
     elif is_archived:
         source_chain = (
-            ["SENTINEL_2_L2A_STAC", "OPEN_METEO_GLOFAS_V4", "ERA5"]
+            [dzz_source_tag, "OPEN_METEO_GLOFAS_V4", "ERA5"]
             if sentinel_available
             else ["OPEN_METEO_GLOFAS_V4", "ERA5"]
         )
     else:
         source_chain = ["LIVE_HYDROPOST_ALLRIVERS", "OPEN_METEO_GLOFAS_V4", "ERA5"]
         if sentinel_available:
-            source_chain.insert(1, "SENTINEL_2_L2A_STAC")
+            source_chain.insert(1, dzz_source_tag)
 
     # Deterministic health score 0..100
     if series is None:
@@ -304,9 +372,14 @@ def evaluate_node_sensor_health(
         )
     elif status == "ARCHIVED_USE_SENTINEL_AND_OPENMETEO":
         if sentinel_available:
+            dzz_label_ru = (
+                "Sentinel-1 SAR RTC (VV/VH)"
+                if dzz_source_tag == "SENTINEL_1_SAR"
+                else "Sentinel-2 L2A STAC (20 м MNDWI)"
+            )
             summary_ru = (
-                "Гидропост в архиве: активен гибридный резервный контур "
-                "Sentinel-2 L2A STAC (20 м MNDWI) + Open-Meteo GloFAS v4 + ERA5."
+                f"Гидропост в архиве: активен гибридный резервный контур "
+                f"{dzz_label_ru} + Open-Meteo GloFAS v4 + ERA5."
             )
         else:
             summary_ru = "Гидропост в архиве: расчёт ведётся по Open-Meteo GloFAS v4 + ERA5."

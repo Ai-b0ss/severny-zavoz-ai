@@ -15,9 +15,9 @@ export type FleetCounts = Record<VehicleKind, number>;
 export type LngLat = [number, number];
 
 /** Below this zoom the globe overview would turn into clutter. */
-export const VEHICLE_MIN_ZOOM = 2.5;
+export const VEHICLE_MIN_ZOOM = 3.2;
 const SOURCE = "fleet-geo";
-const FRAME_MS = 33;
+const FRAME_MS = 85;
 /** Calm cruise speeds in screen pixels per second. */
 const SPEED_PX: Record<VehicleKind, number> = { barge: 11, lighter: 8, truck: 12, plane: 30 };
 /** Emergency sorties drawn for the archived "as it was in 2026" season. */
@@ -493,9 +493,15 @@ const golden = (i: number): number => (i * 0.618034 + 0.17) % 1;
 
 export class FleetAnimator {
   private vehicles: Vehicle[] = [];
+  private features: GeoJSON.Feature<GeoJSON.Point>[] = [];
+  private fc: GeoJSON.FeatureCollection<GeoJSON.Point> = { type: "FeatureCollection", features: [] };
+  private readonly emptyFc: GeoJSON.FeatureCollection<GeoJSON.Point> = { type: "FeatureCollection", features: [] };
+  private source: maplibregl.GeoJSONSource | null = null;
   private raf = 0;
   private last = 0;
   private cleared = false;
+  private paused = false;
+  private shouldAnimate = false;
   private day = 0;
 
   constructor(private readonly map: maplibregl.Map) {
@@ -518,14 +524,43 @@ export class FleetAnimator {
         return { kind, leg, odo: keeps ? old.odo : phase * leg.length * 2 };
       });
     });
+    // Pre-allocate GeoJSON Feature objects once per scene to avoid per-frame allocations
+    this.features = this.vehicles.map((v) => ({
+      type: "Feature" as const,
+      properties: { kind: v.kind, icon: VEHICLE_ICON[v.kind], bearing: 0 },
+      geometry: { type: "Point" as const, coordinates: [0, 0] },
+    }));
+    this.fc.features = this.features;
+    this.shouldAnimate = animate;
     this.stop();
     this.cleared = false;
     this.draw();
     if (animate && this.vehicles.length) {
-      this.last = performance.now();
-      this.raf = requestAnimationFrame(this.tick);
+      if (!this.paused) {
+        this.last = performance.now();
+        this.raf = requestAnimationFrame(this.tick);
+      }
     } else {
       this.map.on("zoomend", this.draw);
+    }
+  }
+
+  /** Pauses the animation loop (e.g. when the tab is hidden). */
+  pause(): void {
+    this.paused = true;
+    if (this.raf) {
+      cancelAnimationFrame(this.raf);
+      this.raf = 0;
+    }
+  }
+
+  /** Resumes the animation loop without teleporting vehicles. */
+  resume(): void {
+    if (!this.paused) return;
+    this.paused = false;
+    this.last = performance.now();
+    if (this.shouldAnimate && this.vehicles.length && !this.raf) {
+      this.raf = requestAnimationFrame(this.tick);
     }
   }
 
@@ -544,6 +579,9 @@ export class FleetAnimator {
   dispose(): void {
     this.stop();
     this.vehicles = [];
+    this.features = [];
+    this.fc.features = [];
+    this.source = null;
   }
 
   private stop(): void {
@@ -554,13 +592,22 @@ export class FleetAnimator {
 
   private tick = (now: number): void => {
     this.raf = requestAnimationFrame(this.tick);
+    if (
+      this.paused ||
+      document.hidden ||
+      this.map.isMoving() ||
+      this.map.isZooming() ||
+      this.map.isRotating()
+    ) {
+      this.last = now;
+      return;
+    }
     const elapsed = now - this.last;
     if (elapsed < FRAME_MS) return;
     this.last = now;
-    if (document.hidden) return;
     const zoom = this.map.getZoom();
     if (zoom < VEHICLE_MIN_ZOOM) {
-      if (!this.cleared) this.write([]);
+      if (!this.cleared) this.write(this.emptyFc);
       this.cleared = true;
       return;
     }
@@ -577,26 +624,36 @@ export class FleetAnimator {
   }
 
   private draw = (): void => {
-    const lookAhead = Math.max(0.25, this.kmPerPixel(this.map.getZoom()) * 9);
-    this.write(
-      this.vehicles.map((v) => {
-        const homebound = v.odo >= v.leg.length;
-        const s = homebound ? v.leg.length * 2 - v.odo : v.odo;
-        // Heading is taken across a few screen pixels so meanders never make a model jitter
-        const a = pointOnRoute(v.leg, s - lookAhead);
-        const b = pointOnRoute(v.leg, s + lookAhead);
-        const azimuth = Math.atan2((b[0] - a[0]) * Math.cos(((a[1] + b[1]) / 2) * D2R), b[1] - a[1]) / D2R;
-        return {
-          type: "Feature",
-          properties: { kind: v.kind, icon: VEHICLE_ICON[v.kind], bearing: Math.round((azimuth + (homebound ? 180 : 0) + 360) % 360) },
-          geometry: { type: "Point", coordinates: pointOnRoute(v.leg, s) },
-        };
-      })
-    );
+    const zoom = this.map.getZoom();
+    if (!this.vehicles.length || zoom < VEHICLE_MIN_ZOOM) {
+      if (!this.cleared) this.write(this.emptyFc);
+      this.cleared = true;
+      return;
+    }
+    this.cleared = false;
+    const lookAhead = Math.max(0.25, this.kmPerPixel(zoom) * 9);
+    for (let i = 0; i < this.vehicles.length; i++) {
+      const v = this.vehicles[i];
+      const feat = this.features[i];
+      const homebound = v.odo >= v.leg.length;
+      const s = homebound ? v.leg.length * 2 - v.odo : v.odo;
+      // Heading is taken across a few screen pixels so meanders never make a model jitter
+      const a = pointOnRoute(v.leg, s - lookAhead);
+      const b = pointOnRoute(v.leg, s + lookAhead);
+      const azimuth = Math.atan2((b[0] - a[0]) * Math.cos(((a[1] + b[1]) / 2) * D2R), b[1] - a[1]) / D2R;
+      const pos = pointOnRoute(v.leg, s);
+      const props = feat.properties as { kind: VehicleKind; icon: string; bearing: number };
+      props.bearing = Math.round((azimuth + (homebound ? 180 : 0) + 360) % 360);
+      feat.geometry.coordinates[0] = pos[0];
+      feat.geometry.coordinates[1] = pos[1];
+    }
+    this.write(this.fc);
   };
 
-  private write(features: GeoJSON.Feature[]): void {
-    const source = this.map.getSource(SOURCE) as maplibregl.GeoJSONSource | undefined;
-    source?.setData({ type: "FeatureCollection", features });
+  private write(data: GeoJSON.FeatureCollection<GeoJSON.Point>): void {
+    if (!this.source) {
+      this.source = (this.map.getSource(SOURCE) as maplibregl.GeoJSONSource | undefined) ?? null;
+    }
+    this.source?.setData(data);
   }
 }

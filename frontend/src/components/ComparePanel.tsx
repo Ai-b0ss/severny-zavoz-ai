@@ -25,12 +25,12 @@ interface ComparePanelProps {
   sentinelAvailable?: boolean;
 }
 
-const WF_W = 460;
-const WF_H = 215;
-const WF_PAD_L = 48;
-const WF_PAD_R = 12;
-const WF_PAD_T = 24;
-const WF_PAD_B = 34;
+const WF_W = 500;
+const WF_H = 236;
+const WF_PAD_L = 56;
+const WF_PAD_R = 14;
+const WF_PAD_T = 28;
+const WF_PAD_B = 36;
 
 const WATERFALL_CSS_VARS = [
   "--accent-primary",
@@ -527,9 +527,9 @@ export const ComparePanel = memo(function ComparePanel({
               />
               <text
                 x={WF_PAD_L - 6}
-                y={y + 3}
+                y={y + 4}
                 textAnchor="end"
-                fontSize="9"
+                fontSize="11.5"
                 fill="var(--text-muted)"
                 fontFamily="var(--font-mono)"
               >
@@ -550,9 +550,9 @@ export const ComparePanel = memo(function ComparePanel({
               />
               <text
                 x={bar.x + bar.bw / 2}
-                y={bar.top - 5}
+                y={bar.top - 6}
                 textAnchor="middle"
-                fontSize="9.5"
+                fontSize="12"
                 fontWeight="700"
                 fill="var(--text-primary)"
                 fontFamily="var(--font-mono)"
@@ -563,7 +563,7 @@ export const ComparePanel = memo(function ComparePanel({
                 x={bar.x + bar.bw / 2}
                 y={WF_H - 12}
                 textAnchor="middle"
-                fontSize="9.5"
+                fontSize="11.5"
                 fontWeight="600"
                 fill="var(--text-muted)"
               >

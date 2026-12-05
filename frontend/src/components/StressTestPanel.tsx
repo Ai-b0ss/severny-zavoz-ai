@@ -276,6 +276,7 @@ export function StressTestPanel({
   const [stressResult, setStressResult] = useState<StressTestResponse | null>(null);
   const [stressLoading, setStressLoading] = useState<boolean>(false);
   const [stressError, setStressError] = useState<string | null>(null);
+  const [retryNonce, setRetryNonce] = useState<number>(0);
   const [activeShoalId, setActiveShoalId] = useState<string | null>(selectedNodeId);
 
   const [queryText, setQueryText] = useState<string>("");
@@ -313,9 +314,9 @@ export function StressTestPanel({
           type: "object",
           properties: {
             region_id: { type: "string" },
-            depth_shift_cm: { type: "number", minimum: -80, maximum: 40 },
+            depth_shift_cm: { type: "number", minimum: -50, maximum: 30 },
             freeze_shift_days: { type: "number", minimum: -14, maximum: 14 },
-            aviation_tariff_pct: { type: "number", minimum: -40, maximum: 100 },
+            aviation_tariff_pct: { type: "number", minimum: -20, maximum: 40 },
           },
         },
         annotations: { readOnlyHint: true, destructiveHint: false, fgis_write_back: false },
@@ -440,7 +441,7 @@ export function StressTestPanel({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [regionId, depthShiftCm, freezeShiftDays, aviationTariffPct, scenario]);
+  }, [regionId, depthShiftCm, freezeShiftDays, aviationTariffPct, scenario, retryNonce]);
 
   const applyPreset = useCallback(
     (p: StressPreset) => {
@@ -840,7 +841,10 @@ export function StressTestPanel({
             <button
               type="button"
               className="btn btn-xs btn-primary"
-              onClick={() => setDepthShiftCm((v) => v)}
+              onClick={() => {
+                skipFetchKeyRef.current = null;
+                setRetryNonce((n) => n + 1);
+              }}
             >
               <RefreshCw size={11} /> Повторить
             </button>

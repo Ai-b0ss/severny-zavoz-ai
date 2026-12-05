@@ -6,6 +6,7 @@ cd /d "%~dp0"
 if not defined HOST set "HOST=127.0.0.1"
 if not defined PORT set "PORT=8000"
 if not defined MAX_RETRIES set "MAX_RETRIES=30"
+if not defined OFFLINE_MODE set "OFFLINE_MODE=1"
 
 set "APP_URL=http://%HOST%:%PORT%/"
 set "HEALTH_URL=http://%HOST%:%PORT%/api/health"
@@ -63,7 +64,7 @@ if exist ".venv\Scripts\python.exe" (
 )
 
 echo [Severny Zavoz AI] Выполнение офлайн-предрасчёта scripts\precompute.py...
-"!PYTHON_BIN!" scripts\precompute.py
+"!PYTHON_BIN!" scripts\precompute.py --skip-openapi
 if !errorlevel! neq 0 (
   echo [ERROR] Ошибка выполнения scripts\precompute.py. Запуск сервера отменён.
   goto :fail

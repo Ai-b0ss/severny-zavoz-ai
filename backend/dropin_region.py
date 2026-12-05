@@ -33,21 +33,44 @@ _DYNAMIC_GEOJSON: dict[str, dict[str, Any]] = {}
 _DYNAMIC_SENSITIVITY_CACHE: dict[str, dict[str, Any]] = {}
 
 
+def _assert_finite_nested(value: Any, field_name: str) -> None:
+    """Recursively reject NaN / Infinity floats anywhere in drop-in payloads or GeoJSON."""
+    if isinstance(value, bool) or value is None:
+        return
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise ValueError(
+                f"Поле '{field_name}' содержит недопустимое нечисловое или бесконечное значение ({value!r})"
+            )
+        return
+    if isinstance(value, (list, tuple)):
+        for item in value:
+            _assert_finite_nested(item, field_name)
+        return
+    if isinstance(value, dict):
+        for k, v in value.items():
+            _assert_finite_nested(v, f"{field_name}.{k}")
+
+
 class HydrologySeriesPoint(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     period: str = Field(min_length=1, max_length=64)
-    depth_cm: float = Field(ge=0.0, le=3000.0)
-    discharge_m3s: float | None = Field(default=None, ge=0.0)
-    water_temp_c: float | None = None
+    depth_cm: float = Field(ge=0.0, le=3000.0, allow_inf_nan=False)
+    discharge_m3s: float | None = Field(default=None, ge=0.0, allow_inf_nan=False)
+    water_temp_c: float | None = Field(default=None, allow_inf_nan=False)
 
 
 class DropInCenter(BaseModel):
-    lat: float = Field(ge=-90.0, le=90.0)
-    lon: float = Field(ge=-180.0, le=180.0)
-    zoom: float = Field(default=5.0, ge=1.0, le=18.0)
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    lat: float = Field(ge=-90.0, le=90.0, allow_inf_nan=False)
+    lon: float = Field(ge=-180.0, le=180.0, allow_inf_nan=False)
+    zoom: float = Field(default=5.0, ge=1.0, le=18.0, allow_inf_nan=False)
 
 
 class DropInCarrier(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="ignore", allow_inf_nan=False)
 
     name: str = Field(min_length=2, max_length=200)
     daily_operating_cost_rub: int = Field(default=225000, gt=0)
@@ -61,7 +84,7 @@ class DropInCarrier(BaseModel):
 
 
 class DropInNavConstraints(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="ignore", allow_inf_nan=False)
 
     under_keel_clearance_cm: int = Field(default=15, ge=5, le=80)
     accelerate_cost_premium_pct: float = Field(default=14.0, ge=0.0, le=100.0)
@@ -72,7 +95,7 @@ class DropInNavConstraints(BaseModel):
 
 
 class DropInHistorical(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="ignore", allow_inf_nan=False)
 
     summary: str = Field(
         default="Пользовательский арктический бассейн: оценка рисков обмеления и план корректировки."
@@ -114,7 +137,7 @@ class DropInHistorical(BaseModel):
 
 
 class DropInNode(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="ignore", allow_inf_nan=False)
 
     id: str = Field(min_length=1, max_length=64)
     name: str = Field(min_length=2, max_length=200)
@@ -150,7 +173,7 @@ class DropInNode(BaseModel):
 
 
 class DropInFleetItem(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="ignore", allow_inf_nan=False)
 
     type: Literal["RIVER_STANDARD", "LIGHTERAGE_BARGE", "WINTER_ROAD", "AVIATION_AN26"]
     name: str = Field(min_length=2, max_length=200)
@@ -174,24 +197,42 @@ class DropInFleetItem(BaseModel):
 
 
 class DropInGeoGeometry(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     type: str
     coordinates: list[float] | list[list[float]] | list[list[list[float]]]
 
+    @field_validator("coordinates")
+    @classmethod
+    def _validate_finite_coordinates(cls, val: Any) -> Any:
+        _assert_finite_nested(val, "geojson.geometry.coordinates")
+        return val
+
 
 class DropInGeoFeature(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     type: Literal["Feature"] = "Feature"
     properties: dict[str, str | int | float | bool | None]
     geometry: DropInGeoGeometry
 
+    @field_validator("properties")
+    @classmethod
+    def _validate_finite_properties(cls, val: dict[str, Any]) -> dict[str, Any]:
+        _assert_finite_nested(val, "geojson.feature.properties")
+        return val
+
 
 class DropInGeoFeatureCollection(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     type: Literal["FeatureCollection"] = "FeatureCollection"
     name: str | None = None
     features: list[DropInGeoFeature]
 
 
 class DropInRegionPayload(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="ignore", allow_inf_nan=False)
 
     region_id: str = Field(
         min_length=2,
@@ -235,6 +276,7 @@ class DropInRegionPayload(BaseModel):
         missing = [t for t in REQUIRED_FLEET_TYPES if t not in fleet_types]
         if missing:
             raise ValueError(f"В fleet отсутствуют обязательные виды транспорта: {', '.join(missing)}")
+        _assert_finite_nested(self.model_dump(), "dropin_region")
         return self
 
 

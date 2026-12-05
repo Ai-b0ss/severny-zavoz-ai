@@ -1439,7 +1439,6 @@
           "content": {
             "application/json": {
               "schema": {
-                "additionalProperties": true,
                 "type": "object",
                 "title": "Payload"
               }
@@ -3964,7 +3963,6 @@
           "conformal_calibration": {
             "anyOf": [
               {
-                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -3987,7 +3985,6 @@
           "per_region_test_2026": {
             "anyOf": [
               {
-                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -4013,7 +4010,6 @@
           "val_2025": {
             "anyOf": [
               {
-                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -4025,7 +4021,6 @@
           "test_2026": {
             "anyOf": [
               {
-                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -4037,7 +4032,6 @@
           "overall_val_2025": {
             "anyOf": [
               {
-                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -4049,7 +4043,6 @@
           "overall_test_2026": {
             "anyOf": [
               {
-                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -4061,7 +4054,6 @@
           "walk_forward_cv_2021_2025": {
             "anyOf": [
               {
-                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -5011,7 +5003,6 @@
           "season_meta": {
             "anyOf": [
               {
-                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -5828,7 +5819,6 @@
             "default": false
           },
           "server_info": {
-            "additionalProperties": true,
             "type": "object",
             "title": "Server Info"
           },
@@ -5882,7 +5872,6 @@
           "params": {
             "anyOf": [
               {
-                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -5923,7 +5912,6 @@
           "result": {
             "anyOf": [
               {
-                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -5935,7 +5923,6 @@
           "error": {
             "anyOf": [
               {
-                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -5960,14 +5947,12 @@
             "title": "Description"
           },
           "inputSchema": {
-            "additionalProperties": true,
             "type": "object",
             "title": "Inputschema"
           },
           "annotations": {
             "anyOf": [
               {
-                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -6581,7 +6566,6 @@
           "season_meta": {
             "anyOf": [
               {
-                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -7417,7 +7401,6 @@
             "title": "Name"
           },
           "metadata": {
-            "additionalProperties": true,
             "type": "object",
             "title": "Metadata"
           },
@@ -7882,7 +7865,6 @@
             "title": "Type"
           },
           "properties": {
-            "additionalProperties": true,
             "type": "object",
             "title": "Properties"
           },
@@ -8050,7 +8032,6 @@
       "SimulateRegionRequest": {
         "properties": {
           "region": {
-            "additionalProperties": true,
             "type": "object",
             "title": "Region",
             "description": "Полная конфигурация произвольного арктического региона (формат элемента data/regions_2026.json)"
@@ -8933,13 +8914,6 @@
           "type": {
             "type": "string",
             "title": "Error Type"
-          },
-          "input": {
-            "title": "Input"
-          },
-          "ctx": {
-            "type": "object",
-            "title": "Context"
           }
         },
         "type": "object",
@@ -9086,7 +9060,6 @@
           },
           "tool_calls": {
             "items": {
-              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
@@ -9094,7 +9067,6 @@
           },
           "provenance_claims": {
             "items": {
-              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
@@ -9107,7 +9079,6 @@
           },
           "a2ui_widgets": {
             "items": {
-              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
@@ -9116,7 +9087,6 @@
           "breaking_point": {
             "anyOf": [
               {
-                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -9128,7 +9098,6 @@
           "counterfactual_comparison": {
             "anyOf": [
               {
-                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -9140,7 +9109,6 @@
           "decision_explanation": {
             "anyOf": [
               {
-                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -9152,7 +9120,6 @@
           "data_gap": {
             "anyOf": [
               {
-                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -9244,7 +9211,6 @@
             "default": "run_stress_test"
           },
           "arguments": {
-            "additionalProperties": true,
             "type": "object",
             "title": "Arguments"
           }

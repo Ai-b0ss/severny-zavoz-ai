@@ -25,7 +25,7 @@ from typing import Any
 import joblib
 import numpy as np
 
-from ml.data_health import evaluate_node_sensor_health
+from ml.data_health import evaluate_node_sensor_health, resolve_sentinel_source_tag
 from ml.features import (
     ALERT_THRESHOLD,
     HORIZON_DAYS,
@@ -72,7 +72,13 @@ def load_forecast_bundle() -> dict[str, Any]:
         raise FileNotFoundError(
             f"Trained ML bundle not found at {BUNDLE_PATH}. Run `python ml/train_forecast.py` first."
         )
-    return joblib.load(BUNDLE_PATH)
+    bundle = joblib.load(BUNDLE_PATH)
+    # Cross-version scikit-learn compatibility (1.9+ pickled LogisticRegression -> 1.7 runtime)
+    for model in (bundle.get("cls_models") or {}).values():
+        est = model.steps[-1][1] if hasattr(model, "steps") and model.steps else model
+        if type(est).__name__ == "LogisticRegression" and not hasattr(est, "multi_class"):
+            est.multi_class = "deprecated"
+    return bundle
 
 
 @lru_cache(maxsize=1)
@@ -459,6 +465,7 @@ def build_region_forecast(
         if "sentinel_available" in region
         else any("SENTINEL" in str(n.get("hydropost_status", "")).upper() for n in raw_nodes)
     )
+    sentinel_source_tag = resolve_sentinel_source_tag(region) if sentinel_available else None
 
     nodes_forecast: list[dict[str, Any]] = []
     weighted_risk_num = 0.0
@@ -554,6 +561,8 @@ def build_region_forecast(
                 as_of_idx=idx,
                 station_distance_km=dist_km,
                 sentinel_available=sentinel_available,
+                sentinel_source=sentinel_source_tag,
+                region=region,
             )
             node_provenance = "MODEL"
             q_info = {
@@ -599,6 +608,8 @@ def build_region_forecast(
                 as_of_idx=None,
                 station_distance_km=dist_km,
                 sentinel_available=sentinel_available,
+                sentinel_source=sentinel_source_tag,
+                region=region,
             )
             node_provenance = "ASSUMPTION"
             q_info = {

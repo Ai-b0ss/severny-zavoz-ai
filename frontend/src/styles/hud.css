@@ -99,13 +99,44 @@
   flex: none;
 }
 
-.shell.hud-shell .map-live-override-chip {
+/* Pause blur & marker hit-testing while panning/zooming for smooth 60 FPS drags */
+.shell.hud-shell.is-moving .floatingSurface {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.map-stage.is-moving .shoal-marker {
+  pointer-events: none;
+}
+
+/* Stacked left overlays below top-left island (zero 4-way overlap) */
+.hud-left-stack {
   position: absolute;
-  top: calc(var(--hud-gap) + 48px);
+  top: calc(var(--hud-gap) + var(--hud-tl-h, 40px) + 8px);
   left: var(--hud-gap);
+  z-index: var(--layer-map-controls);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: min(340px, calc(100vw - var(--hud-gap) * 3 - var(--hud-control) - var(--map-overlay-right, 0px)));
+  pointer-events: none;
+}
+.hud-left-stack > * {
+  position: static !important;
+  pointer-events: auto;
+  max-width: 100%;
+}
+.shell.hud-shell .map-live-override-chip {
   z-index: var(--layer-map-controls);
   border: 0;
   padding: 6px 8px 6px 10px;
+}
+.shell.hud-shell .dropin-toast {
+  top: calc(var(--hud-gap) + var(--hud-tl-h, 40px) + 8px + var(--hud-left-stack-h, 0px));
+  bottom: auto;
+  left: var(--hud-gap);
+  right: auto;
+  max-width: min(460px, calc(100vw - var(--hud-gap) * 3 - var(--hud-control) - var(--map-overlay-right, 0px)));
 }
 
 /* ==================== TOP-RIGHT CONTROL STACK ==================== */
@@ -510,12 +541,22 @@
   max-width: calc(100vw - var(--hud-gap) * 2);
   height: auto;
   border-left: 0;
+  background: var(--surface-paper);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  container-type: inline-size;
+  container-name: dock;
   display: flex;
   flex-direction: column;
   overflow: hidden;
   transform: none;
   opacity: 1;
   transition: transform var(--dur-panel) var(--ease-drawer), opacity var(--dur-panel) var(--ease-drawer);
+}
+@media (min-width: 1440px) {
+  .shell.hud-shell .panel-dock {
+    width: 440px;
+  }
 }
 /* Collapsed: slides out but stays laid out (inert), so its content keeps its state */
 .shell.hud-shell.dock-collapsed .panel-dock {
@@ -578,6 +619,8 @@
 }
 .shell.hud-shell .dock-scroll {
   padding: 12px 14px 16px;
+  container-type: inline-size;
+  container-name: dock;
 }
 
 /* ==================== INSPECTOR: NAVIGATION WINDOWS ==================== */
@@ -951,12 +994,8 @@
   font-family: var(--font-sans);
 }
 
-/* Secondary overlays keep clear of the islands */
+/* Secondary overlays inside .hud-left-stack keep clear of the islands */
 .shell.hud-shell .map-sar-card {
-  top: calc(var(--hud-gap) + 48px);
-  bottom: auto;
-  left: var(--hud-gap);
-  right: auto;
   max-width: 320px;
   background: var(--surface-hud);
   -webkit-backdrop-filter: var(--backdrop-glass);
@@ -966,8 +1005,6 @@
   border-radius: var(--radius-hud);
 }
 .shell.hud-shell .map-hover-chip {
-  top: calc(var(--hud-gap) + 48px);
-  left: var(--hud-gap);
   border: 0;
   background: var(--surface-hud);
   -webkit-backdrop-filter: var(--backdrop-glass);
@@ -989,6 +1026,14 @@
 }
 
 /* ==================== RESPONSIVE ==================== */
+/* Prevent bottom .hud-dock from overlapping right-aligned .kpi-pill when inspector is collapsed on 1024–1480px */
+@media (min-width: 641px) and (max-width: 1480px) {
+  .shell.hud-shell.dock-collapsed .hud-dock {
+    left: calc((100vw - 380px) / 2);
+    width: min(680px, calc(100vw - var(--hud-gap) * 3 - 380px));
+  }
+}
+
 @media (max-width: 1100px) {
   .hud-dock .scrubber-step {
     padding: 0 5px;
@@ -1086,13 +1131,87 @@
   .hud-island,
   .hud-stack,
   .hud-dock,
+  .hud-left-stack,
   .kpi-pill,
-  .legend-popover {
+  .legend-popover,
+  .map-credits {
     display: none !important;
+  }
+  .shell.hud-shell {
+    position: static !important;
+    inset: auto !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+  }
+  .shell.hud-shell .panel-dock,
+  .shell.hud-shell.dock-collapsed .panel-dock {
+    position: static !important;
+    inset: auto !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+    transform: none !important;
+    opacity: 1 !important;
+    background: #ffffff !important;
+    container-type: normal !important;
+  }
+  .shell.hud-shell .dock-scroll {
+    overflow: visible !important;
+    height: auto !important;
+    padding: 0 !important;
+    container-type: normal !important;
   }
 }
 
-/* Panels inside the 380px inspector: wide segmented controls wrap instead of clipping */
+/* Panels inside the desktop/narrow inspector dock: container-aware layout for all 4 screens */
+@container dock (max-width: 460px) {
+  .sentinel-delta-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sentinel-delta-grid-4 .sentinel-delta-cell:nth-child(odd) {
+    border-left: none;
+  }
+  .sentinel-delta-grid-4 .sentinel-delta-cell:nth-child(n + 3) {
+    border-top: 1px solid var(--hairline);
+  }
+  .sentinel-corner-pill {
+    max-width: calc(50% - 10px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sentinel-sar-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sentinel-sar-grid > .sentinel-sar-cell:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+  .pareto-grid {
+    grid-template-columns: 1fr;
+  }
+  .latch-metrics-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .latch-metrics-grid > .latch-metric:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+  .stress-sliders-grid {
+    grid-template-columns: 1fr;
+  }
+  .card .segmented {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+  .card .segmented .seg-btn {
+    flex: 1 1 auto;
+    text-align: center;
+  }
+}
+
 .shell.hud-shell .dock-scroll .sentinel-toolbar .segmented {
   flex-wrap: wrap;
 }

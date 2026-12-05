@@ -47,7 +47,7 @@ export const GLOBE_SPIN_RESUME_MS = 7000;
 /** Cubic Hermite smoothstep — no rubber-band tail at the end of a camera flight. */
 export const smoothstep = (t: number): number => t * t * (3 - 2 * t);
 
-/** Globe → basin descent timings (blueprint §D: 380–520 ms, curve 1.25, speed 1.85). */
+/** Globe → basin descent timings (380–520 ms, curve 1.25, speed 1.85). */
 export const GLOBE_DESCENT = { duration: 520, curve: 1.25, speed: 1.85 } as const;
 
 /**
@@ -222,8 +222,8 @@ interface PixelRatioTarget {
 
 /**
  * QualityGovernor: while the camera moves, sample FPS in 1 s windows. Two consecutive
- * windows under 40 FPS drop the pixel ratio to 1.5; it is restored above 55 FPS or 1.5 s
- * after the camera settles. Never touches anything when DPR ≤ 1.5.
+ * windows under 40 FPS drop the pixel ratio to 1.0 (from max 1.5); it is restored above
+ * 55 FPS or 15 s after the camera settles. Works on Windows 125–150% DPR laptops too.
  */
 export class QualityGovernor {
   private readonly hiDpr: number;
@@ -237,8 +237,8 @@ export class QualityGovernor {
 
   constructor(private readonly map: PixelRatioTarget) {
     const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
-    this.hiDpr = Math.min(dpr, 2);
-    this.loDpr = Math.min(dpr, 1.5);
+    this.hiDpr = Math.min(dpr, 1.5);
+    this.loDpr = Math.min(dpr, 1.0);
   }
 
   get initialPixelRatio(): number {
@@ -277,7 +277,7 @@ export class QualityGovernor {
     this.lowWindows = 0;
     window.clearTimeout(this.restoreTimer);
     if (this.degraded) {
-      this.restoreTimer = window.setTimeout(() => this.apply(false), 1500);
+      this.restoreTimer = window.setTimeout(() => this.apply(false), 15000);
     }
   };
 
@@ -351,6 +351,7 @@ const EMPTY_TILE = Uint8Array.from(
   atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII="),
   (c) => c.charCodeAt(0)
 ).buffer;
+const MAX_TILE_CACHE = 250;
 const tileCache = new Map<string, Promise<ArrayBuffer>>();
 
 /** A fresh copy each time: MapLibre transfers tile buffers to its worker. */
@@ -358,15 +359,23 @@ export const transparentTile = (): ArrayBuffer => EMPTY_TILE.slice(0);
 
 /**
  * Requests are deliberately NOT aborted when the camera moves: each tile is fetched once,
- * cached in memory and reused, so fast globe flights never leave aborted/failed requests.
+ * cached in an LRU (capped at 250 entries) and reused, so fast globe flights never leave
+ * aborted/failed requests or grow memory without bound.
  */
 export function fetchTile(path: string): Promise<{ data: ArrayBuffer }> {
   let pending = tileCache.get(path);
-  if (!pending) {
+  if (pending) {
+    tileCache.delete(path);
+    tileCache.set(path, pending);
+  } else {
     pending = fetch(path)
       .then((r) => (r.ok ? r.arrayBuffer() : EMPTY_TILE))
       .catch(() => EMPTY_TILE);
     tileCache.set(path, pending);
+    if (tileCache.size > MAX_TILE_CACHE) {
+      const oldestKey = tileCache.keys().next().value;
+      if (oldestKey !== undefined) tileCache.delete(oldestKey);
+    }
   }
   return pending.then((data) => ({ data: data.slice(0) }));
 }

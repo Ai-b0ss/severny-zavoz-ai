@@ -17,8 +17,6 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
-from pypdf import PdfReader
-
 ROOT = Path(__file__).resolve().parents[1]
 # FACT_2026: официальный список выпусков https://www.albvvp.ru/activity/sudovoditelyam/north-bulletin/.
 BASE_URL = "https://www.albvvp.ru"
@@ -376,6 +374,13 @@ def _flag_daily_jumps(rows: list[dict[str, Any]], key_field: str, value_field: s
 
 
 def fetch_and_parse() -> None:
+    try:
+        from pypdf import PdfReader
+    except ModuleNotFoundError as error:
+        if error.name != "pypdf":
+            raise
+        raise RuntimeError("Для загрузки PDF-бюллетеней установите зависимости из ml/requirements-train.txt") from error
+
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     last_request = [0.0]
     list_html = _download(LIST_URL, CACHE_DIR / "list.html", last_request).decode("utf-8")

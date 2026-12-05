@@ -1,4 +1,6 @@
 import csv
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -16,6 +18,23 @@ from ml.fetch_lena_bulletins import (
 )
 
 FIXTURES = Path(__file__).parent / "fixtures/lena_bulletins"
+
+
+def test_text_parser_imports_without_pdf_reader() -> None:
+    check = """
+import sys
+sys.modules['pypdf'] = None
+from ml.fetch_lena_bulletins import fetch_and_parse, parse_depths
+
+assert parse_depths('ГЛУБИНЫ река Яна Уэдей - залив Янский прорезь свыше 300 / 50')[0]['depth_cm'] == 300
+try:
+    fetch_and_parse()
+except RuntimeError as error:
+    assert 'ml/requirements-train.txt' in str(error)
+else:
+    raise AssertionError('Ожидалась ошибка о недостающем pypdf')
+"""
+    subprocess.run([sys.executable, "-c", check], cwd=FIXTURES.parents[2], check=True)
 
 
 @pytest.mark.parametrize(

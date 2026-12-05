@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+from datetime import date
 from typing import Literal
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 Provenance = Literal["FACT_2026", "MODEL", "ASSUMPTION"]
 MeasureType = Literal[
     "ACCELERATE_RIVER",
+    "PARTIAL_LOAD",
     "LIGHTERAGE",
     "REALLOCATE_VESSEL",
     "WINTER_ROAD",
@@ -15,12 +17,14 @@ MeasureType = Literal[
 
 WATER_VESSEL_MEASURES: tuple[str, ...] = (
     "ACCELERATE_RIVER",
+    "PARTIAL_LOAD",
     "LIGHTERAGE",
     "REALLOCATE_VESSEL",
 )
 
 
 class RerouteRequest(BaseModel):
+    as_of_date: str | None = None
     water_drop_cm: int = Field(default=0, ge=0, le=120)
     early_warning_days: int = Field(default=14, ge=3, le=35)
     storm_disruption: bool = Field(default=True)
@@ -28,8 +32,19 @@ class RerouteRequest(BaseModel):
     allow_winter_road: bool = Field(default=True)
     scenario: Literal["baseline", "optimistic"] = Field(default="baseline")
 
+    @field_validator("as_of_date")
+    @classmethod
+    def _validate_date(cls, value: str | None) -> str | None:
+        if value is not None:
+            date.fromisoformat(value)
+        return value
+
 
 class RerouteAction(BaseModel):
+    departure_date: str | None = None
+    arrival_date: str | None = None
+    load_fraction: float = Field(default=1.0, ge=0.0, le=1.0)
+    passage_checks: list[dict[str, str | int | float]] = Field(default_factory=list)
     node_id: str
     node_name: str
     river: str
@@ -59,6 +74,9 @@ class RerouteAction(BaseModel):
                     f"required_draft_cm={self.required_draft_cm} "
                     f"(incl. UKC {self.under_keel_clearance_cm} cm)"
                 )
+            for check in self.passage_checks:
+                if float(check["depth_p05_cm"]) + 1e-6 < float(check["required_cm"]):
+                    raise ValueError(f"Недостаточная глубина участка {check['segment_id']} на {check['date']}")
         return self
 
 
@@ -103,6 +121,7 @@ class RerouteSummary(BaseModel):
     cat1_timely_pre_freeze_pct: float = Field(default=0.0, ge=0.0, le=100.0)
     transport_cost_mln_rub: float = Field(default=0.0, ge=0.0)
     unmet_penalty_mln_rub: float = Field(default=0.0, ge=0.0)
+    risk_penalty_mln_rub: float = Field(default=0.0, ge=0.0)
     total_cost_mln_rub: float = Field(ge=0.0)
     accelerated_river_tons: float = Field(default=0.0, ge=0.0)
     lighterage_tons: float = Field(ge=0.0)

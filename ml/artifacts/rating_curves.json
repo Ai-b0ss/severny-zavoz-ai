@@ -1,0 +1,192 @@
+{
+  "evenkia_bolshoy_porog": {
+    "b": 0.4,
+    "h_ref_cm": 195.0,
+    "q_ref_m3s": 391.65,
+    "provenance": "ASSUMPTION",
+    "n": 0,
+    "fit_window": null,
+    "validation_mae_cm": null,
+    "validation_n": 0,
+    "prior": {
+      "b": 0.4,
+      "h_ref_cm": 195.0,
+      "q_ref_m3s": 391.65,
+      "provenance": "ASSUMPTION"
+    },
+    "available_from": null,
+    "point_id": "evenkia_bolshoy_porog",
+    "bulletin_section": null
+  },
+  "evenkia_ilimpiya_reach": {
+    "b": 0.4,
+    "h_ref_cm": 195.0,
+    "q_ref_m3s": 316.69,
+    "provenance": "ASSUMPTION",
+    "n": 0,
+    "fit_window": null,
+    "validation_mae_cm": null,
+    "validation_n": 0,
+    "prior": {
+      "b": 0.4,
+      "h_ref_cm": 195.0,
+      "q_ref_m3s": 316.69,
+      "provenance": "ASSUMPTION"
+    },
+    "available_from": null,
+    "point_id": "evenkia_ilimpiya_reach",
+    "bulletin_section": null
+  },
+  "evenkia_tura_reach": {
+    "b": 0.4,
+    "h_ref_cm": 195.0,
+    "q_ref_m3s": 221.33,
+    "provenance": "ASSUMPTION",
+    "n": 0,
+    "fit_window": null,
+    "validation_mae_cm": null,
+    "validation_n": 0,
+    "prior": {
+      "b": 0.4,
+      "h_ref_cm": 195.0,
+      "q_ref_m3s": 221.33,
+      "provenance": "ASSUMPTION"
+    },
+    "available_from": null,
+    "point_id": "evenkia_tura_reach",
+    "bulletin_section": null
+  },
+  "indigirka_bar_cut": {
+    "b": 0.4,
+    "h_ref_cm": 285.0,
+    "q_ref_m3s": 128.42,
+    "provenance": "ASSUMPTION",
+    "n": 0,
+    "fit_window": null,
+    "validation_mae_cm": null,
+    "validation_n": 0,
+    "prior": {
+      "b": 0.4,
+      "h_ref_cm": 285.0,
+      "q_ref_m3s": 128.42,
+      "provenance": "ASSUMPTION"
+    },
+    "available_from": null,
+    "point_id": "indigirka_bar",
+    "bulletin_section": "в/п Немков – Восточно-Сибирское море"
+  },
+  "indigirka_belaya_gora_chokurdakh": {
+    "b": 0.4,
+    "h_ref_cm": 285.0,
+    "q_ref_m3s": 121.46,
+    "provenance": "ASSUMPTION",
+    "n": 0,
+    "fit_window": null,
+    "validation_mae_cm": null,
+    "validation_n": 0,
+    "prior": {
+      "b": 0.4,
+      "h_ref_cm": 285.0,
+      "q_ref_m3s": 121.46,
+      "provenance": "ASSUMPTION"
+    },
+    "available_from": null,
+    "point_id": "indigirka_sypnoy",
+    "bulletin_section": "Белая Гора – Чокурдах"
+  },
+  "indigirka_chokurdakh_nemkov": {
+    "b": 0.4,
+    "h_ref_cm": 285.0,
+    "q_ref_m3s": 137.68,
+    "provenance": "ASSUMPTION",
+    "n": 0,
+    "fit_window": null,
+    "validation_mae_cm": null,
+    "validation_n": 0,
+    "prior": {
+      "b": 0.4,
+      "h_ref_cm": 285.0,
+      "q_ref_m3s": 137.68,
+      "provenance": "ASSUMPTION"
+    },
+    "available_from": null,
+    "point_id": "indigirka_nemkov",
+    "bulletin_section": "Чокурдах – в/п Немков"
+  },
+  "yana_bar_cut": {
+    "b": 0.3804310509804971,
+    "h_ref_cm": 226.68476754735497,
+    "q_ref_m3s": 4172.5650000000005,
+    "n": 12,
+    "fit_window": "2026-06-01..2026-07-31",
+    "provenance": "ASSUMPTION",
+    "validation_mae_cm": 96.14099623506604,
+    "validation_n": 59,
+    "prior": {
+      "b": 0.4,
+      "h_ref_cm": 295.0,
+      "q_ref_m3s": 1046.13,
+      "provenance": "ASSUMPTION"
+    },
+    "available_from": "2026-08-01",
+    "point_id": "yana_bar",
+    "bulletin_section": "Уэдей – залив Янский"
+  },
+  "yana_nizhneyansk_uedey": {
+    "b": 0.4,
+    "h_ref_cm": 295.0,
+    "q_ref_m3s": 1046.13,
+    "provenance": "ASSUMPTION",
+    "n": 0,
+    "fit_window": null,
+    "validation_mae_cm": null,
+    "validation_n": 0,
+    "prior": {
+      "b": 0.4,
+      "h_ref_cm": 295.0,
+      "q_ref_m3s": 1046.13,
+      "provenance": "ASSUMPTION"
+    },
+    "available_from": null,
+    "point_id": "yana_uedey",
+    "bulletin_section": "Нижнеянск – Уэдей"
+  },
+  "yana_severny_nizhneyansk": {
+    "b": 0.29601825595253406,
+    "h_ref_cm": 283.6995623892222,
+    "q_ref_m3s": 2998.16,
+    "n": 15,
+    "fit_window": "2026-06-01..2026-07-31",
+    "provenance": "ASSUMPTION",
+    "validation_mae_cm": 17.588506864489116,
+    "validation_n": 47,
+    "prior": {
+      "b": 0.4,
+      "h_ref_cm": 295.0,
+      "q_ref_m3s": 1155.11,
+      "provenance": "ASSUMPTION"
+    },
+    "available_from": "2026-08-01",
+    "point_id": "yana_samondon",
+    "bulletin_section": "Северный – Нижнеянск"
+  },
+  "yana_ust_kuyga_severny": {
+    "b": 0.2596983585849569,
+    "h_ref_cm": 261.57525105578463,
+    "q_ref_m3s": 3321.95,
+    "n": 14,
+    "fit_window": "2026-06-01..2026-07-31",
+    "provenance": "ASSUMPTION",
+    "validation_mae_cm": 30.879292389316827,
+    "validation_n": 45,
+    "prior": {
+      "b": 0.4,
+      "h_ref_cm": 295.0,
+      "q_ref_m3s": 1281.33,
+      "provenance": "ASSUMPTION"
+    },
+    "available_from": "2026-08-01",
+    "point_id": "yana_kuyginsky",
+    "bulletin_section": "Усть-Куйга – Северный"
+  }
+}

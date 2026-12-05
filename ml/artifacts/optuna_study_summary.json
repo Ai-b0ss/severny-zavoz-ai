@@ -1,0 +1,63 @@
+{
+  "status": "complete",
+  "studies": {
+    "histgbr": {
+      "best_params": {
+        "max_depth": 4,
+        "learning_rate": 0.11292960803322165
+      },
+      "best_value": 0.09060257078369693,
+      "trials": [
+        {
+          "number": 0,
+          "value": 0.09060257078369693,
+          "state": "TrialState.COMPLETE"
+        },
+        {
+          "number": 1,
+          "value": 0.0969165627331932,
+          "state": "TrialState.PRUNED"
+        },
+        {
+          "number": 2,
+          "value": 0.11003597848260466,
+          "state": "TrialState.PRUNED"
+        },
+        {
+          "number": 3,
+          "value": 0.09674372864382577,
+          "state": "TrialState.PRUNED"
+        }
+      ]
+    },
+    "catboost": {
+      "best_params": {
+        "max_depth": 4,
+        "learning_rate": 0.11292960803322165
+      },
+      "best_value": 0.09147618668745024,
+      "trials": [
+        {
+          "number": 0,
+          "value": 0.09147618668745024,
+          "state": "TrialState.COMPLETE"
+        },
+        {
+          "number": 1,
+          "value": 0.0923619012386216,
+          "state": "TrialState.COMPLETE"
+        },
+        {
+          "number": 2,
+          "value": 0.11213322142583845,
+          "state": "TrialState.PRUNED"
+        },
+        {
+          "number": 3,
+          "value": 0.09847951167191346,
+          "state": "TrialState.PRUNED"
+        }
+      ]
+    }
+  }
+}

@@ -1,4 +1,4 @@
-.PHONY: install run test precompute fetch check
+.PHONY: install run test precompute fetch check train train-fast
 
 install:
 	pip install -r backend/requirements.txt
@@ -16,3 +16,9 @@ fetch:
 	python ml/fetch_open_data.py
 
 check: precompute test
+
+train:
+	.venv/bin/python -m ml.train --jobs -1 --optuna-trials 4
+
+train-fast:
+	.venv/bin/python -m ml.train --fast --optuna-trials 0

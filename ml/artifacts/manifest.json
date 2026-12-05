@@ -1,0 +1,95 @@
+{
+  "seed": 42,
+  "training_seconds": 316.6741968750139,
+  "bundle_bytes": 1831179,
+  "selected": {
+    "daily": {
+      "Яна": {
+        "name": "histgbr",
+        "mode": "by_river"
+      },
+      "Индигирка": {
+        "name": "histgbr",
+        "mode": "by_river",
+        "params": {
+          "max_depth": 4,
+          "learning_rate": 0.11292960803322165
+        }
+      },
+      "Нижняя Тунгуска": {
+        "name": "catboost",
+        "mode": "by_river",
+        "params": {
+          "max_depth": 4,
+          "learning_rate": 0.11292960803322165
+        }
+      }
+    },
+    "decade": {
+      "Яна": {
+        "name": "catboost",
+        "mode": "pooled",
+        "params": {
+          "max_depth": 4,
+          "learning_rate": 0.11292960803322165
+        }
+      },
+      "Индигирка": {
+        "name": "catboost",
+        "mode": "by_river"
+      },
+      "Нижняя Тунгуска": {
+        "name": "catboost",
+        "mode": "by_river",
+        "params": {
+          "max_depth": 4,
+          "learning_rate": 0.11292960803322165
+        }
+      }
+    }
+  },
+  "versions": {
+    "sklearn": "1.7.2",
+    "lightgbm": "4.7.0",
+    "xgboost": "3.2.0",
+    "catboost": "1.2.10",
+    "optuna": "5.1.0"
+  },
+  "data_sha256": {
+    "raw_cache/points/evenkia_bolshoy_porog.csv": "214aea03ca8c62caf122f8a566f0e3c3bc8958b78104ee1e6581e93c298a4717",
+    "raw_cache/points/evenkia_ilimpiya_reach.csv": "7a538b185f05b46a365a075e16b588810beab0c021d0bfc13c155995a6df0b34",
+    "raw_cache/points/evenkia_tura_reach.csv": "c28e21acdde9d6649d38c877321fc2f2ec393107ab4d3a06750b12b0a8e717c7",
+    "raw_cache/points/indigirka_bar.csv": "243b4770cbea6a9bce47f8cc09042230cde797b2968df3c0a90e262e2de46e8d",
+    "raw_cache/points/indigirka_basin_khonuu.csv": "c2182f61aa392397f16d9b6b501fb002e0d1db8b34c54826b8c6c20117ba88db",
+    "raw_cache/points/indigirka_basin_oymyakon.csv": "40bc1d6ce18ef7aefc03f89ab71f163367c48c54710c622c0c4b10109629818e",
+    "raw_cache/points/indigirka_basin_ust_nera.csv": "9ecce0123e757ceb0c7d4846ab2bbcb22a3c2dd0c61b16f4ce5bc809069b6f42",
+    "raw_cache/points/indigirka_gauge_belaya_gora.csv": "46c99205eb7e2000a56a405bb27137b7ef5a1605f2b821b94f75cefb953aa86b",
+    "raw_cache/points/indigirka_gauge_chokurdakh.csv": "ecfbb8f681e638b898556e615efdf630ad03574ee063e0e63c4c0ff235698fa4",
+    "raw_cache/points/indigirka_gauge_khonuu.csv": "9a7d2593905816eed9d2680b58bd4a4f9fe47685230a018ba97587b5c833ff36",
+    "raw_cache/points/indigirka_nemkov.csv": "fa7135b11b81b58250b64a36ca7ff8740ff4c8dc3dddab42cea8b2116bd34bc2",
+    "raw_cache/points/indigirka_sypnoy.csv": "c5215542cf5dff859bbe12be937638ebf1c62e8915d466db71247f5fd7ccd030",
+    "raw_cache/points/tunguska_basin_uchami.csv": "cbdd3ac9cf324250babcbf29d7f3602903e049d3e6ebbc2fffa07e35090cc6f9",
+    "raw_cache/points/tunguska_basin_upper.csv": "e9c67563c4dc9c4901bb7b79f813b281db8dd1936b55bf34dc02adc1aca1acfc",
+    "raw_cache/points/tunguska_basin_yerbogachen.csv": "ee7d2227076ed6179f18633f08b924ef39bce95e56edeb018d71b74815e51d2d",
+    "raw_cache/points/yana_bar.csv": "6bdc28cb6127db2986568ec72eba93f44f6daa6e4f2e47eeee83da9eed1194d3",
+    "raw_cache/points/yana_basin_adyecha.csv": "23a2b876b56d47663ebe36a7b053ca0543c42b232273344a31afa4b5f8361f76",
+    "raw_cache/points/yana_basin_batagay.csv": "75f2517363527c9f7a807ac1303b8af6acf2f4b78acf5d478b5959927cd474bd",
+    "raw_cache/points/yana_basin_sartang.csv": "b425d5f37aeb0cd9eb7f4efdd1af5e71b5465ac1d348373c32d13a9a32ed8326",
+    "raw_cache/points/yana_basin_verkhoyansk.csv": "b37c5ee1d27cd28283503e2b8ed2da82c2b4a01130f95ea2974f26e8debb5cb9",
+    "raw_cache/points/yana_gauge_batagay.csv": "7d8dd1bb7952e3e11d7ee6cdf871c1480da23aedcb74e763a0f5c3990596a058",
+    "raw_cache/points/yana_gauge_nizhneyansk.csv": "67f63e43ee4c477b51758d37f044718c8d19bf9feae1869434ee655770520c4d",
+    "raw_cache/points/yana_gauge_ust_kuyga.csv": "551c90ec951d2853c9c489da67c2c4426b2be2267b75e546c7ff2ee4eb0d41f3",
+    "raw_cache/points/yana_gauge_verkhoyansk.csv": "1e04961ac8684cb777e9928106be9f893ba3e687bd87692beefed0e727709428",
+    "raw_cache/points/yana_gauge_yubileyny.csv": "7f44de4d81b5f6801a20bbc9ab8cf480419b1e8b995137325e7840c2c5a57924",
+    "raw_cache/points/yana_kuyginsky.csv": "527356e525f2cc8ed0c0cbc9aed906bdfac3e3a6981491b4671de302181ae00e",
+    "raw_cache/points/yana_samondon.csv": "505ccc4aac1ec409464235379d231005445d08a714178aecbea2ff953f422692",
+    "raw_cache/points/yana_uedey.csv": "9f7184afd3468237b4dfb051eaf87b23faa7fd4bc9cd9bd2b1991d55c4a39c72",
+    "raw_cache/lena_bulletins/bar_wind_forecast_2026.csv": "2eb6fa4a19fe4daa48a5f219818e0d8046f9a411679652a41fae990faa256a96",
+    "raw_cache/lena_bulletins/decade_forecast_2026.csv": "ec5e6cd9317f90465540e6ccd6e6d060277815a295c5f5f4595ce489ce110f7d",
+    "raw_cache/lena_bulletins/depths_2026.csv": "717b9c69d92638fb2749d014b9ad3c8bebba3e895c6554a511823f3458204dfc",
+    "raw_cache/lena_bulletins/index.csv": "2306a5f37fa62b6222f53aeb2fb9029a3d4b3008ee415bf19f0c720d737dd342",
+    "raw_cache/lena_bulletins/levels_2026.csv": "f29a70dbb17e9bd4e5f5b1ba62cafd00ae4ded32c19a49fefd3cbadf8c50d8a8",
+    "hydro_points.json": "8b55ce60184d575aa0cdd83d16eafc9b80ee80399f2c1f7529746d7235f44871",
+    "regions_2026.json": "dc9dc56516c8fc42061c6b11f2f3456c3e62e9863924d5c72703156a1596fdaa"
+  }
+}

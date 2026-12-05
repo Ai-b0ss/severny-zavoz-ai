@@ -1,0 +1,10 @@
+{
+  "histgbr": {
+    "max_depth": 4,
+    "learning_rate": 0.11292960803322165
+  },
+  "catboost": {
+    "max_depth": 4,
+    "learning_rate": 0.11292960803322165
+  }
+}

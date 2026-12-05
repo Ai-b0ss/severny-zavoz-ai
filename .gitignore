@@ -28,3 +28,4 @@ data/raw_cache/external/*
 data/raw_cache/lena_bulletins/*
 !data/raw_cache/lena_bulletins/*.csv
 data/raw_cache/lena_bulletins/pdf/
+ml/artifacts/predictions_train_test_v3.npz

@@ -1,26 +1,30 @@
 # Документация проекта «Северный завоз AI»
 
-## Главное для жюри (100-балльная рубрика)
-- [Навигатор для жюри (100 баллов)](for-jury.md)
-- [Отчёт автоматической приёмки (`ACCEPTANCE_REPORT.md`)](ACCEPTANCE_REPORT.md)
-- [Матрица трассировки требований (`REQUIREMENT_MATRIX.md`)](REQUIREMENT_MATRIX.md)
-- [Презентация проекта — PDF (`deck_v2.pdf`)](../pitch/deck_v2.pdf) · [Автономный HTML (`deck_v2_selfcontained.html`)](../pitch/deck_v2_selfcontained.html)
-- [Интерактивная схема потоков данных (`data-flow.html`)](data-flow.html)
-- [Интерактивный ROI-калькулятор ЛОРП/ЕРП (`roi-calculator.html`)](roi-calculator.html)
-- [Уточнения постановки задачи и ограничений](organizer-clarifications.md)
-- [Корпоративная экономика ПАО «ЛОРП» и АО «ЕРП»](CORPORATE_ECONOMICS_LORP_ERP.md)
-- [Финансовая модель 2 сценариев, стресс-тест ±20% и нацпроекты](ECONOMICS_2_SCENARIOS.md)
-- [Доказательная база 2025–2026 (`FACT_2026`)](evidence.md)
-- [Геосправочник WGS84 (посёлки Эвенкии и перекаты Якутии)](GEO_REFERENCE_2026.md)
-- [Боевая карточка Q&A (`QA_BATTLE_CARD.md`)](QA_BATTLE_CARD.md) · [Полная шпаргалка команды (`TEAM_QA_CHEATSHEET.md`)](TEAM_QA_CHEATSHEET.md)
+Единый навигатор по подтверждённым материалам проекта (кейс ГК Т1, 411-ФЗ).
 
-## Архитектура, контракты и спецификации
-- [Краткая схема архитектуры](architecture.md) · [Архитектурный мастер-план](ARCHITECTURE_MASTER_PLAN.md)
-- [Внешний JSON/REST контракт (`CONTRACT.md`)](../CONTRACT.md)
-- [Контракт обмена и режим параллельного расчёта (Shadow Mode)](integration-contract.md)
-- [Спецификация OpenAPI (`openapi.json`)](api/openapi.json)
-- [Схема CSV-экспорта (`datapackage.json`)](contracts/datapackage.json)
-- [JSON Schema пакета экспорта (`reroute_export.schema.json`)](contracts/reroute_export.schema.json)
-- [Ограничения и допущения (`ASSUMPTION`)](limitations.md)
-- [Глоссарий предметной области](glossary.md)
-- [ADR 0001 — Автономная оболочка рядом с ФГИС](adr/0001-standalone-no-fgis.md) · [ADR 0002 — Walk-forward ML, HiGHS MILP и provenance](adr/0002-deterministic-solver-provenance.md) · [ADR 0003 — 2+ региона и реальный ДЗЗ Sentinel-2B L2A](adr/0003-dual-region-dzz-evenkia.md)
+## Для жюри и защиты
+- [`for-jury.md`](for-jury.md) — краткий обзор решения, ключевые цифры и воспроизводимость за 60 секунд
+- [`TEAM_QA_CHEATSHEET.md`](TEAM_QA_CHEATSHEET.md) — ответы на острые технические, экономические и регуляторные вопросы Q&A
+- [`ACCEPTANCE_REPORT.md`](ACCEPTANCE_REPORT.md) — сводка приёмочных гейтов и проверок
+- [`REQUIREMENT_MATRIX.md`](REQUIREMENT_MATRIX.md) — матрица соответствия критериям кейса ГК Т1
+- [`organizer-clarifications.md`](organizer-clarifications.md) — фиксация официальных уточнений организаторов и куратора
+
+## Экономика и бизнес-ценность
+- [`ECONOMICS_2_SCENARIOS.md`](ECONOMICS_2_SCENARIOS.md) — два сценария упреждения (14 и 21 сут) и два кошелька (К1 перевозчик + К2 бюджет)
+- [`CORPORATE_ECONOMICS_LORP_ERP.md`](CORPORATE_ECONOMICS_LORP_ERP.md) — корпоративный контур ПАО «ЛОРП» и АО «ЕРП»
+- [`roi-calculator.html`](roi-calculator.html) — интерактивный калькулятор окупаемости
+
+## Данные, ДЗЗ и география
+- [`DZZ_EVIDENCE_2026.md`](DZZ_EVIDENCE_2026.md) — реальные снимки **Sentinel-2 MNDWI** и **Sentinel-1 SAR** 2026 (Тура + Бар Яны), методика и замеры [`assets/dzz/`](assets/dzz/)
+- [`GEO_REFERENCE_2026.md`](GEO_REFERENCE_2026.md) — географическая справка по участкам, перекатам и гидропостам
+- [`evidence.md`](evidence.md) — реестр источников и разметка `FACT_2026 / FACT_SENTINEL2_STAC / MODEL / ASSUMPTION`
+- [`limitations.md`](limitations.md) — честные ограничения модели и дорожная карта Пилота 2027
+
+## Архитектура, контракты и ADR
+- [`architecture.md`](architecture.md) — системная архитектура (ML + HiGHS MILP + FastAPI + офлайн React 19 SPA)
+- [`data-flow.html`](data-flow.html) — схема потоков данных
+- [`integration-contract.md`](integration-contract.md) — контракт интеграции (`fgis_write_back = false`, `0` ПДн по 152-ФЗ)
+- [`glossary.md`](glossary.md) — словарь отраслевых терминов (411-ФЗ, ТПС, УКЦ, паузка, «мёртвый зазор»)
+- [`api/openapi.json`](api/openapi.json) — актуальная спецификация REST API
+- [`contracts/`](contracts/) — JSON Schema, Data Package и эталонные CSV-выгрузки (Якутия / Эвенкия)
+- [`adr/`](adr/) — архитектурные решения (ADR 0001–0003)

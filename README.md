@@ -66,6 +66,5 @@ uvicorn backend.main:app --host 127.0.0.1 --port 8000
 - [pitch/deck_v2.pdf](pitch/deck_v2.pdf) · [pitch/deck_v2_selfcontained.html](pitch/deck_v2_selfcontained.html) — финальная 10-слайдовая презентация (PDF + автономный HTML).
 - [docs/README.md](docs/README.md) — полный каталог документации, контрактов и экономических моделей.
 - [CONTRACT.md](CONTRACT.md) — спецификация JSON/REST контракта, таблицы Вход/Выход и режима параллельного расчёта.
-- [docs/TEAM_QA_CHEATSHEET.md](docs/TEAM_QA_CHEATSHEET.md) · [docs/QA_BATTLE_CARD.md](docs/QA_BATTLE_CARD.md) — шпаргалка защиты на 4 участников.
 - [TEAM_WORKFLOW.md](TEAM_WORKFLOW.md) — состав команды, единые роли и инженерный регламент.
 - [docs/ACCEPTANCE_REPORT.md](docs/ACCEPTANCE_REPORT.md) — отчёт автоматической приёмки (`python scripts/acceptance_gate.py`) и браузерного E2E (`tests/test_e2e_browser.py`).

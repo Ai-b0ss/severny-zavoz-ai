@@ -1,0 +1,46 @@
+{
+  "region_id": "evenkia_2026",
+  "location": "Tura / Lower Tunguska (Нижняя Тунгуска, п. Тура)",
+  "source": "Sentinel-2 L2A (Microsoft Planetary Computer STAC)",
+  "bbox": [
+    99.8,
+    64.15,
+    100.5,
+    64.4
+  ],
+  "asset_image": "/api/sentinel/evenkia_2026/image",
+  "repo_image_path": "docs/assets/sentinel_evenkia_compare.png",
+  "mgrs_tile": "47WNM",
+  "bbox_area_km2": 945.23,
+  "transects_count": 1444,
+  "high_water": {
+    "stac_id": "S2B_MSIL2A_20260611T050649_R019_T47WNM_20260611T071239",
+    "date": "2026-06-11",
+    "cloud_cover_pct": 0.02,
+    "bbox_cloud_cover_pct": 0.0,
+    "water_pixel_ratio": 0.02488,
+    "water_area_km2": 23.52,
+    "water_width_proxy_m": 398.4,
+    "phase": "Паводок (high water)"
+  },
+  "low_water": {
+    "stac_id": "S2B_MSIL2A_20260728T045659_R119_T47WNM_20260728T104624",
+    "date": "2026-07-28",
+    "cloud_cover_pct": 0.68,
+    "bbox_cloud_cover_pct": 0.0,
+    "water_pixel_ratio": 0.01872,
+    "water_area_km2": 17.69,
+    "water_width_proxy_m": 295.2,
+    "phase": "Межень (low water)"
+  },
+  "delta": {
+    "water_area_change_pct": -24.78,
+    "width_change_pct": -25.91,
+    "exposed_shoals_km2": 6.1,
+    "days_between": 47,
+    "summary_ru": "За 47 сут (11.06.2026 → 28.07.2026) площадь открытой воды в створе п. Тура сократилась на 24.8% (23.52 → 17.69 км²), средняя ширина фарватера — на 25.9% (398.4 → 295.2 м), обнажилось 6.10 км² перекатов и отмелей."
+  },
+  "methodology": "Sentinel-2B L2A (PB 05.12, тайл 47WNM, сетка 20 м WGS84): BOA-калибровка (DN−1000)/10000; маска открытой воды MNDWI=(B03−B11)/(B03+B11)>0 с фильтром SWIR1/NIR (ρ_B11<0.045, ρ_B08<0.065) и маской облаков/снега SCL; ширина фарватера — среднее по 1444 ортогональным сечениям русла.",
+  "provenance": "FACT_SENTINEL2_STAC",
+  "generated_at_utc": "2026-12-04T23:53:22Z"
+}

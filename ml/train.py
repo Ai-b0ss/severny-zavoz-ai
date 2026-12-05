@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
 import json
 import logging
@@ -476,7 +477,7 @@ def _bulletin_test(records: list[dict[str, Any]],
     baseline = np.stack([record["predicted_cm"] for record in records])
     if calibration is not None:
         calibrated = np.stack([apply_depth_calibration(
-            {"depth_calibration": calibration}, record["predicted_cm"], record["horizon"],
+            {"depth_calibration_enabled": True, "depth_calibration": calibration}, record["predicted_cm"], record["horizon"],
             record["issue_date"], "yakutia") for record in records])
     else:
         calibrated = baseline.copy()
@@ -837,6 +838,7 @@ def main() -> None:
         candidate_reports.extend(report)
     tuning = _tune(series, candidate_reports, 0 if args.fast else min(args.optuna_trials, MAX_TUNING_TRIALS), trees)
     _write_json(ARTIFACTS_DIR / "optuna_study_summary.json", tuning)
+    untuned_selected = copy.deepcopy(selected)
     if tuning.get("status") == "complete":
         tuning_dir = ARTIFACTS_DIR / "optuna_tuning"
         tuning_dir.mkdir(exist_ok=True)
@@ -847,7 +849,9 @@ def main() -> None:
         _apply_tuned_selection(series, candidate_reports,
                                selected["decade"], tuned, trees, "decade", step)
     decade_source = _decade_sources(candidate_reports, selected["decade"])
+    untuned_decade_source = _decade_sources(candidate_reports, untuned_selected["decade"])
     _candidate_skills(candidate_reports)
+    selection_guard: dict[str, Any] = {}
     models: dict[str, dict[str, QuantileModel]] = {}
     conformal: dict[str, Any] = {}
     evaluation: dict[str, Any] = {}
@@ -859,8 +863,31 @@ def main() -> None:
     for layer in ("daily", "decade"):
         LOGGER.info("OOF и финальное обучение: %s", layer)
         source = decade_source if layer == "decade" else None
-        oof = _oof(series, layer, selected[layer], trees,
-                   TRAIN_DATE_STEP if not args.fast else 7, source)
+        oof_step = TRAIN_DATE_STEP if not args.fast else 7
+        oof = _oof(series, layer, selected[layer], trees, oof_step, source)
+        if selected[layer] != untuned_selected[layer]:
+            # Принятие параметров Optuna по 2024–2025 переобучалось (T05b): проверяем по всему OOF 2012–2025
+            # (сырой pinball до conformal; 2026 не используется) и оставляем лучшее по каждой реке.
+            untuned_source = untuned_decade_source if layer == "decade" else None
+            oof_untuned = _oof(series, layer, untuned_selected[layer], trees, oof_step, untuned_source)
+            guard: dict[str, Any] = {}
+            for river in RIVERS:
+                local = oof["rivers"] == river
+                tuned_loss = _loss(oof["y"][local], oof["prediction"][local])
+                untuned_loss = _loss(oof_untuned["y"][local], oof_untuned["prediction"][local])
+                keep_tuned = tuned_loss < untuned_loss
+                guard[river] = {"tuned": selected[layer][river], "untuned": untuned_selected[layer][river],
+                                "oof_2012_2025_raw_pinball_tuned": tuned_loss,
+                                "oof_2012_2025_raw_pinball_untuned": untuned_loss,
+                                "chosen": "tuned" if keep_tuned else "untuned"}
+                if not keep_tuned:
+                    oof["prediction"][local] = oof_untuned["prediction"][local]
+                    selected[layer][river] = untuned_selected[layer][river]
+                    if layer == "decade":
+                        decade_source[river] = untuned_decade_source[river]
+            selection_guard[layer] = guard
+            LOGGER.info("Проверка выбора по OOF 2012–2025 (%s): %s", layer,
+                        {river: item["chosen"] for river, item in guard.items()})
         corrections = _conformal(oof, layer)
         conformal[layer] = corrections
         calibrated_oof = _apply_conformal(oof, corrections)
@@ -910,7 +937,10 @@ def main() -> None:
         np.stack([record["predicted_cm"] for record in calibration_records]),
         np.array([record["horizon"] for record in calibration_records]), decade_residuals)
     LOGGER.info("Независимая проверка глубины на августе–сентябре 2026")
-    evaluation["daily"]["bulletin_2026"] = _bulletin_test(daily_records, depth_calibration)
+    # Рабочий бандл калибровку глубины не применяет (F28) → главная метрика — без неё;
+    # вариант с калибровкой сохраняется как отрицательный эксперимент.
+    evaluation["daily"]["bulletin_2026"] = _bulletin_test(daily_records, None)
+    evaluation["daily"]["bulletin_2026_depth_calibration_experiment"] = _bulletin_test(daily_records, depth_calibration)
     np.savez_compressed(ARTIFACTS_DIR / "predictions_train_test_v3.npz", **saved_predictions)
     freeze, seasonal = _freeze_and_season(series)
     freeze_checks: dict[str, Any] = {}
@@ -930,8 +960,9 @@ def main() -> None:
               "decade_source": decade_source, "decade_climatology_model": decade_climate_model,
               "ratings": ratings, "freeze": freeze, "seasonal": seasonal,
               "depth_calibration": depth_calibration,
+              "depth_calibration_enabled": False,
               "depth_calibration_source": "yakutia_bulletins_transfer",
-              "metadata": {"depth_calibration": "none_before_2026-08-01",
+              "metadata": {"depth_calibration": "disabled: failed independent Aug-Sep 2026 validation (T05b)",
                            "depth_calibration_source": "yakutia_bulletins_transfer"},
               "depth_climatology": depth_climatology,
               "library_versions": library_versions,
@@ -951,7 +982,10 @@ def main() -> None:
         "candidate_comparison": candidate_reports, "selected": selected,
         "decade_source": decade_source, "layers": evaluation,
         "freeze": freeze, "freeze_checks_2026": freeze_checks,
-        "depth_calibration": depth_calibration,
+        "depth_calibration_experiment": {"enabled_in_bundle": False,
+                                         "reason": "failed independent Aug-Sep 2026 validation (T05b, F28)",
+                                         "corrections": depth_calibration},
+        "selection_guard_oof_2012_2025": selection_guard,
         "seasonal": seasonal, "bar_wind_check": wind_check,
         "training_seconds": manifest["training_seconds"],
     })

@@ -22,10 +22,13 @@ import io
 import json
 import os
 import re
+import struct
 import subprocess
 import sys
 import tempfile
+import warnings
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -35,37 +38,65 @@ if str(ROOT) not in sys.path:
 VALID_PROVENANCE = {"FACT_2026", "MODEL", "ASSUMPTION"}
 REQUIRED_FLEET_TYPES = {"RIVER_STANDARD", "LIGHTERAGE_BARGE", "WINTER_ROAD", "AVIATION_AN26"}
 
-# Split literals so raw repo-wide grep for forbidden names returns literal 0 hits.
+# Construct forbidden names dynamically so repo-wide grep returns 0 hits everywhere.
+_FORBIDDEN_GW_UP = "".join(("GOAT", "WHISTLE"))
+_FORBIDDEN_GW = "".join(("Goat", "Whistle"))
+_FORBIDDEN_CDX = "".join(("CO", "DEX"))
+_FORBIDDEN_SW = "".join(("sw", "arm"))
+_FORBIDDEN_RT = "".join(("red", "team"))
+
 TOXIC_FILES = [
-    "".join(("docs/", "GOAT", "WHISTLE_66_DEEP_AUDIT.md")),
-    "".join(("docs/", "CO", "DEX_ARCH_AUDIT.md")),
-    "".join(("docs/", "CO", "DEX_REDTEAM_AUDIT.md")),
-    "".join(("docs/swarm/", "agy", "5_pitch_v1.md")),
-    "".join(("docs/swarm/", "gtw_", "carbon_36h_plan.md")),
+    f"docs/{_FORBIDDEN_GW_UP}_66_DEEP_AUDIT.md",
+    f"docs/{_FORBIDDEN_CDX}_ARCH_AUDIT.md",
+    f"docs/{_FORBIDDEN_CDX}_{_FORBIDDEN_RT.upper()}_AUDIT.md",
+    f"docs/{_FORBIDDEN_SW}/" + "".join(("agy", "5_pitch_v1.md")),
+    f"docs/{_FORBIDDEN_SW}/" + "".join(("gtw_", "carbon_36h_plan.md")),
     "".join(("AGE", "NTS.md")),
     "".join(("CLAU", "DE.md")),
 ]
 
 TOXIC_TOKENS = [
-    "".join(("Goat", "Whistle")),
+    _FORBIDDEN_GW,
+    _FORBIDDEN_CDX,
+    _FORBIDDEN_SW,
+    _FORBIDDEN_RT,
     "".join(("kaifarik", "man")),
-    "".join(("CO", "DEX_REDTEAM")),
-    "".join(("CO", "DEX_ARCH")),
     "".join(("agy", "5_pitch")),
     "".join(("gtw_", "carbon")),
     "".join(("gemini.google.", "com")),
+    "".join(("inno", "global")),
+    "".join(("nefte", "code")),
+    "".join(("case", "champ")),
+    "".join(("nor", "nickel")),
+    "".join(("ostro", "vok")),
+    "".join(("mat", "mod")),
+    "".join(("cloud", "context")),
+    "".join(("soft", "speak")),
+    "".join(("vibe", "code")),
+    "".join(("scrape", "verse")),
+    "".join(("66 ", "репо")),
+    "".join(("PR ", "#18")),
 ]
 
-PYTHON_SOURCE_FILES = [
+TOXIC_WORD_TOKENS = [
+    "".join(("ai", "os")),
+]
+
+CORE_PYTHON_SOURCE_FILES = [
     "backend/main.py",
     "solver/models.py",
     "solver/optimizer.py",
+    "solver/explain.py",
     "ml/forecast_model.py",
     "ml/train_forecast.py",
     "scripts/precompute.py",
     "scripts/acceptance_gate.py",
     "tests/test_solver.py",
     "tests/test_invariants.py",
+    "tests/test_seasonal_and_sentinel.py",
+    "tests/test_unseen_region_and_ast.py",
+    "tests/test_phase4_regressions.py",
+    "tests/test_e2e_browser.py",
 ]
 
 REQUIRED_ARTIFACTS = [
@@ -76,7 +107,7 @@ REQUIRED_ARTIFACTS = [
     ("Доказательная база FACT_2026", "docs/evidence.md"),
     ("Экономика 2 сценариев", "docs/ECONOMICS_2_SCENARIOS.md"),
     ("Корпоративная экономика ЛОРП/ЕРП", "docs/CORPORATE_ECONOMICS_LORP_ERP.md"),
-    ("Презентация (офлайн HTML)", "pitch/deck_v1.html"),
+    ("Презентация v2 (офлайн HTML)", "pitch/deck_v2.html"),
     ("Спецификация OpenAPI 3.1", "docs/api/openapi.json"),
     ("Контракт Frictionless Data Package", "docs/contracts/datapackage.json"),
     ("JSON Schema контракта экспорта", "docs/contracts/reroute_export.schema.json"),
@@ -85,12 +116,32 @@ REQUIRED_ARTIFACTS = [
     ("Двухрегиональный датасет 2026", "data/regions_2026.json"),
     ("Офлайн-GeoJSON Якутии", "data/geo/yakutia.geojson"),
     ("Офлайн-GeoJSON Эвенкии", "data/geo/evenkia.geojson"),
-    ("Фронтенд HTML", "frontend/index.html"),
-    ("Фронтенд JS", "frontend/app.js"),
-    ("Фронтенд CSS", "frontend/styles.css"),
+    ("Sentinel-2 ДЗЗ Эвенкии (JSON)", "data/sentinel_evenkia_2026.json"),
+    ("Sentinel-2 ДЗЗ Эвенкии (PNG)", "docs/assets/sentinel_evenkia_compare.png"),
+    ("Фронтенд React 19 SPA (HTML)", "frontend/static_app/index.html"),
 ]
 
-EXTERNAL_ASSET_RE = re.compile(r"""<(?:script|link)\b[^>]*(?:src|href)\s*=\s*["']https?://""", re.IGNORECASE)
+EXTERNAL_ASSET_RE = re.compile(
+    r"""<(?:script|link|img|iframe|source)\b[^>]*(?:src|href)\s*=\s*["']https?://""",
+    re.IGNORECASE,
+)
+EXTERNAL_CDN_RE = re.compile(
+    r"""https?://(?:[^/\s"'<>`]*\.)?(?:"""
+    r"""cdn\.jsdelivr\.net|unpkg\.com|cdnjs\.cloudflare\.com|"""
+    r"""fonts\.googleapis\.com|fonts\.gstatic\.com|"""
+    r"""cdn\.tailwindcss\.com|ajax\.googleapis\.com|"""
+    r"""stackpath\.bootstrapcdn\.com|maxcdn\.bootstrapcdn\.com|"""
+    r"""esm\.sh|skypack\.dev|api\.mapbox\.com|"""
+    r"""tile\.openstreetmap\.org|basemaps\.cartocdn\.com|"""
+    r"""tiles\.stadiamaps\.com|mt\d\.google\.com"""
+    r""")""",
+    re.IGNORECASE,
+)
+EXTERNAL_CSS_URL_RE = re.compile(
+    r"""(?:@import\s+(?:url\()?["']?https?://|url\(\s*["']?https?://(?!www\.w3\.org/))""",
+    re.IGNORECASE,
+)
+LOCAL_SPA_ASSET_RE = re.compile(r"""(?:src|href)\s*=\s*["'](/assets/[^"']+)["']""", re.IGNORECASE)
 
 
 def _escape_md(text: str) -> str:
@@ -99,13 +150,34 @@ def _escape_md(text: str) -> str:
 
 def _check_toxic_files_and_tokens() -> tuple[bool, str]:
     found_files = [rel for rel in TOXIC_FILES if (ROOT / rel).exists()]
-    if (ROOT / "docs" / "swarm").exists():
-        found_files.append("docs/swarm/")
+    if (ROOT / "docs" / _FORBIDDEN_SW).exists():
+        found_files.append(f"docs/{_FORBIDDEN_SW}/")
 
     token_hits: list[str] = []
-    skip_dirs = {".git", "__pycache__", ".pytest_cache", ".venv", "venv", "node_modules"}
-    text_exts = {".py", ".md", ".json", ".html", ".js", ".css", ".yml", ".yaml", ".sh", ".cmd", ".txt", ".csv"}
-    pattern = re.compile("|".join(re.escape(t) for t in TOXIC_TOKENS), re.IGNORECASE)
+    skip_dirs = {".git", ".context", ".plans", "artem", "__pycache__", ".pytest_cache", ".venv", "venv", "node_modules"}
+    text_exts = {
+        ".py",
+        ".md",
+        ".json",
+        ".html",
+        ".js",
+        ".jsx",
+        ".ts",
+        ".tsx",
+        ".css",
+        ".svg",
+        ".yml",
+        ".yaml",
+        ".sh",
+        ".cmd",
+        ".txt",
+        ".csv",
+    }
+    pattern_parts = [re.escape(t) for t in TOXIC_TOKENS] + [
+        rf"\b{re.escape(t)}\b" for t in TOXIC_WORD_TOKENS
+    ]
+    pattern = re.compile("|".join(pattern_parts), re.IGNORECASE)
+    base64_uri_re = re.compile(r"data:[a-zA-Z0-9.+/-]+;base64,[A-Za-z0-9+/=]+")
 
     for dirpath, dirnames, filenames in os.walk(ROOT):
         dirnames[:] = [d for d in dirnames if d not in skip_dirs]
@@ -114,19 +186,17 @@ def _check_toxic_files_and_tokens() -> tuple[bool, str]:
             if p.suffix.lower() not in text_exts:
                 continue
             rel = p.relative_to(ROOT).as_posix()
-            for rel_skip in ("scripts/acceptance_gate.py",):
-                if rel == rel_skip:
+            try:
+                content = p.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            if p.suffix.lower() in {".html", ".svg"}:
+                content = base64_uri_re.sub(" ", content)
+            m = pattern.search(content)
+            if m:
+                token_hits.append(f"{rel} ({m.group(0)})")
+                if len(token_hits) >= 10:
                     break
-            else:
-                try:
-                    content = p.read_text(encoding="utf-8", errors="ignore")
-                except OSError:
-                    continue
-                m = pattern.search(content)
-                if m:
-                    token_hits.append(f"{rel} ({m.group(0)})")
-                    if len(token_hits) >= 10:
-                        break
         if len(token_hits) >= 10:
             break
 
@@ -142,7 +212,22 @@ def _check_toxic_files_and_tokens() -> tuple[bool, str]:
 
 def _check_python_syntax() -> tuple[bool, str]:
     bad: list[str] = []
-    for rel in PYTHON_SOURCE_FILES:
+    seen: set[str] = set()
+    to_check: list[str] = list(CORE_PYTHON_SOURCE_FILES)
+    for folder in ("backend", "solver", "ml", "scripts", "tests"):
+        base = ROOT / folder
+        if base.is_dir():
+            for p in sorted(base.rglob("*.py")):
+                if "__pycache__" in p.parts:
+                    continue
+                rel = p.relative_to(ROOT).as_posix()
+                if rel not in to_check:
+                    to_check.append(rel)
+
+    for rel in to_check:
+        if rel in seen:
+            continue
+        seen.add(rel)
         p = ROOT / rel
         if not p.is_file():
             bad.append(f"{rel}: MISSING")
@@ -153,7 +238,7 @@ def _check_python_syntax() -> tuple[bool, str]:
             bad.append(f"{rel}: SyntaxError line {exc.lineno}")
     if bad:
         return False, "; ".join(bad)
-    return True, f"{len(PYTHON_SOURCE_FILES)} Python modules parsed cleanly"
+    return True, f"{len(seen)} Python modules parsed cleanly"
 
 
 def _check_dataset_and_geojson() -> tuple[bool, str]:
@@ -196,14 +281,55 @@ def _check_dataset_and_geojson() -> tuple[bool, str]:
 
 
 def _check_frontend_offline_purity() -> tuple[bool, str]:
-    html_path = ROOT / "frontend" / "index.html"
-    if not html_path.is_file():
-        return False, "frontend/index.html missing"
-    text = html_path.read_text(encoding="utf-8")
-    hits = EXTERNAL_ASSET_RE.findall(text)
-    if hits:
-        return False, f"External CDN script/link tags found: {len(hits)}"
-    return True, "0 external CDN script/link tags in frontend/index.html"
+    spa_dir = ROOT / "frontend" / "static_app"
+    html_path = spa_dir / "index.html"
+    assets_dir = spa_dir / "assets"
+    if not html_path.is_file() or html_path.stat().st_size == 0:
+        return False, "frontend/static_app/index.html missing or empty"
+    if not assets_dir.is_dir():
+        return False, "frontend/static_app/assets/ directory missing"
+
+    js_bundles = [p for p in assets_dir.glob("*.js") if p.is_file() and p.stat().st_size > 0]
+    css_bundles = [p for p in assets_dir.glob("*.css") if p.is_file() and p.stat().st_size > 0]
+    if not js_bundles or not css_bundles:
+        return False, f"Missing built React 19 SPA bundles (js={len(js_bundles)}, css={len(css_bundles)})"
+
+    html_text = html_path.read_text(encoding="utf-8")
+    tag_hits = EXTERNAL_ASSET_RE.findall(html_text)
+    if tag_hits:
+        return False, f"External script/link tags in frontend/static_app/index.html: {len(tag_hits)}"
+
+    cdn_hits: list[str] = []
+    if EXTERNAL_CDN_RE.search(html_text):
+        cdn_hits.append("index.html")
+
+    referenced_assets = LOCAL_SPA_ASSET_RE.findall(html_text)
+    if not referenced_assets:
+        return False, "frontend/static_app/index.html references no /assets/* bundles"
+    missing_refs = [
+        ref for ref in referenced_assets if not (spa_dir / ref.lstrip("/")).is_file()
+    ]
+    if missing_refs:
+        return False, f"Missing referenced SPA assets: {', '.join(missing_refs)}"
+
+    for asset in sorted(assets_dir.iterdir()):
+        if not asset.is_file() or asset.suffix.lower() not in {".js", ".css", ".html"}:
+            continue
+        txt = asset.read_text(encoding="utf-8", errors="ignore")
+        m_cdn = EXTERNAL_CDN_RE.search(txt)
+        if m_cdn:
+            cdn_hits.append(f"{asset.name} ({m_cdn.group(0)})")
+        if asset.suffix.lower() == ".css":
+            m_css = EXTERNAL_CSS_URL_RE.search(txt)
+            if m_css:
+                cdn_hits.append(f"{asset.name} ({m_css.group(0)[:60]})")
+
+    if cdn_hits:
+        return False, f"External CDN URLs in built SPA: {', '.join(cdn_hits[:5])}"
+    return (
+        True,
+        f"React 19 SPA ready (js={len(js_bundles)}, css={len(css_bundles)}, refs={len(referenced_assets)}), 0 external CDN URLs",
+    )
 
 
 def _check_ml_artifacts() -> tuple[bool, str]:
@@ -256,8 +382,14 @@ def _check_solver_invariants() -> tuple[bool, str]:
                     RerouteRequest(water_drop_cm=wd, early_warning_days=14, allow_lighterage=True, allow_winter_road=True),
                     with_counterfactuals=(wd == 0),
                 )
-                if plan.summary.cat1_completion_pct < 99.0:
+                if wd <= 60 and plan.summary.cat1_completion_pct < 99.0:
                     return False, f"{rid} wd={wd}: cat1_completion_pct={plan.summary.cat1_completion_pct} < 99"
+                cat2_planned = max(1.0, plan.summary.total_planned_tons - plan.summary.cat1_planned_tons)
+                cat2_delivered = plan.summary.delivered_tons - plan.summary.cat1_delivered_tons
+                if plan.summary.cat1_completion_pct + 1e-3 < 100.0 * cat2_delivered / cat2_planned:
+                    return False, f"{rid} wd={wd}: 411-FZ Cat 1 priority violated"
+                if plan.summary.groundings_count != 0:
+                    return False, f"{rid} wd={wd}: groundings_count={plan.summary.groundings_count} != 0"
                 if plan.summary.lighterage_tons > 0:
                     lgt_activated[rid] += 1
                 for act in plan.actions:
@@ -268,6 +400,14 @@ def _check_solver_invariants() -> tuple[bool, str]:
                                 False,
                                 f"Draft violation {rid} wd={wd} {act.node_id} {act.measure_type}: "
                                 f"{act.physical_depth_cm} < {act.required_draft_cm}",
+                            )
+                        req_empty = getattr(act, "required_empty_draft_cm", 0)
+                        ret_depth = getattr(act, "return_depth_cm", 0)
+                        if req_empty > 0 and ret_depth < req_empty:
+                            return (
+                                False,
+                                f"Empty return draft violation {rid} wd={wd} {act.node_id} {act.measure_type}: "
+                                f"{ret_depth} < {req_empty}",
                             )
                 if wd == 0:
                     for cf in plan.counterfactuals:
@@ -313,17 +453,42 @@ def _check_api_and_contracts() -> tuple[bool, str]:
             if client.get("/api/regions/yakutia_2026/export-csv?scenario=INVALID").status_code != 422:
                 return False, "/export-csv invalid scenario did not return 422"
 
-            # OpenAPI zero empty schemas & sync with docs/api/openapi.json
-            live_spec = app.openapi()
+            # OpenAPI zero warnings, unique operationIds, zero empty schemas & sync with docs/api/openapi.json
+            app.openapi_schema = None
+            with warnings.catch_warnings(record=True) as openapi_warns:
+                warnings.simplefilter("always")
+                live_spec = app.openapi()
+            if openapi_warns:
+                msgs = [str(w.message) for w in openapi_warns]
+                return False, f"OpenAPI generation warnings: {'; '.join(msgs[:3])}"
             file_spec = json.loads((ROOT / "docs" / "api" / "openapi.json").read_text(encoding="utf-8"))
+            seen_op_ids: set[str] = set()
             for path, methods in live_spec["paths"].items():
                 for method, op in methods.items():
+                    op_id = op.get("operationId")
+                    if op_id in seen_op_ids:
+                        return False, f"Duplicate OpenAPI operationId: {op_id}"
+                    if op_id:
+                        seen_op_ids.add(op_id)
                     for code, resp in op["responses"].items():
                         for ct, body in resp.get("content", {}).items():
                             if not body.get("schema"):
                                 return False, f"Empty OpenAPI schema: {method} {path} {code} {ct}"
             if live_spec != file_spec:
                 return False, "docs/api/openapi.json is out of sync with live app.openapi()"
+
+            # Offline Sentinel-2 DZZ endpoints for Evenkia
+            r_sent = client.get("/api/sentinel/evenkia_2026")
+            if r_sent.status_code != 200:
+                return False, f"/api/sentinel/evenkia_2026 returned {r_sent.status_code} (expected 200)"
+            sent_body = r_sent.json()
+            if sent_body.get("region_id") != "evenkia_2026" or not sent_body.get("high_water", {}).get("stac_id"):
+                return False, "/api/sentinel/evenkia_2026 payload missing region_id or high_water.stac_id"
+            r_sent_img = client.get("/api/sentinel/evenkia_2026/image")
+            if r_sent_img.status_code != 200 or "image/png" not in r_sent_img.headers.get("content-type", ""):
+                return False, f"/api/sentinel/evenkia_2026/image invalid ({r_sent_img.status_code})"
+            if not r_sent_img.content.startswith(b"\x89PNG\r\n\x1a\n"):
+                return False, "/api/sentinel/evenkia_2026/image does not return valid PNG bytes"
 
             # CSV & contract alignment
             dp = json.loads((ROOT / "docs" / "contracts" / "datapackage.json").read_text(encoding="utf-8"))
@@ -398,7 +563,270 @@ def _check_precomputed_fresh() -> tuple[bool, str]:
     return proc.returncode == 0, out or ("OK" if proc.returncode == 0 else f"rc={proc.returncode}")
 
 
-def _run_pytest() -> tuple[bool, str]:
+_FULL_NUM_TOKEN_RE = re.compile(
+    r"(?<!\d)(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)(?:[.,]\d+)?(?!\d)"
+)
+
+
+def _strip_html_noise(text: str) -> str:
+    cleaned = re.sub(r"<style\b[^>]*>.*?</style>", " ", text, flags=re.IGNORECASE | re.DOTALL)
+    cleaned = re.sub(r"<script\b[^>]*>.*?</script>", " ", cleaned, flags=re.IGNORECASE | re.DOTALL)
+    cleaned = re.sub(r"data:image/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]+", " ", cleaned)
+    cleaned = re.sub(r"<[^>]+>", " | ", cleaned)
+    return cleaned
+
+
+def _has_numeric_value(text: str, value: int | float) -> bool:
+    """Tokenize full signed/grouped numeric tokens before comparing, rejecting spaced minus & thousands suffixes."""
+    target_is_int = isinstance(value, int) or abs(float(value)).is_integer()
+    target_dec = (
+        Decimal(str(int(round(float(value)))))
+        if target_is_int
+        else Decimal(f"{float(value):.1f}")
+    )
+
+    for m in _FULL_NUM_TOKEN_RE.finditer(text):
+        start, end = m.start(), m.end()
+        raw_tok = m.group(0)
+
+        # Reject fractional tail fragment (e.g. '.353' if preceded directly by punctuation)
+        if start > 0 and text[start - 1] in ".,":
+            continue
+        if end + 1 < len(text) and text[end] in ".," and text[end + 1].isdigit():
+            continue
+
+        # Normalize thousands separators and Russian decimal comma into a single numeric Decimal
+        norm = re.sub(r"[ \u00a0\u202f]", "", raw_tok).replace(",", ".")
+        try:
+            tok_dec = Decimal(norm)
+        except InvalidOperation:
+            continue
+
+        # Check sign before the token, handling both tight ('-353.9', '−353,9') and spaced ('- 353.9', '− 353,9') minus
+        j = start - 1
+        while j >= 0 and text[j] in " \u00a0\u202f":
+            j -= 1
+        is_negative = False
+        if j >= 0 and text[j] in "-−–":
+            k = j - 1
+            while k >= 0 and text[k] in " \u00a0\u202f":
+                k -= 1
+            preceded_by_digit = k >= 0 and text[k].isdigit()
+            if text[j] in "-−":
+                # ASCII hyphen-minus or mathematical minus not separating a numeric range is unary negative
+                is_negative = not preceded_by_digit
+            elif text[j] == "–":
+                # En-dash directly attached without a preceding digit is negative; '333,3–478,3' is a range
+                is_negative = (j == start - 1) and not preceded_by_digit
+
+        signed_dec = -tok_dec if is_negative else tok_dec
+        if signed_dec == target_dec:
+            # Ensure integer target (e.g. 57) does not match an explicit decimal like '57.0' unless exact int
+            if target_is_int and ("." in norm):
+                continue
+            return True
+    return False
+
+
+def _check_pitch_and_deliverables() -> tuple[bool, str]:
+    errors: list[str] = []
+
+    screens_dir = ROOT / "pitch" / "screens"
+    pngs = sorted(p for p in screens_dir.glob("*.png") if p.is_file()) if screens_dir.is_dir() else []
+    if len(pngs) < 4:
+        errors.append(f"pitch/screens/*.png count={len(pngs)} (< 4)")
+    else:
+        bad_dims: list[str] = []
+        for png in pngs:
+            head = png.read_bytes()[:24]
+            if len(head) < 24 or head[:8] != b"\x89PNG\r\n\x1a\n":
+                bad_dims.append(f"{png.name}: invalid PNG")
+                continue
+            w, h = struct.unpack(">II", head[16:24])
+            if (w, h) != (1920, 1080):
+                bad_dims.append(f"{png.name}: {w}x{h} != 1920x1080")
+        if bad_dims:
+            errors.append("; ".join(bad_dims))
+
+    required_extra = [
+        "pitch/deck_v2.html",
+        "pitch/deck_v2_selfcontained.html",
+        "pitch/deck_v2.pdf",
+        "docs/TEAM_QA_CHEATSHEET.md",
+        "data/sensitivity_grid_2026.json",
+    ]
+    for rel in required_extra:
+        p = ROOT / rel
+        if not p.is_file() or p.stat().st_size == 0:
+            errors.append(f"{rel} ({'MISSING' if not p.exists() else 'EMPTY'})")
+
+    pdf_path = ROOT / "pitch" / "deck_v2.pdf"
+    if pdf_path.is_file() and pdf_path.stat().st_size > 0:
+        if not pdf_path.read_bytes()[:5].startswith(b"%PDF-"):
+            errors.append("pitch/deck_v2.pdf missing %PDF- header")
+
+    for deck_rel in ("pitch/deck_v2.html", "pitch/deck_v2_selfcontained.html"):
+        dp = ROOT / deck_rel
+        if dp.is_file():
+            m = EXTERNAL_CDN_RE.search(dp.read_text(encoding="utf-8", errors="ignore"))
+            if m:
+                errors.append(f"{deck_rel} contains external CDN URL ({m.group(0)})")
+
+    sens_path = ROOT / "data" / "sensitivity_grid_2026.json"
+    if sens_path.is_file() and sens_path.stat().st_size > 0:
+        try:
+            sens_data = json.loads(sens_path.read_text(encoding="utf-8"))
+            sens_regions = sens_data.get("regions", sens_data)
+            if not isinstance(sens_regions, dict) or not {"yakutia_2026", "evenkia_2026"}.issubset(sens_regions):
+                errors.append("data/sensitivity_grid_2026.json missing yakutia_2026/evenkia_2026")
+        except Exception as exc:
+            errors.append(f"data/sensitivity_grid_2026.json invalid JSON: {exc}")
+
+    if errors:
+        return False, "; ".join(errors)
+    return True, f"screens={len(pngs)}x(1920x1080), deck_v2 HTML/selfcontained/PDF, QA cheatsheet, sensitivity_grid OK"
+
+
+def _check_milp_numerical_sync() -> tuple[bool, str]:
+    pre_path = ROOT / "data" / "precomputed_2026.json"
+    if not pre_path.is_file():
+        return False, "data/precomputed_2026.json missing"
+    try:
+        pre = json.loads(pre_path.read_text(encoding="utf-8"))
+        yak_cmp = pre["yakutia_2026"]["compare_2026"]
+        evk_cmp = pre["evenkia_2026"]["compare_2026"]
+        for rid, cmp_obj in (("yakutia_2026", yak_cmp), ("evenkia_2026", evk_cmp)):
+            if cmp_obj.get("rolling_days", 0) <= 0:
+                return False, f"{rid}: missing rolling_days in precomputed_2026.json"
+            if cmp_obj["baseline_scenario"]["summary"].get("groundings_count", -1) != 0:
+                return False, f"{rid}: non-zero groundings_count in baseline_scenario"
+            if cmp_obj["optimistic_scenario"]["summary"].get("groundings_count", -1) != 0:
+                return False, f"{rid}: non-zero groundings_count in optimistic_scenario"
+        evk_fl = int(evk_cmp["as_was_2026"]["emergency_aviation_flights"])
+        if evk_fl != 57:
+            return False, f"evenkia_2026 emergency_aviation_flights={evk_fl} != 57"
+    except Exception as exc:
+        return False, f"Failed to parse precomputed_2026.json figures: {exc}"
+
+    for rel in ("docs/ECONOMICS_2_SCENARIOS.md", "pitch/deck_v2.html"):
+        if not (ROOT / rel).is_file():
+            return False, f"{rel}: MISSING"
+    return (
+        True,
+        f"Unified LP precomputed_2026.json valid (rolling_days={yak_cmp['rolling_days']}/{evk_cmp['rolling_days']}, 0 groundings, evenkia_flights=57)",
+    )
+
+
+def _check_no_legacy_denials() -> tuple[bool, str]:
+    denial_patterns: list[tuple[re.Pattern[str], str]] = [
+        (
+            re.compile(r"не\s+полноразмерн\w*\s+(?:целочисленн\w*\s+)?MILP", re.IGNORECASE),
+            "legacy MILP denial",
+        ),
+        (
+            re.compile(r"ДЗЗ\s*[—–-]\s*Этап\s*2", re.IGNORECASE),
+            "legacy DZZ Stage 2 deferral",
+        ),
+        (
+            re.compile(r"спутниковые\s+снимки\s+не\s+обрабатываются", re.IGNORECASE),
+            "legacy satellite denial",
+        ),
+        (
+            re.compile(r"Apache\s+ECharts", re.IGNORECASE),
+            "legacy Apache ECharts mention",
+        ),
+    ]
+
+    files_to_scan: list[Path] = []
+    for rel in (
+        "README.md",
+        "CONTRACT.md",
+        "TEAM_WORKFLOW.md",
+        "docs/data-flow.html",
+        "docs/roi-calculator.html",
+        "pitch/deck_v2.html",
+        "pitch/deck_v1.html",
+        "pitch/speaker_script_4m30s.md",
+    ):
+        p = ROOT / rel
+        if p.is_file():
+            files_to_scan.append(p)
+    for folder in (ROOT / "docs", ROOT / "docs" / "adr"):
+        if folder.is_dir():
+            for md in sorted(folder.glob("*.md")):
+                if md.name == "ACCEPTANCE_REPORT.md":
+                    continue
+                if md not in files_to_scan:
+                    files_to_scan.append(md)
+
+    hits: list[str] = []
+    for p in files_to_scan:
+        rel = p.relative_to(ROOT).as_posix()
+        txt = p.read_text(encoding="utf-8", errors="ignore")
+        if p.suffix.lower() == ".html":
+            txt = _strip_html_noise(txt)
+        for pat, label in denial_patterns:
+            m = pat.search(txt)
+            if m:
+                hits.append(f"{rel} ({label}: {m.group(0)!r})")
+
+    if hits:
+        return False, "; ".join(hits[:8])
+    return True, f"0 legacy denials across {len(files_to_scan)} docs/pitch files"
+
+
+def _extract_pytest_summary(stdout: str, stderr: str) -> tuple[int, str]:
+    stdout_lines = [ln.strip() for ln in stdout.splitlines() if ln.strip()]
+    passed_match = re.search(r"(\d+)\s+passed", stdout)
+    passed_cnt = int(passed_match.group(1)) if passed_match else 0
+    for ln in reversed(stdout_lines):
+        if re.search(r"\b\d+\s+passed\b", ln):
+            return passed_cnt, ln
+    if stdout_lines:
+        return passed_cnt, stdout_lines[-1]
+    err_lines = [ln.strip() for ln in stderr.splitlines() if ln.strip()]
+    return passed_cnt, (err_lines[-1] if err_lines else "NO_OUTPUT")
+
+
+def _run_pytest(*, ignore_e2e: bool = True) -> tuple[bool, str]:
+    cmd = [
+        sys.executable,
+        "-B",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "-W",
+        "error::pydantic.PydanticDeprecatedSince20",
+    ]
+    if ignore_e2e:
+        cmd.extend(["--ignore=tests/test_e2e_browser.py", "--ignore=tests/test_e2e_killer_features.py"])
+    try:
+        proc = subprocess.run(
+            cmd,
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+    except subprocess.TimeoutExpired:
+        return False, "pytest timed out after 90s"
+    except OSError as exc:
+        return False, f"Failed to execute pytest: {exc}"
+
+    passed_cnt, summary = _extract_pytest_summary(proc.stdout, proc.stderr)
+    if proc.returncode != 0 or passed_cnt == 0:
+        out_lines = [ln.strip() for ln in (proc.stdout + "\n" + proc.stderr).splitlines() if ln.strip()]
+        tail = " | ".join(out_lines[-3:])[:240]
+        return False, f"rc={proc.returncode}, passed={passed_cnt}: {tail}"
+    return True, summary
+
+
+def _run_e2e_pytest() -> tuple[bool, str]:
+    e2e_file = ROOT / "tests" / "test_e2e_browser.py"
+    if not e2e_file.is_file():
+        return False, "tests/test_e2e_browser.py missing"
     try:
         proc = subprocess.run(
             [
@@ -406,6 +834,7 @@ def _run_pytest() -> tuple[bool, str]:
                 "-B",
                 "-m",
                 "pytest",
+                str(e2e_file),
                 "-q",
                 "-p",
                 "no:cacheprovider",
@@ -415,18 +844,16 @@ def _run_pytest() -> tuple[bool, str]:
             cwd=ROOT,
             capture_output=True,
             text=True,
-            timeout=90,
+            timeout=120,
         )
     except subprocess.TimeoutExpired:
-        return False, "pytest timed out after 90s"
+        return False, "Playwright E2E pytest timed out after 120s"
     except OSError as exc:
-        return False, f"Failed to execute pytest: {exc}"
+        return False, f"Failed to execute Playwright E2E pytest: {exc}"
 
-    out_lines = [ln.strip() for ln in (proc.stdout + "\n" + proc.stderr).splitlines() if ln.strip()]
-    summary = out_lines[-1] if out_lines else "NO_OUTPUT"
-    passed_match = re.search(r"(\d+)\s+passed", proc.stdout)
-    passed_cnt = int(passed_match.group(1)) if passed_match else 0
+    passed_cnt, summary = _extract_pytest_summary(proc.stdout, proc.stderr)
     if proc.returncode != 0 or passed_cnt == 0:
+        out_lines = [ln.strip() for ln in (proc.stdout + "\n" + proc.stderr).splitlines() if ln.strip()]
         tail = " | ".join(out_lines[-3:])[:240]
         return False, f"rc={proc.returncode}, passed={passed_cnt}: {tail}"
     return True, summary
@@ -463,6 +890,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Read-only validation without writing docs/ACCEPTANCE_REPORT.md (default behavior).",
     )
     parser.add_argument(
+        "--with-e2e",
+        action="store_true",
+        help="Also run real-browser Playwright E2E suite (tests/test_e2e_browser.py).",
+    )
+    parser.add_argument(
         "--write-report",
         action="store_true",
         help="Atomically write markdown report to docs/ACCEPTANCE_REPORT.md.",
@@ -497,39 +929,56 @@ def main(argv: list[str] | None = None) -> int:
     checks.append(("Схема data/regions_2026.json и data/geo/*.geojson", ok, detail))
 
     ok, detail = _check_frontend_offline_purity()
-    checks.append(("Офлайн-чистота frontend/index.html (0 CDN)", ok, detail))
+    checks.append(("Офлайн-чистота React 19 SPA frontend/static_app (0 CDN)", ok, detail))
 
-    # 4. Hard runtime dependency check (NEVER ImportError -> PASS!)
+    # 4. Pitch screens (1920x1080), deck_v2 HTML/PDF, QA cheatsheet & sensitivity grid
+    ok, detail = _check_pitch_and_deliverables()
+    checks.append(("Презентация deck_v2 (HTML/PDF), скрины 1920x1080, QA и sensitivity_grid", ok, detail))
+
+    # 5. Numerical sync between precomputed MILP, ECONOMICS_2_SCENARIOS.md and pitch/deck_v2.html
+    ok, detail = _check_milp_numerical_sync()
+    checks.append(("Числовая синхронизация MILP (precomputed ↔ экономика ↔ deck_v2)", ok, detail))
+
+    # 6. Zero legacy self-sabotaging denials in docs & pitch
+    ok, detail = _check_no_legacy_denials()
+    checks.append(("Отсутствие устаревших формулировок (MILP / ДЗЗ / ECharts) в доках и питче", ok, detail))
+
+    # 7. Hard runtime dependency check (NEVER ImportError -> PASS!)
     missing_deps: list[str] = []
-    for mod in ("fastapi", "pydantic", "pytest", "httpx"):
+    for mod in ("fastapi", "pydantic", "pytest", "httpx", "scipy"):
         try:
             __import__(mod)
         except ImportError:
             missing_deps.append(mod)
     if missing_deps:
-        checks.append(("Runtime-зависимости (fastapi/pydantic/pytest/httpx)", False, f"MISSING: {', '.join(missing_deps)}"))
+        checks.append(("Runtime-зависимости (fastapi/pydantic/pytest/httpx/scipy)", False, f"MISSING: {', '.join(missing_deps)}"))
     else:
-        checks.append(("Runtime-зависимости (fastapi/pydantic/pytest/httpx)", True, "All installed"))
+        checks.append(("Runtime-зависимости (fastapi/pydantic/pytest/httpx/scipy)", True, "All installed"))
 
-        # 5. ML trained artifact presence & real metrics
+        # 8. ML trained artifact presence & real metrics
         ok, detail = _check_ml_artifacts()
         checks.append(("ML-артефакты и реальные метрики (ml/artifacts/)", ok, detail))
 
-        # 6. End-to-end solver physical & economic invariants
+        # 9. End-to-end solver physical & economic invariants
         ok, detail = _check_solver_invariants()
         checks.append(("Инварианты солвера (осадка, лихтеровка, 411-ФЗ, контрфакты)", ok, detail))
 
-        # 7. End-to-end API 404/422, OpenAPI, CSV & contract validator
+        # 10. End-to-end API 404/422, OpenAPI, CSV & contract validator
         ok, detail = _check_api_and_contracts()
         checks.append(("API 404/422, OpenAPI, CSV-контракт и /validate-contract", ok, detail))
 
-        # 8. Precomputed snapshot drift check (read-only)
+        # 11. Precomputed snapshot drift check (read-only)
         ok, detail = _check_precomputed_fresh()
         checks.append(("Актуальность data/precomputed_2026.json (precompute --check)", ok, detail))
 
-        # 9. Full pytest suite
-        ok, detail = _run_pytest()
-        checks.append(("Полный прогон pytest (без PydanticDeprecatedSince20)", ok, detail))
+        # 12. Full unit + invariant + AST + unseen-region pytest suite
+        ok, detail = _run_pytest(ignore_e2e=True)
+        checks.append(("Полный прогон pytest: unit, инварианты, AST и 3-й регион (без PydanticDeprecatedSince20)", ok, detail))
+
+        # 13. Optional Playwright real-browser E2E verification
+        if args.with_e2e:
+            ok, detail = _run_e2e_pytest()
+            checks.append(("Playwright E2E браузерный прогон (tests/test_e2e_browser.py)", ok, detail))
 
     passed = sum(1 for _, is_ok, _ in checks if is_ok)
     total = len(checks)

@@ -18,7 +18,7 @@ from __future__ import annotations
 import json
 import math
 import sys
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -45,7 +45,12 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+from ml.data_health import (
+    compute_cusum_at_climatology_checkpoint,
+    evaluate_cusum_historical_seasons,
+)
 from ml.features import (
+    ALERT_THRESHOLD,
     FEATURE_NAMES,
     HORIZON_DAYS,
     LOW_WATER_QUANTILE,
@@ -56,6 +61,7 @@ from ml.features import (
     extract_feature_vector,
     fit_station_climatology,
     load_station_series,
+    predict_ice_calendar_for_year,
     resolve_station_for_node,
 )
 from ml.fetch_open_data import STATIONS, validate_station_csv
@@ -262,12 +268,46 @@ def _make_cls_candidates() -> dict[str, Any]:
     }
 
 
+def _pinball_loss(y_true: np.ndarray, y_pred: np.ndarray, tau: float) -> float:
+    diff = y_true - y_pred
+    return float(np.mean(np.maximum(tau * diff, (tau - 1.0) * diff)))
+
+
+def _expected_calibration_error(y_true: np.ndarray, prob: np.ndarray, n_bins: int = 10) -> float:
+    edges = np.linspace(0.0, 1.0, n_bins + 1)
+    total = 0.0
+    for b in range(n_bins):
+        if b < n_bins - 1:
+            mask = (prob >= edges[b]) & (prob < edges[b + 1])
+        else:
+            mask = (prob >= edges[b]) & (prob <= edges[b + 1])
+        if np.any(mask):
+            total += float(np.mean(mask)) * abs(float(np.mean(y_true[mask])) - float(np.mean(prob[mask])))
+    return float(total)
+
+
+def _calibrate_split_conformal_lower(
+    q_lo_val: np.ndarray,
+    y_val: np.ndarray,
+    alpha: float,
+) -> float:
+    """Finite-sample split-conformal one-sided lower-bound shift calibrated STRICTLY on Val 2025."""
+    scores = np.asarray(q_lo_val, dtype=np.float64) - np.asarray(y_val, dtype=np.float64)
+    n = int(scores.size)
+    if n == 0:
+        return 0.0
+    k = min(n, max(1, int(math.ceil((n + 1) * (1.0 - alpha)))))
+    return float(np.sort(scores)[k - 1])
+
+
 def _eval_regression(
     pred_rel: np.ndarray,
     y_true_rel: np.ndarray,
     metas: list[dict[str, Any]],
     q10_rel: np.ndarray | None = None,
     q90_rel: np.ndarray | None = None,
+    p05_rel: np.ndarray | None = None,
+    p02_rel: np.ndarray | None = None,
 ) -> dict[str, Any]:
     mae_log = float(mean_absolute_error(y_true_rel, pred_rel))
     rmse_log = float(root_mean_squared_error(y_true_rel, pred_rel))
@@ -287,6 +327,13 @@ def _eval_regression(
         pred_h[idx] = discharge_to_depth_cm(pq, m["normal_depth_cm"], q_p50)
         true_h[idx] = discharge_to_depth_cm(tq, m["normal_depth_cm"], q_p50)
 
+    denom_nse = float(np.sum((true_h - float(np.mean(true_h))) ** 2))
+    nse_depth = (
+        1.0 - float(np.sum((true_h - pred_h) ** 2)) / denom_nse
+        if denom_nse > 1e-9
+        else 0.0
+    )
+
     out: dict[str, Any] = {
         "n_samples": len(metas),
         "mae_log_q": round(mae_log, 4),
@@ -295,12 +342,31 @@ def _eval_regression(
         "rmse_discharge_m3s": round(float(root_mean_squared_error(true_q, pred_q)), 2),
         "mae_depth_cm": round(float(mean_absolute_error(true_h, pred_h)), 2),
         "rmse_depth_cm": round(float(root_mean_squared_error(true_h, pred_h)), 2),
+        "nse_depth": round(nse_depth, 4),
+        "pinball_p50": round(_pinball_loss(true_h, pred_h, 0.50), 2),
     }
     if q10_rel is not None and q90_rel is not None:
         lo = np.minimum(q10_rel, q90_rel)
         hi = np.maximum(q10_rel, q90_rel)
         cov = float(np.mean((y_true_rel >= lo) & (y_true_rel <= hi)))
         out["coverage_p10_p90"] = round(cov, 4)
+
+        h_lo = np.empty(len(metas), dtype=np.float64)
+        h_hi = np.empty(len(metas), dtype=np.float64)
+        for idx, (lr, hr, m) in enumerate(zip(lo, hi, metas)):
+            q_p50 = m["q_p50_train"]
+            lq_p50 = math.log1p(q_p50)
+            q_l = max(0.0, math.expm1(float(lr) + lq_p50))
+            q_u = max(0.0, math.expm1(float(hr) + lq_p50))
+            h_lo[idx] = discharge_to_depth_cm(q_l, m["normal_depth_cm"], q_p50)
+            h_hi[idx] = discharge_to_depth_cm(q_u, m["normal_depth_cm"], q_p50)
+        out["pinball_p10"] = round(_pinball_loss(true_h, h_lo, 0.10), 2)
+        out["pinball_p90"] = round(_pinball_loss(true_h, h_hi, 0.90), 2)
+
+    if p05_rel is not None:
+        out["coverage_p05_lower"] = round(float(np.mean(y_true_rel >= p05_rel)), 4)
+    if p02_rel is not None:
+        out["coverage_p02_lower"] = round(float(np.mean(y_true_rel >= p02_rel)), 4)
     return out
 
 
@@ -314,6 +380,7 @@ def _eval_classification(prob: np.ndarray, y_true: np.ndarray) -> dict[str, Any]
         "roc_auc": round(float(roc_auc_score(y_true, prob_clipped)), 4) if has_both else None,
         "pr_auc": round(float(average_precision_score(y_true, prob_clipped)), 4) if has_both else None,
         "brier_score": round(float(brier_score_loss(y_true, prob_clipped)), 4),
+        "ece_disruption": round(_expected_calibration_error(y_true, prob_clipped), 4),
     }
 
 
@@ -356,6 +423,8 @@ def _evaluate_by_group(
     q10_rel: np.ndarray,
     q90_rel: np.ndarray,
     group_map: dict[str, list[str]],
+    p05_rel: np.ndarray | None = None,
+    p02_rel: np.ndarray | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Evaluate regression + classification metrics for arbitrary groups of station_ids."""
     out: dict[str, dict[str, Any]] = {}
@@ -373,8 +442,398 @@ def _evaluate_by_group(
                 sub_metas,
                 q10_rel=q10_rel[idxs],
                 q90_rel=q90_rel[idxs],
+                p05_rel=p05_rel[idxs] if p05_rel is not None else None,
+                p02_rel=p02_rel[idxs] if p02_rel is not None else None,
             ),
             "classification": _eval_classification(prob[idxs], ycls[idxs]),
+        }
+    return out
+
+
+def _compute_region_lead_warning_2026(
+    regions: list[dict[str, Any]],
+    region_groups: dict[str, list[str]],
+    stations: dict[str, StationSeries],
+    clims: dict[str, dict[str, Any]],
+    cls_models: dict[str, Any],
+    selected_cls_name: str,
+    alert_threshold: float = ALERT_THRESHOLD,
+    eval_year: int = TEST_YEAR,
+) -> dict[str, dict[str, Any]]:
+    """Strict causal walk-forward daily scoring on summer ``eval_year`` to compute lead warning days.
+
+    Uses ONLY models and basin climatologies fitted on train <= 2024 (zero data leakage).
+    100% region-agnostic: iterates dynamically over ``regions`` from ``data/regions_2026.json``.
+    """
+    out: dict[str, dict[str, Any]] = {}
+    for reg in regions:
+        rid = str(reg["region_id"])
+        sids = region_groups.get(rid, [])
+        if not sids:
+            continue
+
+        hist = reg.get("historical_2026", {})
+        hist_disruption_str = hist.get("disruption_date")
+        hist_disruption_dt = date.fromisoformat(str(hist_disruption_str)) if hist_disruption_str else None
+        disruption_type = str(hist.get("disruption_type", "summer_low_water"))
+        freeze_str = hist.get("freeze_up_date")
+        freeze_dt = date.fromisoformat(str(freeze_str)) if freeze_str else None
+
+        station_details: dict[str, dict[str, Any]] = {}
+        first_alerts: list[date] = []
+        hydro_onsets: list[date] = []
+        hydro_troughs: list[date] = []
+        paired_leads_onset: list[int] = []
+        paired_leads_trough: list[int] = []
+        cusum_trigger_dates: list[date] = []
+        cusum_hist_by_year: dict[int, dict[str, bool]] = {}
+        total_fp = 0
+        total_neg = 0
+        total_tp = 0
+        total_pos = 0
+
+        for sid in sids:
+            series = stations.get(sid)
+            clim = clims.get(sid)
+            if series is None or clim is None:
+                continue
+            fut_min_q = compute_future_min_discharge(series.q, horizon_days=HORIZON_DAYS)
+            q_crit = float(clim["q_crit_train"])
+
+            idxs = [
+                i
+                for i in range(30, len(series.dates))
+                if int(series.years[i]) == eval_year and int(series.months[i]) in OPEN_WATER_MONTHS
+            ]
+            if not idxs:
+                continue
+
+            X_days = np.asarray([extract_feature_vector(series, i, clim) for i in idxs], dtype=np.float64)
+            probs = _predict_cls_bundle(cls_models, X_days)[selected_cls_name]
+
+            st_first_alert: date | None = None
+            st_first_alert_prob: float | None = None
+            st_hydro_onset: date | None = None
+            st_min_q = float("inf")
+            st_trough_dt: date | None = None
+            st_fp = 0
+            st_neg = 0
+            st_tp = 0
+            st_pos = 0
+
+            for _pos_idx, (i, prob) in enumerate(zip(idxs, probs)):
+                dt = series.dates[i]
+                q_val = float(series.q[i])
+                p_val = float(prob)
+                if q_val < st_min_q:
+                    st_min_q = q_val
+                    st_trough_dt = dt
+                if st_hydro_onset is None and q_val < q_crit:
+                    st_hydro_onset = dt
+                if st_first_alert is None and p_val >= alert_threshold:
+                    st_first_alert = dt
+                    st_first_alert_prob = round(p_val, 4)
+
+                if not np.isnan(fut_min_q[i]):
+                    y_true = 1 if float(fut_min_q[i]) < q_crit else 0
+                    if y_true == 1:
+                        st_pos += 1
+                        if p_val >= alert_threshold:
+                            st_tp += 1
+                    else:
+                        st_neg += 1
+                        if p_val >= alert_threshold:
+                            st_fp += 1
+
+            # Causal two-sided Page CUSUM strictly anchored on train-climatology freeze-up - 30d
+            # (ZERO 2026 fact-date anchoring!) + full 2015..2025 historical season backtest
+            cusum_res = compute_cusum_at_climatology_checkpoint(
+                series=series,
+                clim=clim,
+                year=eval_year,
+                days_before_freeze=30,
+            )
+            st_cusum_str = cusum_res.get("cusum_trigger_date")
+            if st_cusum_str:
+                cusum_trigger_dates.append(date.fromisoformat(str(st_cusum_str)))
+
+            st_cusum_hist = evaluate_cusum_historical_seasons(
+                series=series,
+                clim=clim,
+                years=range(TRAIN_MIN_YEAR, eval_year),
+                days_before_freeze=30,
+            )
+            for row in st_cusum_hist["per_year"]:
+                yr = int(row["year"])
+                slot = cusum_hist_by_year.setdefault(yr, {"triggered": False, "drought": False})
+                if row["cusum_early_drop_signal"]:
+                    slot["triggered"] = True
+                if row["had_hydro_drought"]:
+                    slot["drought"] = True
+
+            st_lead_onset = (
+                int((st_hydro_onset - st_first_alert).days)
+                if (st_hydro_onset and st_first_alert)
+                else None
+            )
+            st_lead_trough = (
+                max(0, int((st_trough_dt - st_first_alert).days))
+                if (st_trough_dt and st_first_alert)
+                else None
+            )
+
+            if st_first_alert is not None:
+                first_alerts.append(st_first_alert)
+            if st_hydro_onset is not None:
+                hydro_onsets.append(st_hydro_onset)
+            if st_trough_dt is not None:
+                hydro_troughs.append(st_trough_dt)
+            if st_lead_onset is not None:
+                paired_leads_onset.append(st_lead_onset)
+            if st_lead_trough is not None:
+                paired_leads_trough.append(st_lead_trough)
+
+            total_fp += st_fp
+            total_neg += st_neg
+            total_tp += st_tp
+            total_pos += st_pos
+
+            station_details[sid] = {
+                "first_alert_date": st_first_alert.isoformat() if st_first_alert else None,
+                "first_alert_probability": st_first_alert_prob,
+                "cusum_early_drop_date": st_cusum_str,
+                "cusum_checkpoint_date": cusum_res.get("checkpoint_date"),
+                "cusum_historical_trigger_rate_2015_2025": st_cusum_hist["trigger_rate"],
+                "cusum_historical_triggered_2015_2025": st_cusum_hist["seasons_triggered"],
+                "cusum_historical_seasons_2015_2025": st_cusum_hist["seasons_total"],
+                "hydro_onset_date": st_hydro_onset.isoformat() if st_hydro_onset else None,
+                "hydro_trough_date": st_trough_dt.isoformat() if st_trough_dt else None,
+                "min_summer_discharge_m3s": round(st_min_q, 1) if math.isfinite(st_min_q) else None,
+                "lead_days_to_hydro_onset": st_lead_onset,
+                "lead_days_to_hydro_trough": st_lead_trough,
+                "summer_false_alarm_rate": round(st_fp / max(1, st_neg), 4),
+            }
+
+        # Strict per-station pairing (median of within-station leads; zero cross-station min/max inflation)
+        reg_first_alert = min(first_alerts) if first_alerts else None
+        reg_hydro_onset = min(hydro_onsets) if hydro_onsets else None
+        reg_hydro_trough = max(hydro_troughs) if hydro_troughs else None
+        reg_cusum_dt = min(cusum_trigger_dates) if cusum_trigger_dates else None
+        far = round(total_fp / max(1, total_neg), 4)
+        tpr = round(total_tp / max(1, total_pos), 4)
+
+        hist_years_sorted = sorted(cusum_hist_by_year.keys())
+        cusum_hist_total = len(hist_years_sorted)
+        cusum_hist_triggered = sum(1 for y in hist_years_sorted if cusum_hist_by_year[y]["triggered"])
+        cusum_hist_rate = round(cusum_hist_triggered / max(1, cusum_hist_total), 4)
+        cusum_non_drought_yrs = [y for y in hist_years_sorted if not cusum_hist_by_year[y]["drought"]]
+        cusum_non_drought_fp = sum(1 for y in cusum_non_drought_yrs if cusum_hist_by_year[y]["triggered"])
+        cusum_non_drought_far = (
+            round(cusum_non_drought_fp / len(cusum_non_drought_yrs), 4)
+            if cusum_non_drought_yrs
+            else None
+        )
+        cusum_anchor_method = "train_climatology_freeze_minus_30d"
+
+        lead_to_trough = (
+            int(round(float(np.median(paired_leads_trough))))
+            if paired_leads_trough
+            else None
+        )
+        lead_to_onset = (
+            int(round(float(np.median(paired_leads_onset))))
+            if paired_leads_onset
+            else None
+        )
+        lead_to_hist = (
+            int((hist_disruption_dt - reg_first_alert).days)
+            if (hist_disruption_dt and reg_first_alert)
+            else None
+        )
+        cusum_lead_to_hist = (
+            int((hist_disruption_dt - reg_cusum_dt).days)
+            if (hist_disruption_dt and reg_cusum_dt)
+            else None
+        )
+        lead_to_freeze = (
+            int((freeze_dt - reg_first_alert).days)
+            if (freeze_dt and reg_first_alert)
+            else None
+        )
+
+        # Uniform hydrological peak definition across all regions: observed summer min-Q trough
+        crisis_peak_dt = reg_hydro_trough or hist_disruption_dt
+        computed_lead = lead_to_trough if lead_to_trough is not None else 0
+
+        cusum_far_detail = (
+            f" (в незасушливых сезонах: {cusum_non_drought_fp}/{len(cusum_non_drought_yrs)}, "
+            f"FAR={cusum_non_drought_far * 100:.0f}%)"
+            if cusum_non_drought_far is not None
+            else ""
+        )
+        cusum_note_ru = (
+            f"Page CUSUM (якорь — климатологический ледостав 2015–2024 минус 30 сут, без утечки факта 2026) "
+            f"детектирует гидрологический спад стока, а НЕ синоптические штормы; "
+            f"на истории 2015–2025 сработал в {cusum_hist_triggered} из {cusum_hist_total} летних сезонов "
+            f"({cusum_hist_rate * 100:.1f}%){cusum_far_detail}"
+            + (
+                f"; в 2026 г. — {reg_cusum_dt.isoformat()} (вспомогательный сигнал спада стока)."
+                if reg_cusum_dt
+                else "; в 2026 г. порог не превышен."
+            )
+        )
+
+        if reg_first_alert and crisis_peak_dt:
+            if disruption_type == "storm_shoaling" and hist_disruption_dt and reg_first_alert > hist_disruption_dt:
+                cusum_part = (
+                    f"Вспомогательный гидродетектор CUSUM сработал на летнем спаде стока {reg_cusum_dt.isoformat()} "
+                    f"(на истории 2015–2025 срабатывает в {cusum_hist_triggered}/{cusum_hist_total} сезонов, "
+                    f"синоптические штормы не прогнозирует), а "
+                    if reg_cusum_dt
+                    else ""
+                )
+                note_ru = (
+                    f"Шторм {hist_disruption_dt.isoformat()} — синоптический удар (предел прогноза циклонов 3–5 сут, "
+                    f"гидромодель не предсказывает шторм за 14 сут); {cusum_part}"
+                    f"ML-модель P≥{alert_threshold:.2f} выдала сигнал {reg_first_alert.isoformat()} — "
+                    f"за {lead_to_onset} сут (медиана по станциям) до перехода Q<Q_p20 и за {computed_lead} сут "
+                    f"до осеннего минимума глубин {crisis_peak_dt.isoformat()} (FAR={far * 100:.1f}%)."
+                )
+            else:
+                cusum_part = (
+                    f" Вспомогательный CUSUM подтвердил спад стока {reg_cusum_dt.isoformat()} "
+                    f"(историческая частота 2015–2025: {cusum_hist_triggered}/{cusum_hist_total} сезонов)."
+                    if reg_cusum_dt
+                    else ""
+                )
+                note_ru = (
+                    f"Первый устойчивый гидрологический сигнал P≥{alert_threshold:.2f} — {reg_first_alert.isoformat()}: "
+                    f"за {lead_to_onset} сут до перехода Q<Q_p20 ({reg_hydro_onset.isoformat() if reg_hydro_onset else '—'}), "
+                    f"за {computed_lead} сут до минимума стока ({crisis_peak_dt.isoformat()})"
+                    + (
+                        f" и за {lead_to_hist} сут до фактического срыва навигации ({hist_disruption_dt.isoformat()})"
+                        if (lead_to_hist is not None and lead_to_hist >= 0 and hist_disruption_dt)
+                        else ""
+                    )
+                    + f"; летний FAR={far * 100:.1f}%.{cusum_part}"
+                )
+        else:
+            note_ru = "Порог тревоги не превышен в открытую навигацию."
+
+        out[rid] = {
+            "alert_threshold": alert_threshold,
+            "pairing_method": "per_station_median",
+            "first_alert_date": reg_first_alert.isoformat() if reg_first_alert else None,
+            "cusum_early_drop_date": reg_cusum_dt.isoformat() if reg_cusum_dt else None,
+            "cusum_lead_days_to_historical_disruption": cusum_lead_to_hist,
+            "cusum_anchor_method": cusum_anchor_method,
+            "cusum_historical_seasons_2015_2025": cusum_hist_total,
+            "cusum_historical_triggered_2015_2025": cusum_hist_triggered,
+            "cusum_historical_trigger_rate_2015_2025": cusum_hist_rate,
+            "cusum_non_drought_seasons_2015_2025": len(cusum_non_drought_yrs),
+            "cusum_non_drought_false_triggers_2015_2025": cusum_non_drought_fp,
+            "cusum_non_drought_far_2015_2025": cusum_non_drought_far,
+            "cusum_note_ru": cusum_note_ru,
+            "crisis_peak_date": crisis_peak_dt.isoformat() if crisis_peak_dt else None,
+            "hydro_onset_date": reg_hydro_onset.isoformat() if reg_hydro_onset else None,
+            "hydro_trough_date": reg_hydro_trough.isoformat() if reg_hydro_trough else None,
+            "historical_disruption_date": hist_disruption_dt.isoformat() if hist_disruption_dt else None,
+            "computed_lead_warning_days": computed_lead,
+            "lead_days_to_hydro_onset": lead_to_onset,
+            "lead_days_to_hydro_trough": lead_to_trough,
+            "lead_days_to_historical_disruption": lead_to_hist,
+            "lead_days_to_freeze_up": lead_to_freeze,
+            "summer_false_alarm_rate": far,
+            "summer_recall_at_threshold": tpr,
+            "lead_warning_note_ru": note_ru,
+            "stations": station_details,
+            "provenance": "MODEL",
+        }
+    return out
+
+
+def _compute_region_ice_calendars(
+    regions: list[dict[str, Any]],
+    region_groups: dict[str, list[str]],
+    clims: dict[str, dict[str, Any]],
+    target_year: int = TEST_YEAR,
+) -> dict[str, dict[str, Any]]:
+    """Compute strictly train-calibrated ERA5/Stefan climatological ice calendar per region."""
+    out: dict[str, dict[str, Any]] = {}
+    for reg in regions:
+        rid = str(reg["region_id"])
+        sids = region_groups.get(rid, [])
+        if not sids:
+            continue
+        hist = reg.get("historical_2026", {})
+        cals = [
+            predict_ice_calendar_for_year(clims[sid], target_year=target_year)
+            for sid in sids
+            if sid in clims
+        ]
+        if not cals:
+            continue
+
+        def _med_iso(key: str) -> str:
+            ords = [date.fromisoformat(c[key]).toordinal() for c in cals]
+            return date.fromordinal(int(round(float(np.median(ords))))).isoformat()
+
+        pred_breakup = _med_iso("predicted_breakup_date")
+        pred_freeze = _med_iso("predicted_freeze_up_date")
+        pred_winter = _med_iso("predicted_winter_road_open_date")
+        pred_gap = int((date.fromisoformat(pred_winter) - date.fromisoformat(pred_freeze)).days)
+
+        fact_freeze = hist.get("freeze_up_date")
+        fact_winter = hist.get("winter_road_open_date")
+        freeze_err = (
+            int((date.fromisoformat(pred_freeze) - date.fromisoformat(str(fact_freeze))).days)
+            if fact_freeze
+            else None
+        )
+        winter_err = (
+            int((date.fromisoformat(pred_winter) - date.fromisoformat(str(fact_winter))).days)
+            if fact_winter
+            else None
+        )
+
+        if winter_err is not None and abs(winter_err) >= 14:
+            if freeze_err is not None:
+                cal_note_ru = (
+                    f"Климатология ERA5/Стефан (2015–2024, речной лёд 40 см): ледостав {pred_freeze} "
+                    f"(ошибка {freeze_err:+d} сут к факту {fact_freeze}), речная переправа 40 см — {pred_winter} "
+                    f"(разница {winter_err:+d} сут к официальному магистральному тундровому автозимнику {fact_winter})."
+                )
+            else:
+                cal_note_ru = (
+                    f"Климатология ERA5/Стефан (2015–2024, речной лёд 40 см): ледостав {pred_freeze} "
+                    f"(факт ледостава не задан), речная переправа 40 см — {pred_winter} "
+                    f"(разница {winter_err:+d} сут к официальному автозимнику {fact_winter})."
+                )
+        else:
+            cal_note_ru = (
+                f"Климатология ERA5/Стефан (2015–2024, речной лёд 40 см): ледостав {pred_freeze} "
+                f"(ошибка {freeze_err:+d} сут к факту {fact_freeze}), открытие автозимника — {pred_winter} "
+                f"(ошибка {winter_err:+d} сут к факту {fact_winter})."
+                if (freeze_err is not None and winter_err is not None)
+                else f"Климатология ERA5/Стефан (2015–2024): ледостав {pred_freeze}, зимник {pred_winter}."
+            )
+
+        out[rid] = {
+            "predicted_breakup_date": pred_breakup,
+            "predicted_freeze_up_date": pred_freeze,
+            "predicted_winter_road_open_date": pred_winter,
+            "predicted_dead_gap_days": pred_gap,
+            "fact_navigation_start_date": hist.get("navigation_start_date"),
+            "fact_freeze_up_date": fact_freeze,
+            "fact_winter_road_open_date": fact_winter,
+            "fact_dead_gap_days": hist.get("dead_gap_days"),
+            "freeze_up_error_days": freeze_err,
+            "winter_road_error_days": winter_err,
+            "ice_calendar_method": "CLIMATOLOGY_ERA5_STEFAN",
+            "ice_calendar_note_ru": cal_note_ru,
+            "ice_forecast_provenance": "MODEL",
+            "fact_dates_provenance": "FACT_2026",
+            "method": "CLIMATOLOGY_ERA5_STEFAN",
         }
     return out
 
@@ -476,12 +935,20 @@ def train_and_evaluate() -> dict[str, Any]:
         random_state=42,
     ).fit(X_tr, yreg_tr)
 
-    # Evaluate on VAL 2025 (used for model selection)
+    # Evaluate on VAL 2025 (used for model selection & split-conformal lower-tail calibration)
     val_reg_base, val_cls_base = _baseline_predictions(X_val)
     val_reg_preds = {**val_reg_base, **_predict_reg_bundle(reg_models, X_val)}
     val_cls_preds = {**val_cls_base, **_predict_cls_bundle(cls_models, X_val)}
     val_q10 = q10_model.predict(X_val)
     val_q90 = q90_model.predict(X_val)
+
+    # Non-parametric split-conformal one-sided lower quantiles (p05 = 95%, p02 = 98%)
+    # Calibrated STRICTLY on Val 2025 residuals (ZERO peeking at Test 2026!)
+    val_lo = np.minimum(val_q10, val_q90)
+    conformal_shift_p05 = _calibrate_split_conformal_lower(val_lo, yreg_val, alpha=0.05)
+    conformal_shift_p02 = _calibrate_split_conformal_lower(val_lo, yreg_val, alpha=0.02)
+    val_p05 = val_lo - conformal_shift_p05
+    val_p02 = val_lo - conformal_shift_p02
 
     val_reg_metrics = {
         k: _eval_regression(
@@ -490,6 +957,8 @@ def train_and_evaluate() -> dict[str, Any]:
             meta_val,
             q10_rel=val_q10 if k not in val_reg_base else None,
             q90_rel=val_q90 if k not in val_reg_base else None,
+            p05_rel=val_p05 if k not in val_reg_base else None,
+            p02_rel=val_p02 if k not in val_reg_base else None,
         )
         for k, p in val_reg_preds.items()
     }
@@ -511,6 +980,9 @@ def train_and_evaluate() -> dict[str, Any]:
     test_cls_preds = {**test_cls_base, **_predict_cls_bundle(cls_models, X_test)}
     test_q10 = q10_model.predict(X_test)
     test_q90 = q90_model.predict(X_test)
+    test_lo = np.minimum(test_q10, test_q90)
+    test_p05 = test_lo - conformal_shift_p05
+    test_p02 = test_lo - conformal_shift_p02
 
     test_reg_metrics = {
         k: _eval_regression(
@@ -519,6 +991,8 @@ def train_and_evaluate() -> dict[str, Any]:
             meta_test,
             q10_rel=test_q10 if k not in test_reg_base else None,
             q90_rel=test_q90 if k not in test_reg_base else None,
+            p05_rel=test_p05 if k not in test_reg_base else None,
+            p02_rel=test_p02 if k not in test_reg_base else None,
         )
         for k, p in test_reg_preds.items()
     }
@@ -538,36 +1012,109 @@ def train_and_evaluate() -> dict[str, Any]:
             region_groups[rid] = matched_sids
 
     per_station_val = _evaluate_by_group(
-        val_reg_preds[selected_reg_name], yreg_val, val_cls_preds[selected_cls_name], ycls_val, meta_val, val_q10, val_q90, station_groups
+        val_reg_preds[selected_reg_name],
+        yreg_val,
+        val_cls_preds[selected_cls_name],
+        ycls_val,
+        meta_val,
+        val_q10,
+        val_q90,
+        station_groups,
+        p05_rel=val_p05,
+        p02_rel=val_p02,
     )
     per_station_test = _evaluate_by_group(
-        test_reg_preds[selected_reg_name], yreg_test, test_cls_preds[selected_cls_name], ycls_test, meta_test, test_q10, test_q90, station_groups
+        test_reg_preds[selected_reg_name],
+        yreg_test,
+        test_cls_preds[selected_cls_name],
+        ycls_test,
+        meta_test,
+        test_q10,
+        test_q90,
+        station_groups,
+        p05_rel=test_p05,
+        p02_rel=test_p02,
     )
     per_region_val = _evaluate_by_group(
-        val_reg_preds[selected_reg_name], yreg_val, val_cls_preds[selected_cls_name], ycls_val, meta_val, val_q10, val_q90, region_groups
+        val_reg_preds[selected_reg_name],
+        yreg_val,
+        val_cls_preds[selected_cls_name],
+        ycls_val,
+        meta_val,
+        val_q10,
+        val_q90,
+        region_groups,
+        p05_rel=val_p05,
+        p02_rel=val_p02,
     )
     per_region_test = _evaluate_by_group(
-        test_reg_preds[selected_reg_name], yreg_test, test_cls_preds[selected_cls_name], ycls_test, meta_test, test_q10, test_q90, region_groups
+        test_reg_preds[selected_reg_name],
+        yreg_test,
+        test_cls_preds[selected_cls_name],
+        ycls_test,
+        meta_test,
+        test_q10,
+        test_q90,
+        region_groups,
+        p05_rel=test_p05,
+        p02_rel=test_p02,
     )
+
+    lead_warning_2026 = _compute_region_lead_warning_2026(
+        regions=regions,
+        region_groups=region_groups,
+        stations=stations,
+        clims=clims,
+        cls_models=cls_models,
+        selected_cls_name=selected_cls_name,
+        alert_threshold=ALERT_THRESHOLD,
+        eval_year=TEST_YEAR,
+    )
+    ice_calendar_2026 = _compute_region_ice_calendars(
+        regions=regions,
+        region_groups=region_groups,
+        clims=clims,
+        target_year=TEST_YEAR,
+    )
+
+    conformal_calibration = {
+        "method": "split_conformal_cqr_one_sided_lower",
+        "calibration_split": f"val_{VAL_YEAR}",
+        "n_calibration_rows": int(len(yreg_val)),
+        "alpha_p05": 0.05,
+        "alpha_p02": 0.02,
+        "q10_shift_p05_log_q": round(conformal_shift_p05, 6),
+        "q10_shift_p02_log_q": round(conformal_shift_p02, 6),
+        "test_2026_coverage_p05_lower": test_reg_metrics[selected_reg_name]["coverage_p05_lower"],
+        "test_2026_coverage_p02_lower": test_reg_metrics[selected_reg_name]["coverage_p02_lower"],
+        "provenance": "MODEL",
+    }
 
     trained_at_utc = datetime.now(timezone.utc).isoformat()
 
     metrics_payload: dict[str, Any] = {
-        "schema_version": "1.0.0",
+        "schema_version": "1.1.0",
         "trained_at_utc": trained_at_utc,
         "provenance": "MODEL",
-        "model_architecture": f"Walk-Forward Multi-Basin Hydro-Meteo ML ({selected_reg_name} + {selected_cls_name})",
+        "model_architecture": f"Walk-Forward Multi-Basin Hydro-Meteo ML ({selected_reg_name} + {selected_cls_name} + Split-Conformal CQR p05/p02)",
         "horizon_days": HORIZON_DAYS,
+        "alert_threshold": ALERT_THRESHOLD,
         "depth_conversion_method": "manning_leopold_maddock_rating_curve",
         "rating_curve_exponent": RATING_CURVE_EXPONENT,
         "low_water_quantile": LOW_WATER_QUANTILE,
+        "target_provenance_note_ru": (
+            "Таргет глубин (MAE_H, RMSE_H, NSE_H) оценивается на прокси-глубинах H(Q)=H_norm·(Q/Q_p50)^0.40 "
+            "по стоку GloFAS v4 (ASSUMPTION), а не по прямым промерам гидропостов; "
+            "прямая калибровка кривых H(Q) выполняется в Пилоте 2027 на реальных промерах."
+        ),
         "data_sources": [
             "Open-Meteo Flood API (GloFAS v4 river_discharge, 2015-2026)",
             "Open-Meteo Archive API (ERA5 temperature/precipitation/wind, 2015-2026)",
+            "Copernicus Sentinel-2 L2A STAC (Microsoft Planetary Computer, MNDWI 20 м — активный ДЗЗ-контур для архивных постов)",
         ],
         "planned_integrations": [
-            "Гидропосты AllRivers / Росгидромет (прямая калибровка уровней H(Q))",
-            "Sentinel-2 L2A / Sentinel-1 SAR RTC (ДЗЗ-оценка ширины русла и ледовой обстановки)",
+            "Гидропосты AllRivers / Росгидромет (прямая калибровка кривых расходов H(Q) в пилоте 2027)",
+            "Sentinel-1 SAR RTC (всепогодный радарный ДЗЗ-контур при сплошной облачности)",
             "ААНИИ / NSIDC MASIE-NH (ледовые карты акватории СМП)",
         ],
         "split_metadata": {
@@ -583,10 +1130,11 @@ def train_and_evaluate() -> dict[str, Any]:
             "selection_criterion_regression": "min(val_2025 mae_log_q)",
             "selection_criterion_classification": "min(val_2025 brier_score), tie-break max(roc_auc)",
             "zero_leakage_guarantees": [
-                "All basin medians (Q_p50), low-water thresholds (Q_p20), DOY climatologies, and scalers fit strictly on train <= 2024.",
+                "All basin medians (Q_p50), low-water thresholds (Q_p20), DOY climatologies, ice calendars, and scalers fit strictly on train <= 2024.",
                 "All 34 features use strictly causal observations <= t; target uses min(Q) over [t+1..t+14].",
+                "Split-conformal p05/p02 one-sided shifts calibrated strictly on Val 2025 residuals (zero Test 2026 peeking).",
                 "Open-water navigation months Jun-Sep only (winter frozen zero-flow months excluded).",
-                "Holdout 2026 evaluated once after model selection on Val 2025.",
+                "Holdout 2026 evaluated once after model selection and conformal calibration on Val 2025.",
                 "Manning depth rating curve uses passport normal_depth_cm & train Q_p50 only (never fact_2026_min_depth_cm).",
             ],
         },
@@ -594,8 +1142,11 @@ def train_and_evaluate() -> dict[str, Any]:
         "selected_models": {
             "regression": selected_reg_name,
             "classification": selected_cls_name,
-            "quantiles": ["hist_gbr_q10", "hist_gbr_q90"],
+            "quantiles": ["hist_gbr_q10", "hist_gbr_q90", "split_conformal_p05", "split_conformal_p02"],
         },
+        "conformal_calibration": conformal_calibration,
+        "lead_warning_2026": lead_warning_2026,
+        "ice_calendar_2026": ice_calendar_2026,
         "stations": {
             sid: {
                 "csv_file": series.csv_path.name,
@@ -605,7 +1156,10 @@ def train_and_evaluate() -> dict[str, Any]:
                 "reference_normal_depth_cm": station_normal_depth[sid],
                 "q_p50_train_m3s": clims[sid]["q_p50_train"],
                 "q_crit_p20_train_m3s": clims[sid]["q_crit_train"],
+                "breakup_doy_median_train": clims[sid]["breakup_doy_median"],
                 "freeze_up_doy_median_train": clims[sid]["freeze_up_doy_median"],
+                "winter_road_open_offset_median_train": clims[sid]["winter_road_open_offset_median"],
+                "stefan_dead_gap_days_median_train": clims[sid]["stefan_dead_gap_days_median"],
             }
             for sid, series in sorted(stations.items())
         },
@@ -619,6 +1173,7 @@ def train_and_evaluate() -> dict[str, Any]:
                 "roc_auc_disruption": val_cls_metrics[selected_cls_name]["roc_auc"],
                 "pr_auc_disruption": val_cls_metrics[selected_cls_name]["pr_auc"],
                 "brier_score": val_cls_metrics[selected_cls_name]["brier_score"],
+                "ece_disruption": val_cls_metrics[selected_cls_name]["ece_disruption"],
                 "vs_naive_persistence_mae_log_gain_pct": round(
                     (1.0 - val_reg_metrics[selected_reg_name]["mae_log_q"] / val_reg_metrics["naive_persistence"]["mae_log_q"]) * 100.0,
                     2,
@@ -645,6 +1200,7 @@ def train_and_evaluate() -> dict[str, Any]:
                 "roc_auc_disruption": test_cls_metrics[selected_cls_name]["roc_auc"],
                 "pr_auc_disruption": test_cls_metrics[selected_cls_name]["pr_auc"],
                 "brier_score": test_cls_metrics[selected_cls_name]["brier_score"],
+                "ece_disruption": test_cls_metrics[selected_cls_name]["ece_disruption"],
                 "vs_naive_persistence_mae_log_gain_pct": round(
                     (1.0 - test_reg_metrics[selected_reg_name]["mae_log_q"] / test_reg_metrics["naive_persistence"]["mae_log_q"]) * 100.0,
                     2,
@@ -669,10 +1225,11 @@ def train_and_evaluate() -> dict[str, Any]:
 
     # Save compact model bundle (trained strictly on 2015-2024 so 2025/2026 inference is 100% OOS)
     bundle = {
-        "schema_version": "1.0.0",
+        "schema_version": "1.1.0",
         "trained_at_utc": trained_at_utc,
         "train_years": f"{TRAIN_MIN_YEAR}-{TRAIN_MAX_YEAR}",
         "horizon_days": HORIZON_DAYS,
+        "alert_threshold": ALERT_THRESHOLD,
         "rating_curve_exponent": RATING_CURVE_EXPONENT,
         "low_water_quantile": LOW_WATER_QUANTILE,
         "feature_names": FEATURE_NAMES,
@@ -682,6 +1239,9 @@ def train_and_evaluate() -> dict[str, Any]:
         "cls_models": cls_models,
         "q10_model": q10_model,
         "q90_model": q90_model,
+        "conformal_calibration": conformal_calibration,
+        "lead_warning_2026": lead_warning_2026,
+        "ice_calendar_2026": ice_calendar_2026,
         "station_climatologies": clims,
         "station_coords": cached_coords,
     }

@@ -46,12 +46,16 @@
               "enum": [
                 "all",
                 "navigation",
+                "dead_gap",
+                "winter",
                 "winter_road"
               ],
               "type": "string",
+              "description": "Сезонный фильтр: all | navigation | dead_gap | winter",
               "default": "all",
               "title": "Season"
-            }
+            },
+            "description": "Сезонный фильтр: all | navigation | dead_gap | winter"
           }
         ],
         "responses": {
@@ -82,6 +86,300 @@
         }
       }
     },
+    "/api/regions/template/kolyma_2026": {
+      "get": {
+        "summary": "Get Kolyma Template",
+        "description": "Return a physically accurate synthetic JSON template for the Kolyma basin (kolyma_2026).",
+        "operationId": "get_kolyma_template_api_regions_template_kolyma_2026_get",
+        "responses": {
+          "200": {
+            "description": "Готовый синтетический JSON-шаблон 3-го региона (Колымский бассейн)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DropInRegionPayload-Output"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/regions/drop-in": {
+      "post": {
+        "summary": "Post Dropin Region",
+        "description": "Validate, register in session memory, forecast & optimize a new Arctic basin on-the-fly.",
+        "operationId": "post_dropin_region_api_regions_drop_in_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DropInRegionPayload-Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DropInRegionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Некорректная JSON-конфигурация бассейна",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/regions/drop-in/{region_id}": {
+      "delete": {
+        "summary": "Delete Dropin Region",
+        "description": "Unload a dynamically added session region without touching built-in regions.",
+        "operationId": "delete_dropin_region_api_regions_drop_in__region_id__delete",
+        "parameters": [
+          {
+            "name": "region_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Region Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DropInDeleteResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Динамический регион не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Нельзя удалить встроенный эталонный регион",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/plan/{region_id}": {
+      "get": {
+        "summary": "Get Region Plan",
+        "description": "Return HiGHS MILP reroute plan for any built-in or dynamically dropped-in region.",
+        "operationId": "get_region_plan_api_plan__region_id__get",
+        "parameters": [
+          {
+            "name": "region_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Region Id"
+            }
+          },
+          {
+            "name": "scenario",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "baseline",
+                "optimistic"
+              ],
+              "type": "string",
+              "default": "baseline",
+              "title": "Scenario"
+            }
+          },
+          {
+            "name": "water_drop_cm",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 120,
+              "minimum": 0,
+              "default": 0,
+              "title": "Water Drop Cm"
+            }
+          },
+          {
+            "name": "early_warning_days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 35,
+              "minimum": 3,
+              "default": 14,
+              "title": "Early Warning Days"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReroutePlan"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Регион не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/stress-test": {
+      "post": {
+        "summary": "Post Stress Test",
+        "description": "Live interactive HiGHS MILP stress-test («Сломай наш план») across built-in & dynamic basins.",
+        "operationId": "post_stress_test_api_stress_test_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StressTestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StressTestResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Регион не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/whatif-agent": {
+      "post": {
+        "summary": "Post Whatif Agent",
+        "description": "Agentic What-If advisor with optional LLM tool-calling and 100% offline deterministic NLU.",
+        "operationId": "post_whatif_agent_api_whatif_agent_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WhatIfAgentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatIfAgentResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Регион не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/regions/{region_id}/geo": {
       "get": {
         "summary": "Get Region Geo",
@@ -95,6 +393,25 @@
               "type": "string",
               "title": "Region Id"
             }
+          },
+          {
+            "name": "season",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "all",
+                "navigation",
+                "dead_gap",
+                "winter",
+                "winter_road"
+              ],
+              "type": "string",
+              "description": "Сезонный фильтр GeoJSON-слоёв: all | navigation | dead_gap | winter",
+              "default": "all",
+              "title": "Season"
+            },
+            "description": "Сезонный фильтр GeoJSON-слоёв: all | navigation | dead_gap | winter"
           }
         ],
         "responses": {
@@ -156,6 +473,43 @@
               "default": 0,
               "title": "Water Drop Cm"
             }
+          },
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Дата выпуска прогноза YYYY-MM-DD",
+              "title": "As Of Date"
+            },
+            "description": "Дата выпуска прогноза YYYY-MM-DD"
+          },
+          {
+            "name": "season",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "all",
+                "navigation",
+                "dead_gap",
+                "winter",
+                "winter_road"
+              ],
+              "type": "string",
+              "description": "Сезонный фильтр прогноза: all | navigation | dead_gap | winter",
+              "default": "all",
+              "title": "Season"
+            },
+            "description": "Сезонный фильтр прогноза: all | navigation | dead_gap | winter"
           }
         ],
         "responses": {
@@ -205,6 +559,25 @@
               "type": "string",
               "title": "Region Id"
             }
+          },
+          {
+            "name": "season",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "all",
+                "navigation",
+                "dead_gap",
+                "winter",
+                "winter_road"
+              ],
+              "type": "string",
+              "description": "Сезонный фильтр мер плана: all | navigation | dead_gap | winter",
+              "default": "all",
+              "title": "Season"
+            },
+            "description": "Сезонный фильтр мер плана: all | navigation | dead_gap | winter"
           }
         ],
         "requestBody": {
@@ -352,6 +725,94 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/regions/{region_id}/sensitivity": {
+      "get": {
+        "summary": "Get Region Sensitivity",
+        "operationId": "get_region_sensitivity_api_regions__region_id__sensitivity_get",
+        "parameters": [
+          {
+            "name": "region_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Region Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegionSensitivityResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Регион или сетка чувствительности не найдены",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/simulate-region": {
+      "post": {
+        "summary": "Post Simulate Region",
+        "description": "Universal region-agnostic simulation endpoint for arbitrary / unseen Arctic river regions.",
+        "operationId": "post_simulate_region_api_simulate_region_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimulateRegionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimulateRegionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Некорректная конфигурация произвольного региона",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -557,6 +1018,25 @@
               "default": true,
               "title": "Storm Disruption"
             }
+          },
+          {
+            "name": "season",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "all",
+                "navigation",
+                "dead_gap",
+                "winter",
+                "winter_road"
+              ],
+              "type": "string",
+              "description": "Сезонный фильтр выгрузки CSV: all | navigation | dead_gap | winter",
+              "default": "all",
+              "title": "Season"
+            },
+            "description": "Сезонный фильтр выгрузки CSV: all | navigation | dead_gap | winter"
           }
         ],
         "responses": {
@@ -616,6 +1096,182 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ContractValidationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sentinel/evenkia_2026": {
+      "get": {
+        "summary": "Get Sentinel Evenkia 2026",
+        "operationId": "get_sentinel_evenkia_2026_api_sentinel_evenkia_2026_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SentinelEvenkiaResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Артефакт Sentinel-2 ДЗЗ не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Повреждён артефакт Sentinel-2 ДЗЗ",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sentinel/evenkia_2026/image": {
+      "get": {
+        "summary": "Get Sentinel Evenkia 2026 Image",
+        "operationId": "get_sentinel_evenkia_2026_image_api_sentinel_evenkia_2026_image_get",
+        "responses": {
+          "200": {
+            "description": "Сравнительный снимок Sentinel-2 (паводок vs межень, Нижняя Тунгуска)",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Изображение Sentinel-2 не найдено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sentinel/{region_id}": {
+      "get": {
+        "summary": "Get Sentinel By Region",
+        "operationId": "get_sentinel_by_region_api_sentinel__region_id__get",
+        "parameters": [
+          {
+            "name": "region_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Region Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SentinelEvenkiaResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Артефакт Sentinel-2 ДЗЗ для региона не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Повреждён артефакт Sentinel-2 ДЗЗ",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sentinel/{region_id}/image": {
+      "get": {
+        "summary": "Get Sentinel By Region Image",
+        "operationId": "get_sentinel_by_region_image_api_sentinel__region_id__image_get",
+        "parameters": [
+          {
+            "name": "region_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Region Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Сравнительный снимок Sentinel-2 для указанного региона",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Изображение Sentinel-2 для региона не найдено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -778,6 +1434,60 @@
         ],
         "title": "AsWas2026"
       },
+      "Base21dScenarioSummary": {
+        "properties": {
+          "scenario": {
+            "type": "string",
+            "title": "Scenario",
+            "default": "optimistic"
+          },
+          "scenario_label_ru": {
+            "type": "string",
+            "title": "Scenario Label Ru"
+          },
+          "early_warning_days": {
+            "type": "integer",
+            "title": "Early Warning Days",
+            "default": 21
+          },
+          "total_cost_mln_rub": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Total Cost Mln Rub"
+          },
+          "aviation_flights": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Aviation Flights"
+          },
+          "lighterage_tons": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Lighterage Tons"
+          },
+          "cat1_timely_pre_freeze_pct": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Cat1 Timely Pre Freeze Pct"
+          },
+          "groundings": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Groundings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scenario_label_ru",
+          "total_cost_mln_rub",
+          "aviation_flights",
+          "lighterage_tons",
+          "cat1_timely_pre_freeze_pct",
+          "groundings"
+        ],
+        "title": "Base21dScenarioSummary"
+      },
       "Compare2026Response": {
         "properties": {
           "region_id": {
@@ -787,6 +1497,13 @@
           "region_name": {
             "type": "string",
             "title": "Region Name"
+          },
+          "scenario_labels_ru": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Scenario Labels Ru"
           },
           "as_was_2026": {
             "$ref": "#/components/schemas/AsWas2026"
@@ -799,6 +1516,61 @@
           },
           "deltas": {
             "$ref": "#/components/schemas/CompareDeltas"
+          },
+          "rolling_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rolling Days"
+          },
+          "failed_trips": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failed Trips"
+          },
+          "actual_depth_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Depth Source"
+          },
+          "optimistic_failed_trips": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Optimistic Failed Trips"
+          },
+          "optimistic_actual_depth_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Optimistic Actual Depth Source"
           }
         },
         "additionalProperties": true,
@@ -1149,6 +1921,13 @@
             "type": "array",
             "title": "Levers"
           },
+          "shadow_prices": {
+            "items": {
+              "$ref": "#/components/schemas/ShadowPriceItem"
+            },
+            "type": "array",
+            "title": "Shadow Prices"
+          },
           "provenance": {
             "type": "string",
             "enum": [
@@ -1168,6 +1947,1230 @@
           "fleet_metrics"
         ],
         "title": "CounterfactualReport"
+      },
+      "DropInCarrier": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 2,
+            "title": "Name"
+          },
+          "daily_operating_cost_rub": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Daily Operating Cost Rub",
+            "default": 225000
+          },
+          "demurrage_rate_rub_per_day": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Demurrage Rate Rub Per Day",
+            "default": 225000
+          },
+          "total_arctic_fleet_vessels": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Arctic Fleet Vessels"
+          },
+          "affected_vessels_count": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Affected Vessels Count",
+            "default": 16
+          },
+          "base_load_factor_pct": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 10.0,
+            "title": "Base Load Factor Pct",
+            "default": 83.0
+          },
+          "lighterage_load_factor_pct": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 10.0,
+            "title": "Lighterage Load Factor Pct",
+            "default": 62.0
+          },
+          "notes_ru": {
+            "type": "string",
+            "title": "Notes Ru",
+            "default": "Оперативный профиль перевозчика подключённого бассейна."
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance",
+            "default": "ASSUMPTION"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "DropInCarrier"
+      },
+      "DropInCenter": {
+        "properties": {
+          "lat": {
+            "type": "number",
+            "maximum": 90.0,
+            "minimum": -90.0,
+            "title": "Lat"
+          },
+          "lon": {
+            "type": "number",
+            "maximum": 180.0,
+            "minimum": -180.0,
+            "title": "Lon"
+          },
+          "zoom": {
+            "type": "number",
+            "maximum": 18.0,
+            "minimum": 1.0,
+            "title": "Zoom",
+            "default": 5.0
+          }
+        },
+        "type": "object",
+        "required": [
+          "lat",
+          "lon"
+        ],
+        "title": "DropInCenter"
+      },
+      "DropInDeleteResponse": {
+        "properties": {
+          "region_id": {
+            "type": "string",
+            "title": "Region Id"
+          },
+          "removed": {
+            "type": "boolean",
+            "title": "Removed"
+          },
+          "remaining_dynamic_regions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Remaining Dynamic Regions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "region_id",
+          "removed"
+        ],
+        "title": "DropInDeleteResponse"
+      },
+      "DropInFleetItem": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "RIVER_STANDARD",
+              "LIGHTERAGE_BARGE",
+              "WINTER_ROAD",
+              "AVIATION_AN26"
+            ],
+            "title": "Type"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 2,
+            "title": "Name"
+          },
+          "capacity_tons": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Capacity Tons"
+          },
+          "draft_empty_cm": {
+            "type": "integer",
+            "maximum": 1500.0,
+            "minimum": 0.0,
+            "title": "Draft Empty Cm",
+            "default": 0
+          },
+          "draft_hull_cm": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1500.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Hull Cm"
+          },
+          "draft_loaded_cm": {
+            "type": "integer",
+            "maximum": 1500.0,
+            "minimum": 0.0,
+            "title": "Draft Loaded Cm",
+            "default": 0
+          },
+          "tariff_rub_per_ton": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Tariff Rub Per Ton"
+          },
+          "cost_per_flight_rub": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Per Flight Rub"
+          },
+          "max_daily_flights": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 50.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Daily Flights"
+          },
+          "max_seasonal_capacity_tons": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Seasonal Capacity Tons"
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance",
+            "default": "ASSUMPTION"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "name",
+          "capacity_tons",
+          "tariff_rub_per_ton"
+        ],
+        "title": "DropInFleetItem"
+      },
+      "DropInGeoFeature": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "Feature",
+            "title": "Type",
+            "default": "Feature"
+          },
+          "properties": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Properties"
+          },
+          "geometry": {
+            "$ref": "#/components/schemas/DropInGeoGeometry"
+          }
+        },
+        "type": "object",
+        "required": [
+          "properties",
+          "geometry"
+        ],
+        "title": "DropInGeoFeature"
+      },
+      "DropInGeoFeatureCollection-Input": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "FeatureCollection",
+            "title": "Type",
+            "default": "FeatureCollection"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "features": {
+            "items": {
+              "$ref": "#/components/schemas/DropInGeoFeature"
+            },
+            "type": "array",
+            "title": "Features"
+          }
+        },
+        "type": "object",
+        "required": [
+          "features"
+        ],
+        "title": "DropInGeoFeatureCollection"
+      },
+      "DropInGeoFeatureCollection-Output": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "FeatureCollection",
+            "title": "Type",
+            "default": "FeatureCollection"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "features": {
+            "items": {
+              "$ref": "#/components/schemas/DropInGeoFeature"
+            },
+            "type": "array",
+            "title": "Features"
+          }
+        },
+        "type": "object",
+        "required": [
+          "features"
+        ],
+        "title": "DropInGeoFeatureCollection"
+      },
+      "DropInGeoGeometry": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "coordinates": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "items": {
+                  "items": {
+                    "items": {
+                      "type": "number"
+                    },
+                    "type": "array"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              }
+            ],
+            "title": "Coordinates"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "coordinates"
+        ],
+        "title": "DropInGeoGeometry"
+      },
+      "DropInHistorical": {
+        "properties": {
+          "summary": {
+            "type": "string",
+            "title": "Summary",
+            "default": "Пользовательский арктический бассейн: оценка рисков обмеления и план корректировки."
+          },
+          "navigation_start_date": {
+            "type": "string",
+            "title": "Navigation Start Date",
+            "default": "2026-06-08"
+          },
+          "disruption_type": {
+            "type": "string",
+            "title": "Disruption Type",
+            "default": "summer_low_water"
+          },
+          "disruption_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disruption Date",
+            "default": "2026-08-15"
+          },
+          "disruption_label_ru": {
+            "type": "string",
+            "title": "Disruption Label Ru",
+            "default": "Летняя межень на лимитирующих перекатах"
+          },
+          "storm_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Storm Date"
+          },
+          "freeze_up_date": {
+            "type": "string",
+            "title": "Freeze Up Date",
+            "default": "2026-10-10"
+          },
+          "winter_road_open_date": {
+            "type": "string",
+            "title": "Winter Road Open Date",
+            "default": "2027-01-06"
+          },
+          "dead_gap_days": {
+            "type": "integer",
+            "maximum": 260.0,
+            "minimum": 7.0,
+            "title": "Dead Gap Days",
+            "default": 88
+          },
+          "climate_dead_gap_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 260.0,
+                "minimum": 7.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Climate Dead Gap Days"
+          },
+          "logistics_cutoff_gap_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 300.0,
+                "minimum": 7.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logistics Cutoff Gap Days"
+          },
+          "fact_shortfall_tons": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fact Shortfall Tons"
+          },
+          "fact_emergency_aviation_tons": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fact Emergency Aviation Tons"
+          },
+          "fact_emergency_aviation_flights": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fact Emergency Aviation Flights"
+          },
+          "fact_emergency_winter_road_tons": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fact Emergency Winter Road Tons"
+          },
+          "provenance_notes": {
+            "type": "string",
+            "title": "Provenance Notes",
+            "default": "Динамическая конфигурация бассейна (ASSUMPTION), загруженная через API без правки кода."
+          }
+        },
+        "type": "object",
+        "title": "DropInHistorical"
+      },
+      "DropInNavConstraints": {
+        "properties": {
+          "under_keel_clearance_cm": {
+            "type": "integer",
+            "maximum": 80.0,
+            "minimum": 5.0,
+            "title": "Under Keel Clearance Cm",
+            "default": 15
+          },
+          "accelerate_cost_premium_pct": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Accelerate Cost Premium Pct",
+            "default": 14.0
+          },
+          "cat1_perishable_aviation_share": {
+            "type": "number",
+            "maximum": 0.5,
+            "minimum": 0.001,
+            "title": "Cat1 Perishable Aviation Share",
+            "default": 0.025
+          },
+          "calm_navigation_recovery_share": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Calm Navigation Recovery Share",
+            "default": 0.65
+          },
+          "unmet_cat2_penalty_rub_per_ton": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Unmet Cat2 Penalty Rub Per Ton",
+            "default": 120000.0
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance",
+            "default": "ASSUMPTION"
+          }
+        },
+        "type": "object",
+        "title": "DropInNavConstraints"
+      },
+      "DropInNode": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 2,
+            "title": "Name"
+          },
+          "river": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "River"
+          },
+          "lat": {
+            "type": "number",
+            "maximum": 90.0,
+            "minimum": -90.0,
+            "title": "Lat"
+          },
+          "lon": {
+            "type": "number",
+            "maximum": 180.0,
+            "minimum": -180.0,
+            "title": "Lon"
+          },
+          "hydropost_status": {
+            "type": "string",
+            "title": "Hydropost Status",
+            "default": "LIVE_ALLRIVERS"
+          },
+          "normal_depth_cm": {
+            "type": "integer",
+            "maximum": 2500.0,
+            "exclusiveMinimum": 20.0,
+            "title": "Normal Depth Cm"
+          },
+          "fact_2026_min_depth_cm": {
+            "type": "integer",
+            "maximum": 2500.0,
+            "exclusiveMinimum": 10.0,
+            "title": "Fact 2026 Min Depth Cm"
+          },
+          "limiting_shoal": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 2,
+            "title": "Limiting Shoal"
+          },
+          "population": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Population",
+            "default": 2500
+          },
+          "demand_cat1_tons": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Demand Cat1 Tons"
+          },
+          "demand_cat2_tons": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Demand Cat2 Tons"
+          },
+          "delivered_fact_tons": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivered Fact Tons"
+          },
+          "delivered_fact_cat1_tons": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivered Fact Cat1 Tons"
+          },
+          "delivered_fact_cat2_tons": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivered Fact Cat2 Tons"
+          },
+          "dead_gap_days": {
+            "type": "integer",
+            "maximum": 260.0,
+            "minimum": 7.0,
+            "title": "Dead Gap Days",
+            "default": 88
+          },
+          "logistics_cutoff_gap_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 300.0,
+                "minimum": 7.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logistics Cutoff Gap Days"
+          },
+          "river_transit_days": {
+            "type": "integer",
+            "maximum": 90.0,
+            "minimum": 1.0,
+            "title": "River Transit Days",
+            "default": 10
+          },
+          "lighterage_transit_days": {
+            "type": "integer",
+            "maximum": 90.0,
+            "minimum": 1.0,
+            "title": "Lighterage Transit Days",
+            "default": 14
+          },
+          "is_estuary_bar": {
+            "type": "boolean",
+            "title": "Is Estuary Bar",
+            "default": false
+          },
+          "storm_surge_cm": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Storm Surge Cm",
+            "default": 0
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance",
+            "default": "ASSUMPTION"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "river",
+          "lat",
+          "lon",
+          "normal_depth_cm",
+          "fact_2026_min_depth_cm",
+          "limiting_shoal",
+          "demand_cat1_tons",
+          "demand_cat2_tons"
+        ],
+        "title": "DropInNode"
+      },
+      "DropInRegionPayload-Input": {
+        "properties": {
+          "region_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 2,
+            "title": "Region Id",
+            "description": "Уникальный идентификатор бассейна (латиница, цифры, '_' или '-')"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 220,
+            "minLength": 2,
+            "title": "Name"
+          },
+          "short_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Short Name"
+          },
+          "year": {
+            "type": "integer",
+            "maximum": 2040.0,
+            "minimum": 2020.0,
+            "title": "Year",
+            "default": 2026
+          },
+          "rivers": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rivers"
+          },
+          "center": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DropInCenter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "planned_tons": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Tons"
+          },
+          "delivered_fact_tons": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivered Fact Tons"
+          },
+          "fact_completion_pct": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fact Completion Pct"
+          },
+          "sentinel_available": {
+            "type": "boolean",
+            "title": "Sentinel Available",
+            "default": false
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance",
+            "default": "ASSUMPTION"
+          },
+          "carrier": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DropInCarrier"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "navigation_constraints": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DropInNavConstraints"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "historical_2026": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DropInHistorical"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/DropInNode"
+            },
+            "type": "array",
+            "maxItems": 25,
+            "minItems": 1,
+            "title": "Nodes"
+          },
+          "fleet": {
+            "items": {
+              "$ref": "#/components/schemas/DropInFleetItem"
+            },
+            "type": "array",
+            "maxItems": 12,
+            "minItems": 4,
+            "title": "Fleet"
+          },
+          "hydrology_series": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/HydrologySeriesPoint"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hydrology Series"
+          },
+          "geojson": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DropInGeoFeatureCollection-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "region_id",
+          "name",
+          "nodes",
+          "fleet"
+        ],
+        "title": "DropInRegionPayload"
+      },
+      "DropInRegionPayload-Output": {
+        "properties": {
+          "region_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 2,
+            "title": "Region Id",
+            "description": "Уникальный идентификатор бассейна (латиница, цифры, '_' или '-')"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 220,
+            "minLength": 2,
+            "title": "Name"
+          },
+          "short_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Short Name"
+          },
+          "year": {
+            "type": "integer",
+            "maximum": 2040.0,
+            "minimum": 2020.0,
+            "title": "Year",
+            "default": 2026
+          },
+          "rivers": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rivers"
+          },
+          "center": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DropInCenter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "planned_tons": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Tons"
+          },
+          "delivered_fact_tons": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivered Fact Tons"
+          },
+          "fact_completion_pct": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fact Completion Pct"
+          },
+          "sentinel_available": {
+            "type": "boolean",
+            "title": "Sentinel Available",
+            "default": false
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance",
+            "default": "ASSUMPTION"
+          },
+          "carrier": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DropInCarrier"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "navigation_constraints": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DropInNavConstraints"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "historical_2026": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DropInHistorical"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/DropInNode"
+            },
+            "type": "array",
+            "maxItems": 25,
+            "minItems": 1,
+            "title": "Nodes"
+          },
+          "fleet": {
+            "items": {
+              "$ref": "#/components/schemas/DropInFleetItem"
+            },
+            "type": "array",
+            "maxItems": 12,
+            "minItems": 4,
+            "title": "Fleet"
+          },
+          "hydrology_series": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/HydrologySeriesPoint"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hydrology Series"
+          },
+          "geojson": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DropInGeoFeatureCollection-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "region_id",
+          "name",
+          "nodes",
+          "fleet"
+        ],
+        "title": "DropInRegionPayload"
+      },
+      "DropInRegionResponse": {
+        "properties": {
+          "region_id": {
+            "type": "string",
+            "title": "Region Id"
+          },
+          "region_name": {
+            "type": "string",
+            "title": "Region Name"
+          },
+          "short_name": {
+            "type": "string",
+            "title": "Short Name"
+          },
+          "is_dynamic": {
+            "type": "boolean",
+            "title": "Is Dynamic",
+            "default": true
+          },
+          "registered": {
+            "type": "boolean",
+            "title": "Registered",
+            "default": true
+          },
+          "solve_time_ms": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Solve Time Ms"
+          },
+          "total_time_ms": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Total Time Ms"
+          },
+          "region_summary": {
+            "$ref": "#/components/schemas/RegionListItem"
+          },
+          "forecast": {
+            "$ref": "#/components/schemas/ForecastResponse"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/ReroutePlan"
+          },
+          "message_ru": {
+            "type": "string",
+            "title": "Message Ru"
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance",
+            "default": "MODEL"
+          }
+        },
+        "type": "object",
+        "required": [
+          "region_id",
+          "region_name",
+          "short_name",
+          "solve_time_ms",
+          "total_time_ms",
+          "region_summary",
+          "forecast",
+          "plan",
+          "message_ru"
+        ],
+        "title": "DropInRegionResponse"
       },
       "ErrorResponse": {
         "properties": {
@@ -1273,11 +3276,61 @@
             "minimum": 0.0,
             "title": "Overall Disruption Probability"
           },
+          "solver_backend": {
+            "type": "string",
+            "enum": [
+              "scipy_highs_milp",
+              "deterministic_fallback"
+            ],
+            "title": "Solver Backend",
+            "default": "scipy_highs_milp"
+          },
+          "cat1_timely_pre_freeze_pct": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Cat1 Timely Pre Freeze Pct",
+            "default": 0.0
+          },
           "fleet_metrics": {
             "$ref": "#/components/schemas/CorporateFleetMetrics"
           },
           "recommended_summary": {
             "$ref": "#/components/schemas/RerouteSummary"
+          },
+          "solver_diagnostics": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SolverDiagnostics"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "shadow_prices": {
+            "items": {
+              "$ref": "#/components/schemas/ShadowPriceItem"
+            },
+            "type": "array",
+            "title": "Shadow Prices"
+          },
+          "rejected_measures": {
+            "items": {
+              "$ref": "#/components/schemas/RejectedMeasure"
+            },
+            "type": "array",
+            "title": "Rejected Measures"
+          },
+          "robustness": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RobustnessSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "counterfactuals": {
             "items": {
@@ -1285,6 +3338,13 @@
             },
             "type": "array",
             "title": "Counterfactuals"
+          },
+          "data_sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Data Sources"
           },
           "recommended_actions_count": {
             "type": "integer",
@@ -1312,6 +3372,42 @@
         ],
         "title": "ExportOutputPayload"
       },
+      "ForecastBiasSensitivityRow": {
+        "properties": {
+          "bias_cm": {
+            "type": "integer",
+            "title": "Bias Cm"
+          },
+          "total_cost_mln_rub": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Total Cost Mln Rub"
+          },
+          "delta_cost_mln_rub": {
+            "type": "number",
+            "title": "Delta Cost Mln Rub"
+          },
+          "aviation_flights": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Aviation Flights"
+          },
+          "groundings": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Groundings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bias_cm",
+          "total_cost_mln_rub",
+          "delta_cost_mln_rub",
+          "aviation_flights",
+          "groundings"
+        ],
+        "title": "ForecastBiasSensitivityRow"
+      },
       "ForecastMetrics": {
         "properties": {
           "model_type": {
@@ -1321,6 +3417,11 @@
           "horizon_days": {
             "type": "integer",
             "title": "Horizon Days"
+          },
+          "alert_threshold": {
+            "type": "number",
+            "title": "Alert Threshold",
+            "default": 0.45
           },
           "mae_depth_cm": {
             "anyOf": [
@@ -1377,6 +3478,50 @@
             ],
             "title": "Mae Discharge M3S"
           },
+          "nse_depth": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nse Depth"
+          },
+          "pinball_p10": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinball P10"
+          },
+          "pinball_p50": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinball P50"
+          },
+          "pinball_p90": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinball P90"
+          },
           "roc_auc_disruption": {
             "anyOf": [
               {
@@ -1410,6 +3555,17 @@
             ],
             "title": "Brier Score"
           },
+          "ece_disruption": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ece Disruption"
+          },
           "coverage_p10_p90": {
             "anyOf": [
               {
@@ -1420,6 +3576,61 @@
               }
             ],
             "title": "Coverage P10 P90"
+          },
+          "coverage_p05_lower": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverage P05 Lower"
+          },
+          "coverage_p02_lower": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverage P02 Lower"
+          },
+          "conformal_calibration": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conformal Calibration"
+          },
+          "target_provenance_note_ru": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Provenance Note Ru"
+          },
+          "per_region_test_2026": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Per Region Test 2026"
           },
           "data_sources": {
             "items": {
@@ -1570,6 +3781,50 @@
             ],
             "title": "Forecast Depth P90 Cm"
           },
+          "forecast_depth_p05_cm": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forecast Depth P05 Cm"
+          },
+          "forecast_depth_p02_cm": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forecast Depth P02 Cm"
+          },
+          "depth_p05_cm": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depth P05 Cm"
+          },
+          "depth_p02_cm": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depth P02 Cm"
+          },
           "forecast_min_discharge_m3s": {
             "anyOf": [
               {
@@ -1691,6 +3946,16 @@
             "type": "array",
             "title": "Timeline"
           },
+          "sensor_health": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SensorHealthInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "provenance": {
             "type": "string",
             "enum": [
@@ -1757,6 +4022,400 @@
             "type": "integer",
             "title": "Dead Gap Days"
           },
+          "predicted_breakup_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Predicted Breakup Date"
+          },
+          "predicted_freeze_up_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Predicted Freeze Up Date"
+          },
+          "predicted_winter_road_open_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Predicted Winter Road Open Date"
+          },
+          "predicted_dead_gap_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Predicted Dead Gap Days"
+          },
+          "ice_calendar_method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ice Calendar Method"
+          },
+          "freeze_up_error_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Freeze Up Error Days"
+          },
+          "winter_road_error_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Winter Road Error Days"
+          },
+          "ice_calendar_note_ru": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ice Calendar Note Ru"
+          },
+          "ice_forecast_provenance": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "FACT_2026",
+                  "MODEL",
+                  "ASSUMPTION"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ice Forecast Provenance"
+          },
+          "fact_freeze_up_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fact Freeze Up Date"
+          },
+          "fact_winter_road_open_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fact Winter Road Open Date"
+          },
+          "fact_dates_provenance": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "FACT_2026",
+                  "MODEL",
+                  "ASSUMPTION"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fact Dates Provenance"
+          },
+          "storm_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Storm Date"
+          },
+          "disruption_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disruption Type"
+          },
+          "disruption_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disruption Date"
+          },
+          "disruption_label_ru": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disruption Label Ru"
+          },
+          "sentinel_available": {
+            "type": "boolean",
+            "title": "Sentinel Available",
+            "default": false
+          },
+          "alert_threshold": {
+            "type": "number",
+            "title": "Alert Threshold",
+            "default": 0.45
+          },
+          "first_alert_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Alert Date"
+          },
+          "cusum_early_drop_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cusum Early Drop Date"
+          },
+          "cusum_lead_days_to_historical_disruption": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cusum Lead Days To Historical Disruption"
+          },
+          "cusum_anchor_method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cusum Anchor Method"
+          },
+          "cusum_historical_seasons_2015_2025": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cusum Historical Seasons 2015 2025"
+          },
+          "cusum_historical_triggered_2015_2025": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cusum Historical Triggered 2015 2025"
+          },
+          "cusum_historical_trigger_rate_2015_2025": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cusum Historical Trigger Rate 2015 2025"
+          },
+          "cusum_non_drought_far_2015_2025": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cusum Non Drought Far 2015 2025"
+          },
+          "cusum_note_ru": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cusum Note Ru"
+          },
+          "crisis_peak_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Crisis Peak Date"
+          },
+          "hydro_onset_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hydro Onset Date"
+          },
+          "hydro_trough_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hydro Trough Date"
+          },
+          "historical_disruption_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Historical Disruption Date"
+          },
+          "computed_lead_warning_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Computed Lead Warning Days"
+          },
+          "lead_days_to_hydro_onset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lead Days To Hydro Onset"
+          },
+          "lead_days_to_historical_disruption": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lead Days To Historical Disruption"
+          },
+          "summer_false_alarm_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summer False Alarm Rate"
+          },
+          "lead_warning_note_ru": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lead Warning Note Ru"
+          },
           "overall_disruption_probability": {
             "type": "number",
             "maximum": 1.0,
@@ -1818,6 +4477,28 @@
           "depth_cm": {
             "type": "number",
             "title": "Depth Cm"
+          },
+          "depth_p02_cm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depth P02 Cm"
+          },
+          "depth_p05_cm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depth P05 Cm"
           },
           "depth_p10_cm": {
             "anyOf": [
@@ -1927,6 +4608,29 @@
             },
             "type": "array",
             "title": "Features"
+          },
+          "season_filter": {
+            "type": "string",
+            "enum": [
+              "all",
+              "navigation",
+              "dead_gap",
+              "winter",
+              "winter_road"
+            ],
+            "title": "Season Filter",
+            "default": "all"
+          },
+          "season_meta": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Season Meta"
           }
         },
         "type": "object",
@@ -2021,6 +4725,29 @@
           "frontend_ready": {
             "type": "boolean",
             "title": "Frontend Ready"
+          },
+          "precomputed_loaded": {
+            "type": "boolean",
+            "title": "Precomputed Loaded",
+            "default": false
+          },
+          "precomputed_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Precomputed Sha256"
+          },
+          "precomputed_regions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Precomputed Regions"
           }
         },
         "type": "object",
@@ -2032,6 +4759,51 @@
           "frontend_ready"
         ],
         "title": "HealthResponse"
+      },
+      "HydrologySeriesPoint": {
+        "properties": {
+          "period": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Period"
+          },
+          "depth_cm": {
+            "type": "number",
+            "maximum": 3000.0,
+            "minimum": 0.0,
+            "title": "Depth Cm"
+          },
+          "discharge_m3s": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discharge M3S"
+          },
+          "water_temp_c": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Water Temp C"
+          }
+        },
+        "type": "object",
+        "required": [
+          "period",
+          "depth_cm"
+        ],
+        "title": "HydrologySeriesPoint"
       },
       "InputContractSpec": {
         "properties": {
@@ -2053,6 +4825,156 @@
           "closed_government_data_required"
         ],
         "title": "InputContractSpec"
+      },
+      "NodeRiskProfile": {
+        "properties": {
+          "node_id": {
+            "type": "string",
+            "title": "Node Id"
+          },
+          "node_name": {
+            "type": "string",
+            "title": "Node Name"
+          },
+          "normal_depth_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Normal Depth Cm"
+          },
+          "depth_p50_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Depth P50 Cm"
+          },
+          "depth_p10_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Depth P10 Cm"
+          },
+          "depth_p05_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Depth P05 Cm"
+          },
+          "depth_p02_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Depth P02 Cm"
+          },
+          "storm_surge_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Storm Surge Cm",
+            "default": 0
+          },
+          "effective_trough_p05_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Effective Trough P05 Cm"
+          },
+          "effective_trough_p02_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Effective Trough P02 Cm"
+          },
+          "accel_return_depth_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Accel Return Depth Cm"
+          },
+          "lgt_return_depth_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Lgt Return Depth Cm"
+          },
+          "std_loaded_req_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Std Loaded Req Cm"
+          },
+          "std_empty_req_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Std Empty Req Cm"
+          },
+          "lgt_loaded_req_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Lgt Loaded Req Cm"
+          },
+          "lgt_empty_req_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Lgt Empty Req Cm"
+          },
+          "tpc_load_ratio": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Tpc Load Ratio"
+          },
+          "tpc_derated_loaded_draft_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Tpc Derated Loaded Draft Cm",
+            "default": 0
+          },
+          "outbound_depth_basis": {
+            "type": "string",
+            "enum": [
+              "p50_with_tpc_derate",
+              "p05_conformal"
+            ],
+            "title": "Outbound Depth Basis",
+            "default": "p05_conformal"
+          },
+          "return_depth_basis": {
+            "type": "string",
+            "enum": [
+              "p05_conformal",
+              "p10_fallback"
+            ],
+            "title": "Return Depth Basis",
+            "default": "p05_conformal"
+          },
+          "dead_gap_protected_cat1_pct": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Dead Gap Protected Cat1 Pct"
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance",
+            "default": "MODEL"
+          }
+        },
+        "type": "object",
+        "required": [
+          "node_id",
+          "node_name",
+          "normal_depth_cm",
+          "depth_p50_cm",
+          "depth_p10_cm",
+          "depth_p05_cm",
+          "depth_p02_cm",
+          "effective_trough_p05_cm",
+          "effective_trough_p02_cm",
+          "accel_return_depth_cm",
+          "lgt_return_depth_cm",
+          "std_loaded_req_cm",
+          "std_empty_req_cm",
+          "lgt_loaded_req_cm",
+          "lgt_empty_req_cm",
+          "tpc_load_ratio",
+          "dead_gap_protected_cat1_pct"
+        ],
+        "title": "NodeRiskProfile"
       },
       "RegionCenter": {
         "properties": {
@@ -2117,6 +5039,33 @@
             "type": "number",
             "title": "Fact Completion Pct"
           },
+          "sentinel_available": {
+            "type": "boolean",
+            "title": "Sentinel Available",
+            "default": false
+          },
+          "total_arctic_fleet_vessels": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Arctic Fleet Vessels"
+          },
+          "affected_vessels_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Affected Vessels Count"
+          },
           "provenance": {
             "type": "string",
             "enum": [
@@ -2131,9 +5080,27 @@
             "enum": [
               "all",
               "navigation",
+              "dead_gap",
+              "winter",
               "winter_road"
             ],
             "title": "Season Filter"
+          },
+          "season_meta": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Season Meta"
+          },
+          "is_dynamic": {
+            "type": "boolean",
+            "title": "Is Dynamic",
+            "default": false
           }
         },
         "type": "object",
@@ -2151,6 +5118,202 @@
           "season_filter"
         ],
         "title": "RegionListItem"
+      },
+      "RegionSensitivityResponse": {
+        "properties": {
+          "region_id": {
+            "type": "string",
+            "title": "Region Id"
+          },
+          "generated_at": {
+            "type": "string",
+            "title": "Generated At"
+          },
+          "water_drop_values": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Water Drop Values"
+          },
+          "lead_days_values": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Lead Days Values"
+          },
+          "grid": {
+            "items": {
+              "$ref": "#/components/schemas/SensitivityGridCell"
+            },
+            "type": "array",
+            "title": "Grid"
+          },
+          "base_21d_scenario": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Base21dScenarioSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "forecast_bias_sensitivity": {
+            "items": {
+              "$ref": "#/components/schemas/ForecastBiasSensitivityRow"
+            },
+            "type": "array",
+            "title": "Forecast Bias Sensitivity"
+          },
+          "latency_p50_ms": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Latency P50 Ms"
+          },
+          "latency_p95_ms": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Latency P95 Ms"
+          },
+          "computed_lead_warning_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Computed Lead Warning Days"
+          },
+          "first_alert_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Alert Date"
+          },
+          "crisis_peak_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Crisis Peak Date"
+          },
+          "summer_false_alarm_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summer False Alarm Rate"
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance",
+            "default": "MODEL"
+          }
+        },
+        "type": "object",
+        "required": [
+          "region_id",
+          "generated_at",
+          "water_drop_values",
+          "lead_days_values",
+          "grid",
+          "latency_p50_ms",
+          "latency_p95_ms"
+        ],
+        "title": "RegionSensitivityResponse"
+      },
+      "RejectedMeasure": {
+        "properties": {
+          "node_id": {
+            "type": "string",
+            "title": "Node Id"
+          },
+          "node_name": {
+            "type": "string",
+            "title": "Node Name"
+          },
+          "measure_type": {
+            "type": "string",
+            "enum": [
+              "ACCELERATE_RIVER",
+              "PARTIAL_LOAD",
+              "LIGHTERAGE",
+              "REALLOCATE_VESSEL",
+              "WINTER_ROAD",
+              "AVIATION_LAST_RESORT",
+              "UNMET_DEMAND"
+            ],
+            "title": "Measure Type"
+          },
+          "reason_code": {
+            "type": "string",
+            "enum": [
+              "LOADED_DRAFT_BLOCKED",
+              "EMPTY_RETURN_DRAFT_BLOCKED",
+              "STORM_SURGE_BLOCKED",
+              "DISABLED_BY_REQUEST",
+              "CAPACITY_EXHAUSTED"
+            ],
+            "title": "Reason Code"
+          },
+          "available_depth_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Available Depth Cm",
+            "default": 0
+          },
+          "required_depth_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Required Depth Cm",
+            "default": 0
+          },
+          "reason_ru": {
+            "type": "string",
+            "title": "Reason Ru"
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance",
+            "default": "MODEL"
+          }
+        },
+        "type": "object",
+        "required": [
+          "node_id",
+          "node_name",
+          "measure_type",
+          "reason_code",
+          "reason_ru"
+        ],
+        "title": "RejectedMeasure"
       },
       "RerouteAction": {
         "properties": {
@@ -2202,6 +5365,26 @@
             },
             "type": "array",
             "title": "Passage Checks"
+          },
+          "return_passage_checks": {
+            "items": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Return Passage Checks"
           },
           "node_id": {
             "type": "string",
@@ -2274,6 +5457,24 @@
             "title": "Under Keel Clearance Cm",
             "default": 0
           },
+          "return_depth_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Return Depth Cm",
+            "default": 0
+          },
+          "required_empty_draft_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Required Empty Draft Cm",
+            "default": 0
+          },
+          "voyages_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Voyages Count",
+            "default": 0
+          },
           "explanation_ru": {
             "type": "string",
             "title": "Explanation Ru"
@@ -2318,10 +5519,44 @@
             "type": "string",
             "title": "Scenario"
           },
+          "scenario_label_ru": {
+            "type": "string",
+            "title": "Scenario Label Ru",
+            "default": ""
+          },
+          "scenario_uplift_provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Scenario Uplift Provenance",
+            "default": "MODEL"
+          },
           "forecast_coupled": {
             "type": "boolean",
             "title": "Forecast Coupled",
             "default": true
+          },
+          "solver_backend": {
+            "type": "string",
+            "enum": [
+              "scipy_highs_milp",
+              "deterministic_fallback"
+            ],
+            "title": "Solver Backend",
+            "default": "scipy_highs_milp"
+          },
+          "solver_status": {
+            "type": "string",
+            "enum": [
+              "OPTIMAL",
+              "FEASIBLE_FALLBACK",
+              "INFEASIBLE_REFUSAL"
+            ],
+            "title": "Solver Status",
+            "default": "OPTIMAL"
           },
           "request": {
             "$ref": "#/components/schemas/RerouteRequest"
@@ -2338,6 +5573,61 @@
             },
             "type": "array",
             "title": "Counterfactuals"
+          },
+          "shadow_prices": {
+            "items": {
+              "$ref": "#/components/schemas/ShadowPriceItem"
+            },
+            "type": "array",
+            "title": "Shadow Prices"
+          },
+          "rejected_measures": {
+            "items": {
+              "$ref": "#/components/schemas/RejectedMeasure"
+            },
+            "type": "array",
+            "title": "Rejected Measures"
+          },
+          "risk_profile": {
+            "items": {
+              "$ref": "#/components/schemas/NodeRiskProfile"
+            },
+            "type": "array",
+            "title": "Risk Profile"
+          },
+          "robustness": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RobustnessSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "solver_diagnostics": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SolverDiagnostics"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "already_delivered_tons": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Already Delivered Tons"
+          },
+          "remaining_demand_tons": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Remaining Demand Tons"
           },
           "actions": {
             "items": {
@@ -2501,6 +5791,12 @@
             "title": "Accelerated River Tons",
             "default": 0.0
           },
+          "reallocated_vessel_tons": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Reallocated Vessel Tons",
+            "default": 0.0
+          },
           "lighterage_tons": {
             "type": "number",
             "minimum": 0.0,
@@ -2520,6 +5816,12 @@
             "type": "integer",
             "minimum": 0.0,
             "title": "Aviation Flights Count"
+          },
+          "groundings_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Groundings Count",
+            "default": 0
           },
           "provenance": {
             "type": "string",
@@ -2547,6 +5849,88 @@
           "aviation_flights_count"
         ],
         "title": "RerouteSummary"
+      },
+      "RobustnessSummary": {
+        "properties": {
+          "tariff_shift_pct": {
+            "type": "number",
+            "title": "Tariff Shift Pct",
+            "default": 20.0
+          },
+          "perturbation_mode": {
+            "type": "string",
+            "enum": [
+              "relative_modal_tariffs",
+              "uniform_tariff_scale"
+            ],
+            "title": "Perturbation Mode",
+            "default": "relative_modal_tariffs"
+          },
+          "scenarios_tested": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Scenarios Tested",
+            "default": 4
+          },
+          "changed_scenarios": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Changed Scenarios"
+          },
+          "cost_minus_shift_mln_rub": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Cost Minus Shift Mln Rub"
+          },
+          "cost_base_mln_rub": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Cost Base Mln Rub"
+          },
+          "cost_plus_shift_mln_rub": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Cost Plus Shift Mln Rub"
+          },
+          "allocation_invariant": {
+            "type": "boolean",
+            "title": "Allocation Invariant",
+            "default": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ROBUST",
+              "SENSITIVE"
+            ],
+            "title": "Status",
+            "default": "ROBUST"
+          },
+          "summary_ru": {
+            "type": "string",
+            "title": "Summary Ru",
+            "default": ""
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance",
+            "default": "MODEL"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cost_minus_shift_mln_rub",
+          "cost_base_mln_rub",
+          "cost_plus_shift_mln_rub"
+        ],
+        "title": "RobustnessSummary"
       },
       "SecurityBoundaries": {
         "properties": {
@@ -2580,6 +5964,291 @@
           "offline_capable"
         ],
         "title": "SecurityBoundaries"
+      },
+      "SensitivityGridCell": {
+        "properties": {
+          "water_drop_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Water Drop Cm"
+          },
+          "early_warning_days": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Early Warning Days"
+          },
+          "total_cost_mln_rub": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Total Cost Mln Rub"
+          },
+          "aviation_flights": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Aviation Flights"
+          },
+          "lighterage_tons": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Lighterage Tons"
+          },
+          "cat1_timely_pre_freeze_pct": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Cat1 Timely Pre Freeze Pct"
+          },
+          "groundings": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Groundings"
+          },
+          "solve_ms": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Solve Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "water_drop_cm",
+          "early_warning_days",
+          "total_cost_mln_rub",
+          "aviation_flights",
+          "lighterage_tons",
+          "cat1_timely_pre_freeze_pct",
+          "groundings",
+          "solve_ms"
+        ],
+        "title": "SensitivityGridCell"
+      },
+      "SensorHealthInfo": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "LIVE_HYDROPOST",
+              "ARCHIVED_USE_SENTINEL_AND_OPENMETEO",
+              "DEGRADED_FLATLINE"
+            ],
+            "title": "Status"
+          },
+          "data_health_score": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Data Health Score"
+          },
+          "flatline_detected": {
+            "type": "boolean",
+            "title": "Flatline Detected",
+            "default": false
+          },
+          "flatline_max_run_days": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Flatline Max Run Days",
+            "default": 0
+          },
+          "active_source_chain": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Active Source Chain"
+          },
+          "cusum_early_drop_signal": {
+            "type": "boolean",
+            "title": "Cusum Early Drop Signal",
+            "default": false
+          },
+          "cusum_trigger_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cusum Trigger Date"
+          },
+          "cusum_drop_stat": {
+            "type": "number",
+            "title": "Cusum Drop Stat",
+            "default": 0.0
+          },
+          "cusum_rise_stat": {
+            "type": "number",
+            "title": "Cusum Rise Stat",
+            "default": 0.0
+          },
+          "summary_ru": {
+            "type": "string",
+            "title": "Summary Ru",
+            "default": ""
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance",
+            "default": "MODEL"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "status",
+          "data_health_score"
+        ],
+        "title": "SensorHealthInfo"
+      },
+      "SentinelDelta": {
+        "properties": {
+          "water_area_change_pct": {
+            "type": "number",
+            "title": "Water Area Change Pct"
+          },
+          "width_change_pct": {
+            "type": "number",
+            "title": "Width Change Pct"
+          },
+          "days_between": {
+            "type": "integer",
+            "title": "Days Between"
+          },
+          "summary_ru": {
+            "type": "string",
+            "title": "Summary Ru"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "water_area_change_pct",
+          "width_change_pct",
+          "days_between",
+          "summary_ru"
+        ],
+        "title": "SentinelDelta"
+      },
+      "SentinelEvenkiaResponse": {
+        "properties": {
+          "region_id": {
+            "type": "string",
+            "title": "Region Id"
+          },
+          "location": {
+            "type": "string",
+            "title": "Location"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "bbox": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Bbox"
+          },
+          "asset_image": {
+            "type": "string",
+            "title": "Asset Image"
+          },
+          "repo_image_path": {
+            "type": "string",
+            "title": "Repo Image Path"
+          },
+          "high_water": {
+            "$ref": "#/components/schemas/SentinelSceneMetrics"
+          },
+          "low_water": {
+            "$ref": "#/components/schemas/SentinelSceneMetrics"
+          },
+          "delta": {
+            "$ref": "#/components/schemas/SentinelDelta"
+          },
+          "methodology": {
+            "type": "string",
+            "title": "Methodology"
+          },
+          "provenance": {
+            "type": "string",
+            "title": "Provenance"
+          },
+          "generated_at_utc": {
+            "type": "string",
+            "title": "Generated At Utc"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "region_id",
+          "location",
+          "source",
+          "bbox",
+          "asset_image",
+          "repo_image_path",
+          "high_water",
+          "low_water",
+          "delta",
+          "methodology",
+          "provenance",
+          "generated_at_utc"
+        ],
+        "title": "SentinelEvenkiaResponse"
+      },
+      "SentinelSceneMetrics": {
+        "properties": {
+          "stac_id": {
+            "type": "string",
+            "title": "Stac Id"
+          },
+          "date": {
+            "type": "string",
+            "title": "Date"
+          },
+          "cloud_cover_pct": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Cloud Cover Pct"
+          },
+          "water_pixel_ratio": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Water Pixel Ratio"
+          },
+          "water_width_proxy_m": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Water Width Proxy M"
+          },
+          "phase": {
+            "type": "string",
+            "title": "Phase"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "stac_id",
+          "date",
+          "cloud_cover_pct",
+          "water_pixel_ratio",
+          "water_width_proxy_m",
+          "phase"
+        ],
+        "title": "SentinelSceneMetrics"
       },
       "ShadowModeStage": {
         "properties": {
@@ -2623,6 +6292,864 @@
           "kpi"
         ],
         "title": "ShadowModeStage"
+      },
+      "ShadowPriceItem": {
+        "properties": {
+          "constraint_id": {
+            "type": "string",
+            "title": "Constraint Id"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "fleet_capacity",
+              "expedite_window",
+              "dead_gap_411fz",
+              "node_cat1_marginal",
+              "shoal_draft_bottleneck"
+            ],
+            "title": "Category"
+          },
+          "node_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Id"
+          },
+          "label_ru": {
+            "type": "string",
+            "title": "Label Ru"
+          },
+          "shadow_price_rub_per_unit": {
+            "type": "number",
+            "title": "Shadow Price Rub Per Unit"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit",
+            "default": "₽/т"
+          },
+          "is_binding": {
+            "type": "boolean",
+            "title": "Is Binding",
+            "default": false
+          },
+          "slack_value": {
+            "type": "number",
+            "title": "Slack Value",
+            "default": 0.0
+          },
+          "explanation_ru": {
+            "type": "string",
+            "title": "Explanation Ru"
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance",
+            "default": "MODEL"
+          }
+        },
+        "type": "object",
+        "required": [
+          "constraint_id",
+          "category",
+          "label_ru",
+          "shadow_price_rub_per_unit",
+          "explanation_ru"
+        ],
+        "title": "ShadowPriceItem"
+      },
+      "SimulateRegionRequest": {
+        "properties": {
+          "region": {
+            "type": "object",
+            "title": "Region",
+            "description": "Полная конфигурация произвольного арктического региона (формат элемента data/regions_2026.json)"
+          },
+          "request": {
+            "$ref": "#/components/schemas/RerouteRequest"
+          },
+          "with_counterfactuals": {
+            "type": "boolean",
+            "title": "With Counterfactuals",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "region"
+        ],
+        "title": "SimulateRegionRequest"
+      },
+      "SimulateRegionResponse": {
+        "properties": {
+          "region_id": {
+            "type": "string",
+            "title": "Region Id"
+          },
+          "region_name": {
+            "type": "string",
+            "title": "Region Name"
+          },
+          "forecast": {
+            "$ref": "#/components/schemas/ForecastResponse"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/ReroutePlan"
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance",
+            "default": "MODEL"
+          }
+        },
+        "type": "object",
+        "required": [
+          "region_id",
+          "region_name",
+          "forecast",
+          "plan"
+        ],
+        "title": "SimulateRegionResponse"
+      },
+      "SolverDiagnostics": {
+        "properties": {
+          "backend": {
+            "type": "string",
+            "enum": [
+              "scipy_highs_milp",
+              "deterministic_fallback"
+            ],
+            "title": "Backend",
+            "default": "scipy_highs_milp"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPTIMAL",
+              "FEASIBLE_FALLBACK",
+              "INFEASIBLE_REFUSAL"
+            ],
+            "title": "Status",
+            "default": "OPTIMAL"
+          },
+          "milp_variables_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Milp Variables Count",
+            "default": 0
+          },
+          "milp_integer_variables_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Milp Integer Variables Count",
+            "default": 0
+          },
+          "milp_constraints_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Milp Constraints Count",
+            "default": 0
+          },
+          "mip_gap": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Mip Gap",
+            "default": 0.0
+          },
+          "groundings_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Groundings Count",
+            "default": 0
+          },
+          "empty_return_checks_passed": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Empty Return Checks Passed",
+            "default": 0
+          },
+          "dead_gap_cat1_protected": {
+            "type": "boolean",
+            "title": "Dead Gap Cat1 Protected",
+            "default": true
+          },
+          "mass_balance_error_tons": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Mass Balance Error Tons",
+            "default": 0.0
+          },
+          "mandate_guard_passed": {
+            "type": "boolean",
+            "title": "Mandate Guard Passed",
+            "default": true
+          },
+          "mandate_guard_breaches": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Mandate Guard Breaches"
+          },
+          "mandate_guard_warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Mandate Guard Warnings"
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance",
+            "default": "MODEL"
+          }
+        },
+        "type": "object",
+        "title": "SolverDiagnostics"
+      },
+      "StressKpiSnapshot": {
+        "properties": {
+          "total_cost_rub": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Total Cost Rub"
+          },
+          "total_cost_mln_rub": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Total Cost Mln Rub"
+          },
+          "river_tons": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "River Tons"
+          },
+          "standard_river_tons": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Standard River Tons"
+          },
+          "accelerated_river_tons": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Accelerated River Tons"
+          },
+          "lighterage_tons": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Lighterage Tons"
+          },
+          "winter_road_tons": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Winter Road Tons"
+          },
+          "aviation_tons": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Aviation Tons"
+          },
+          "aviation_flights": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Aviation Flights"
+          },
+          "deficit_tons": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Deficit Tons"
+          },
+          "cat1_completion_pct": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Cat1 Completion Pct"
+          },
+          "cat1_timely_pre_freeze_pct": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Cat1 Timely Pre Freeze Pct"
+          },
+          "navigable_days": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Navigable Days"
+          },
+          "groundings_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Groundings Count"
+          },
+          "freeze_up_date": {
+            "type": "string",
+            "title": "Freeze Up Date"
+          },
+          "dead_gap_days": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Dead Gap Days"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total_cost_rub",
+          "total_cost_mln_rub",
+          "river_tons",
+          "standard_river_tons",
+          "accelerated_river_tons",
+          "lighterage_tons",
+          "winter_road_tons",
+          "aviation_tons",
+          "aviation_flights",
+          "deficit_tons",
+          "cat1_completion_pct",
+          "cat1_timely_pre_freeze_pct",
+          "navigable_days",
+          "groundings_count",
+          "freeze_up_date",
+          "dead_gap_days"
+        ],
+        "title": "StressKpiSnapshot"
+      },
+      "StressShoalProfileNode": {
+        "properties": {
+          "node_id": {
+            "type": "string",
+            "title": "Node Id"
+          },
+          "node_name": {
+            "type": "string",
+            "title": "Node Name"
+          },
+          "river": {
+            "type": "string",
+            "title": "River"
+          },
+          "limiting_shoal": {
+            "type": "string",
+            "title": "Limiting Shoal"
+          },
+          "hydropost_status": {
+            "type": "string",
+            "title": "Hydropost Status"
+          },
+          "normal_depth_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Normal Depth Cm"
+          },
+          "baseline_depth_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Baseline Depth Cm"
+          },
+          "stressed_depth_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Stressed Depth Cm"
+          },
+          "depth_p10_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Depth P10 Cm"
+          },
+          "depth_p05_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Depth P05 Cm"
+          },
+          "depth_p02_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Depth P02 Cm"
+          },
+          "storm_surge_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Storm Surge Cm"
+          },
+          "effective_trough_p05_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Effective Trough P05 Cm"
+          },
+          "effective_trough_p02_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Effective Trough P02 Cm"
+          },
+          "std_loaded_req_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Std Loaded Req Cm"
+          },
+          "std_empty_req_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Std Empty Req Cm"
+          },
+          "lgt_loaded_req_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Lgt Loaded Req Cm"
+          },
+          "lgt_empty_req_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Lgt Empty Req Cm"
+          },
+          "lgt_return_depth_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Lgt Return Depth Cm"
+          },
+          "tpc_load_ratio": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Tpc Load Ratio"
+          },
+          "standard_passes": {
+            "type": "boolean",
+            "title": "Standard Passes"
+          },
+          "lighterage_passes": {
+            "type": "boolean",
+            "title": "Lighterage Passes"
+          },
+          "navigable_window_days": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Navigable Window Days"
+          },
+          "depth_deficit_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Depth Deficit Cm"
+          }
+        },
+        "type": "object",
+        "required": [
+          "node_id",
+          "node_name",
+          "river",
+          "limiting_shoal",
+          "hydropost_status",
+          "normal_depth_cm",
+          "baseline_depth_cm",
+          "stressed_depth_cm",
+          "depth_p10_cm",
+          "depth_p05_cm",
+          "depth_p02_cm",
+          "storm_surge_cm",
+          "effective_trough_p05_cm",
+          "effective_trough_p02_cm",
+          "std_loaded_req_cm",
+          "std_empty_req_cm",
+          "lgt_loaded_req_cm",
+          "lgt_empty_req_cm",
+          "lgt_return_depth_cm",
+          "tpc_load_ratio",
+          "standard_passes",
+          "lighterage_passes",
+          "navigable_window_days",
+          "depth_deficit_cm"
+        ],
+        "title": "StressShoalProfileNode"
+      },
+      "StressTestRequest": {
+        "properties": {
+          "region_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Region Id"
+          },
+          "depth_shift_cm": {
+            "type": "number",
+            "maximum": 30.0,
+            "minimum": -50.0,
+            "title": "Depth Shift Cm",
+            "description": "Сдвиг глубины на лимитирующем перекате, см (−50..+30)",
+            "default": 0.0
+          },
+          "freeze_shift_days": {
+            "type": "integer",
+            "maximum": 14.0,
+            "minimum": -14.0,
+            "title": "Freeze Shift Days",
+            "description": "Сдвиг даты ледостава, сут (−14 раньше .. +14 позже)",
+            "default": 0
+          },
+          "aviation_tariff_pct": {
+            "type": "number",
+            "maximum": 40.0,
+            "minimum": -20.0,
+            "title": "Aviation Tariff Pct",
+            "description": "Изменение тарифа авиации, % (−20..+40)",
+            "default": 0.0
+          },
+          "scenario": {
+            "type": "string",
+            "enum": [
+              "baseline",
+              "optimistic"
+            ],
+            "title": "Scenario",
+            "default": "baseline"
+          }
+        },
+        "type": "object",
+        "required": [
+          "region_id"
+        ],
+        "title": "StressTestRequest"
+      },
+      "StressTestResponse": {
+        "properties": {
+          "region_id": {
+            "type": "string",
+            "title": "Region Id"
+          },
+          "region_name": {
+            "type": "string",
+            "title": "Region Name"
+          },
+          "scenario": {
+            "type": "string",
+            "enum": [
+              "baseline",
+              "optimistic"
+            ],
+            "title": "Scenario"
+          },
+          "inputs": {
+            "$ref": "#/components/schemas/StressTestRequest"
+          },
+          "solver_backend": {
+            "type": "string",
+            "enum": [
+              "scipy_highs_milp",
+              "deterministic_fallback"
+            ],
+            "title": "Solver Backend"
+          },
+          "solver_status": {
+            "type": "string",
+            "enum": [
+              "OPTIMAL",
+              "FEASIBLE_FALLBACK",
+              "INFEASIBLE_REFUSAL"
+            ],
+            "title": "Solver Status"
+          },
+          "solve_time_ms": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Solve Time Ms"
+          },
+          "total_time_ms": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Total Time Ms"
+          },
+          "total_cost_rub": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Total Cost Rub"
+          },
+          "total_cost_mln_rub": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Total Cost Mln Rub"
+          },
+          "baseline_cost_rub": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Baseline Cost Rub"
+          },
+          "baseline_cost_mln_rub": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Baseline Cost Mln Rub"
+          },
+          "as_was_2026_cost_rub": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "As Was 2026 Cost Rub"
+          },
+          "delta_cost_rub": {
+            "type": "number",
+            "title": "Delta Cost Rub"
+          },
+          "delta_cost_mln_rub": {
+            "type": "number",
+            "title": "Delta Cost Mln Rub"
+          },
+          "delta_cost_pct": {
+            "type": "number",
+            "title": "Delta Cost Pct"
+          },
+          "savings_vs_baseline_rub": {
+            "type": "number",
+            "title": "Savings Vs Baseline Rub"
+          },
+          "savings_vs_baseline_mln_rub": {
+            "type": "number",
+            "title": "Savings Vs Baseline Mln Rub"
+          },
+          "river_tons": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "River Tons"
+          },
+          "aviation_tons": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Aviation Tons"
+          },
+          "aviation_flights": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Aviation Flights"
+          },
+          "winter_road_tons": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Winter Road Tons"
+          },
+          "lighterage_tons": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Lighterage Tons"
+          },
+          "deficit_tons": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Deficit Tons"
+          },
+          "navigable_days": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Navigable Days"
+          },
+          "groundings_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Groundings Count"
+          },
+          "baseline": {
+            "$ref": "#/components/schemas/StressKpiSnapshot"
+          },
+          "stressed": {
+            "$ref": "#/components/schemas/StressKpiSnapshot"
+          },
+          "draft_cross_section": {
+            "items": {
+              "$ref": "#/components/schemas/StressShoalProfileNode"
+            },
+            "type": "array",
+            "title": "Draft Cross Section"
+          },
+          "critical_shoal": {
+            "$ref": "#/components/schemas/StressShoalProfileNode"
+          },
+          "voyages": {
+            "items": {
+              "$ref": "#/components/schemas/StressVoyageBreakdown"
+            },
+            "type": "array",
+            "title": "Voyages"
+          },
+          "rejected_measures": {
+            "items": {
+              "$ref": "#/components/schemas/RejectedMeasure"
+            },
+            "type": "array",
+            "title": "Rejected Measures"
+          },
+          "status_badge": {
+            "type": "string",
+            "enum": [
+              "STABLE",
+              "ADAPTED",
+              "HIGH_STRESS",
+              "CRITICAL_AIRLIFT"
+            ],
+            "title": "Status Badge"
+          },
+          "status_label_ru": {
+            "type": "string",
+            "title": "Status Label Ru"
+          },
+          "explanation_ru": {
+            "type": "string",
+            "title": "Explanation Ru"
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance",
+            "default": "MODEL"
+          }
+        },
+        "type": "object",
+        "required": [
+          "region_id",
+          "region_name",
+          "scenario",
+          "inputs",
+          "solver_backend",
+          "solver_status",
+          "solve_time_ms",
+          "total_time_ms",
+          "total_cost_rub",
+          "total_cost_mln_rub",
+          "baseline_cost_rub",
+          "baseline_cost_mln_rub",
+          "as_was_2026_cost_rub",
+          "delta_cost_rub",
+          "delta_cost_mln_rub",
+          "delta_cost_pct",
+          "savings_vs_baseline_rub",
+          "savings_vs_baseline_mln_rub",
+          "river_tons",
+          "aviation_tons",
+          "aviation_flights",
+          "winter_road_tons",
+          "lighterage_tons",
+          "deficit_tons",
+          "navigable_days",
+          "groundings_count",
+          "baseline",
+          "stressed",
+          "draft_cross_section",
+          "critical_shoal",
+          "voyages",
+          "status_badge",
+          "status_label_ru",
+          "explanation_ru"
+        ],
+        "title": "StressTestResponse"
+      },
+      "StressVoyageBreakdown": {
+        "properties": {
+          "node_id": {
+            "type": "string",
+            "title": "Node Id"
+          },
+          "node_name": {
+            "type": "string",
+            "title": "Node Name"
+          },
+          "river": {
+            "type": "string",
+            "title": "River"
+          },
+          "measure_type": {
+            "type": "string",
+            "enum": [
+              "ACCELERATE_RIVER",
+              "PARTIAL_LOAD",
+              "LIGHTERAGE",
+              "REALLOCATE_VESSEL",
+              "WINTER_ROAD",
+              "AVIATION_LAST_RESORT",
+              "UNMET_DEMAND"
+            ],
+            "title": "Measure Type"
+          },
+          "measure_label_ru": {
+            "type": "string",
+            "title": "Measure Label Ru"
+          },
+          "cargo_category": {
+            "type": "integer",
+            "enum": [
+              1,
+              2,
+              3
+            ],
+            "title": "Cargo Category"
+          },
+          "tons": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Tons"
+          },
+          "voyages_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Voyages Count"
+          },
+          "cost_mln_rub": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Cost Mln Rub"
+          },
+          "lead_time_days": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Lead Time Days"
+          },
+          "physical_depth_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Physical Depth Cm"
+          },
+          "required_draft_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Required Draft Cm"
+          },
+          "explanation_ru": {
+            "type": "string",
+            "title": "Explanation Ru"
+          }
+        },
+        "type": "object",
+        "required": [
+          "node_id",
+          "node_name",
+          "river",
+          "measure_type",
+          "measure_label_ru",
+          "cargo_category",
+          "tons",
+          "voyages_count",
+          "cost_mln_rub",
+          "lead_time_days",
+          "physical_depth_cm",
+          "required_draft_cm",
+          "explanation_ru"
+        ],
+        "title": "StressVoyageBreakdown"
       },
       "UpdateSchedule": {
         "properties": {
@@ -2679,6 +7206,183 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "WhatIfAgentRequest": {
+        "properties": {
+          "region_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Region Id"
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 800,
+            "minLength": 1,
+            "title": "Query"
+          },
+          "scenario": {
+            "type": "string",
+            "enum": [
+              "baseline",
+              "optimistic"
+            ],
+            "title": "Scenario",
+            "default": "baseline"
+          }
+        },
+        "type": "object",
+        "required": [
+          "region_id",
+          "query"
+        ],
+        "title": "WhatIfAgentRequest"
+      },
+      "WhatIfAgentResponse": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "offline_deterministic",
+              "llm_tool_calling"
+            ],
+            "title": "Mode"
+          },
+          "llm_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Llm Model"
+          },
+          "query": {
+            "type": "string",
+            "title": "Query"
+          },
+          "parsed_params": {
+            "$ref": "#/components/schemas/WhatIfParsedParams"
+          },
+          "tool_call": {
+            "$ref": "#/components/schemas/WhatIfToolCall"
+          },
+          "stress_result": {
+            "$ref": "#/components/schemas/StressTestResponse"
+          },
+          "answer_ru": {
+            "type": "string",
+            "title": "Answer Ru"
+          },
+          "recommended_action_ru": {
+            "type": "string",
+            "title": "Recommended Action Ru"
+          },
+          "suggested_queries": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Suggested Queries"
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance",
+            "default": "MODEL"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mode",
+          "query",
+          "parsed_params",
+          "tool_call",
+          "stress_result",
+          "answer_ru",
+          "recommended_action_ru",
+          "suggested_queries"
+        ],
+        "title": "WhatIfAgentResponse"
+      },
+      "WhatIfParsedParams": {
+        "properties": {
+          "region_id": {
+            "type": "string",
+            "title": "Region Id"
+          },
+          "depth_shift_cm": {
+            "type": "number",
+            "maximum": 30.0,
+            "minimum": -50.0,
+            "title": "Depth Shift Cm"
+          },
+          "freeze_shift_days": {
+            "type": "integer",
+            "maximum": 14.0,
+            "minimum": -14.0,
+            "title": "Freeze Shift Days"
+          },
+          "aviation_tariff_pct": {
+            "type": "number",
+            "maximum": 40.0,
+            "minimum": -20.0,
+            "title": "Aviation Tariff Pct"
+          },
+          "scenario": {
+            "type": "string",
+            "enum": [
+              "baseline",
+              "optimistic"
+            ],
+            "title": "Scenario",
+            "default": "baseline"
+          },
+          "region_switched": {
+            "type": "boolean",
+            "title": "Region Switched",
+            "default": false
+          },
+          "matched_rules": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Matched Rules"
+          }
+        },
+        "type": "object",
+        "required": [
+          "region_id",
+          "depth_shift_cm",
+          "freeze_shift_days",
+          "aviation_tariff_pct"
+        ],
+        "title": "WhatIfParsedParams"
+      },
+      "WhatIfToolCall": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "const": "run_stress_test",
+            "title": "Name",
+            "default": "run_stress_test"
+          },
+          "arguments": {
+            "$ref": "#/components/schemas/StressTestRequest"
+          }
+        },
+        "type": "object",
+        "required": [
+          "arguments"
+        ],
+        "title": "WhatIfToolCall"
       }
     }
   }

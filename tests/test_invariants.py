@@ -167,7 +167,10 @@ def test_invariant_lighterage_activates_in_shallow_water_non_vacuous():
 
     from solver.forecast_stub import build_stub_forecast
 
-    fc_pass = build_stub_forecast(base_region, water_drop_cm=0)
+    # Граница проверяется на полном спросе: решение в день начала навигации (иначе F19 вычитает
+    # уже отправленное в ретроспективе, и при достаточном флоте остаток может быть нулевым).
+    nav_start = base_region["historical_2026"]["navigation_start_date"]
+    fc_pass = build_stub_forecast(base_region, water_drop_cm=0, as_of_date=nav_start)
     for segment in fc_pass["nodes"][0]["route"]:
         for row in segment["days"]:
             row["depth_p05_cm"] = min_lgt_depth
@@ -177,7 +180,7 @@ def test_invariant_lighterage_activates_in_shallow_water_non_vacuous():
             row["depth_p05_cm"] = min_lgt_depth
     plan_pass = solve_reroute(
         base_region,
-        RerouteRequest(water_drop_cm=0, allow_lighterage=True),
+        RerouteRequest(water_drop_cm=0, allow_lighterage=True, as_of_date=nav_start),
         forecast=fc_pass,
         with_counterfactuals=False,
     )
@@ -199,7 +202,7 @@ def test_invariant_lighterage_activates_in_shallow_water_non_vacuous():
             row["depth_p05_cm"] = min_operating_depth
     plan_block = solve_reroute(
         base_region,
-        RerouteRequest(water_drop_cm=0, allow_lighterage=True),
+        RerouteRequest(water_drop_cm=0, allow_lighterage=True, as_of_date=nav_start),
         forecast=fc_block,
         with_counterfactuals=False,
     )
@@ -278,7 +281,12 @@ def test_invariant_counterfactuals_unified_and_sane():
             assert levers == [to_dict(c) for c in plan.counterfactuals]
 
             if rid == "yakutia_2026":
-                assert {lv["lever"] for lv in levers} >= {"no_forecast", "no_partial_load", "no_lighterage", "no_winter_deferral", "warning_3d", "warning_7d", "warning_21d", "water_drop_cm"}
+                assert {lv["lever"] for lv in levers} >= {
+                    "no_lighterage",
+                    "no_expedite",
+                    "no_winter_deferral",
+                    "no_storm",
+                }
 
             for lv in levers:
                 assert "  которые" not in lv["explanation_ru"], "Broken comma replacement in explanation_ru"
@@ -342,3 +350,150 @@ def test_invariant_csv_bom_columns_and_distinct_geojson():
             geo_payloads[rid] = geo
 
         assert geo_payloads["yakutia_2026"] != geo_payloads["evenkia_2026"]
+
+
+def test_invariant_zero_groundings_including_empty_return_draft():
+    """Every water-vessel dispatch must clear both loaded draft and empty return passage draft."""
+    regions = _load_fresh_regions()
+    checked = 0
+
+    for rid, region in regions.items():
+        fleet_by_type = {f["type"]: f for f in region["fleet"]}
+        std_empty = int(fleet_by_type["RIVER_STANDARD"]["draft_empty_cm"])
+        lgt_empty = int(fleet_by_type["LIGHTERAGE_BARGE"]["draft_empty_cm"])
+
+        for scenario in ("baseline", "optimistic"):
+            for wd in (0, 10, 20, 30, 60, 120):
+                req = RerouteRequest(
+                    water_drop_cm=wd,
+                    early_warning_days=14 if scenario == "baseline" else 21,
+                    allow_lighterage=True,
+                    allow_winter_road=True,
+                    scenario=scenario,
+                )
+                plan = solve_reroute(region, req, with_counterfactuals=False)
+                for act in plan.actions:
+                    if act.measure_type in RIVER_MEASURE_TYPES:
+                        checked += 1
+                        empty_draft = lgt_empty if act.measure_type == "LIGHTERAGE" else std_empty
+                        assert act.physical_depth_cm >= act.required_draft_cm, (
+                            f"{rid} wd={wd}: loaded draft violation on {act.node_id}"
+                        )
+                        assert act.physical_depth_cm >= empty_draft, (
+                            f"{rid} wd={wd}: empty return draft violation on {act.node_id}: "
+                            f"{act.physical_depth_cm} < {empty_draft}"
+                        )
+
+        # Synthetic shoal below draft_empty_cm must receive ZERO water-vessel dispatches
+        from solver.forecast_stub import build_stub_forecast
+
+        shallow_region = copy.deepcopy(region)
+        shallow_d = max(20, min(std_empty, lgt_empty) - 15)
+        for node in shallow_region["nodes"]:
+            node["normal_depth_cm"] = shallow_d
+            node["fact_2026_min_depth_cm"] = shallow_d
+        fc_shallow = build_stub_forecast(shallow_region, water_drop_cm=0)
+        for n in fc_shallow["nodes"]:
+            for seg in n.get("route", []):
+                for row in seg.get("days", []):
+                    row["depth_p50_cm"] = shallow_d
+                    row["depth_p10_cm"] = shallow_d
+                    row["depth_p05_cm"] = shallow_d
+                    row["depth_p02_cm"] = shallow_d
+                for row in seg.get("decades", []):
+                    row["min_depth_p50_cm"] = shallow_d
+                    row["min_depth_p10_cm"] = shallow_d
+                    row["min_depth_p05_cm"] = shallow_d
+                for row in seg.get("season_curve", []):
+                    row["depth_p50_cm"] = shallow_d
+                    row["depth_p05_cm"] = shallow_d
+        plan_shallow = solve_reroute(
+            shallow_region,
+            RerouteRequest(water_drop_cm=0, allow_lighterage=True, allow_winter_road=True),
+            forecast=fc_shallow,
+            with_counterfactuals=False,
+        )
+        water_actions = [a for a in plan_shallow.actions if a.measure_type in RIVER_MEASURE_TYPES]
+        assert water_actions == [], f"{rid}: water vessel dispatched below empty draft: {water_actions}"
+
+    assert checked > 0
+
+
+def test_invariant_411fz_cat1_dead_gap_protection_and_mass_balance():
+    """411-ФЗ Cat 1 essentials must never be dropped even under severe dead-gap & fleet restrictions."""
+    regions = _load_fresh_regions()
+    stress_requests = [
+        RerouteRequest(water_drop_cm=60, early_warning_days=14, allow_lighterage=False, allow_winter_road=True),
+        RerouteRequest(water_drop_cm=60, early_warning_days=14, allow_lighterage=True, allow_winter_road=False),
+        RerouteRequest(water_drop_cm=120, early_warning_days=14, allow_lighterage=False, allow_winter_road=False),
+    ]
+    for rid, region in regions.items():
+        for req in stress_requests:
+            plan = solve_reroute(region, req, with_counterfactuals=False)
+            s = plan.summary
+            assert abs((s.delivered_tons + s.unmet_tons) - s.total_planned_tons) <= 0.5
+            unmet_cat1 = [
+                a for a in plan.actions if a.measure_type == "UNMET_DEMAND" and a.cargo_category == 1
+            ]
+            if req.allow_winter_road and (req.allow_lighterage or rid == "yakutia_2026"):
+                assert 99.0 <= s.cat1_completion_pct <= 100.0, f"{rid}: Cat 1 dropped under stress {req}"
+                assert abs(s.cat1_delivered_tons - s.cat1_planned_tons) <= 0.5
+                assert unmet_cat1 == [], f"{rid}: 411-ФЗ Cat 1 left UNMET_DEMAND under {req}: {unmet_cat1}"
+            else:
+                # When capacity is physically capped below remaining Cat 1, LP strictly prioritizes
+                # Cat 1 over Cat 2 and flags dead_gap_cat1_protected=False if any Cat 1 is unmet.
+                cat2_planned = max(1.0, s.total_planned_tons - s.cat1_planned_tons)
+                cat2_delivered = s.delivered_tons - s.cat1_delivered_tons
+                assert s.cat1_completion_pct + 1e-3 >= 100.0 * cat2_delivered / cat2_planned
+                if unmet_cat1:
+                    assert plan.solver_diagnostics is not None
+                    assert plan.solver_diagnostics.dead_gap_cat1_protected is False
+
+            unmet_sum = round(sum(a.tons for a in plan.actions if a.measure_type == "UNMET_DEMAND"), 1)
+            assert abs(s.unmet_tons - unmet_sum) <= 0.5
+
+
+def test_invariant_milp_solver_diagnostics_shadow_prices_and_four_counterfactuals():
+    """Verify real SciPy/HiGHS MILP backend, zero groundings, exact mass balance, shadow prices & 4 counterfactuals."""
+    regions = _load_fresh_regions()
+    with TestClient(app) as client:
+        for rid, region in regions.items():
+            req = RerouteRequest(water_drop_cm=0, early_warning_days=14, scenario="baseline")
+            plan = solve_reroute(region, req, with_counterfactuals=True)
+
+            assert plan.solver_backend == "scipy_highs_milp"
+            assert plan.solver_status == "OPTIMAL"
+            assert plan.summary.groundings_count == 0
+            assert plan.solver_diagnostics is not None
+            assert plan.solver_diagnostics.backend == "scipy_highs_milp"
+            assert plan.solver_diagnostics.groundings_count == 0
+            assert plan.solver_diagnostics.mandate_guard_passed is True
+            assert plan.solver_diagnostics.dead_gap_cat1_protected is True
+            assert plan.solver_diagnostics.mass_balance_error_tons == 0.0
+            assert plan.solver_diagnostics.milp_variables_count > 0
+            assert plan.solver_diagnostics.milp_integer_variables_count > 0
+            assert plan.solver_diagnostics.milp_constraints_count > 0
+
+            # Return empty-draft passage check on every water action
+            for act in plan.actions:
+                if act.measure_type in RIVER_MEASURE_TYPES and act.required_empty_draft_cm > 0:
+                    assert act.return_depth_cm >= act.required_empty_draft_cm
+
+            # 4 counterfactual scenarios on BOTH regions without negative winter-road bug
+            assert len(plan.counterfactuals) == 4
+            cf_ids = {cf.id for cf in plan.counterfactuals}
+            assert {"no_lighterage", "no_expedite", "no_winter_deferral", "no_storm"}.issubset(cf_ids)
+            for cf in plan.counterfactuals:
+                if "winter" in cf.lever or "winter" in cf.id:
+                    assert cf.cost_delta_mln_rub >= 0.0
+                    assert cf.cost_saving_mln_rub >= 0.0
+
+            # Shadow prices present on both plan and /counterfactuals endpoint
+            assert len(plan.shadow_prices) >= 3
+            r_cf = client.post(f"/api/regions/{rid}/counterfactuals", json=to_dict(req))
+            assert r_cf.status_code == 200
+            cf_body = r_cf.json()
+            assert len(cf_body["levers"]) == 4
+            assert len(cf_body["shadow_prices"]) >= 3
+
+

@@ -5,66 +5,66 @@
     </marker>
   </defs>
   <rect width="1400" height="570" rx="16" fill="#F8FAFC"/>
-  <text x="34" y="42" font-size="21.5" font-weight="700" fill="#0F172A">Чемпионское ядро ML + Solver (из аудита 66 репо) — 2 волны внедрения</text>
-  <text x="34" y="66" font-size="13" fill="#475569">Слева — полный контур принятия решения с защитой от провалов на Q&amp;A, справа — план переноса доноров из docs/GOATWHISTLE_66_DEEP_AUDIT.md</text>
+  <text x="34" y="42" font-size="21.5" font-weight="700" fill="#0F172A">Реализованное ядро ML + HiGHS MILP — Сквозной контур принятия решений</text>
+  <text x="34" y="66" font-size="13" fill="#475569">Слева — вычислительный конвейер от датчиков и прогноза до fail-closed проверки, справа — ключевые инженерные гарантии</text>
 
   <rect x="28" y="88" width="846" height="452" rx="14" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
-  <text x="48" y="118" font-size="15" font-weight="700" fill="#1E293B">Сквозной контур решения на один регион (ml/ → solver/ → MandateGuard)</text>
+  <text x="48" y="118" font-size="15" font-weight="700" fill="#1E293B">Сквозной контур решения на произвольный регион (ml/ → solver/ → MandateGuard)</text>
 
   <rect x="48" y="136" width="806" height="62" rx="10" fill="#FFFBEB" stroke="#F59E0B"/>
-  <text x="64" y="159" font-size="13" font-weight="700" fill="#92400E">1. Data Health &amp; CUSUM (ml/data_health.py · доноры: did, scrapeverse, ostrovok)</text>
-  <text x="64" y="180" font-size="11.3" fill="#78350F">isFlatlined/DROPOUT ловит 9 архивных постов Эвенкии → переключает на Open-Meteo + ДЗЗ; CUSUM даёт ранний алерт обмеления.</text>
+  <text x="64" y="159" font-size="13" font-weight="700" fill="#92400E">1. Data Health &amp; Page CUSUM (ml/data_health.py · контроль источников)</text>
+  <text x="64" y="180" font-size="11.3" fill="#78350F">Фиксирует 9 архивных постов Эвенкии → переключает на Sentinel-2B STAC + GloFAS + ERA5; CUSUM даёт ранний сигнал спада (15.08 / 22.06).</text>
   <line x1="451" y1="198" x2="451" y2="216" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
 
   <rect x="48" y="218" width="806" height="68" rx="10" fill="#F0FDFA" stroke="#14B8A6"/>
-  <text x="64" y="241" font-size="13" font-weight="700" fill="#115E59">2. Гибридный прогноз: Физика Q→H + Residual ML + Split-Conformal (innoglobal, neftecode)</text>
-  <text x="64" y="261" font-size="11.3" fill="#134E4A">Рейтинг-кривая H = a·Q^b + c + сезонность + ML на остатках → конформные квантили p10 ≤ p50 ≤ p90 (клиппинг ≥ 60 см, 90% coverage).</text>
-  <text x="64" y="277" font-size="10.8" font-weight="700" fill="#0F766E">Решает слабость голого бустинга на экстремальных обмелениях 2026 года!</text>
+  <text x="64" y="241" font-size="13" font-weight="700" fill="#115E59">2. Walk-Forward ML + Split-Conformal CQR (ml/train_forecast.py)</text>
+  <text x="64" y="261" font-size="11.3" fill="#134E4A">Ансамбль Ridge+HistGBR и LogReg+HistGBC (train 2015–2024 / val 2025 / test 2026): MAE 28,68 см, ROC-AUC 0,9439, порог ≥ 0,45.</text>
+  <text x="64" y="277" font-size="10.8" font-weight="700" fill="#0F766E">Односторонние нижние границы p05 (97,5% покрытие) / p02 (99,7%) + климатология льда ERA5/Стефан!</text>
   <line x1="451" y1="286" x2="451" y2="304" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
 
   <rect x="48" y="306" width="806" height="72" rx="10" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.8"/>
-  <text x="64" y="329" font-size="13" font-weight="700" fill="#1D4ED8">3. TEN / MILP Оптимизатор (solver/optimizer.py · scipy.optimize.milp / HiGHS)</text>
-  <text x="64" y="349" font-size="11.3" fill="#1E3A8A">Граф порт→перекат→узел × декады · min(фрахт + простой ЛОРП/ЕРП + M·недовоз_Cat1) · TPC ~16.5 т/см · REALLOCATE_VESSEL.</text>
-  <text x="64" y="366" font-size="11" font-weight="700" fill="#0369A1">Жёстко: x = 0 при h &lt; d (осадка) · baseline под p10/p50, optimistic под p50/p90 · fallback на _compute_plan_core.</text>
+  <text x="64" y="329" font-size="13" font-weight="700" fill="#1D4ED8">3. Многомодальный HiGHS MILP (solver/optimizer.py · scipy.optimize.milp)</text>
+  <text x="64" y="349" font-size="11.3" fill="#1E3A8A">Целочисленные рейсы · min(фрахт + простой флота ЛОРП/ЕРП + M·недовоз_Cat1) · TPC-дерейтинг · защита 411-ФЗ «мёртвого зазора».</text>
+  <text x="64" y="366" font-size="11" font-weight="700" fill="#0369A1">Физика осадки: гружёный ход (p50 + TPC) и порожний возврат (conformal p05) + UKC 15 см · детерминированный фолбэк.</text>
   <line x1="451" y1="378" x2="451" y2="396" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
 
   <rect x="48" y="398" width="394" height="68" rx="10" fill="#FEF2F2" stroke="#DC2626"/>
-  <text x="64" y="421" font-size="12.5" font-weight="700" fill="#991B1B">4A. MandateGuard / Gate (harness, tender)</text>
-  <text x="64" y="440" font-size="11" fill="#7F1D1D">Fail-closed проверка на Decimal → FEASIBLE или</text>
-  <text x="64" y="455" font-size="11" fill="#7F1D1D">INFEASIBLE_REFUSAL + массив rejected_measures[]</text>
+  <text x="64" y="421" font-size="12.5" font-weight="700" fill="#991B1B">4A. MandateGuard (fail-closed контроль)</text>
+  <text x="64" y="440" font-size="11" fill="#7F1D1D">Баланс масс на Decimal (Δ = 0,0 т), 0 посадок на мель,</text>
+  <text x="64" y="455" font-size="11" fill="#7F1D1D">проверка окна авиамоста и журнал rejected_measures[]</text>
 
   <rect x="460" y="398" width="394" height="68" rx="10" fill="#F3E8FF" stroke="#9333EA"/>
-  <text x="476" y="421" font-size="12.5" font-weight="700" fill="#6B21A8">4B. Robustness + Decimal (neftecode, Postupashki)</text>
-  <text x="476" y="440" font-size="11" fill="#581C87">allocate_units на Decimal (0 float-дрейфа) +</text>
-  <text x="476" y="455" font-size="11" fill="#581C87">RobustnessCheck (±20% тарифов/глубин) + 3 CF</text>
+  <text x="476" y="421" font-size="12.5" font-weight="700" fill="#6B21A8">4B. LP Duals + Относительный ±20% стресс</text>
+  <text x="476" y="440" font-size="11" fill="#581C87">Теневые цены перекатов (₽/см) и окон (₽/т) +</text>
+  <text x="476" y="455" font-size="11" fill="#581C87">перекрёстный ±20% стресс модальных тарифов + 4 CF</text>
 
   <rect x="48" y="478" width="806" height="48" rx="10" fill="#ECFDF5" stroke="#10B981"/>
-  <text x="64" y="500" font-size="12.5" font-weight="700" fill="#065F46">Выход: ReroutePlan (total vs pre_freeze, ЛОРП/ЕРП KPI, rejected_measures[], robustness, 3 Counterfactuals)</text>
-  <text x="64" y="517" font-size="11" fill="#047857">Проходит 10+ инвариантов pytest, AST-сторож test_layers.py и reference_parity (&lt; 250 мс на регион)</text>
+  <text x="64" y="500" font-size="12.5" font-weight="700" fill="#065F46">Выход: ReroutePlan (cat1_timely_pre_freeze_pct, ЛОРП/ЕРП KPI, shadow_prices[], rejected_measures[], 4 CF)</text>
+  <text x="64" y="517" font-size="11" fill="#047857">Проверено pytest, AST-сторожем test_unseen_region_and_ast.py и 40-solve Sensitivity (~5 мс p50)</text>
 
   <rect x="898" y="88" width="474" height="452" rx="14" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="2"/>
   <rect x="898" y="88" width="474" height="44" rx="14" fill="#1D4ED8"/>
   <rect x="898" y="118" width="474" height="14" fill="#1D4ED8"/>
-  <text x="918" y="116" font-size="15" font-weight="700" fill="#FFFFFF">План для Артёма (ветка feat/artem-ml-solver-v3)</text>
+  <text x="918" y="116" font-size="15" font-weight="700" fill="#FFFFFF">Ключевые инженерные гарантии ядра</text>
 
-  <rect x="916" y="148" width="438" height="94" rx="10" fill="#FEF2F2" stroke="#FCA5A5"/>
-  <text x="932" y="170" font-size="13" font-weight="700" fill="#991B1B">Волна 1A · Починить 3 бага baseline (15 мин)</text>
-  <text x="932" y="190" font-size="11.2" fill="#7F1D1D">1. ACCELERATE_RIVER: строго normal_depth ≥ 210 (Эвенкия)</text>
-  <text x="932" y="207" font-size="11.2" fill="#7F1D1D">2. Осадка лихтера 180/110 см + пропорция факта Cat1/Cat2</text>
-  <text x="932" y="224" font-size="11.2" fill="#7F1D1D">3. fact_emergency_aviation_flights: 57 вместо ceil(225/3.5)=65</text>
+  <rect x="916" y="148" width="438" height="94" rx="10" fill="#ECFDF5" stroke="#6EE7B7"/>
+  <text x="932" y="170" font-size="13" font-weight="700" fill="#065F46">1. Проверенная физика осадки и 411-ФЗ</text>
+  <text x="932" y="190" font-size="11.2" fill="#1E293B">• Жёсткий запрет прохода при глубине &lt; осадки + UKC 15 см</text>
+  <text x="932" y="207" font-size="11.2" fill="#1E293B">• Отдельная проверка порожнего возврата на p05 conformal</text>
+  <text x="932" y="224" font-size="11.2" fill="#1E293B">• Точный факт Эвенкии: 57 рейсов (225 т / ~142,5 млн ₽)</text>
 
   <rect x="916" y="254" width="438" height="84" rx="10" fill="#EFF6FF" stroke="#93C5FD"/>
-  <text x="932" y="276" font-size="13" font-weight="700" fill="#1D4ED8">Волна 1B · TEN/MILP + MandateGuard (60 мин)</text>
-  <text x="932" y="296" font-size="11.2" fill="#1E293B">scipy.optimize.milp (HiGHS) + TPC + REALLOCATE_VESSEL +</text>
-  <text x="932" y="313" font-size="11.2" fill="#1E293B">solver/gate.py (Decimal, rejected_measures[]) + Robustness ±20%.</text>
+  <text x="932" y="276" font-size="13" font-weight="700" fill="#1D4ED8">2. Доказательность (Находить → Объяснять)</text>
+  <text x="932" y="296" font-size="11.2" fill="#1E293B">• HiGHS MILP (MIP Gap = 0,0%) + LP-двойственные цены</text>
+  <text x="932" y="313" font-size="11.2" fill="#1E293B">• Журнал отклонённых дешёвых мер + HITL-статусы диспетчера</text>
 
   <rect x="916" y="350" width="438" height="86" rx="10" fill="#F0FDFA" stroke="#5EEAD4"/>
-  <text x="932" y="372" font-size="13" font-weight="700" fill="#0F766E">Волна 2A · Гибридный ML + CUSUM (60 мин)</text>
-  <text x="932" y="392" font-size="11.2" fill="#1E293B">Побить benchmark PR #18 (ROC-AUC 0.8525): физика Q→H +</text>
-  <text x="932" y="409" font-size="11.2" fill="#1E293B">остатки + Split-Conformal p10/p50/p90 + SensorHealth/CUSUM.</text>
+  <text x="932" y="372" font-size="13" font-weight="700" fill="#0F766E">3. Честный Out-of-Sample ML + Sentinel-2B</text>
+  <text x="932" y="392" font-size="11.2" fill="#1E293B">• 0 утечек 2026 года (эмбарго 225 сут, выбор на val 2025)</text>
+  <text x="932" y="409" font-size="11.2" fill="#1E293B">• Живой Sentinel-2B L2A STAC (47WNM) для архивной Эвенкии</text>
 
-  <rect x="916" y="448" width="438" height="76" rx="10" fill="#ECFDF5" stroke="#6EE7B7"/>
-  <text x="932" y="470" font-size="13" font-weight="700" fill="#065F46">Волна 2B · Инварианты и AST-сторож (20 мин)</text>
-  <text x="932" y="490" font-size="11.2" fill="#1E293B">Монотонность + стресс drop=120 + скорость &lt; 250 мс +</text>
-  <text x="932" y="507" font-size="11.2" fill="#1E293B">tests/test_architecture.py (0 хардкода регионов в ml/ и solver/).</text>
+  <rect x="916" y="448" width="438" height="76" rx="10" fill="#FFFBEB" stroke="#FCD34D"/>
+  <text x="932" y="470" font-size="13" font-weight="700" fill="#92400E">4. Универсальность без хардкода регионов</text>
+  <text x="932" y="490" font-size="11.2" fill="#1E293B">• AST-сторож: 0 литералов регионов в ml/ и solver/</text>
+  <text x="932" y="507" font-size="11.2" fill="#1E293B">• Прогон 3-го невиданного региона (kolyma_2026) без правок кода</text>
 </svg>

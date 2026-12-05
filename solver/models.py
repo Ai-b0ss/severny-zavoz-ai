@@ -45,6 +45,7 @@ class RerouteAction(BaseModel):
     arrival_date: str | None = None
     load_fraction: float = Field(default=1.0, ge=0.0, le=1.0)
     passage_checks: list[dict[str, str | int | float]] = Field(default_factory=list)
+    return_passage_checks: list[dict[str, str | int | float]] = Field(default_factory=list)
     node_id: str
     node_name: str
     river: str
@@ -57,6 +58,9 @@ class RerouteAction(BaseModel):
     physical_depth_cm: int = Field(default=0, ge=0)
     required_draft_cm: int = Field(default=0, ge=0)
     under_keel_clearance_cm: int = Field(default=0, ge=0)
+    return_depth_cm: int = Field(default=0, ge=0)
+    required_empty_draft_cm: int = Field(default=0, ge=0)
+    voyages_count: int = Field(default=0, ge=0)
     explanation_ru: str
     provenance: Provenance = "MODEL"
 
@@ -77,7 +81,115 @@ class RerouteAction(BaseModel):
             for check in self.passage_checks:
                 if float(check["depth_p05_cm"]) + 1e-6 < float(check["required_cm"]):
                     raise ValueError(f"Недостаточная глубина участка {check['segment_id']} на {check['date']}")
+            for check in self.return_passage_checks:
+                if float(check["depth_p05_cm"]) + 1e-6 < float(check["required_cm"]):
+                    raise ValueError(
+                        f"Недостаточная глубина порожнего возврата на участке {check['segment_id']} на {check['date']}"
+                    )
+            if self.required_empty_draft_cm <= 0:
+                raise ValueError(
+                    f"Water measure {self.measure_type} requires required_empty_draft_cm > 0"
+                )
+            if self.return_depth_cm < self.required_empty_draft_cm:
+                raise ValueError(
+                    f"Empty return draft invariant violated on {self.node_id} ({self.measure_type}): "
+                    f"return_depth_cm={self.return_depth_cm} < "
+                    f"required_empty_draft_cm={self.required_empty_draft_cm} "
+                    f"(incl. UKC {self.under_keel_clearance_cm} cm)"
+                )
         return self
+
+
+class ShadowPriceItem(BaseModel):
+    constraint_id: str
+    category: Literal[
+        "fleet_capacity",
+        "expedite_window",
+        "dead_gap_411fz",
+        "node_cat1_marginal",
+        "shoal_draft_bottleneck",
+    ]
+    node_id: str | None = None
+    label_ru: str
+    shadow_price_rub_per_unit: float
+    unit: str = "₽/т"
+    is_binding: bool = False
+    slack_value: float = 0.0
+    explanation_ru: str
+    provenance: Provenance = "MODEL"
+
+
+class RejectedMeasure(BaseModel):
+    node_id: str
+    node_name: str
+    measure_type: MeasureType
+    reason_code: Literal[
+        "LOADED_DRAFT_BLOCKED",
+        "EMPTY_RETURN_DRAFT_BLOCKED",
+        "STORM_SURGE_BLOCKED",
+        "DISABLED_BY_REQUEST",
+        "CAPACITY_EXHAUSTED",
+    ]
+    available_depth_cm: int = Field(default=0, ge=0)
+    required_depth_cm: int = Field(default=0, ge=0)
+    reason_ru: str
+    provenance: Provenance = "MODEL"
+
+
+class NodeRiskProfile(BaseModel):
+    node_id: str
+    node_name: str
+    normal_depth_cm: int = Field(ge=0)
+    depth_p50_cm: int = Field(ge=0)
+    depth_p10_cm: int = Field(ge=0)
+    depth_p05_cm: int = Field(ge=0)
+    depth_p02_cm: int = Field(ge=0)
+    storm_surge_cm: int = Field(default=0, ge=0)
+    effective_trough_p05_cm: int = Field(ge=0)
+    effective_trough_p02_cm: int = Field(ge=0)
+    accel_return_depth_cm: int = Field(ge=0)
+    lgt_return_depth_cm: int = Field(ge=0)
+    std_loaded_req_cm: int = Field(ge=0)
+    std_empty_req_cm: int = Field(ge=0)
+    lgt_loaded_req_cm: int = Field(ge=0)
+    lgt_empty_req_cm: int = Field(ge=0)
+    tpc_load_ratio: float = Field(ge=0.0, le=1.0)
+    tpc_derated_loaded_draft_cm: int = Field(default=0, ge=0)
+    outbound_depth_basis: Literal["p50_with_tpc_derate", "p05_conformal"] = "p05_conformal"
+    return_depth_basis: Literal["p05_conformal", "p10_fallback"] = "p05_conformal"
+    dead_gap_protected_cat1_pct: float = Field(ge=0.0, le=100.0)
+    provenance: Provenance = "MODEL"
+
+
+class RobustnessSummary(BaseModel):
+    tariff_shift_pct: float = 20.0
+    perturbation_mode: Literal["relative_modal_tariffs", "uniform_tariff_scale"] = "relative_modal_tariffs"
+    scenarios_tested: int = Field(default=4, ge=0)
+    changed_scenarios: list[str] = Field(default_factory=list)
+    cost_minus_shift_mln_rub: float = Field(ge=0.0)
+    cost_base_mln_rub: float = Field(ge=0.0)
+    cost_plus_shift_mln_rub: float = Field(ge=0.0)
+    allocation_invariant: bool = True
+    status: Literal["ROBUST", "SENSITIVE"] = "ROBUST"
+    summary_ru: str = ""
+    provenance: Provenance = "MODEL"
+
+
+class SolverDiagnostics(BaseModel):
+    backend: Literal["scipy_highs_milp", "deterministic_fallback"] = "scipy_highs_milp"
+    status: Literal["OPTIMAL", "FEASIBLE_FALLBACK", "INFEASIBLE_REFUSAL"] = "OPTIMAL"
+    milp_variables_count: int = Field(default=0, ge=0)
+    milp_integer_variables_count: int = Field(default=0, ge=0)
+    milp_constraints_count: int = Field(default=0, ge=0)
+    mip_gap: float = Field(default=0.0, ge=0.0)
+    groundings_count: int = Field(default=0, ge=0)
+    empty_return_checks_passed: int = Field(default=0, ge=0)
+    dead_gap_cat1_protected: bool = True
+    mass_balance_error_tons: float = Field(default=0.0, ge=0.0)
+    mandate_guard_passed: bool = True
+    mandate_guard_breaches: list[str] = Field(default_factory=list)
+    mandate_guard_warnings: list[str] = Field(default_factory=list)
+    provenance: Provenance = "MODEL"
 
 
 class CounterfactualImpact(BaseModel):
@@ -124,10 +236,12 @@ class RerouteSummary(BaseModel):
     risk_penalty_mln_rub: float = Field(default=0.0, ge=0.0)
     total_cost_mln_rub: float = Field(ge=0.0)
     accelerated_river_tons: float = Field(default=0.0, ge=0.0)
+    reallocated_vessel_tons: float = Field(default=0.0, ge=0.0)
     lighterage_tons: float = Field(ge=0.0)
     winter_road_tons: float = Field(ge=0.0)
     aviation_tons: float = Field(ge=0.0)
     aviation_flights_count: int = Field(ge=0)
+    groundings_count: int = Field(default=0, ge=0)
     provenance: Provenance = "MODEL"
 
 
@@ -137,6 +251,7 @@ class CounterfactualReport(BaseModel):
     base_summary: RerouteSummary
     fleet_metrics: CorporateFleetMetrics
     levers: list[CounterfactualImpact] = Field(default_factory=list)
+    shadow_prices: list[ShadowPriceItem] = Field(default_factory=list)
     provenance: Provenance = "MODEL"
 
 
@@ -144,11 +259,22 @@ class ReroutePlan(BaseModel):
     region_id: str
     region_name: str
     scenario: str
+    scenario_label_ru: str = ""
+    scenario_uplift_provenance: Provenance = "MODEL"
     forecast_coupled: bool = True
+    solver_backend: Literal["scipy_highs_milp", "deterministic_fallback"] = "scipy_highs_milp"
+    solver_status: Literal["OPTIMAL", "FEASIBLE_FALLBACK", "INFEASIBLE_REFUSAL"] = "OPTIMAL"
     request: RerouteRequest
     summary: RerouteSummary
     fleet_metrics: CorporateFleetMetrics
     counterfactuals: list[CounterfactualImpact] = Field(default_factory=list)
+    shadow_prices: list[ShadowPriceItem] = Field(default_factory=list)
+    rejected_measures: list[RejectedMeasure] = Field(default_factory=list)
+    risk_profile: list[NodeRiskProfile] = Field(default_factory=list)
+    robustness: RobustnessSummary | None = None
+    solver_diagnostics: SolverDiagnostics | None = None
+    already_delivered_tons: dict[str, float] = Field(default_factory=dict)
+    remaining_demand_tons: dict[str, float] = Field(default_factory=dict)
     actions: list[RerouteAction] = Field(default_factory=list)
 
 

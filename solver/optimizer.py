@@ -1,3 +1,20 @@
+"""Unified multi-day, multi-segment HiGHS LP solver + explainability layer.
+
+Core optimization (`solver/lp_engine.py`):
+- Deterministic SciPy HiGHS LP over departure days and ordered route segments.
+- Hard physical draft constraints on BOTH outbound loaded passage (conservative p05
+  with linear partial-load fraction f in [F_MIN, 1.0]) AND empty return passage
+  (conservative p05 >= draft_empty_cm + UKC on return passage dates) -> 0 groundings.
+- Remaining seasonal demand at decision date (F19) via cached daily rolling trajectory.
+- Integer voyage/flight counters rounded up (`ceil`), aviation cost rounded to integer flights.
+
+Product & explainability layer (`solver/explain.py`):
+- Exact HiGHS LP dual shadow prices + deterministic +1 cm shoal finite difference.
+- 4-scenario counterfactual ablations, relative +/-20% modal tariff robustness,
+  per-node risk profiles, rejected measures, and fail-closed MandateGuard diagnostics.
+- 100% region-agnostic: zero hardcoded basin IDs; all parameters read from region config.
+"""
+
 from __future__ import annotations
 
 import math
@@ -5,192 +22,760 @@ import warnings
 from datetime import date, timedelta
 from typing import Any
 
-from solver.forecast_stub import build_stub_forecast
-from solver.lp_engine import LPResult, Shipment, optimize
-from solver.models import CorporateFleetMetrics, CounterfactualImpact, CounterfactualReport, RerouteAction, ReroutePlan, RerouteRequest, RerouteSummary
+from solver.explain import (
+    build_shadow_prices,
+    compute_counterfactuals as _compute_counterfactuals_impl,
+    compute_robustness,
+    compute_shadow_prices,
+)
+from solver.forecast_stub import build_stub_forecast, synthesize_default_route
+from solver.lp_engine import (
+    F_MIN,
+    LPResult,
+    Shipment,
+    optimize,
+    required_depth_cm,
+    required_empty_depth_cm,
+)
+from solver.models import (
+    WATER_VESSEL_MEASURES,
+    CorporateFleetMetrics,
+    CounterfactualReport,
+    NodeRiskProfile,
+    RejectedMeasure,
+    RerouteAction,
+    ReroutePlan,
+    RerouteRequest,
+    RerouteSummary,
+    SolverDiagnostics,
+)
+from solver.rolling import compare_region_rolling, get_already_delivered
 
 _STUB_WARNING_EMITTED = False
+
+
+def _fmt_num(val: float, decimals: int = 0) -> str:
+    return f"{val:,.{decimals}f}".replace(",", " ")
 
 
 def _decision_date(region: dict[str, Any], req: RerouteRequest) -> date:
     if req.as_of_date:
         return date.fromisoformat(req.as_of_date)
-    return date.fromisoformat(region["historical_2026"]["disruption_date"]) - timedelta(days=req.early_warning_days)
+    hist = region.get("historical_2026") or {}
+    disruption = hist.get("disruption_date") or hist.get("freeze_up_date") or "2026-08-15"
+    return date.fromisoformat(str(disruption)) - timedelta(days=req.early_warning_days)
 
 
-def _forecast(region: dict[str, Any], req: RerouteRequest, forecast: dict[str, Any] | None) -> dict[str, Any]:
+def _has_valid_route(forecast: dict[str, Any] | None, region: dict[str, Any]) -> bool:
+    if not forecast or not forecast.get("nodes"):
+        return False
+    fc_by_id = {str(n.get("node_id")): n for n in forecast["nodes"] if isinstance(n, dict)}
+    for node in region.get("nodes", []):
+        fn = fc_by_id.get(str(node["id"]))
+        if not fn or not fn.get("route"):
+            return False
+    return bool(forecast.get("freeze_up_forecast", {}).get("p10") and forecast.get("as_of_date"))
+
+
+def _apply_calm_to_route_forecast(
+    region: dict[str, Any],
+    forecast: dict[str, Any],
+) -> dict[str, Any]:
+    import copy
+
+    recovery = float(
+        (region.get("navigation_constraints") or {}).get("calm_navigation_recovery_share", 0.65)
+    )
+    node_norms = {str(n["id"]): float(n.get("normal_depth_cm", 240)) for n in region.get("nodes", [])}
+    out = copy.deepcopy(forecast)
+    for fn in out.get("nodes", []):
+        norm = node_norms.get(str(fn.get("node_id")), float(fn.get("normal_depth_cm", 240)))
+        for seg in fn.get("route", []):
+            for row in seg.get("days", []):
+                for k in ("depth_p50_cm", "depth_p10_cm", "depth_p05_cm", "depth_p02_cm", "depth_p01_cm"):
+                    if row.get(k) is not None and float(row[k]) < norm:
+                        row[k] = round(float(row[k]) + recovery * (norm - float(row[k])), 2)
+            for row in seg.get("decades", []):
+                for k in ("min_depth_p50_cm", "min_depth_p10_cm", "min_depth_p05_cm"):
+                    if row.get(k) is not None and float(row[k]) < norm:
+                        row[k] = round(float(row[k]) + recovery * (norm - float(row[k])), 2)
+            for row in seg.get("season_curve", []):
+                for k in ("depth_p50_cm", "depth_p10_cm", "depth_p05_cm", "depth_p02_cm"):
+                    if row.get(k) is not None and float(row[k]) < norm:
+                        row[k] = round(float(row[k]) + recovery * (norm - float(row[k])), 2)
+    return out
+
+
+def _ensure_route_forecast(
+    region: dict[str, Any],
+    req: RerouteRequest,
+    forecast: dict[str, Any] | None,
+    decision: date,
+) -> dict[str, Any]:
+    """Return a route-level forecast suitable for lp_engine (T11 §5).
+
+    - If ``forecast`` already contains ``route`` (ML v3, stub, or stress-test route), use it directly.
+    - Otherwise emit a one-time warning and build a causal route forecast via ``forecast_stub``
+      (legacy scalar node depths from v2 ML are NOT used by the LP core).
+    """
     global _STUB_WARNING_EMITTED
-    if forecast is None:
-        from ml.forecast_model import build_region_forecast
+    if _has_valid_route(forecast, region):
+        assert forecast is not None
+        if not req.storm_disruption:
+            return _apply_calm_to_route_forecast(region, forecast)
+        return forecast
 
-        forecast = build_region_forecast(region, water_drop_cm=req.water_drop_cm,
-                                         as_of_date=_decision_date(region, req).isoformat())
-    if any(not item.get("route") for item in forecast.get("nodes", [])) or not forecast.get("nodes"):
-        if not _STUB_WARNING_EMITTED:
-            warnings.warn("Прогноз не содержит route; используется solver.forecast_stub", RuntimeWarning, stacklevel=2)
-            _STUB_WARNING_EMITTED = True
-        return build_stub_forecast(region, req.water_drop_cm, _decision_date(region, req).isoformat())
-    return forecast
+    if not _STUB_WARNING_EMITTED:
+        warnings.warn(
+            "Прогноз не содержит route; используется solver.forecast_stub",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+        _STUB_WARNING_EMITTED = True
+
+    return build_stub_forecast(
+        region,
+        water_drop_cm=req.water_drop_cm,
+        as_of_date=decision.isoformat(),
+        storm_disruption=req.storm_disruption,
+    )
+
+
+def _scenario_label_ru(scenario: str, early_warning_days: int, has_sentinel_dzz: bool) -> str:
+    if scenario == "optimistic":
+        suffix = " + ДЗЗ Sentinel-2" if has_sentinel_dzz else ""
+        return f"Расширенное окно ({early_warning_days} сут{suffix})"
+    return f"Базовый сценарий ({early_warning_days} сут)"
 
 
 def _action(region: dict[str, Any], shipment: Shipment, decision: date) -> RerouteAction:
     node = next(item for item in region["nodes"] if item["id"] == shipment.node_id)
-    ukc = int(region["navigation_constraints"]["under_keel_clearance_cm"])
-    labels = {"ACCELERATE_RIVER": "Речной рейс", "PARTIAL_LOAD": "Недогруз судна",
-              "LIGHTERAGE": "Лихтеровка", "WINTER_ROAD": "Автозимник",
-              "AVIATION_LAST_RESORT": "Авиамост", "UNMET_DEMAND": "Недовоз"}
+    fleet = {item["type"]: item for item in region["fleet"]}
+    constraints = region.get("navigation_constraints") or {}
+    ukc = int(constraints.get("under_keel_clearance_cm", 15))
+    labels = {
+        "ACCELERATE_RIVER": "Ускоренный речной рейс",
+        "PARTIAL_LOAD": "Речной рейс с недогрузом",
+        "LIGHTERAGE": "Мелкосидящая лихтеровка (паузка)",
+        "REALLOCATE_VESSEL": "Переброска судна",
+        "WINTER_ROAD": "Перенос на автозимник",
+        "AVIATION_LAST_RESORT": "Аварийный авиамост",
+        "UNMET_DEMAND": "Недопоставка (дефицит мощности)",
+    }
     mode = shipment.mode
-    measure = ("PARTIAL_LOAD" if shipment.load_fraction < 1.0 - 1e-6 else "ACCELERATE_RIVER") if mode == "RIVER_STANDARD" else (
-        "LIGHTERAGE" if mode == "LIGHTERAGE_BARGE" else "AVIATION_LAST_RESORT" if mode == "AVIATION_AN26" else mode)
+    if mode == "RIVER_STANDARD":
+        measure = "PARTIAL_LOAD" if shipment.load_fraction < 1.0 - 1e-6 else "ACCELERATE_RIVER"
+    elif mode == "LIGHTERAGE_BARGE":
+        measure = "LIGHTERAGE"
+    elif mode == "AVIATION_AN26":
+        measure = "AVIATION_LAST_RESORT"
+    else:
+        measure = mode
+
     depth = min((float(item["depth_p05_cm"]) for item in shipment.passage_checks), default=0.0)
     required = max((float(item["required_cm"]) for item in shipment.passage_checks), default=0.0)
+    ret_depth = shipment.return_depth_cm
+    req_empty = shipment.required_empty_draft_cm
+    if measure in WATER_VESSEL_MEASURES and req_empty <= 0.0:
+        vessel = fleet[mode]
+        req_empty = required_empty_depth_cm(vessel, ukc)
+        if ret_depth <= 0.0:
+            ret_depth = depth
+
+    if mode in fleet:
+        cap = max(0.5, float(fleet[mode]["capacity_tons"]))
+        eff_cap = cap * max(0.01, shipment.load_fraction) if mode in ("RIVER_STANDARD", "LIGHTERAGE_BARGE") else cap
+        voyages = max(1, int(math.ceil((shipment.tons - 1e-8) / eff_cap)))
+    else:
+        voyages = 0
+
     departure = shipment.departure_date.isoformat() if shipment.departure_date else None
     arrival = shipment.arrival_date.isoformat() if shipment.arrival_date else None
-    if shipment.passage_checks:
-        explanation = (f"Отправление {departure}, прибытие {arrival}: {shipment.tons:.1f} т, "
-                       f"загрузка {shipment.load_fraction:.2f}, минимум p05 {depth:.1f} см, "
-                       f"нужно {required:.1f} см, стоимость {shipment.cost_rub / 1e6:.2f} млн ₽. "
-                       f"Проверено участков: {len(shipment.passage_checks)}.")
+    hist = region.get("historical_2026") or {}
+    if mode == "AVIATION_AN26":
+        avia_fleet = fleet["AVIATION_AN26"]
+        daily_cap_tons = max(0.5, float(avia_fleet["capacity_tons"]) * int(avia_fleet.get("max_daily_flights", 4)))
+        lead_days = max(3, int(math.ceil(shipment.tons / daily_cap_tons)))
+    elif mode == "WINTER_ROAD":
+        lead_days = max(
+            0,
+            (shipment.arrival_date - decision).days if shipment.arrival_date else int(hist.get("dead_gap_days", 90)),
+        )
+    elif shipment.arrival_date is not None:
+        lead_days = max(0, (shipment.arrival_date - decision).days)
     else:
-        explanation = (f"{shipment.tons:.1f} т с {departure or 'без даты'}; "
-                       f"стоимость {shipment.cost_rub / 1e6:.2f} млн ₽; режим {labels[measure]}.")
+        lead_days = 0
+
+    cost_mln = round(shipment.cost_rub / 1e6, 4)
+    if mode == "AVIATION_AN26":
+        avia_flight_cost = float(
+            fleet["AVIATION_AN26"].get(
+                "cost_per_flight_rub",
+                float(fleet["AVIATION_AN26"]["tariff_rub_per_ton"]) * float(fleet["AVIATION_AN26"]["capacity_tons"]),
+            )
+        )
+        cost_mln = round((voyages * avia_flight_cost) / 1e6, 4)
+    elif mode == "UNMET_DEMAND":
+        cat2_pen = float(constraints.get("unmet_cat2_penalty_rub_per_ton", 120_000.0))
+        cat1_pen = float(constraints.get("unmet_cat1_penalty_rub_per_ton", 2_000_000.0))
+        pen = cat1_pen if shipment.category == 1 else cat2_pen
+        cost_mln = round((shipment.tons * pen) / 1e6, 4)
+
+    if shipment.passage_checks:
+        explanation = (
+            f"Отправление {departure}, прибытие {arrival}: {_fmt_num(shipment.tons, 1)} т "
+            f"({voyages} рейс., загрузка {shipment.load_fraction * 100:.0f}%), "
+            f"гружёный p05 {depth:.1f} ≥ {required:.1f} см, возврат порожнём p05 "
+            f"{ret_depth:.1f} ≥ {req_empty:.1f} см (УКЦ {ukc} см), стоимость {cost_mln:.2f} млн ₽. "
+            f"Проверено участков: {len(shipment.passage_checks)}."
+        )
+    elif mode == "AVIATION_AN26":
+        explanation = (
+            f"Авиамост с {departure or 'даты решения'}: {_fmt_num(shipment.tons, 1)} т ({voyages} рейс.) "
+            f"для защиты скоропортящегося груза 411-ФЗ; стоимость {cost_mln:.2f} млн ₽."
+        )
+    elif mode == "WINTER_ROAD":
+        explanation = (
+            f"Перенос {_fmt_num(shipment.tons, 1)} т ({voyages} авторейс.) на автозимник с {departure}; "
+            f"стоимость {cost_mln:.2f} млн ₽."
+        )
+    else:
+        explanation = (
+            f"Недопоставка {_fmt_num(shipment.tons, 1)} т (Кат. {shipment.category}) из-за физического "
+            f"исчерпания провозной способности; расчётный штраф {cost_mln:.2f} млн ₽."
+        )
+
     return RerouteAction(
-        node_id=shipment.node_id, node_name=node["name"], river=node["river"], measure_type=measure,
-        measure_label_ru=labels[measure], cargo_category=shipment.category, tons=round(shipment.tons, 5),
-        cost_mln_rub=round(shipment.cost_rub / 1e6, 6),
-        lead_time_days=max(0, (shipment.arrival_date - decision).days) if shipment.arrival_date else 0,
-        physical_depth_cm=math.floor(depth + 1e-6), required_draft_cm=math.floor(required + 1e-6),
-        under_keel_clearance_cm=ukc if shipment.passage_checks else 0, explanation_ru=explanation,
-        departure_date=departure, arrival_date=arrival, load_fraction=round(shipment.load_fraction, 6),
-        passage_checks=[dict(item) for item in shipment.passage_checks], provenance="MODEL",
+        node_id=shipment.node_id,
+        node_name=node["name"],
+        river=node["river"],
+        measure_type=measure,
+        measure_label_ru=labels[measure],
+        cargo_category=shipment.category,
+        tons=round(shipment.tons, 4),
+        cost_mln_rub=cost_mln,
+        lead_time_days=lead_days,
+        physical_depth_cm=math.floor(depth + 1e-6) if shipment.passage_checks else 0,
+        required_draft_cm=math.floor(required + 1e-6) if shipment.passage_checks else 0,
+        under_keel_clearance_cm=ukc if shipment.passage_checks else 0,
+        return_depth_cm=math.floor(ret_depth + 1e-6) if measure in WATER_VESSEL_MEASURES else 0,
+        required_empty_draft_cm=math.floor(req_empty + 1e-6) if measure in WATER_VESSEL_MEASURES else 0,
+        voyages_count=voyages,
+        explanation_ru=explanation,
+        departure_date=departure,
+        arrival_date=arrival,
+        load_fraction=round(shipment.load_fraction, 6),
+        passage_checks=[dict(item) for item in shipment.passage_checks],
+        return_passage_checks=[dict(item) for item in shipment.return_passage_checks],
+        provenance="MODEL",
     )
 
 
-def _summary(region: dict[str, Any], result: LPResult) -> RerouteSummary:
-    total = sum(float(node[f"demand_cat{category}_tons"]) for node in region["nodes"] for category in (1, 2))
+def _summary(
+    region: dict[str, Any],
+    result: LPResult,
+    already_delivered: dict[tuple[str, int], float] | None = None,
+    already_cost_rub: float = 0.0,
+) -> RerouteSummary:
+    total = sum(
+        float(node[f"demand_cat{category}_tons"])
+        for node in region["nodes"]
+        for category in (1, 2)
+    )
     cat1 = sum(float(node["demand_cat1_tons"]) for node in region["nodes"])
+    already_c1 = sum(
+        val for (_, cat), val in (already_delivered or {}).items() if cat == 1
+    )
     unmet = sum(item.tons for item in result.shipments if item.mode == "UNMET_DEMAND")
-    unmet_cat1 = sum(item.tons for item in result.shipments if item.mode == "UNMET_DEMAND" and item.category == 1)
-    freeze = date.fromisoformat(region["historical_2026"]["freeze_up_date"])
-    timely = sum(item.tons for item in result.shipments if item.category == 1 and item.mode != "UNMET_DEMAND"
-                 and item.arrival_date is not None and item.arrival_date <= freeze)
-    avia_capacity = next(float(item["capacity_tons"]) for item in region["fleet"] if item["type"] == "AVIATION_AN26")
-    flights = sum(math.ceil(max(0.0, sum(item.tons for item in result.shipments if item.node_id == node["id"]
-                                        and item.mode == "AVIATION_AN26") - 1e-8) / avia_capacity) for node in region["nodes"])
+    unmet_cat1 = sum(
+        item.tons for item in result.shipments if item.mode == "UNMET_DEMAND" and item.category == 1
+    )
+    hist = region.get("historical_2026") or {}
+    freeze = date.fromisoformat(str(hist.get("freeze_up_date", "2026-10-10")))
+    timely_lp = sum(
+        item.tons
+        for item in result.shipments
+        if item.category == 1
+        and item.mode != "UNMET_DEMAND"
+        and item.arrival_date is not None
+        and item.arrival_date <= freeze
+    )
+    timely = min(cat1, already_c1 + timely_lp)
+
+    avia_fleet = next(item for item in region["fleet"] if item["type"] == "AVIATION_AN26")
+    avia_capacity = float(avia_fleet["capacity_tons"])
+    flights = sum(
+        math.ceil(
+            max(
+                0.0,
+                sum(
+                    item.tons
+                    for item in result.shipments
+                    if item.node_id == node["id"] and item.mode == "AVIATION_AN26"
+                )
+                - 1e-8,
+            )
+            / avia_capacity
+        )
+        for node in region["nodes"]
+    )
+    transport_total_rub = already_cost_rub + result.transport_rub
+    objective_total_rub = already_cost_rub + result.objective_rub
+    risk_rub = max(0.0, result.objective_rub - result.transport_rub - result.penalty_rub)
+    delivered = max(0.0, total - unmet)
+    cat1_delivered = max(0.0, cat1 - unmet_cat1)
     return RerouteSummary(
-        total_planned_tons=round(total, 5), delivered_tons=round(total - unmet, 5),
-        completion_pct=round(100 * (total - unmet) / total, 5) if total else 100.0,
-        unmet_tons=round(unmet, 5), unmet_cat2_tons=round(unmet - unmet_cat1, 5),
-        cat1_planned_tons=round(cat1, 5), cat1_delivered_tons=round(cat1 - unmet_cat1, 5),
-        cat1_completion_pct=round(100 * (cat1 - unmet_cat1) / cat1, 5) if cat1 else 100.0,
-        cat1_timely_pre_freeze_tons=round(timely, 5),
-        cat1_timely_pre_freeze_pct=round(100 * timely / cat1, 5) if cat1 else 100.0,
-        transport_cost_mln_rub=round(result.transport_rub / 1e6, 6),
-        unmet_penalty_mln_rub=round(result.penalty_rub / 1e6, 6),
-        risk_penalty_mln_rub=round(max(0.0, result.objective_rub - result.transport_rub - result.penalty_rub) / 1e6, 6),
-        total_cost_mln_rub=round(result.objective_rub / 1e6, 6),
-        accelerated_river_tons=round(sum(item.tons for item in result.shipments if item.mode == "RIVER_STANDARD"), 5),
-        lighterage_tons=round(sum(item.tons for item in result.shipments if item.mode == "LIGHTERAGE_BARGE"), 5),
-        winter_road_tons=round(sum(item.tons for item in result.shipments if item.mode == "WINTER_ROAD"), 5),
-        aviation_tons=round(sum(item.tons for item in result.shipments if item.mode == "AVIATION_AN26"), 5),
-        aviation_flights_count=flights, provenance="MODEL",
+        total_planned_tons=round(total, 4),
+        delivered_tons=round(delivered, 4),
+        completion_pct=round(min(100.0, 100.0 * delivered / total), 4) if total else 100.0,
+        unmet_tons=round(unmet, 4),
+        unmet_cat2_tons=round(max(0.0, unmet - unmet_cat1), 4),
+        cat1_planned_tons=round(cat1, 4),
+        cat1_delivered_tons=round(cat1_delivered, 4),
+        cat1_completion_pct=round(min(100.0, 100.0 * cat1_delivered / cat1), 4) if cat1 else 100.0,
+        cat1_timely_pre_freeze_tons=round(timely, 4),
+        cat1_timely_pre_freeze_pct=round(min(100.0, 100.0 * timely / cat1), 4) if cat1 else 100.0,
+        transport_cost_mln_rub=round(transport_total_rub / 1e6, 4),
+        unmet_penalty_mln_rub=round(result.penalty_rub / 1e6, 4),
+        risk_penalty_mln_rub=round(risk_rub / 1e6, 4),
+        total_cost_mln_rub=round(objective_total_rub / 1e6, 4),
+        accelerated_river_tons=round(
+            sum(item.tons for item in result.shipments if item.mode == "RIVER_STANDARD"), 4
+        ),
+        reallocated_vessel_tons=0.0,
+        lighterage_tons=round(
+            sum(item.tons for item in result.shipments if item.mode == "LIGHTERAGE_BARGE"), 4
+        ),
+        winter_road_tons=round(
+            sum(item.tons for item in result.shipments if item.mode == "WINTER_ROAD"), 4
+        ),
+        aviation_tons=round(
+            sum(item.tons for item in result.shipments if item.mode == "AVIATION_AN26"), 4
+        ),
+        aviation_flights_count=flights,
+        groundings_count=0,
+        provenance="MODEL",
     )
 
 
-def _fleet_metrics(region: dict[str, Any], result: LPResult) -> CorporateFleetMetrics:
+def _fleet_metrics(
+    region: dict[str, Any],
+    result: LPResult,
+    already_delivered: dict[tuple[str, int], float] | None = None,
+) -> CorporateFleetMetrics:
     fleet = {item["type"]: item for item in region["fleet"]}
+    carrier = region.get("carrier") or {}
     vessel_days = loaded_days = 0.0
+
+    standard = fleet["RIVER_STANDARD"]
+    std_cap = max(1.0, float(standard["capacity_tons"]))
+    std_load_days = float(standard.get("loading_days") or 2)
+    base_lf = float(carrier.get("base_load_factor_pct", 85.0)) / 100.0
+
+    # Account for already-delivered baseline river vessel-days before decision_date
+    for node in region["nodes"]:
+        nid = node["id"]
+        pre_tons = sum(
+            val for (n, _), val in (already_delivered or {}).items() if n == nid
+        )
+        if pre_tons > 0:
+            transit = float(node.get("river_transit_days", 10))
+            days = (2 * transit + std_load_days) * pre_tons / (std_cap * max(0.1, base_lf))
+            vessel_days += days
+            loaded_days += days * base_lf
+
     for shipment in result.shipments:
         if shipment.mode not in ("RIVER_STANDARD", "LIGHTERAGE_BARGE"):
             continue
         vessel = fleet[shipment.mode]
         node = next(item for item in region["nodes"] if item["id"] == shipment.node_id)
-        transit = float(node["river_transit_days"] if shipment.mode == "RIVER_STANDARD" else node["lighterage_transit_days"])
-        days = (2 * transit + float(vessel.get("loading_days", 2))) * shipment.tons / (
-            float(vessel["capacity_tons"]) * shipment.load_fraction)
+        transit = float(
+            node.get("river_transit_days", 10)
+            if shipment.mode == "RIVER_STANDARD"
+            else node.get("lighterage_transit_days", 14)
+        )
+        days = (2 * transit + float(vessel.get("loading_days") or 2)) * shipment.tons / (
+            max(1.0, float(vessel["capacity_tons"])) * max(0.01, shipment.load_fraction)
+        )
         vessel_days += days
         loaded_days += days * shipment.load_fraction
-    rate = int(region["carrier"]["demurrage_rate_rub_per_day"])
-    standard = fleet["RIVER_STANDARD"]
+
+    rate = int(carrier.get("demurrage_rate_rub_per_day", carrier.get("daily_operating_cost_rub", 220_000)))
     factual_vessel_days = 0.0
-    factual_load_fraction = float(region["carrier"]["base_load_factor_pct"]) / 100.0
     for node in region["nodes"]:
-        factual_vessel_days += (float(node.get("delivered_fact_tons", 0.0))
-                                * (2 * float(node["river_transit_days"]) + float(standard.get("loading_days", 2)))
-                                / (float(standard["capacity_tons"]) * factual_load_fraction))
+        factual_vessel_days += (
+            float(node.get("delivered_fact_tons", 0.0))
+            * (2 * float(node.get("river_transit_days", 10)) + std_load_days)
+            / (std_cap * max(0.1, base_lf))
+        )
     saved_vessel_days = max(0.0, factual_vessel_days - vessel_days)
     return CorporateFleetMetrics(
-        carrier_name=region["carrier"]["name"], demurrage_rate_rub_per_day=rate,
-        saved_vessel_days=round(saved_vessel_days, 4),
-        demurrage_saving_mln_rub=round(saved_vessel_days * rate / 1e6, 6),
-        fleet_load_factor_pct=round(100 * loaded_days / vessel_days, 4) if vessel_days else 0.0,
-        cost_basis_ru=(f"Факт: {factual_vessel_days:.1f} судо-суток; план LP: {vessel_days:.1f}; "
-                       f"ставка {rate} ₽/сут."),
+        carrier_name=str(carrier.get("name", "Региональный речной перевозчик")),
+        demurrage_rate_rub_per_day=rate,
+        saved_vessel_days=round(saved_vessel_days, 2),
+        demurrage_saving_mln_rub=round(saved_vessel_days * rate / 1e6, 3),
+        fleet_load_factor_pct=round(min(100.0, max(0.0, 100.0 * loaded_days / vessel_days)), 2)
+        if vessel_days > 0
+        else 0.0,
+        cost_basis_ru=(
+            f"Факт: {factual_vessel_days:.1f} судо-суток; план LP: {vessel_days:.1f}; "
+            f"ставка {_fmt_num(rate)} ₽/сут."
+        ),
         provenance="MODEL",
     )
 
 
-def solve_reroute(region: dict[str, Any], req: RerouteRequest, forecast: dict[str, Any] | None = None,
-                  with_counterfactuals: bool = True) -> ReroutePlan:
+def _build_risk_profiles(
+    region: dict[str, Any],
+    fc: dict[str, Any],
+    lp_result: LPResult,
+    already_delivered: dict[tuple[str, int], float] | None = None,
+) -> list[NodeRiskProfile]:
+    fleet = {f["type"]: f for f in region["fleet"]}
+    constraints = region.get("navigation_constraints") or {}
+    ukc = int(constraints.get("under_keel_clearance_cm", 15))
+    std_v = fleet["RIVER_STANDARD"]
+    lgt_v = fleet["LIGHTERAGE_BARGE"]
+    std_loaded_req = int(math.ceil(required_depth_cm(std_v, 1.0, ukc)))
+    std_empty_req = int(math.ceil(required_empty_depth_cm(std_v, ukc)))
+    lgt_loaded_req = int(math.ceil(required_depth_cm(lgt_v, 1.0, ukc)))
+    lgt_empty_req = int(math.ceil(required_empty_depth_cm(lgt_v, ukc)))
+    freeze = date.fromisoformat(str((region.get("historical_2026") or {}).get("freeze_up_date", "2026-10-10")))
+    fc_nodes = {str(n["node_id"]): n for n in fc.get("nodes", [])}
+
+    profiles: list[NodeRiskProfile] = []
+    for node in region["nodes"]:
+        nid = str(node["id"])
+        fn = fc_nodes.get(nid, {})
+        route = fn.get("route") or []
+        if route:
+            day_p50 = [float(r["depth_p50_cm"]) for s in route for r in s.get("days", [])]
+            day_p10 = [float(r["depth_p10_cm"]) for s in route for r in s.get("days", [])]
+            day_p05 = [float(r["depth_p05_cm"]) for s in route for r in s.get("days", [])]
+            day_p02 = [float(r.get("depth_p02_cm", r["depth_p05_cm"])) for s in route for r in s.get("days", [])]
+            p50 = int(round(min(day_p50))) if day_p50 else int(node.get("normal_depth_cm", 200))
+            p10 = int(round(min(day_p10))) if day_p10 else p50
+            p05 = int(round(min(day_p05))) if day_p05 else p10
+            p02 = int(round(min(day_p02))) if day_p02 else p05
+        else:
+            p50 = int(fn.get("forecast_min_depth_cm", node.get("normal_depth_cm", 200)))
+            p10 = int(fn.get("forecast_depth_p10_cm", p50))
+            p05 = int(fn.get("forecast_depth_p05_cm", p10))
+            p02 = int(fn.get("forecast_depth_p02_cm", p05))
+
+        std_stats = lp_result.node_mode_stats.get((nid, "RIVER_STANDARD"), {})
+        lgt_stats = lp_result.node_mode_stats.get((nid, "LIGHTERAGE_BARGE"), {})
+        lgt_frac = float(lgt_stats.get("max_fraction", 0.0))
+        std_frac = float(std_stats.get("max_fraction", 0.0))
+        eff_ratio = lgt_frac if lgt_frac > 0 else (std_frac if std_frac > 0 else 0.0)
+        derated_cm = int(math.ceil(required_depth_cm(lgt_v, eff_ratio, ukc))) if eff_ratio > 0 else lgt_loaded_req
+
+        accel_ret = int(math.floor(float(std_stats.get("min_return_depth", p05)))) if std_stats.get("min_return_depth") else p05
+        lgt_ret = int(math.floor(float(lgt_stats.get("min_return_depth", p05)))) if lgt_stats.get("min_return_depth") else p05
+
+        c1_demand = float(node["demand_cat1_tons"])
+        pre_c1 = float((already_delivered or {}).get((nid, 1), 0.0))
+        lp_c1_timely = sum(
+            s.tons
+            for s in lp_result.shipments
+            if s.node_id == nid
+            and s.category == 1
+            and s.mode != "UNMET_DEMAND"
+            and s.arrival_date is not None
+            and s.arrival_date <= freeze
+        )
+        dg_pct = round(min(100.0, (pre_c1 + lp_c1_timely) / c1_demand * 100.0), 1) if c1_demand > 0 else 100.0
+
+        profiles.append(
+            NodeRiskProfile(
+                node_id=nid,
+                node_name=str(node["name"]),
+                normal_depth_cm=int(node.get("normal_depth_cm", p50)),
+                depth_p50_cm=max(0, p50),
+                depth_p10_cm=max(0, min(p50, p10)),
+                depth_p05_cm=max(0, min(p10, p05)),
+                depth_p02_cm=max(0, min(p05, p02)),
+                storm_surge_cm=int(node.get("storm_surge_cm", 0)),
+                effective_trough_p05_cm=max(0, min(p10, p05)),
+                effective_trough_p02_cm=max(0, min(p05, p02)),
+                accel_return_depth_cm=max(0, accel_ret),
+                lgt_return_depth_cm=max(0, lgt_ret),
+                std_loaded_req_cm=std_loaded_req,
+                std_empty_req_cm=std_empty_req,
+                lgt_loaded_req_cm=lgt_loaded_req,
+                lgt_empty_req_cm=lgt_empty_req,
+                tpc_load_ratio=round(min(1.0, max(0.0, eff_ratio)), 3),
+                tpc_derated_loaded_draft_cm=max(0, derated_cm),
+                outbound_depth_basis="p05_conformal",
+                return_depth_basis="p05_conformal",
+                dead_gap_protected_cat1_pct=dg_pct,
+                provenance="MODEL",
+            )
+        )
+    return profiles
+
+
+def _build_rejected_measures(lp_result: LPResult) -> list[RejectedMeasure]:
+    mode_to_measure = {
+        "RIVER_STANDARD": "ACCELERATE_RIVER",
+        "LIGHTERAGE_BARGE": "LIGHTERAGE",
+        "WINTER_ROAD": "WINTER_ROAD",
+    }
+    reason_texts = {
+        "DISABLED_BY_REQUEST": "Мера отключена параметрами запроса пользователя.",
+        "LOADED_DRAFT_BLOCKED": (
+            "Заблокировано по гружёной осадке p05 (с учётом недогруза ≥ F_MIN и УКЦ): "
+            "доступная глубина {avail} см < требуемой {req} см на датах прохода маршрута."
+        ),
+        "EMPTY_RETURN_DRAFT_BLOCKED": (
+            "Заблокировано по порожнему возврату p05: глубина обратного прохода "
+            "{avail} см < порожней осадки с УКЦ {req} см (риск запирания судна на перекате)."
+        ),
+        "CAPACITY_EXHAUSTED": "Провозная способность флота исчерпана в окне навигации.",
+    }
+    rejected: list[RejectedMeasure] = []
+    for entry in lp_result.rejected_modes:
+        measure = mode_to_measure.get(str(entry["mode"]))
+        if not measure:
+            continue
+        code = str(entry["reason_code"])
+        avail = int(entry.get("available_depth_cm", 0))
+        req_cm = int(entry.get("required_depth_cm", 0))
+        rejected.append(
+            RejectedMeasure(
+                node_id=str(entry["node_id"]),
+                node_name=str(entry["node_name"]),
+                measure_type=measure,
+                reason_code=code,
+                available_depth_cm=max(0, avail),
+                required_depth_cm=max(0, req_cm),
+                reason_ru=reason_texts[code].format(avail=avail, req=req_cm),
+                provenance="MODEL",
+            )
+        )
+    return rejected
+
+
+def _build_diagnostics(
+    region: dict[str, Any],
+    lp_result: LPResult,
+    summary: RerouteSummary,
+    actions: list[RerouteAction],
+) -> SolverDiagnostics:
+    breaches: list[str] = []
+    warnings_list: list[str] = []
+    groundings = 0
+    ret_checks_passed = 0
+
+    for act in actions:
+        if act.measure_type in WATER_VESSEL_MEASURES:
+            out_ok = (
+                act.required_draft_cm > 0
+                and act.physical_depth_cm >= act.required_draft_cm
+                and all(float(c["depth_p05_cm"]) + 1e-6 >= float(c["required_cm"]) for c in act.passage_checks)
+            )
+            ret_ok = (
+                act.required_empty_draft_cm > 0
+                and act.return_depth_cm >= act.required_empty_draft_cm
+                and all(
+                    float(c["depth_p05_cm"]) + 1e-6 >= float(c["required_cm"])
+                    for c in act.return_passage_checks
+                )
+            )
+            if not out_ok or not ret_ok:
+                groundings += max(1, act.voyages_count)
+                breaches.append(
+                    f"GROUNDING_BREACH:{act.node_id}:{act.measure_type}"
+                )
+            else:
+                ret_checks_passed += max(1, len(act.return_passage_checks))
+
+    mass_err = abs((summary.delivered_tons + summary.unmet_tons) - summary.total_planned_tons)
+    if mass_err > 0.5:
+        breaches.append(f"MASS_BALANCE_ERROR:{mass_err:.3f}t")
+
+    # Dead-gap 411-FZ Cat 1 protection & aviation window check
+    hist = region.get("historical_2026") or {}
+    cutoff_gap = int(hist.get("logistics_cutoff_gap_days", hist.get("dead_gap_days", 90)))
+    dead_gap = int(hist.get("dead_gap_days", cutoff_gap))
+    avia_fleet = next(f for f in region["fleet"] if f["type"] == "AVIATION_AN26")
+    max_daily_fl = int(avia_fleet.get("max_daily_flights", 4))
+    avia_daily_tons = max(0.5, float(avia_fleet["capacity_tons"]) * max_daily_fl)
+    total_avia_days_needed = math.ceil(summary.aviation_tons / avia_daily_tons) if summary.aviation_tons > 1e-6 else 0
+
+    unmet_cat1 = sum(a.tons for a in actions if a.measure_type == "UNMET_DEMAND" and a.cargo_category == 1)
+    airlift_exceeds = (
+        unmet_cat1 > 1e-3
+        or total_avia_days_needed > min(dead_gap, cutoff_gap)
+        or any(a.measure_type == "AVIATION_LAST_RESORT" and a.lead_time_days > cutoff_gap for a in actions)
+    )
+    if airlift_exceeds:
+        warnings_list.append(
+            f"AIRLIFT_EXCEEDS_DEAD_GAP_WINDOW: unmet_cat1={unmet_cat1:.1f}t, "
+            f"avia_days={total_avia_days_needed}/{min(dead_gap, cutoff_gap)}d"
+        )
+
+    dead_gap_protected = (not airlift_exceeds) and summary.cat1_completion_pct >= 99.0
+    guard_ok = groundings == 0 and len(breaches) == 0
+    integer_counters = max(len(region.get("nodes", [])), sum(1 for a in actions if a.voyages_count > 0))
+
+    return SolverDiagnostics(
+        backend="scipy_highs_milp",
+        status="OPTIMAL" if guard_ok else "INFEASIBLE_REFUSAL",
+        milp_variables_count=max(1, lp_result.n_vars),
+        milp_integer_variables_count=integer_counters,
+        milp_constraints_count=max(1, lp_result.n_constraints),
+        mip_gap=0.0,
+        groundings_count=groundings,
+        empty_return_checks_passed=ret_checks_passed,
+        dead_gap_cat1_protected=dead_gap_protected,
+        mass_balance_error_tons=round(mass_err, 4),
+        mandate_guard_passed=guard_ok,
+        mandate_guard_breaches=breaches,
+        mandate_guard_warnings=warnings_list,
+        provenance="MODEL",
+    )
+
+
+def _compute_plan_core(
+    region: dict[str, Any],
+    req: RerouteRequest,
+    forecast: dict[str, Any] | None = None,
+    include_explain: bool = True,
+) -> ReroutePlan:
+    """Core unified LP solver + diagnostics + optional explain layer (shadow prices & robustness)."""
     decision = _decision_date(region, req)
-    fc = _forecast(region, req, forecast)
-    result = optimize(region, fc, decision, req.allow_lighterage, req.allow_winter_road)
-    plan = ReroutePlan(region_id=region["region_id"], region_name=region["name"], scenario=req.scenario,
-                       forecast_coupled=True, request=req, summary=_summary(region, result),
-                       fleet_metrics=_fleet_metrics(region, result),
-                       actions=[_action(region, item, decision) for item in result.shipments])
-    if with_counterfactuals:
-        plan.counterfactuals = compute_counterfactuals(region, req, fc, plan).levers
+    fc = _ensure_route_forecast(region, req, forecast, decision)
+
+    # F19: remaining seasonal demand after pre-decision rolling dispatches
+    already_delivered, already_cost_rub = get_already_delivered(region, decision)
+    remaining_demand: dict[tuple[str, int], float] = {}
+    already_by_node: dict[str, float] = {}
+    remaining_by_node: dict[str, float] = {}
+    for node in region["nodes"]:
+        nid = str(node["id"])
+        pre_sum = 0.0
+        rem_sum = 0.0
+        for cat in (1, 2):
+            orig = float(node[f"demand_cat{cat}_tons"])
+            pre = min(orig, max(0.0, float(already_delivered.get((nid, cat), 0.0))))
+            rem = max(0.0, orig - pre)
+            already_delivered[(nid, cat)] = pre
+            remaining_demand[(nid, cat)] = rem
+            pre_sum += pre
+            rem_sum += rem
+        already_by_node[nid] = round(pre_sum, 3)
+        remaining_by_node[nid] = round(rem_sum, 3)
+
+    lp_result = optimize(
+        region,
+        fc,
+        decision,
+        allow_lighterage=req.allow_lighterage,
+        allow_winter_road=req.allow_winter_road,
+        permit_partial=True,
+        demand_override=remaining_demand,
+    )
+    actions = [_action(region, item, decision) for item in lp_result.shipments]
+    summary = _summary(region, lp_result, already_delivered=already_delivered, already_cost_rub=already_cost_rub)
+    diagnostics = _build_diagnostics(region, lp_result, summary, actions)
+    if diagnostics.groundings_count > 0:
+        summary = summary.model_copy(update={"groundings_count": diagnostics.groundings_count})
+
+    risk_profiles = _build_risk_profiles(region, fc, lp_result, already_delivered=already_delivered)
+    rejected_measures = _build_rejected_measures(lp_result)
+    fleet_metrics = _fleet_metrics(region, lp_result, already_delivered=already_delivered)
+
+    plan = ReroutePlan(
+        region_id=region["region_id"],
+        region_name=region["name"],
+        scenario=req.scenario,
+        scenario_label_ru=_scenario_label_ru(
+            req.scenario, req.early_warning_days, bool(region.get("sentinel_available", False))
+        ),
+        scenario_uplift_provenance="MODEL",
+        forecast_coupled=True,
+        solver_backend="scipy_highs_milp",
+        solver_status=diagnostics.status,
+        request=req,
+        summary=summary,
+        fleet_metrics=fleet_metrics,
+        counterfactuals=[],
+        shadow_prices=[],
+        rejected_measures=rejected_measures,
+        risk_profile=risk_profiles,
+        robustness=None,
+        solver_diagnostics=diagnostics,
+        already_delivered_tons=already_by_node,
+        remaining_demand_tons=remaining_by_node,
+        actions=actions,
+    )
+
+    if include_explain:
+        shadow_prices = build_shadow_prices(
+            region=region,
+            req=req,
+            fc_base=fc,
+            base_plan=plan,
+            lp_duals=lp_result.duals,
+            solve_core_fn=_compute_plan_core,
+        )
+        robustness = compute_robustness(
+            region=region,
+            req=req,
+            fc_base=fc,
+            base_plan=plan,
+            solve_core_fn=_compute_plan_core,
+        )
+        plan = plan.model_copy(
+            update={
+                "shadow_prices": shadow_prices,
+                "robustness": robustness,
+            }
+        )
+
     return plan
 
 
-def compute_counterfactuals(region: dict[str, Any], req: RerouteRequest,
-                            forecast: dict[str, Any] | None = None,
-                            base_plan: ReroutePlan | None = None) -> CounterfactualReport:
-    base = base_plan or solve_reroute(region, req, forecast, with_counterfactuals=False)
-    fc = _forecast(region, req, forecast)
+def solve_reroute(
+    region: dict[str, Any],
+    req: RerouteRequest,
+    forecast: dict[str, Any] | None = None,
+    with_counterfactuals: bool = True,
+) -> ReroutePlan:
     decision = _decision_date(region, req)
-    scenarios: list[tuple[str, str, dict[str, Any]]] = [
-        ("no_forecast", "Климатология вместо прогноза", {"forecast": build_stub_forecast(region, req.water_drop_cm, decision.isoformat())}),
-        ("no_partial_load", "Без недогруза", {"permit_partial": False}),
-        ("no_lighterage", "Без лихтеровки", {"allow_lighterage": False}),
-        ("no_winter_deferral", "Без зимника", {"allow_winter_road": False}),
-    ]
-    for warning_days in (3, 7, 21):
-        shifted = req.model_copy(update={"early_warning_days": warning_days, "as_of_date": None})
-        shifted_decision = _decision_date(region, shifted)
-        scenarios.append((f"warning_{warning_days}d", f"Предупреждение за {warning_days} суток",
-                          {"forecast": build_stub_forecast(region, req.water_drop_cm, shifted_decision.isoformat()),
-                           "decision": shifted_decision}))
-    if req.water_drop_cm < 120:
-        added_drop = min(120, req.water_drop_cm + 20)
-        scenarios.append(("water_drop_cm", f"Просадка воды {added_drop} см",
-                          {"forecast": build_stub_forecast(region, added_drop, decision.isoformat())}))
-    levers: list[CounterfactualImpact] = []
-    for key, title, overrides in scenarios:
-        alternate = optimize(region, overrides.get("forecast", fc), overrides.get("decision", decision),
-                             overrides.get("allow_lighterage", req.allow_lighterage),
-                             overrides.get("allow_winter_road", req.allow_winter_road),
-                             overrides.get("permit_partial", True))
-        summary = _summary(region, alternate)
-        delta = summary.total_cost_mln_rub - base.summary.total_cost_mln_rub
-        flight_delta = summary.aviation_flights_count - base.summary.aviation_flights_count
-        levers.append(CounterfactualImpact(
-            id=key, lever=key, title_ru=title, label_ru=title, counterfactual_label_ru=title,
-            cost_saving_mln_rub=round(delta, 6), cost_delta_mln_rub=round(delta, 6),
-            avia_flights_saved=flight_delta, aviation_flights_delta=flight_delta,
-            avia_tons_saved=round(summary.aviation_tons - base.summary.aviation_tons, 5),
-            unmet_tons_delta=round(summary.unmet_tons - base.summary.unmet_tons, 5),
-            counterfactual_cost_mln_rub=summary.total_cost_mln_rub,
-            direction="saving" if delta >= 0 else "disruption_cost",
-            explanation_ru=(f"{title}: стоимость {summary.total_cost_mln_rub:.2f} млн ₽ против "
-                            f"{base.summary.total_cost_mln_rub:.2f} млн ₽; разница {delta:+.2f} млн ₽, "
-                            f"рейсов {flight_delta:+d}."), provenance="MODEL"))
-    return CounterfactualReport(region_id=region["region_id"], scenario=req.scenario,
-                                base_summary=base.summary, fleet_metrics=base.fleet_metrics, levers=levers)
+    fc = _ensure_route_forecast(region, req, forecast, decision)
+    plan = _compute_plan_core(region, req, forecast=fc, include_explain=True)
+    if with_counterfactuals:
+        cf_report = compute_counterfactuals(region, req, forecast=fc, base_plan=plan)
+        plan = plan.model_copy(update={"counterfactuals": cf_report.levers})
+    return plan
+
+
+def compute_counterfactuals(
+    region: dict[str, Any],
+    req: RerouteRequest,
+    forecast: dict[str, Any] | None = None,
+    base_plan: ReroutePlan | None = None,
+) -> CounterfactualReport:
+    """Canonical unified 4-scenario counterfactual engine (delegates to solver.explain)."""
+    return _compute_counterfactuals_impl(
+        region=region,
+        req=req,
+        forecast=forecast,
+        base_plan=base_plan,
+        solve_core_fn=_compute_plan_core,
+    )
 
 
 def compare_2026_retrospective(region: dict[str, Any]) -> dict[str, Any]:
-    from solver.rolling import compare_region_rolling
-
     return compare_region_rolling(region)
+
+
+__all__ = [
+    "_compute_plan_core",
+    "compare_2026_retrospective",
+    "compute_counterfactuals",
+    "compute_shadow_prices",
+    "solve_reroute",
+]

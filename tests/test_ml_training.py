@@ -97,7 +97,7 @@ def test_depth_calibration_coverage_and_monotonicity() -> None:
     test_actual = 250 * np.exp(rng.normal(0, 0.18, 140000))
     for horizon in (2, 5, 11):
         prediction = apply_depth_calibration(
-            {"depth_calibration": corrections}, np.full(len(ALL_QUANTILES), 250.0),
+            {"depth_calibration_enabled": True, "depth_calibration": corrections}, np.full(len(ALL_QUANTILES), 250.0),
             horizon, "2026-08-01", "yakutia")
         assert np.all(np.diff(prediction) >= 0)
         for i, tau in enumerate(ALL_QUANTILES):
@@ -108,9 +108,9 @@ def test_depth_calibration_is_unavailable_before_august_and_transfers_to_evenkia
     correction = {"correction_log": [np.log(0.7)] * len(ALL_QUANTILES)}
     calibration = {"daily": {"1-3": correction}, "decade": {}}
     original = np.full(len(ALL_QUANTILES), 200.0)
-    before = apply_depth_calibration({"depth_calibration": calibration}, original, 2,
+    before = apply_depth_calibration({"depth_calibration_enabled": True, "depth_calibration": calibration}, original, 2,
                                      "2026-07-31", "yakutia", water_drop_cm=10)
-    after = apply_depth_calibration({"depth_calibration": calibration}, original, 2,
+    after = apply_depth_calibration({"depth_calibration_enabled": True, "depth_calibration": calibration}, original, 2,
                                     "2026-08-01", "evenkia", water_drop_cm=10)
     np.testing.assert_allclose(before, 190)
     np.testing.assert_allclose(after, 130)
@@ -149,3 +149,11 @@ def test_rating_selection_can_choose_anchor(monkeypatch: pytest.MonkeyPatch) -> 
     _select_rating_exponents(rating, records, {ps.point_id: ps})
     assert rating["segment"]["b"] == 0.0
     assert rating["segment"]["b_selection"]["selected"] == "anchor"
+
+
+def test_depth_calibration_disabled_bundle_leaves_depths() -> None:
+    depths = np.linspace(100.0, 300.0, len(ALL_QUANTILES))
+    bundle = {"depth_calibration_enabled": False,
+              "depth_calibration": {"daily": {"1-3": {"correction_log": [1.0] * len(ALL_QUANTILES)}}}}
+    out = apply_depth_calibration(bundle, depths, 2, "2026-08-20", "yakutia")
+    assert np.allclose(out, depths)

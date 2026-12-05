@@ -6,7 +6,7 @@ import csv
 import hashlib
 import math
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +15,18 @@ import numpy as np
 HORIZON_DAYS = 14
 RATING_CURVE_EXPONENT = 0.40
 LOW_WATER_QUANTILE = 0.20
+ALERT_THRESHOLD = 0.45
+
+# Physical ice-calendar constants (Ashton 1989 / ODM 218.2.030-2013 Arctic river engineering):
+# - Spring breakup: cumulative thawing degree-days PDD >= 80 C*d with 7-day mean T > 0 C.
+# - Autumn freeze-up: first autumn day with 7-day rolling mean T <= -2.0 C.
+# - Winter road bearing ice: Stefan thickness h = alpha * sqrt(sum(|T|)) >= 40 cm (20-30t trucks),
+#   with snow-covered Arctic river coefficient alpha = 1.05 cm / sqrt(C*d) -> FDD_target = 1451.25 C*d.
+BREAKUP_PDD_THRESHOLD = 80.0
+FREEZE_UP_TEMP_C = -2.0
+STEFAN_ALPHA_SNOW_RIVER = 1.05
+WINTER_ROAD_BEARING_ICE_CM = 40.0
+STEFAN_FDD_TARGET = (WINTER_ROAD_BEARING_ICE_CM / STEFAN_ALPHA_SNOW_RIVER) ** 2
 
 FEATURE_NAMES: list[str] = [
     "log_q_rel_0",
@@ -232,15 +244,55 @@ def fit_station_climatology(
             doy_fut14_med[d] = log_q_p50
             doy_disruption_prior[d] = low_water_quantile
 
-    # Train-only thermal freeze-up onset day-of-year (first autumn day with 7-day rolling mean T <= -2 C).
+    # Train-only thermal ice calendar (breakup, freeze-up, Stefan bearing ice for winter roads).
+    breakup_doys: list[int] = []
     freeze_doys: list[int] = []
+    winter_road_offsets: list[int] = []
+
     for y in range(min_train_year, max_train_year + 1):
+        # 1. Spring breakup: first day Apr-Jul with cumulative PDD >= BREAKUP_PDD_THRESHOLD and 7d mean T > 0 C
+        idx_spring = np.where((series.years == y) & (series.months >= 4) & (series.months <= 7))[0]
+        for idx in idx_spring:
+            if (
+                idx >= 6
+                and float(series.pdd[idx]) >= BREAKUP_PDD_THRESHOLD
+                and float(np.mean(series.temp[idx - 6 : idx + 1])) > 0.0
+            ):
+                breakup_doys.append(int(series.doys[idx]))
+                break
+
+        # 2. Autumn freeze-up: first autumn day Sep-Nov with 7-day rolling mean T <= -2 C
+        freeze_doy_y: int | None = None
         idx_autumn = np.where((series.years == y) & (series.months >= 9) & (series.months <= 11))[0]
         for idx in idx_autumn:
-            if idx >= 6 and float(np.mean(series.temp[idx - 6 : idx + 1])) <= -2.0:
-                freeze_doys.append(int(series.doys[idx]))
+            if idx >= 6 and float(np.mean(series.temp[idx - 6 : idx + 1])) <= FREEZE_UP_TEMP_C:
+                freeze_doy_y = int(series.doys[idx])
+                freeze_doys.append(freeze_doy_y)
                 break
+
+        # 3. Winter-road bearing ice via Stefan law h = alpha * sqrt(FDD_since_freeze) >= 40 cm
+        # Uses strictly train years (only when winter extends into y+1 <= max_train_year, or within y <= max_train_year)
+        if freeze_doy_y is not None and (y + 1) <= max_train_year:
+            idx_winter = np.where(
+                ((series.years == y) & (series.doys >= freeze_doy_y))
+                | ((series.years == y + 1) & (series.months <= 3))
+            )[0]
+            cum_fdd = 0.0
+            jan1_y = date(y, 1, 1)
+            for idx in idx_winter:
+                cum_fdd += max(0.0, float(-series.temp[idx]))
+                if cum_fdd >= STEFAN_FDD_TARGET:
+                    winter_road_offsets.append((series.dates[idx] - jan1_y).days + 1)
+                    break
+
+    breakup_doy_median = int(round(float(np.median(breakup_doys)))) if breakup_doys else 150
     freeze_up_doy_median = int(round(float(np.median(freeze_doys)))) if freeze_doys else 280
+    winter_road_open_offset_median = (
+        int(round(float(np.median(winter_road_offsets))))
+        if winter_road_offsets
+        else freeze_up_doy_median + 72
+    )
+    stefan_dead_gap_days = max(1, winter_road_open_offset_median - freeze_up_doy_median)
 
     return {
         "station_id": series.station_id,
@@ -252,11 +304,61 @@ def fit_station_climatology(
         "log_q_p50_train": log_q_p50,
         "log_q_crit_train": log_q_crit,
         "low_water_quantile": low_water_quantile,
+        "breakup_doy_median": breakup_doy_median,
         "freeze_up_doy_median": freeze_up_doy_median,
+        "winter_road_open_offset_median": winter_road_open_offset_median,
+        "stefan_dead_gap_days_median": stefan_dead_gap_days,
+        "stefan_alpha": STEFAN_ALPHA_SNOW_RIVER,
+        "stefan_target_ice_cm": WINTER_ROAD_BEARING_ICE_CM,
+        "stefan_fdd_target": round(STEFAN_FDD_TARGET, 1),
         "doy_mu": doy_mu,
         "doy_sd": doy_sd,
         "doy_fut14_med": doy_fut14_med,
         "doy_disruption_prior": doy_disruption_prior,
+    }
+
+
+def predict_ice_calendar_for_year(
+    clim: dict[str, Any],
+    target_year: int,
+    series: StationSeries | None = None,
+    as_of_date: date | None = None,
+) -> dict[str, Any]:
+    """Predict spring breakup, autumn freeze-up, and Stefan winter-road opening dates causally.
+
+    Calibrated strictly on train (<= 2024) ERA5 thermal climatology & Stefan's ice-growth law
+    ``h = alpha * sqrt(sum |T|) >= 40 cm``; if ``series`` and ``as_of_date`` show causal autumn
+    cooling already underway, adjusts freeze-up onset strictly using observations ``<= as_of_date``.
+    """
+    jan1 = date(int(target_year), 1, 1)
+    breakup_doy = int(clim.get("breakup_doy_median", 150))
+    freeze_doy = int(clim.get("freeze_up_doy_median", 280))
+    winter_offset = int(clim.get("winter_road_open_offset_median", freeze_doy + 72))
+    gap_days = max(1, winter_offset - freeze_doy)
+
+    # Strictly causal refinement if freeze-up has already occurred <= as_of_date in target_year
+    if series is not None and as_of_date is not None and as_of_date.year == int(target_year):
+        idx_aut = np.where((series.years == int(target_year)) & (series.months >= 9) & (series.months <= 11))[0]
+        for idx in idx_aut:
+            if series.dates[idx] > as_of_date:
+                break
+            if idx >= 6 and float(np.mean(series.temp[idx - 6 : idx + 1])) <= FREEZE_UP_TEMP_C:
+                freeze_doy = int(series.doys[idx])
+                winter_offset = freeze_doy + gap_days
+                break
+
+    pred_breakup = jan1 + timedelta(days=breakup_doy - 1)
+    pred_freeze = jan1 + timedelta(days=freeze_doy - 1)
+    pred_winter = jan1 + timedelta(days=winter_offset - 1)
+    return {
+        "predicted_breakup_date": pred_breakup.isoformat(),
+        "predicted_freeze_up_date": pred_freeze.isoformat(),
+        "predicted_winter_road_open_date": pred_winter.isoformat(),
+        "predicted_dead_gap_days": int((pred_winter - pred_freeze).days),
+        "ice_calendar_method": "CLIMATOLOGY_ERA5_STEFAN",
+        "stefan_alpha": float(clim.get("stefan_alpha", STEFAN_ALPHA_SNOW_RIVER)),
+        "stefan_target_ice_cm": float(clim.get("stefan_target_ice_cm", WINTER_ROAD_BEARING_ICE_CM)),
+        "provenance": "MODEL",
     }
 
 

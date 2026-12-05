@@ -96,7 +96,7 @@ def predict_below_probability(bundle: dict[str, Any], point_id: str, as_of_idx: 
         rating = rating["prior"]
     quantiles = predict_daily_quantiles(bundle, point_id, as_of_idx, point)[horizon - 1]
     as_of_date = str(point.dates[as_of_idx])
-    if "depth_calibration" in bundle:
+    if bundle.get("depth_calibration_enabled", False):
         depth = anchor_depth_cm * np.exp(float(rating["b"]) * quantiles)
         region_kind = "evenkia" if point.river == "Нижняя Тунгуска" else "yakutia"
         calibrated_depth = apply_depth_calibration(bundle, depth, horizon, as_of_date,
@@ -142,7 +142,7 @@ def apply_depth_calibration(bundle: dict[str, Any], depth_quantiles_cm: np.ndarr
         key = f"{horizon_or_window[0]}-{horizon_or_window[1]}"
         layer = "decade"
     result = values.copy()
-    if as_of_date >= DEPTH_CALIBRATION_START:
+    if bundle.get("depth_calibration_enabled", False) and as_of_date >= DEPTH_CALIBRATION_START:
         calibration = bundle.get("depth_calibration")
         if calibration is None:
             raise ValueError("В бандле нет калибровки глубины")

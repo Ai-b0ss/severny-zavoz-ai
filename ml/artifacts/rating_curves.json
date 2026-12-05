@@ -163,8 +163,8 @@
       "selected": "anchor",
       "scores": {
         "anchor": 3.2054545454545456,
-        "prior": 5.52160418841973,
-        "rolling_fit": 5.431512315329323
+        "prior": 5.675252325093656,
+        "rolling_fit": 5.550961865119345
       },
       "n": 66,
       "b_fit_full_june_july": 0.3804310509804971,
@@ -215,8 +215,8 @@
       "selected": "prior",
       "scores": {
         "anchor": 11.890169491525421,
-        "prior": 5.00530534106291,
-        "rolling_fit": 5.043815032579734
+        "prior": 4.853507619085347,
+        "rolling_fit": 4.900445703805937
       },
       "n": 59,
       "b_fit_full_june_july": 0.29601825595253406,
@@ -243,8 +243,8 @@
       "selected": "rolling_fit",
       "scores": {
         "anchor": 9.403582089552238,
-        "prior": 4.778169137157686,
-        "rolling_fit": 4.623051197448992
+        "prior": 4.608728918984328,
+        "rolling_fit": 4.458008901291426
       },
       "n": 67,
       "b_fit_full_june_july": 0.2596983585849569,

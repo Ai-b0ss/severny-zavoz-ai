@@ -1,18 +1,20 @@
 # Северный завоз AI — Команда #3 «АйТам» (Авиахакатон 2026)
 
-Автономная аналитическая система **прогнозирования навигационных срывов и корректировки логистики северного завоза** с открытым контрактом обмена данными (Shadow Mode, без модификации ФГИС «Северный завоз» и без обработки ПДн 152-ФЗ).
+Автономная аналитическая система **прогнозирования навигационных срывов и корректировки логистики северного завоза (411-ФЗ)** — **внешняя оболочка, органично дополняющая существующую ФГИС «Северный завоз»** в **режиме параллельного расчёта (советчик диспетчера / Shadow Mode)** без прямой записи во ФГИС (`fgis_write_back = false`) и без обработки ПДн (`pdn_152fz_processed = false`, 152-ФЗ).
 
-Движок спроектирован универсально: региональные параметры, узлы, флот и тарифы вынесены в [`data/regions_2026.json`](data/regions_2026.json). В прототипе загружены два эталонных кейса 2026 года:
-- **Якутия 2026** — реки Яна и Индигирка (маловодье на перекатах Диринг-Аян и Сыпной Яр, штормовой фактор 28–29.08.2026).
-- **Эвенкия 2026** — Нижняя Тунгуска (срыв летней речной навигации в посёлки Илимпийской группы и экстренный авиамост Ан-26/Ми-8).
+Движок спроектирован универсально без регионального хардкода (подтверждено AST-тестом и E2E-тестом 3-го синтетического арктического региона): параметры узлов, рек, флота и тарифов вынесены в [`data/regions_2026.json`](data/regions_2026.json). В прототипе загружены два эталонных кейса 2026 года:
+- **Якутия 2026** — реки Яна и Индигирка (ПАО «ЛОРП»; маловодье на перекатах Диринг-Аян и Сыпной Яр, штормовой фактор 28–29.08.2026; экономия логистики К2 **`+333,3 / +478,3 млн ₽`**, К1 ЛОРП **`+13,2 / +19,8 млн ₽`**, окупаемость `< 1 сезона` в стресс-год / `1,5–2,3 года` по EV, теневая цена переката **`16,48 млн ₽/см`**).
+- **Эвенкия 2026** — Нижняя Тунгуска (АО «ЕРП»; июльское обмеление при 9 архивных гидропостах и 57 аварийных авиарейсах; экономия К2 **`+93,1 / +138,7 млн ₽`**, предотвращено **`28–42` из `57`** авиарейсов, К1 ЕРП **`+1,4 / +2,7 млн ₽`**, теневая цена переката **`6,24 млн ₽/см`**).
 
 ## Архитектура и реальный стек
 
-- **Backend / REST API:** Python 3.11+, FastAPI, Uvicorn, Pydantic v2 ([`backend/main.py`](backend/main.py)).
-- **Прогнозный модуль (ML):** walk-forward модель гидрометеорологического прогноза на открытых данных Open-Meteo / GloFAS 2015–2026 (`ml/train_forecast.py`, `ml/forecast_model.py`, предрасчитанные офлайн-артефакты в `ml/artifacts/`).
-- **Оптимизатор корректировки (Solver):** детерминированный многорежимный каскадный солвер с жёстким инвариантом физической осадки (`physical_depth_cm >= required_draft_cm`), приоритетом 1-й категории по 411-ФЗ, мелкосидящей лихтеровкой, переносом на автозимник и контрфактуальным анализом (`solver/optimizer.py`, `solver/models.py`).
-- **Офлайн-интерфейс (4 экрана):** статический HTML/CSS/JS с локальными вендорными сборками MapLibre GL JS и ECharts (`frontend/vendor/`), работает без доступа в интернет и без GPU.
-- **Открытые контракты обмена:** OpenAPI 3.1 (`docs/api/openapi.json`), JSON Schema (`docs/contracts/reroute_export.schema.json`), Frictionless Data Package (`docs/contracts/datapackage.json`) и экспорт штабного CSV (UTF-8 BOM).
+- **Backend / REST API:** Python 3.11+, FastAPI, Uvicorn, Pydantic v2 (`15+` маршрутов в [`backend/main.py`](backend/main.py), включая параметризованный `/api/sentinel/{region_id}`, `/api/regions/{id}/sensitivity` и `/api/simulate-region`, единый порог эскалации `P(disruption) >= 0.45`).
+- **Прогнозный модуль (ML + ДЗЗ):**
+  - Строгий walk-forward ансамбль (`Ridge + HistGBR` и `LogReg + HistGBC`, `Train 2015–2024 / Val 2025 / Test 2026` + 5-fold CV) на открытых рядах **Open-Meteo GloFAS v4 + ERA5** (`ml/train_forecast.py`, `ml/forecast_model.py`, Test 2026: `MAE_H = 28,68 см` vs `54,24 см`, `NSE = 0,8186` [Якутия `0,7591` / Эвенкия `0,4439`], `ROC-AUC = 0,9439`, `ECE = 0,0306`, split-conformal `p05 = 97,54%` [Якутия `100%` / Эвенкия `92,62%`] и `p02 = 99,73%`, климатология льда ERA5/Стефан, `SensorHealth / Page CUSUM`).
+  - **Реальный ДЗЗ Sentinel-2B L2A STAC по Эвенкии** (`ml/fetch_sentinel_evenkia.py`, `data/sentinel_evenkia_2026.json`, тайл `47WNM`, п. Тура, `11.06` vs `28.07.2026`): площадь воды **−24,78%** (`23,52 → 17,69 км²`, нетто `5,83 км²`), ширина фарватера по `1 444` створам **−25,91%** (`398,4 → 295,2 м`), **`6,10 км²`** валовых обнажённых отмелей (`FACT_SENTINEL2_STAC`). В Якутии спутниковая ДЗЗ-надбавка не применяется (`sentinel_available = false`). В пилоте 2027 дополняется всепогодным радаром Sentinel-1 SAR RTC.
+- **Оптимизатор корректировки (Solver):** агрегированный многомодальный **HiGHS MILP (`scipy.optimize.milp`, `p50 = 3,7–4,6 мс`)** с детерминированным фолбэком (`solver/optimizer.py`, `solver/explain.py`, `solver/models.py`): **гружёный ход — полная осадка (+УКЦ `15 см`) `≤ p50`; ТПС снижает полезную загрузку баржи (увеличивая число рейсов); порожний возврат гарантирован по `p05` (`conformal`)** + баровый сгон, защита 1-й кат. 411-ФЗ (`cat1_timely_pre_freeze_pct`: `88,9–95,6%`, всего с зимником `100%`), LP-двойственные теневые цены, журнал отклонённых мер `rejected_measures[]`, fail-closed `MandateGuard (Decimal)`, относительный `±20%` стресс модальных тарифов (`ROBUST` Эвенкия / `SENSITIVE` Якутия), 4 контрфактуала и 2D-анализ чувствительности Прогноз → Солвер.
+- **Офлайн-интерфейс (4 экрана):** **React 19 + TypeScript + Vite + нативные SVG + офлайн MapLibre GL JS** (с SVG Mercator WebGL-фолбэком), собран в [`frontend/static_app/`](frontend/static_app/) — `0` внешних CDN URL, интерактивная шторка Sentinel-2B, `DecisionProofPanel`, журнал диспетчера (HITL: Принято / Изменено / Отклонено), 4×5 матрица чувствительности и печатный A4 «Паспорт штабного решения 411-ФЗ».
+- **Открытые контракты обмена:** OpenAPI 3.1 (`docs/api/openapi.json`, `0` пустых схем), JSON Schema (`docs/contracts/reroute_export.schema.json`), Frictionless Data Package (`docs/contracts/datapackage.json`), GeoJSON (`RFC 7946`) и штабной 12-колоночный CSV (`UTF-8 BOM`).
 
 ## Быстрый старт (1 клик)
 
@@ -25,15 +27,16 @@
   ./start_demo.sh
   ```
 
-## Ручной запуск (Python 3.11+)
+## Ручной запуск и проверка качества (Python 3.11+)
 
 ```bash
 python -m venv .venv
 # Windows: .venv\Scripts\activate
 # Linux/macOS: source .venv/bin/activate
 pip install -r backend/requirements.txt
-python scripts/precompute.py
+python scripts/precompute.py --check
 pytest -v
+python scripts/acceptance_gate.py
 uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
 
@@ -55,12 +58,14 @@ uvicorn backend.main:app --host 127.0.0.1 --port 8000
 
 - Интерфейс (4 экрана для жюри): `http://127.0.0.1:8000/`
 - Swagger / OpenAPI: `http://127.0.0.1:8000/docs`
-- Проверка готовности (Healthcheck): `http://127.0.0.1:8000/api/health`
+- Проверка готовности (Healthcheck + SHA-256): `http://127.0.0.1:8000/api/health`
 
-## Документация проекта
+## Документация, презентация и верификация
 
-- [docs/README.md](docs/README.md) — полный каталог документации, контрактов и экономических моделей.
 - [docs/for-jury.md](docs/for-jury.md) — навигатор соответствия 100-балльной рубрике.
-- [CONTRACT.md](CONTRACT.md) — спецификация JSON/REST контракта и режима Shadow Mode.
-- [TEAM_WORKFLOW.md](TEAM_WORKFLOW.md) — состав команды, роли и инженерный регламент.
-- [docs/ACCEPTANCE_REPORT.md](docs/ACCEPTANCE_REPORT.md) — отчёт автоматической приёмки (`python scripts/acceptance_gate.py`).
+- [pitch/deck_v2.pdf](pitch/deck_v2.pdf) · [pitch/deck_v2_selfcontained.html](pitch/deck_v2_selfcontained.html) — финальная 10-слайдовая презентация (PDF + автономный HTML).
+- [docs/README.md](docs/README.md) — полный каталог документации, контрактов и экономических моделей.
+- [CONTRACT.md](CONTRACT.md) — спецификация JSON/REST контракта, таблицы Вход/Выход и режима параллельного расчёта.
+- [docs/TEAM_QA_CHEATSHEET.md](docs/TEAM_QA_CHEATSHEET.md) · [docs/QA_BATTLE_CARD.md](docs/QA_BATTLE_CARD.md) — шпаргалка защиты на 4 участников.
+- [TEAM_WORKFLOW.md](TEAM_WORKFLOW.md) — состав команды, единые роли и инженерный регламент.
+- [docs/ACCEPTANCE_REPORT.md](docs/ACCEPTANCE_REPORT.md) — отчёт автоматической приёмки (`python scripts/acceptance_gate.py`) и браузерного E2E (`tests/test_e2e_browser.py`).

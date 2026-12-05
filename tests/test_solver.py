@@ -4,6 +4,7 @@ import copy
 import csv
 import io
 import json
+import warnings
 from pathlib import Path
 
 import pytest
@@ -173,19 +174,22 @@ def test_compare_2026_and_export_contract_roundtrip(client: TestClient):
         except ImportError:
             pass
 
-        # Сервисный валидатор пока отклоняет честный недовоз и новую меру PARTIAL_LOAD.
+        # Единый валидатор принимает PARTIAL_LOAD и 100% Кат. 1 при штатном плане.
         r_val = client.post("/api/validate-contract", json=exp)
         assert r_val.status_code == 200
         val = r_val.json()
-        assert val["valid"] is False
-        assert any("PARTIAL_LOAD" in error or "cat1_completion_pct" in error for error in val["errors"])
+        assert val["valid"] is True, f"{rid}: /validate-contract failed: {val['errors']}"
 
         # Also validate allow_winter_road=false contract (exercises UNMET_DEMAND actions)
         r_exp_nw = client.get(f"/api/regions/{rid}/export-contract?allow_winter_road=false")
         assert r_exp_nw.status_code == 200
-        r_val_nw = client.post("/api/validate-contract", json=r_exp_nw.json())
+        nw_exp = r_exp_nw.json()
+        r_val_nw = client.post("/api/validate-contract", json=nw_exp)
         assert r_val_nw.status_code == 200
-        assert r_val_nw.json()["valid"] is False
+        if nw_exp["output_payload"]["recommended_summary"]["cat1_completion_pct"] >= 99.0:
+            assert r_val_nw.json()["valid"] is True
+        else:
+            assert r_val_nw.json()["valid"] is False
 
 
 def test_validate_contract_rejects_security_and_type_bypasses(client: TestClient):
@@ -342,18 +346,30 @@ def test_csv_export_columns_align_with_contracts_and_samples(client: TestClient)
 
 
 def test_openapi_zero_empty_schemas_and_synced():
-    live_spec = app.openapi()
+    app.openapi_schema = None
+    with warnings.catch_warnings(record=True) as caught_warnings:
+        warnings.simplefilter("always")
+        live_spec = app.openapi()
+    assert caught_warnings == [], f"Unexpected OpenAPI warnings: {[str(w.message) for w in caught_warnings]}"
     file_spec = json.loads(OPENAPI_PATH.read_text(encoding="utf-8"))
 
     for label, spec in (("live app.openapi()", live_spec), ("docs/api/openapi.json", file_spec)):
         empty_schemas: list[str] = []
+        seen_op_ids: set[str] = set()
+        duplicate_op_ids: list[str] = []
         for path, methods in spec.get("paths", {}).items():
             for method, op in methods.items():
+                op_id = op.get("operationId")
+                if op_id:
+                    if op_id in seen_op_ids:
+                        duplicate_op_ids.append(op_id)
+                    seen_op_ids.add(op_id)
                 for code, resp in op.get("responses", {}).items():
                     for ct, body in resp.get("content", {}).items():
                         sch = body.get("schema")
                         if not sch or sch == {}:
                             empty_schemas.append(f"{method.upper()} {path} {code} {ct}")
+        assert duplicate_op_ids == [], f"Duplicate OpenAPI operationIds in {label}: {duplicate_op_ids}"
         assert empty_schemas == [], f"Empty OpenAPI response schemas in {label}: {empty_schemas}"
 
         csv_200 = spec["paths"]["/api/regions/{region_id}/export-csv"]["get"]["responses"]["200"]["content"]
@@ -363,11 +379,27 @@ def test_openapi_zero_empty_schemas_and_synced():
         geo_200 = spec["paths"]["/api/regions/{region_id}/geo"]["get"]["responses"]["200"]["content"]
         assert "application/geo+json" in geo_200
 
+        sent_json_path = (
+            "/api/sentinel/{region_id}"
+            if "/api/sentinel/{region_id}" in spec["paths"]
+            else "/api/sentinel/evenkia_2026"
+        )
+        sent_json_200 = spec["paths"][sent_json_path]["get"]["responses"]["200"]["content"]
+        assert "application/json" in sent_json_200
+
+        sent_img_path = (
+            "/api/sentinel/{region_id}/image"
+            if "/api/sentinel/{region_id}/image" in spec["paths"]
+            else "/api/sentinel/evenkia_2026/image"
+        )
+        sent_img_200 = spec["paths"][sent_img_path]["get"]["responses"]["200"]["content"]
+        assert "image/png" in sent_img_200
+        assert "application/json" not in sent_img_200
+
         idx_200 = spec["paths"]["/"]["get"]["responses"]["200"]["content"]
         assert "text/html" in idx_200
 
-    if live_spec != file_spec:
-        pytest.xfail("Существующий docs/api/openapi.json устарел; файл вне разрешённого списка T06")
+    assert live_spec == file_spec, "docs/api/openapi.json is out of sync with live app.openapi()"
 
 
 def test_index_html_served(client: TestClient):

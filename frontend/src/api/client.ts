@@ -37,6 +37,30 @@ export interface RegionItem {
   total_arctic_fleet_vessels?: number | null;
   affected_vessels_count?: number | null;
   provenance: Provenance;
+  /** Fleet type catalog straight from regions_2026.json (capacity_tons never hardcoded in the UI). */
+  fleet?: RegionFleetItem[];
+  /** Delivery node / settlement catalog of the region. */
+  nodes?: RegionNodeCatalogItem[];
+}
+
+export interface RegionFleetItem {
+  type: string;
+  name: string;
+  capacity_tons: number;
+  max_seasonal_capacity_tons?: number | null;
+  draft_loaded_cm?: number | null;
+  provenance: Provenance;
+}
+
+export interface RegionNodeCatalogItem {
+  node_id: string;
+  name: string;
+  river: string;
+  population?: number | null;
+  demand_cat1_tons?: number | null;
+  demand_cat2_tons?: number | null;
+  delivered_fact_tons?: number | null;
+  provenance: Provenance;
 }
 
 export interface TimelinePoint {
@@ -1249,6 +1273,8 @@ export const api = {
     postJson<ReroutePlan>(`/api/regions/${rid}/reroute?season=${season}`, req),
   counterfactuals: (rid: string, req: RerouteRequest) =>
     postJson<CounterfactualResponse>(`/api/regions/${rid}/counterfactuals`, req),
+  forecastScrubber: (rid: string) =>
+    getJson<import("../ops/model").ForecastScrubber>(`/api/regions/${encodeURIComponent(rid)}/forecast-scrubber`),
   compare2026: (rid: string) =>
     getJson<Compare2026Response>(`/api/regions/${rid}/compare-2026`),
   stressTest: (req: StressTestRequest, signal?: AbortSignal) =>

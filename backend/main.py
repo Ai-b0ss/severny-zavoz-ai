@@ -334,6 +334,30 @@ class RegionCenter(BaseModel):
     zoom: float = Field(allow_inf_nan=False)
 
 
+class RegionFleetItem(BaseModel):
+    """Read-only fleet type catalog of a region (capacity straight from regions_2026.json)."""
+
+    type: str
+    name: str
+    capacity_tons: float = Field(allow_inf_nan=False)
+    max_seasonal_capacity_tons: float | None = Field(default=None, allow_inf_nan=False)
+    draft_loaded_cm: float | None = Field(default=None, allow_inf_nan=False)
+    provenance: Provenance
+
+
+class RegionNodeCatalogItem(BaseModel):
+    """Read-only settlement / delivery node catalog of a region (regions_2026.json)."""
+
+    node_id: str
+    name: str
+    river: str
+    population: int | None = None
+    demand_cat1_tons: float | None = Field(default=None, allow_inf_nan=False)
+    demand_cat2_tons: float | None = Field(default=None, allow_inf_nan=False)
+    delivered_fact_tons: float | None = Field(default=None, allow_inf_nan=False)
+    provenance: Provenance
+
+
 class RegionListItem(BaseModel):
     region_id: str
     name: str
@@ -351,6 +375,30 @@ class RegionListItem(BaseModel):
     season_filter: SeasonFilter
     season_meta: dict[str, Any] | None = None
     is_dynamic: bool = False
+    fleet: list[RegionFleetItem] = Field(default_factory=list)
+    nodes: list[RegionNodeCatalogItem] = Field(default_factory=list)
+
+
+class ForecastScrubberSegment(BaseModel):
+    period: str
+    date_from: str
+    date_to: str
+    kind: Literal["observed", "forecast"]
+    provenance: Provenance
+
+
+class ForecastScrubberResponse(BaseModel):
+    """Calendar domain of the data a region actually has (no extrapolation outside it)."""
+
+    region_id: str
+    year: int
+    as_of_date: str | None = None
+    horizon_days: int
+    date_from: str | None = None
+    date_to: str | None = None
+    segments: list[ForecastScrubberSegment]
+    note_ru: str
+    provenance: Provenance
 
 
 class GeoGeometry(BaseModel):
@@ -1274,6 +1322,32 @@ def _region_list_item(r: dict[str, Any], season: SeasonFilter = "all") -> dict[s
     row["season_filter"] = season
     row["season_meta"] = _season_meta(r, season)
     row["is_dynamic"] = bool(r.get("is_dynamic", False))
+    row["fleet"] = [
+        {
+            "type": str(f.get("type", "")),
+            "name": str(f.get("name", f.get("type", ""))),
+            "capacity_tons": f["capacity_tons"],
+            "max_seasonal_capacity_tons": f.get("max_seasonal_capacity_tons"),
+            "draft_loaded_cm": f.get("draft_loaded_cm"),
+            "provenance": f.get("provenance", "ASSUMPTION"),
+        }
+        for f in r.get("fleet", [])
+        if isinstance(f, dict) and isinstance(f.get("capacity_tons"), (int, float))
+    ]
+    row["nodes"] = [
+        {
+            "node_id": str(n.get("id", "")),
+            "name": str(n.get("name", n.get("id", ""))),
+            "river": str(n.get("river", "")),
+            "population": n.get("population"),
+            "demand_cat1_tons": n.get("demand_cat1_tons"),
+            "demand_cat2_tons": n.get("demand_cat2_tons"),
+            "delivered_fact_tons": n.get("delivered_fact_tons"),
+            "provenance": n.get("provenance", "ASSUMPTION"),
+        }
+        for n in r.get("nodes", [])
+        if isinstance(n, dict) and n.get("id")
+    ]
     return row
 
 
@@ -2011,6 +2085,87 @@ def get_forecast(
     payload["model_bundle_sha256"] = _cached_file_sha256(ML_BUNDLE_PATH)
     payload["applicability_boundaries_ru"] = list(APPLICABILITY_BOUNDARIES_RU)
     return payload
+
+
+# Calendar span of each observed timeline period (ml.forecast_model period_specs); labels not in
+# this table (synthetic drop-in fallbacks) get no dates, so the UI never shows them as covered.
+_TIMELINE_PERIOD_SPANS: dict[str, tuple[str, str]] = {
+    "Июн": ("06-01", "06-30"),
+    "Июл": ("07-01", "07-31"),
+    "Авг (1-15)": ("08-01", "08-15"),
+    "Авг (16-31)": ("08-16", "08-31"),
+    "Сен (1-15)": ("09-01", "09-15"),
+}
+_FORECAST_PERIOD_LABEL = "Прогноз (14 сут)"
+
+
+def _build_forecast_scrubber(region_id: str, region: dict[str, Any], fc: dict[str, Any]) -> dict[str, Any]:
+    year = int(region.get("year", 2026))
+    nodes = fc.get("nodes") or []
+    timeline = (nodes[0].get("timeline") if nodes else None) or []
+    metrics = fc.get("metrics") or {}
+    horizon_days = int(metrics.get("horizon_days") or 14)
+    segments: list[dict[str, Any]] = []
+    for point in timeline:
+        label = str(point.get("period", ""))
+        span = _TIMELINE_PERIOD_SPANS.get(label)
+        if span is None:
+            continue
+        segments.append(
+            {
+                "period": label,
+                "date_from": f"{year}-{span[0]}",
+                "date_to": f"{year}-{span[1]}",
+                "kind": "observed",
+                "provenance": "MODEL",
+            }
+        )
+    as_of_raw = fc.get("as_of_date")
+    as_of: date | None = None
+    if isinstance(as_of_raw, str):
+        try:
+            as_of = date.fromisoformat(as_of_raw[:10])
+        except ValueError:
+            as_of = None
+    has_forecast_point = any(str(p.get("period", "")) == _FORECAST_PERIOD_LABEL for p in timeline)
+    if as_of is not None and has_forecast_point:
+        segments.append(
+            {
+                "period": _FORECAST_PERIOD_LABEL,
+                "date_from": as_of.isoformat(),
+                "date_to": date.fromordinal(as_of.toordinal() + horizon_days).isoformat(),
+                "kind": "forecast",
+                "provenance": "MODEL",
+            }
+        )
+    date_from = min((seg["date_from"] for seg in segments), default=None)
+    date_to = max((seg["date_to"] for seg in segments), default=None)
+    return {
+        "region_id": region_id,
+        "year": year,
+        "as_of_date": as_of.isoformat() if as_of else None,
+        "horizon_days": horizon_days,
+        "date_from": date_from,
+        "date_to": date_to,
+        "segments": segments,
+        "note_ru": (
+            "Покрытие данных региона: наблюдаемые периоды гидрографа (медиана по периоду) и "
+            f"{horizon_days}-суточный ML-прогноз от даты выпуска. Вне этого окна данных нет."
+        ),
+        "provenance": "MODEL",
+    }
+
+
+@app.get(
+    "/api/regions/{region_id}/forecast-scrubber",
+    response_model=ForecastScrubberResponse,
+    responses={404: {"model": ErrorResponse, "description": "Регион не найден"}},
+)
+def get_forecast_scrubber(region_id: str) -> dict[str, Any]:
+    """Calendar domain of the region's hydrograph and 14-day forecast (drives the 2026 timeline)."""
+    region = _get(region_id)
+    fc = _cached_region_forecast(region_id, region, 0)
+    return _build_forecast_scrubber(region_id, region, fc)
 
 
 @app.post(

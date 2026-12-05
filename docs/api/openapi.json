@@ -663,6 +663,56 @@
         }
       }
     },
+    "/api/regions/{region_id}/forecast-scrubber": {
+      "get": {
+        "summary": "Get Forecast Scrubber",
+        "description": "Calendar domain of the region's hydrograph and 14-day forecast (drives the 2026 timeline).",
+        "operationId": "get_forecast_scrubber_api_regions__region_id__forecast_scrubber_get",
+        "parameters": [
+          {
+            "name": "region_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Region Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForecastScrubberResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Регион не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/regions/{region_id}/reroute": {
       "post": {
         "summary": "Post Reroute",
@@ -4847,6 +4897,128 @@
         ],
         "title": "ForecastResponse"
       },
+      "ForecastScrubberResponse": {
+        "properties": {
+          "region_id": {
+            "type": "string",
+            "title": "Region Id"
+          },
+          "year": {
+            "type": "integer",
+            "title": "Year"
+          },
+          "as_of_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of Date"
+          },
+          "horizon_days": {
+            "type": "integer",
+            "title": "Horizon Days"
+          },
+          "date_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date From"
+          },
+          "date_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date To"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/ForecastScrubberSegment"
+            },
+            "type": "array",
+            "title": "Segments"
+          },
+          "note_ru": {
+            "type": "string",
+            "title": "Note Ru"
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance"
+          }
+        },
+        "type": "object",
+        "required": [
+          "region_id",
+          "year",
+          "horizon_days",
+          "segments",
+          "note_ru",
+          "provenance"
+        ],
+        "title": "ForecastScrubberResponse",
+        "description": "Calendar domain of the data a region actually has (no extrapolation outside it)."
+      },
+      "ForecastScrubberSegment": {
+        "properties": {
+          "period": {
+            "type": "string",
+            "title": "Period"
+          },
+          "date_from": {
+            "type": "string",
+            "title": "Date From"
+          },
+          "date_to": {
+            "type": "string",
+            "title": "Date To"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "observed",
+              "forecast"
+            ],
+            "title": "Kind"
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance"
+          }
+        },
+        "type": "object",
+        "required": [
+          "period",
+          "date_from",
+          "date_to",
+          "kind",
+          "provenance"
+        ],
+        "title": "ForecastScrubberSegment"
+      },
       "ForecastTimelinePoint": {
         "properties": {
           "period": {
@@ -6476,6 +6648,62 @@
         ],
         "title": "RegionCenter"
       },
+      "RegionFleetItem": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "capacity_tons": {
+            "type": "number",
+            "title": "Capacity Tons"
+          },
+          "max_seasonal_capacity_tons": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Seasonal Capacity Tons"
+          },
+          "draft_loaded_cm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Loaded Cm"
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "name",
+          "capacity_tons",
+          "provenance"
+        ],
+        "title": "RegionFleetItem",
+        "description": "Read-only fleet type catalog of a region (capacity straight from regions_2026.json)."
+      },
       "RegionListItem": {
         "properties": {
           "region_id": {
@@ -6578,6 +6806,20 @@
             "type": "boolean",
             "title": "Is Dynamic",
             "default": false
+          },
+          "fleet": {
+            "items": {
+              "$ref": "#/components/schemas/RegionFleetItem"
+            },
+            "type": "array",
+            "title": "Fleet"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/RegionNodeCatalogItem"
+            },
+            "type": "array",
+            "title": "Nodes"
           }
         },
         "type": "object",
@@ -6595,6 +6837,84 @@
           "season_filter"
         ],
         "title": "RegionListItem"
+      },
+      "RegionNodeCatalogItem": {
+        "properties": {
+          "node_id": {
+            "type": "string",
+            "title": "Node Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "river": {
+            "type": "string",
+            "title": "River"
+          },
+          "population": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Population"
+          },
+          "demand_cat1_tons": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Demand Cat1 Tons"
+          },
+          "demand_cat2_tons": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Demand Cat2 Tons"
+          },
+          "delivered_fact_tons": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivered Fact Tons"
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance"
+          }
+        },
+        "type": "object",
+        "required": [
+          "node_id",
+          "name",
+          "river",
+          "provenance"
+        ],
+        "title": "RegionNodeCatalogItem",
+        "description": "Read-only settlement / delivery node catalog of a region (regions_2026.json)."
       },
       "RegionSensitivityResponse": {
         "properties": {

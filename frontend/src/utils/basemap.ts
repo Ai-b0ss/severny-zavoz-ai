@@ -97,6 +97,9 @@ export interface MapColors {
   riverBed: string;
   riverAttention: string;
   riverCritical: string;
+  riverOk: string;
+  riverWarn: string;
+  riverUnknown: string;
   smp: string;
   winter: string;
   avia: string;
@@ -129,6 +132,9 @@ export function readMapColors(): MapColors {
     riverBed: g("--map-river-ctx", "#9cc3d6"),
     riverAttention: g("--map-river-attention", "#d9870f"),
     riverCritical: g("--map-river-critical", "#a52d25"),
+    riverOk: g("--map-river-ok", "#16a34a"),
+    riverWarn: g("--map-river-warn", "#eab308"),
+    riverUnknown: g("--map-river-unknown", "#71717a"),
     smp: g("--map-smp", "#0284c7"),
     winter: g("--map-winter", "#1d4ed8"),
     avia: g("--map-avia", "#e9033a"),
@@ -258,7 +264,19 @@ export function basemapRules(mode: BasemapMode, dark: boolean, hasGlobeRaster: b
   paint("dynamic-corridor-aviation", { "line-color": c.avia });
   paint("rivers-target-casing", { "line-color": c.riverBed });
   paint("river-status-line", {
-    "line-color": ["match", ["get", "status"], "critical", c.riverCritical, c.riverAttention],
+    "line-color": [
+      "match",
+      ["get", "status"],
+      "critical",
+      c.riverCritical,
+      "ok",
+      c.riverOk,
+      "warn",
+      c.riverWarn,
+      "unknown",
+      c.riverUnknown,
+      c.riverAttention,
+    ],
   });
   paint("dynamic-river-casing", { "line-color": c.casing, "line-opacity": hybrid ? 0.55 : 0 });
   paint("sar-shoals-casing", { "line-color": c.casing, "line-opacity": hybrid ? 0.75 : 0 });

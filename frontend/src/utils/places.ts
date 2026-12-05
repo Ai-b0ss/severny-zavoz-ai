@@ -1,6 +1,6 @@
 /**
  * Port and limiting-shoal labels drawn by MapLibre itself. The style declares no glyph server,
- * so every glyph is rasterised locally from the bundled Manrope font (100% offline).
+ * so every glyph is rasterised locally from the bundled Inter font (100% offline).
  *
  * Collision protection: the HTML node markers are invisible to MapLibre's placement, so each
  * forecast node also gets a transparent "mask" symbol that keeps these labels out of its pill.
@@ -21,7 +21,7 @@ const PORTS: { name: string; lon: number; lat: number; rank: number }[] = [
   { name: "Черский", lon: 161.33, lat: 68.75, rank: 1 },
 ];
 
-const LABEL_FONT = ["Manrope Variable SemiBold", "Manrope Variable"];
+const LABEL_FONT = ["Inter Variable SemiBold", "Inter Variable"];
 const MASK_IMAGE = "node-label-mask";
 
 export const PLACE_SOURCE = "place-labels-geo";
@@ -113,7 +113,7 @@ export async function preparePlaceLabels(map: maplibregl.Map): Promise<void> {
     map.addImage(MASK_IMAGE, { width: 170, height: 28, data: new Uint8Array(170 * 28 * 4) });
   }
   try {
-    await document.fonts?.load('600 24px "Manrope Variable"', "Нижняя Тунгуска");
+    await document.fonts?.load('600 24px "Inter Variable"', "Нижняя Тунгуска");
   } catch {
     /* the system sans-serif fallback is still legible */
   }

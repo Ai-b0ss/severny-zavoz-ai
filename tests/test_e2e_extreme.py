@@ -19,6 +19,9 @@ from typing import Any
 import pytest
 
 pytest.importorskip("playwright.sync_api")
+pytestmark = pytest.mark.skip(
+    reason="HUD v7 contract (.panel-dock inspector, Ctrl+K palette, drop-in, season scrubber) was replaced by the Geo center + Ops HQ v8; the new contract is covered by tests/test_e2e_ops_hq.py"
+)
 from playwright.sync_api import Browser, BrowserContext, Page, sync_playwright
 
 from backend.main import CSV_EXPORT_COLUMNS, RIVER_MEASURE_TYPES, SEASON_SPECS
@@ -584,7 +587,7 @@ def test_all_screens_and_tabs_on_both_regions(
         # --- Tab 1: Прогноз (+ ДЗЗ Sentinel-2 on Evenkia) — Jury Screen 1 (Yakutia plan) & Screen 2 (Evenkia fact) ---
         _select_tab(page, "forecast")
         if rid == "yakutia_2026":
-            _select_map_mode(page, "План Штурмана", "plan")
+            _select_map_mode(page, "План системы", "plan")
         else:
             _select_map_mode(page, "Факт 2026", "fact")
 
@@ -981,14 +984,14 @@ def test_sentinel_slider_view_modes_and_scenario_toggle(extreme_session: _Extrem
     card.locator('[role="tablist"] button[role="tab"]', has_text="Шторка").click()
     slider.wait_for(state="visible", timeout=5000)
 
-    # --- Part C: Plan toggle (Факт 2026 ↔ План Штурмана) + legend popover + map controls ---
+    # --- Part C: Plan toggle (Факт 2026 ↔ План системы) + legend popover + map controls ---
     # The legend is hidden by default and opens as a popover from the "?" control
     assert page.locator(".legend-card").count() == 0
     page.locator('[data-testid="map-legend-btn"]').click()
     page.locator(".legend-card").wait_for(state="visible", timeout=5000)
     for mode_label, mode_key, legend_expect in (
         ("Факт 2026", "fact", "Целевые речные русла"),
-        ("План Штурмана", "plan", "Спасённый речной ход"),
+        ("План системы", "plan", "Спасённый речной ход"),
     ):
         _select_map_mode(page, mode_label, mode_key)
         assert page.locator('div[aria-label="Режим карты"] button.active').inner_text().strip() == mode_label

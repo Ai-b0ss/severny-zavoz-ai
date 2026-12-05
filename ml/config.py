@@ -38,6 +38,9 @@ DEPTH_CALIBRATION_START = "2026-08-01"
 DEPTH_CALIBRATION_MIN_PAIRS = 30
 DEPTH_CALIBRATION_HORIZON_BUCKETS = ((1, 3), (4, 7), (8, 14))
 DEPTH_ANCHOR_MAX_AGE_DAYS = 3
+# ASSUMPTION: последний факт бюллетеня переносится вперёд не дольше 45 сут (самый длинный разрыв 2026 — 36 сут);
+# перенос учитывает изменение расхода по кривой участка. Старше — синтетика по кривой.
+ANCHOR_CARRY_MAX_AGE_DAYS = 45
 OPTUNA_TOTAL_TIMEOUT_SECONDS = 6900
 MIN_TUNED_RELATIVE_IMPROVEMENT = 0.01
 MODEL_TREES = 80

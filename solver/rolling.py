@@ -724,7 +724,9 @@ def get_already_delivered(
         key: round(max(0.0, orig[key] - snapshot.demand.get(key, orig[key]) - returning.get(key, 0.0)), 6)
         for key in orig
     }
-    fleet = {f["type"]: f for f in region.get("fleet", [])}
+    # R4 #2: рейсы до даты решения уже законтрактованы — их стоимость считается по базовым тарифам,
+    # даже если вызывающий (стресс-тест тарифов ±20 %) подменил тарифы региона.
+    fleet = {f["type"]: f for f in (region.get("_already_cost_fleet") or region.get("fleet", []))}
     cost_rub = 0.0
     # Delivered trips stay in ``pending`` until their empty return completes: count each shipment once.
     in_transit = [trip.shipment for trip in snapshot.pending if not trip.delivered]

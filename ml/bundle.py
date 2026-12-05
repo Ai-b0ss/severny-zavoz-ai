@@ -102,7 +102,11 @@ def cdf_below(quantiles: np.ndarray, threshold_log_ratio: float) -> float:
     values = np.maximum.accumulate(np.asarray(quantiles, dtype=float))
     if values.shape != (len(ALL_QUANTILES),):
         raise ValueError("Неверное число квантилей для CDF")
-    unique_values, indices = np.unique(values, return_index=True)
+    # Для совпадающих квантилей (атом распределения) CDF в точке атома — наибольший τ (R2 #3):
+    # берём последнее вхождение каждого значения, иначе P(ниже осадки) занижается.
+    reversed_values = values[::-1]
+    unique_values, rev_indices = np.unique(reversed_values, return_index=True)
+    indices = len(values) - 1 - rev_indices
     probabilities = np.asarray(ALL_QUANTILES)[indices]
     if len(unique_values) == 1:
         return float(CDF_MIN_PROBABILITY if threshold_log_ratio < unique_values[0]

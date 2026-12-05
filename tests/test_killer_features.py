@@ -209,7 +209,14 @@ def test_stress_test_monotonicity_across_all_three_axes(client: TestClient):
         # (decision 14.08) the ML v3 p05 forecast closes the Yana/Indigirka passages by depth in late August,
         # six weeks before freeze-up ±14 days, so the remaining Cat-2 cargo goes by winter road for every
         # freeze shift: zero sensitivity is the physical answer there, not a defect.
-        freeze_sensitive[rid] = freeze_costs[-1][1] > freeze_costs[0][1]
+        # The same holds wherever the nominal plan carries nothing freeze-bound (no aviation in the dead gap):
+        # with one reference depth per segment (R2 #2) Evenkia's remaining ~670 t after 17.07 go by winter road.
+        nominal = client.post(
+            "/api/stress-test",
+            json={"region_id": rid, "depth_shift_cm": 0, "freeze_shift_days": 0, "aviation_tariff_pct": 0},
+        ).json()
+        freeze_bound = nominal["aviation_flights"] > 0
+        freeze_sensitive[rid] = (freeze_costs[-1][1] > freeze_costs[0][1]) or not freeze_bound
 
         # 3. Aviation tariff monotonicity: -20% -> 0% -> +20% -> +40% (cost must be non-decreasing)
         # Use depth_shift_cm=-35 so emergency aviation is active and tariff sensitivity is non-vacuous.

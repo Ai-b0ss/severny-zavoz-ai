@@ -1,7 +1,7 @@
 {
   "evenkia_bolshoy_porog": {
     "b": 0.4,
-    "h_ref_cm": 195.0,
+    "h_ref_cm": 240.0,
     "q_ref_m3s": 4465.84,
     "q_ref_window": "05-01..10-31",
     "provenance": "ASSUMPTION",
@@ -9,7 +9,7 @@
     "fit_window": null,
     "prior": {
       "b": 0.4,
-      "h_ref_cm": 195.0,
+      "h_ref_cm": 240.0,
       "q_ref_m3s": 4465.84,
       "q_ref_window": "05-01..10-31",
       "provenance": "ASSUMPTION"
@@ -55,7 +55,7 @@
   },
   "evenkia_tura_reach": {
     "b": 0.4,
-    "h_ref_cm": 195.0,
+    "h_ref_cm": 240.0,
     "q_ref_m3s": 2209.5550000000003,
     "q_ref_window": "05-01..10-31",
     "provenance": "ASSUMPTION",
@@ -63,7 +63,7 @@
     "fit_window": null,
     "prior": {
       "b": 0.4,
-      "h_ref_cm": 195.0,
+      "h_ref_cm": 240.0,
       "q_ref_m3s": 2209.5550000000003,
       "q_ref_window": "05-01..10-31",
       "provenance": "ASSUMPTION"

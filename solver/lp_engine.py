@@ -746,7 +746,11 @@ def _extract_lp_duals(
             }
 
         # Aggregate standard river daily vessel-cycle shadow prices across binding departure days
+        # Строка дня d: Σ x·cycle/(f·cap) ≤ N_d (судов в работе). Её двойственная — ₽ за +1 судно в день d;
+        # сумма по дням = ₽ за +1 судно на весь горизонт решения (R4 #6), отдельно — максимум за день.
         std_sp_total = 0.0
+        std_sp_max_day = 0.0
+        std_active_days = 0
         std_slack_min = float("inf")
         std_binding = False
         for row_idx, (kind, key) in enumerate(upper_rows):
@@ -757,9 +761,14 @@ def _extract_lp_duals(
                 if slack <= 1e-4 or sp > 1e-3:
                     std_binding = True
                     std_sp_total += sp
+                    if sp > 1e-3:
+                        std_active_days += 1
+                        std_sp_max_day = max(std_sp_max_day, sp)
         if std_slack_min < float("inf"):
             duals["standard_fleet_vessel_days"] = {
                 "shadow_price_rub": std_sp_total,
+                "max_day_shadow_price_rub": std_sp_max_day,
+                "active_days": std_active_days,
                 "slack": 0.0 if std_binding else std_slack_min,
                 "is_binding": std_binding,
             }

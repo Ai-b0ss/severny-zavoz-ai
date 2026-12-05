@@ -1063,6 +1063,25 @@ def _artifact_version_key() -> tuple[Any, ...]:
     )
 
 
+def _region_input_key(region: dict[str, Any]) -> tuple[Any, ...]:
+    """Отпечаток содержимого региона и входных рядов (R4 #5, R2 #8).
+
+    Повторный drop-in с тем же id, но другим спросом/флотом, или обновление бюллетеня/рядов точек
+    на работающем сервере не должны возвращать старый результат из LRU.
+    """
+    from ml.config import BULLETIN_DIR, POINTS_DIR
+
+    canonical = json.dumps(region, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
+    point_ids = sorted(
+        {str(seg["point_id"]) for node in region.get("nodes", []) for seg in node.get("route", []) if seg.get("point_id")}
+    )
+    return (
+        hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:24],
+        _file_sig(BULLETIN_DIR / "depths_2026.csv"),
+        tuple(_file_sig(POINTS_DIR / f"{pid}.csv") for pid in point_ids),
+    )
+
+
 def _clone_cached_value(val: Any) -> Any:
     if isinstance(val, BaseModel):
         return val.model_copy(deep=True)
@@ -1383,7 +1402,7 @@ def _cached_region_forecast(
     water_drop_cm: int,
     as_of_date: str | None = None,
 ) -> dict[str, Any]:
-    key = ("forecast", _artifact_version_key(), region_id, int(water_drop_cm), as_of_date)
+    key = ("forecast", _artifact_version_key(), _region_input_key(region), region_id, int(water_drop_cm), as_of_date)
     hit, val = _compute_cache_get(key)
     if hit:
         return val
@@ -1410,7 +1429,7 @@ def _cached_reroute_plan(
     *,
     with_counterfactuals: bool = True,
 ) -> ReroutePlan:
-    key = ("reroute", _artifact_version_key(), region_id, _req_cache_tuple(req), bool(with_counterfactuals))
+    key = ("reroute", _artifact_version_key(), _region_input_key(region), region_id, _req_cache_tuple(req), bool(with_counterfactuals))
     hit, val = _compute_cache_get(key)
     if hit:
         return val
@@ -1421,7 +1440,7 @@ def _cached_reroute_plan(
 
 
 def _cached_counterfactuals(region_id: str, region: dict[str, Any], req: RerouteRequest) -> CounterfactualReport:
-    key = ("counterfactuals", _artifact_version_key(), region_id, _req_cache_tuple(req))
+    key = ("counterfactuals", _artifact_version_key(), _region_input_key(region), region_id, _req_cache_tuple(req))
     hit, val = _compute_cache_get(key)
     if hit:
         return val
@@ -1432,7 +1451,7 @@ def _cached_counterfactuals(region_id: str, region: dict[str, Any], req: Reroute
 
 
 def _cached_compare_2026(region_id: str, region: dict[str, Any]) -> dict[str, Any]:
-    key = ("compare_2026", _artifact_version_key(), region_id)
+    key = ("compare_2026", _artifact_version_key(), _region_input_key(region), region_id)
     hit, val = _compute_cache_get(key)
     if hit:
         return val
@@ -1642,8 +1661,9 @@ def get_region_plan(
         allow_winter_road=True,
         scenario=scenario,
     )
-    fc = build_region_forecast(region, water_drop_cm=req.water_drop_cm)
-    return solve_reroute(region, req, forecast=fc, with_counterfactuals=True)
+    # R4 #4: прогноз выпускается на дату решения (disruption − early_warning_days), а не на disruption − 14:
+    # иначе при W≠14 план видел прогноз из будущего. Общий кеш с /reroute.
+    return _cached_reroute_plan(region_id, region, req, with_counterfactuals=True)
 
 
 @app.post(

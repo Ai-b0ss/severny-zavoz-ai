@@ -40,6 +40,7 @@ from ml.bundle import (
 )
 from ml.config import (
     ALL_QUANTILES,
+    ANCHOR_CARRY_MAX_AGE_DAYS,
     ARTIFACTS_DIR,
     BULLETIN_DIR,
     DATA_DIR,
@@ -53,6 +54,14 @@ from ml.config import (
 )
 from ml.rating import open_water_q_reference
 from ml.series import PointSeries
+
+# ASSUMPTION: поправка смещения синтетики — окно 30 сут, ≥5 пар, сжатие 0,5 (подобрано leave-one-segment-out 2026).
+SYNTH_BIAS_WINDOW_DAYS = 30
+SYNTH_BIAS_MIN_PAIRS = 5
+SYNTH_BIAS_SHRINK = 0.5
+
+# ASSUMPTION: за 30 сут сезонный слой переходит от уровня последней декады к якорённой климатологии.
+SEASON_STITCH_DAYS = 30
 
 # ASSUMPTION: единый порог перехода риска срыва в уровень HIGH (согласован с UI и API).
 ALERT_THRESHOLD = 0.45
@@ -325,6 +334,55 @@ def _latest_bulletin_anchor(
         if obs_d >= earliest:
             best = (obs_d, depth)
     return best
+
+
+def _synthetic_bias_ratio(
+    bundle: dict[str, Any],
+    raw_nodes: list[dict[str, Any]],
+    bulletin: dict[tuple[str, str], tuple[tuple[date, float], ...]],
+    point_series_map: dict[str, PointSeries],
+    as_of_dt: date,
+) -> tuple[float, int]:
+    """Причинная поправка смещения prior-синтетики по фактам бюллетеней региона за [t−30, t].
+
+    Prior ``normal·(Q/Q_ow)^0.4`` на бюллетенях 2026 систематически выше факта (медиана 1,2–1,5×).
+    Множитель = (медиана fact/синтетика)^SYNTH_BIAS_SHRINK, ограничен [0.5, 1.0] (только вниз).
+    Leave-one-segment-out на Якутии 2026: смещение +41 → +6 см, MAE 70 → 55 см.
+    """
+    if as_of_dt.year < TEST_YEAR:
+        return 1.0, 0
+    ratios: list[float] = []
+    seen: set[str] = set()
+    earliest = as_of_dt - timedelta(days=SYNTH_BIAS_WINDOW_DAYS)
+    for node in raw_nodes:
+        for seg in node.get("route", []):
+            seg_id = str(seg["segment_id"])
+            if seg_id in seen or seg_id not in bundle.get("ratings", {}):
+                continue
+            seen.add(seg_id)
+            series = bulletin.get((seg.get("bulletin_river"), seg.get("bulletin_section")))
+            ps = point_series_map.get(str(seg["point_id"]))
+            if not series or ps is None:
+                continue
+            prior = bundle["ratings"][seg_id]["prior"]
+            for obs_d, depth in series:
+                if obs_d > as_of_dt:
+                    break
+                if obs_d < earliest or obs_d.year != as_of_dt.year:
+                    continue
+                try:
+                    q = float(ps.q[ps.index_for(obs_d.isoformat())])
+                except ValueError:
+                    continue
+                if not np.isfinite(q) or q <= 0.0:
+                    continue
+                synth = float(prior["h_ref_cm"]) * (q / max(1e-6, float(prior["q_ref_m3s"]))) ** RATING_B_PRIOR
+                if synth > 0.0:
+                    ratios.append(float(depth) / synth)
+    if len(ratios) < SYNTH_BIAS_MIN_PAIRS:
+        return 1.0, len(ratios)
+    ratio = float(np.clip(np.median(ratios), 0.5, 1.0)) ** SYNTH_BIAS_SHRINK
+    return ratio, len(ratios)
 
 
 def _enforce_quantile_order(q_vals: np.ndarray) -> np.ndarray:
@@ -1187,6 +1245,8 @@ def build_region_forecast(
         else max(1, (date.fromisoformat(effective_winter) - date.fromisoformat(effective_freeze)).days)
     )
 
+    synth_bias, synth_bias_pairs = _synthetic_bias_ratio(bundle, raw_nodes, bulletin, point_series_map, as_of_dt)
+
     nodes_out: list[dict[str, Any]] = []
     w_risk_num = 0.0
     w_risk_den = 0.0
@@ -1235,25 +1295,53 @@ def build_region_forecast(
                 q_ow_ref = _open_water_q_median(pid, ps_sig, ps.river, ps.role, min(TEST_YEAR, forecast_year))
             segment_meta_for_timeline.append((seg, ps, q_ow_ref))
 
+            # Якорь (R2 #1): последний факт бюллетеня того же года (до ANCHOR_CARRY_MAX_AGE_DAYS) переносится на дату
+            # выпуска с поправкой на изменение расхода по кривой участка; синтетика — только без факта.
             bul_hit = _latest_bulletin_anchor(
                 bulletin,
                 seg.get("bulletin_river"),
                 seg.get("bulletin_section"),
                 as_of_dt,
-                max_age_days=max_bul_age,
+                max_age_days=max(max_bul_age, ANCHOR_CARRY_MAX_AGE_DAYS),
             )
+            if bul_hit is not None and bul_hit[0].year != as_of_dt.year:
+                bul_hit = None
+            anchor_age_days: int | None = None
             if bul_hit is not None:
                 anchor_date_iso = bul_hit[0].isoformat()
+                anchor_age_days = (as_of_dt - bul_hit[0]).days
                 anchor_depth = float(bul_hit[1])
+                anchor_method = "bulletin" if anchor_age_days <= max_bul_age else "bulletin_carried"
+                # R2 #6: изменение расхода Q(t)/Q(t−k), уже известное на дату t, учитывается при любой давности
+                # (на бюллетенях 2026: MAE 28,4→24,6 см при k=3, 43,6→34,2 при k=7, 81,3→58,9 при k=30).
+                if anchor_age_days > 0:
+                    try:
+                        q_fact = float(ps.q[ps.index_for(anchor_date_iso)])
+                    except ValueError:
+                        q_fact = float("nan")
+                    if np.isfinite(q_fact) and q_fact > 0.0 and b_val > 1e-9:
+                        anchor_depth *= (q_today / q_fact) ** b_val
                 anchor_source = "FACT_2026"
             else:
+                # Синтетика по кривой участка (R2 #1b, #2): откалиброванная с даты доступности, иначе prior
+                # с опорной глубиной участка из бандла (одна на участок, а не на узел).
                 anchor_date_iso = as_of_str
-                anchor_depth = float(seg["normal_depth_cm"]) * ((q_today / max(1e-6, q_ow_ref)) ** RATING_B_PRIOR)
+                anchor_method = "synthetic_rating"
+                if is_calibrated_curve:
+                    anchor_depth = float(rt["h_ref_cm"]) * (
+                        max(q_today, 1e-6) / max(float(rt["q_ref_m3s"]), 1e-6)
+                    ) ** b_val
+                else:
+                    anchor_depth = float(prior_bundle["h_ref_cm"]) * (
+                        (q_today / max(1e-6, q_ow_ref)) ** RATING_B_PRIOR
+                    ) * synth_bias
+                    if synth_bias < 1.0:
+                        anchor_method = "synthetic_rating_bias_corrected"
                 anchor_source = "ASSUMPTION"
 
             rating_out = {
                 "b": round(b_val, 4),
-                "h_ref_cm": round(float(rt["h_ref_cm"]) if is_calibrated_curve else float(seg["normal_depth_cm"]), 2),
+                "h_ref_cm": round(float(rt["h_ref_cm"]) if is_calibrated_curve else float(prior_bundle["h_ref_cm"]), 2),
                 "q_ref_m3s": round(float(rt["q_ref_m3s"]) if is_calibrated_curve else q_ow_ref, 2),
                 "provenance": str(rt.get("provenance", "ASSUMPTION")),
             }
@@ -1391,6 +1479,9 @@ def build_region_forecast(
             anchor_ratio = anchor_depth / max(1.0, synth_today_prior)
             cur = as_of_dt + timedelta(days=61)
             season_end = date(forecast_year, 10, 31)
+            last_dec_p50 = float(seg_decades[-1]["min_depth_p50_cm"])
+            last_dec_p05 = float(seg_decades[-1]["min_depth_p05_cm"])
+            raw_season: list[tuple[date, float, float]] = []
             while cur <= season_end:
                 doy_key = str(cur.timetuple().tm_yday)
                 c_entry = clim_pt.get(doy_key)
@@ -1398,17 +1489,27 @@ def build_region_forecast(
                     c50 = max(0.0, float(c_entry["0.5"]) * anchor_ratio - wd)
                     c05 = max(0.0, min(c50, float(c_entry["0.05"]) * anchor_ratio - wd))
                 else:
-                    c50 = seg_decades[-1]["min_depth_p50_cm"]
-                    c05 = seg_decades[-1]["min_depth_p05_cm"]
-                season_curve.append(
-                    {
-                        "date": cur.isoformat(),
-                        "depth_p50_cm": round(c50, 1),
-                        "depth_p05_cm": round(c05, 1),
-                        "source": "CLIMATOLOGY_ANCHORED",
-                    }
-                )
+                    c50 = last_dec_p50
+                    c05 = last_dec_p05
+                raw_season.append((cur, c50, c05))
                 cur += timedelta(days=1)
+            # Сшивка с последней декадой (R2 #4): на стыке t+60/t+61 сезонный слой продолжает уровень декады,
+            # затем за SEASON_STITCH_DAYS сут плавно (по log-ratio) переходит к якорённой климатологии.
+            if raw_season:
+                k50 = last_dec_p50 / max(1.0, raw_season[0][1])
+                k05 = last_dec_p05 / max(1.0, raw_season[0][2])
+                for i, (d_cur, c50, c05) in enumerate(raw_season):
+                    w = max(0.0, 1.0 - i / SEASON_STITCH_DAYS)
+                    s50 = max(0.0, c50 * (k50 ** w))
+                    s05 = max(0.0, min(s50, c05 * (k05 ** w)))
+                    season_curve.append(
+                        {
+                            "date": d_cur.isoformat(),
+                            "depth_p50_cm": round(s50, 1),
+                            "depth_p05_cm": round(s05, 1),
+                            "source": "CLIMATOLOGY_ANCHORED",
+                        }
+                    )
 
             route_out.append(
                 {
@@ -1421,6 +1522,8 @@ def build_region_forecast(
                         "date": anchor_date_iso,
                         "depth_cm": round(anchor_depth, 1),
                         "source": anchor_source,
+                        "method": anchor_method,
+                        "age_days": anchor_age_days,
                     },
                     "rating": rating_out,
                     "days": seg_days,

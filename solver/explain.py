@@ -58,9 +58,14 @@ def _shift_forecast_depths(
     """
     fc_copy = copy.deepcopy(fc_src)
     for nd in fc_copy.get("nodes", []):
-        if target_node_id is not None and str(nd.get("node_id")) != target_node_id:
+        # Участок — физический объект: при target_segment_id сдвигаем его во всех узлах, где он на маршруте.
+        if target_segment_id is None and target_node_id is not None and str(nd.get("node_id")) != target_node_id:
             continue
-        for key in (
+        if target_segment_id is not None and not any(
+            str(seg.get("segment_id")) == target_segment_id for seg in nd.get("route", [])
+        ):
+            continue
+        for key in () if target_segment_id is not None else (
             "forecast_min_depth_cm",
             "forecast_depth_p10_cm",
             "forecast_depth_p05_cm",
@@ -71,7 +76,7 @@ def _shift_forecast_depths(
         ):
             if nd.get(key) is not None:
                 nd[key] = max(0, int(round(float(nd[key]) + delta_cm)))
-        if nd.get("navigable_window_days") is not None:
+        if target_segment_id is None and nd.get("navigable_window_days") is not None:
             nd["navigable_window_days"] = max(
                 0, int(nd["navigable_window_days"]) + int(round(delta_cm * 0.45))
             )
@@ -105,7 +110,9 @@ def _find_bottleneck_segment(fc_base: dict[str, Any]) -> tuple[str | None, str |
         route = nd.get("route") or []
         if route:
             for seg in route:
-                depths = [float(r["depth_p05_cm"]) for r in seg.get("days", [])] + [
+                # Только дневной горизонт (14 сут), на котором план отправляет рейсы: декадный минимум p05
+                # занижен и делал «узким местом» дальний участок, не ограничивающий план (R4 #3).
+                depths = [float(r["depth_p05_cm"]) for r in seg.get("days", [])] or [
                     float(r["min_depth_p05_cm"]) for r in seg.get("decades", [])
                 ]
                 seg_min = min(depths) if depths else float("inf")
@@ -177,14 +184,16 @@ def build_shadow_prices(
                     constraint_id="standard_fleet_vessel_days",
                     category="fleet_capacity",
                     node_id=None,
-                    label_ru="Лимит судо-циклов стандартного флота",
+                    label_ru="Ценность +1 судна стандартного флота на горизонт решения",
                     shadow_price_rub_per_unit=sp,
-                    unit="₽/судо-цикл",
+                    unit="₽/судно за горизонт",
                     is_binding=True,
                     slack_value=slack,
                     explanation_ru=(
-                        f"Стандартная речная группировка ограничена по судо-циклам в окне прохода: "
-                        f"добавление мощности экономит {_fmt_num(sp)} ₽."
+                        f"Стандартный речной флот загружен полностью в {int(std_cap.get('active_days', 0))} "
+                        f"сут горизонта: ещё одно судно на весь горизонт экономит {_fmt_num(sp)} ₽ "
+                        f"(в самый напряжённый день — {_fmt_num(round(float(std_cap.get('max_day_shadow_price_rub', 0.0)), 1))} ₽ "
+                        f"за +1 судно на сутки)."
                     ),
                 )
             )
@@ -248,6 +257,10 @@ def build_shadow_prices(
         # 5. Per-node marginal fulfillment cost of +1 ton of Cat 1 demand
         for entry in lp_duals.get("node_cat1_marginals", []):
             mc = round(max(0.0, float(entry["shadow_price_rub"])), 1)
+            # R4 #7: при нулевом остатке кат. 1 строка Σx = 0 убирается presolve и её двойственная = 0 —
+            # «+1 т за 0 ₽» неверно, поэтому такую строку не показываем.
+            if mc <= 0.0:
+                continue
             items.append(
                 ShadowPriceItem(
                     constraint_id=f"node_cat1_marginal_{entry['node_id']}",
@@ -265,51 +278,39 @@ def build_shadow_prices(
                 )
             )
 
-    # 6. Limiting shoal depth bottleneck marginal sensitivity:
-    # Primary finite difference: +1 cm on the tightest bottleneck segment (deterministic).
-    # If +1 cm falls inside a flat step (0 delta), probe a wider 10 cm drop across the corridor.
+    # 6. Limiting shoal depth bottleneck marginal sensitivity (R4 #3):
+    # конечная разность +1 см на узком участке (во всех узлах, где он на маршруте). Если +1 см попадает
+    # на плато, тот же участок проверяется шагом ±10 см; метрика остаётся «на участке», знак не обрезается.
     tight_node_id, tight_seg_id, tight_shoal = _find_bottleneck_segment(fc_base)
+    base_cost = base_plan.summary.total_cost_mln_rub
     fc_plus1 = _shift_forecast_depths(fc_base, +1.0, target_node_id=tight_node_id, target_segment_id=tight_seg_id)
     plan_plus1 = solver_fn(region, req, fc_plus1, False)
-    diff_plus1_mln = max(0.0, base_plan.summary.total_cost_mln_rub - plan_plus1.summary.total_cost_mln_rub)
-    flights_diff = max(0, base_plan.summary.aviation_flights_count - plan_plus1.summary.aviation_flights_count)
+    diff_plus1_mln = base_cost - plan_plus1.summary.total_cost_mln_rub
+    flights_diff = base_plan.summary.aviation_flights_count - plan_plus1.summary.aviation_flights_count
 
-    if diff_plus1_mln > 1e-6:
+    if abs(diff_plus1_mln) > 1e-6:
         rub_per_cm = round(diff_plus1_mln * 1_000_000.0, 0)
         expl_shoal = (
-            f"Конечная разность +1 см на узком участке «{tight_shoal}» снижает стоимость плана на "
-            f"{_fmt_num(diff_plus1_mln, 2)} млн ₽ ({_fmt_num(rub_per_cm)} ₽/см, Δ авиарейсов: {flights_diff})."
+            f"Конечная разность +1 см на узком участке «{tight_shoal}» меняет стоимость плана на "
+            f"{_fmt_num(-diff_plus1_mln, 2)} млн ₽ ({_fmt_num(rub_per_cm)} ₽/см экономии, Δ авиарейсов: {-flights_diff})."
         )
     else:
-        # Fallback wider probe (-10 cm on region forecast) when +1 cm does not cross a load/draft threshold
         step_cm = 10
-        if req.water_drop_cm + step_cm <= 120:
-            fc_probe = _shift_forecast_depths(fc_base, -float(step_cm))
-            plan_probe = solver_fn(
-                region,
-                req.model_copy(update={"water_drop_cm": req.water_drop_cm + step_cm}),
-                fc_probe,
-                False,
-            )
-            cost_diff_mln = max(0.0, plan_probe.summary.total_cost_mln_rub - base_plan.summary.total_cost_mln_rub)
-            flights_diff = max(0, plan_probe.summary.aviation_flights_count - base_plan.summary.aviation_flights_count)
-            direction_note = f"просадки −{step_cm} см"
-        else:
-            fc_probe = _shift_forecast_depths(fc_base, +float(step_cm))
-            plan_probe = solver_fn(
-                region,
-                req.model_copy(update={"water_drop_cm": max(0, req.water_drop_cm - step_cm)}),
-                fc_probe,
-                False,
-            )
-            cost_diff_mln = max(0.0, base_plan.summary.total_cost_mln_rub - plan_probe.summary.total_cost_mln_rub)
-            flights_diff = max(0, base_plan.summary.aviation_flights_count - plan_probe.summary.aviation_flights_count)
-            direction_note = f"углубления +{step_cm} см"
-        rub_per_cm = round((cost_diff_mln * 1_000_000.0) / float(step_cm), 0)
+        fc_up = _shift_forecast_depths(fc_base, +float(step_cm), target_node_id=tight_node_id, target_segment_id=tight_seg_id)
+        fc_dn = _shift_forecast_depths(fc_base, -float(step_cm), target_node_id=tight_node_id, target_segment_id=tight_seg_id)
+        plan_up = solver_fn(region, req, fc_up, False).summary
+        plan_dn = solver_fn(region, req, fc_dn, False).summary
+        gain_up = base_cost - plan_up.total_cost_mln_rub
+        loss_dn = plan_dn.total_cost_mln_rub - base_cost
+        # Центральная разность по ±10 см на том же участке: ₽ экономии на +1 см.
+        rub_per_cm = round(((gain_up + loss_dn) / 2.0) * 1_000_000.0 / float(step_cm), 0)
         expl_shoal = (
-            f"При шаге +1 см на «{tight_shoal}» план на локальном плато; при {direction_note} "
-            f"стоимость меняется на {_fmt_num(cost_diff_mln, 1)} млн ₽ и {flights_diff} авиарейс. "
-            f"({_fmt_num(rub_per_cm)} ₽/см)."
+            f"При шаге +1 см на «{tight_shoal}» план на локальном плато. На том же участке: "
+            f"+{step_cm} см меняет стоимость на {_fmt_num(-gain_up, 1)} млн ₽ "
+            f"(Δ авиарейсов {plan_up.aviation_flights_count - base_plan.summary.aviation_flights_count}), "
+            f"−{step_cm} см — на {_fmt_num(loss_dn, 1)} млн ₽ "
+            f"(Δ авиарейсов {plan_dn.aviation_flights_count - base_plan.summary.aviation_flights_count}); "
+            f"в среднем {_fmt_num(rub_per_cm)} ₽ на 1 см."
         )
 
     items.append(
@@ -320,7 +321,7 @@ def build_shadow_prices(
             label_ru=f"Цена 1 см глубины на «{tight_shoal}»",
             shadow_price_rub_per_unit=rub_per_cm,
             unit="₽/см",
-            is_binding=rub_per_cm > 0.0,
+            is_binding=abs(rub_per_cm) > 0.0,
             slack_value=0.0,
             explanation_ru=expl_shoal,
         )
@@ -363,6 +364,8 @@ def compute_robustness(
                 fc["cost_per_flight_rub"] = round(float(fc["cost_per_flight_rub"]) * mult, 2)
             new_fleet.append(fc)
         reg_copy["fleet"] = new_fleet
+        # Шок тарифов действует только на решения после даты решения (R4 #2).
+        reg_copy["_already_cost_fleet"] = region.get("_already_cost_fleet") or region.get("fleet", [])
         return reg_copy
 
     shock_specs: list[tuple[str, str, dict[str, float]]] = [

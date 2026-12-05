@@ -81,16 +81,32 @@ def _apply_calm_to_route_forecast(
     region: dict[str, Any],
     forecast: dict[str, Any],
 ) -> dict[str, Any]:
+    """Сценарий «спокойная навигация»: восстановление доли разрыва до нормы участка.
+
+    Идемпотентна (R4 #1): прогноз помечается ``calm_applied`` и повторно не обрабатывается —
+    иначе вложенные вызовы (контрфактуал no_storm → _compute_plan_core) восстанавливали 87,75 % вместо 65 %.
+    """
     import copy
 
+    if forecast.get("calm_applied"):
+        return forecast
     recovery = float(
         (region.get("navigation_constraints") or {}).get("calm_navigation_recovery_share", 0.65)
     )
     node_norms = {str(n["id"]): float(n.get("normal_depth_cm", 240)) for n in region.get("nodes", [])}
+    seg_norms = {
+        str(seg["segment_id"]): float(seg["normal_depth_cm"])
+        for n in region.get("nodes", [])
+        for seg in n.get("route", [])
+        if seg.get("normal_depth_cm") is not None
+    }
     out = copy.deepcopy(forecast)
+    out["calm_applied"] = True
     for fn in out.get("nodes", []):
-        norm = node_norms.get(str(fn.get("node_id")), float(fn.get("normal_depth_cm", 240)))
+        node_norm = node_norms.get(str(fn.get("node_id")), float(fn.get("normal_depth_cm", 240)))
         for seg in fn.get("route", []):
+            # Норма — свойство участка (R2 #2), узловая — только запасной вариант.
+            norm = seg_norms.get(str(seg.get("segment_id")), node_norm)
             for row in seg.get("days", []):
                 for k in ("depth_p50_cm", "depth_p10_cm", "depth_p05_cm", "depth_p02_cm", "depth_p01_cm"):
                     if row.get(k) is not None and float(row[k]) < norm:
@@ -148,12 +164,15 @@ def _ensure_route_forecast(
         )
         _STUB_WARNING_EMITTED = True
 
-    return build_stub_forecast(
+    stub = build_stub_forecast(
         region,
         water_drop_cm=req.water_drop_cm,
         as_of_date=decision.isoformat(),
         storm_disruption=req.storm_disruption,
     )
+    if not req.storm_disruption:
+        stub["calm_applied"] = True
+    return stub
 
 
 def _scenario_label_ru(scenario: str, early_warning_days: int, has_sentinel_dzz: bool) -> str:

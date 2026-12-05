@@ -96,6 +96,22 @@ def load_bulletin_depths() -> dict[tuple[str, str, str], float]:
     return result
 
 
+def check_segment_normals_consistent(regions: list[dict[str, Any]]) -> None:
+    """Опорная глубина — свойство участка: один segment_id во всех узлах обязан иметь одну normal_depth_cm."""
+    seen: dict[str, tuple[float, str]] = {}
+    for region in regions:
+        for node in region.get("nodes", []):
+            for route in node.get("route", []):
+                seg_id = str(route["segment_id"])
+                value = float(route["normal_depth_cm"])
+                if seg_id in seen and seen[seg_id][0] != value:
+                    raise ValueError(
+                        f"Участок {seg_id}: normal_depth_cm={value} в узле {node.get('id')} "
+                        f"≠ {seen[seg_id][0]} в узле {seen[seg_id][1]}"
+                    )
+                seen.setdefault(seg_id, (value, str(node.get("id"))))
+
+
 def fit_route_ratings(
     series: dict[str, PointSeries],
     cutoff_year: int = TEST_YEAR,
@@ -103,6 +119,7 @@ def fit_route_ratings(
     regions = json.loads((DATA_DIR / "regions_2026.json").read_text(encoding="utf-8"))["regions"]
     depths = load_bulletin_depths()
     routes = {route["segment_id"]: route for region in regions for node in region["nodes"] for route in node["route"]}
+    check_segment_normals_consistent(regions)
     result: dict[str, dict[str, Any]] = {}
     for segment_id, route in sorted(routes.items()):
         ps = series[route["point_id"]]

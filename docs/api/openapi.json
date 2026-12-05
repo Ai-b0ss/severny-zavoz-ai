@@ -602,7 +602,6 @@
           "content": {
             "application/json": {
               "schema": {
-                "additionalProperties": true,
                 "type": "object",
                 "title": "Payload"
               }
@@ -1439,7 +1438,6 @@
           "val_2025": {
             "anyOf": [
               {
-                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -1451,7 +1449,6 @@
           "test_2026": {
             "anyOf": [
               {
-                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -1463,7 +1460,6 @@
           "overall_val_2025": {
             "anyOf": [
               {
-                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -1475,7 +1471,6 @@
           "overall_test_2026": {
             "anyOf": [
               {
-                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -1487,7 +1482,6 @@
           "walk_forward_cv_2021_2025": {
             "anyOf": [
               {
-                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -2160,6 +2154,55 @@
       },
       "RerouteAction": {
         "properties": {
+          "departure_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Departure Date"
+          },
+          "arrival_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arrival Date"
+          },
+          "load_fraction": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Load Fraction",
+            "default": 1.0
+          },
+          "passage_checks": {
+            "items": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Passage Checks"
+          },
           "node_id": {
             "type": "string",
             "title": "Node Id"
@@ -2176,6 +2219,7 @@
             "type": "string",
             "enum": [
               "ACCELERATE_RIVER",
+              "PARTIAL_LOAD",
               "LIGHTERAGE",
               "REALLOCATE_VESSEL",
               "WINTER_ROAD",
@@ -2316,6 +2360,17 @@
       },
       "RerouteRequest": {
         "properties": {
+          "as_of_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of Date"
+          },
           "water_drop_cm": {
             "type": "integer",
             "maximum": 120.0,
@@ -2427,6 +2482,12 @@
             "type": "number",
             "minimum": 0.0,
             "title": "Unmet Penalty Mln Rub",
+            "default": 0.0
+          },
+          "risk_penalty_mln_rub": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Risk Penalty Mln Rub",
             "default": 0.0
           },
           "total_cost_mln_rub": {
@@ -2609,13 +2670,6 @@
           "type": {
             "type": "string",
             "title": "Error Type"
-          },
-          "input": {
-            "title": "Input"
-          },
-          "ctx": {
-            "type": "object",
-            "title": "Context"
           }
         },
         "type": "object",

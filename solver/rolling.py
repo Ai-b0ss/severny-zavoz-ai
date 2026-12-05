@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import json
 import math
+import threading
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
@@ -601,6 +602,7 @@ class _StatusQuoRun:
     snapshots: dict[str, _SeasonState]
 
 
+_ROLLING_LOCK = threading.RLock()
 _STATUS_QUO_CACHE: dict[str, _StatusQuoRun] = {}
 _SCENARIO_CACHE: dict[tuple[str, str], SeasonOutcome] = {}
 _MAX_ROLLING_CACHE_ENTRIES = 64
@@ -614,28 +616,29 @@ def _status_quo_run(region: dict[str, Any]) -> tuple[_SeasonContext, _StatusQuoR
     """
     ctx = _season_context(region)
     key = _pre_decision_cache_key(region)
-    run = _STATUS_QUO_CACHE.get(key)
-    if run is None:
-        state = _SeasonState(
-            demand={
-                (node["id"], category): float(node[f"demand_cat{category}_tons"])
-                for node in region["nodes"]
-                for category in (1, 2)
-            }
-        )
-        snapshots: dict[str, _SeasonState] = {}
-        _run_days(
-            ctx,
-            state,
-            ctx.start,
-            lambda day: _status_quo_forecast(region, day.isoformat(), ctx.bulletin, ctx.max_age),
-            snapshots=snapshots,
-        )
-        run = _StatusQuoRun(snapshots=snapshots)
-        if len(_STATUS_QUO_CACHE) >= _MAX_ROLLING_CACHE_ENTRIES:
-            _STATUS_QUO_CACHE.clear()
-            _SCENARIO_CACHE.clear()
-        _STATUS_QUO_CACHE[key] = run
+    with _ROLLING_LOCK:
+        run = _STATUS_QUO_CACHE.get(key)
+        if run is None:
+            state = _SeasonState(
+                demand={
+                    (node["id"], category): float(node[f"demand_cat{category}_tons"])
+                    for node in region["nodes"]
+                    for category in (1, 2)
+                }
+            )
+            snapshots: dict[str, _SeasonState] = {}
+            _run_days(
+                ctx,
+                state,
+                ctx.start,
+                lambda day: _status_quo_forecast(region, day.isoformat(), ctx.bulletin, ctx.max_age),
+                snapshots=snapshots,
+            )
+            run = _StatusQuoRun(snapshots=snapshots)
+            if len(_STATUS_QUO_CACHE) >= _MAX_ROLLING_CACHE_ENTRIES:
+                _STATUS_QUO_CACHE.clear()
+                _SCENARIO_CACHE.clear()
+            _STATUS_QUO_CACHE[key] = run
     return ctx, run
 
 
@@ -739,8 +742,9 @@ def get_already_delivered(
 
 
 def clear_rolling_cache() -> None:
-    _STATUS_QUO_CACHE.clear()
-    _SCENARIO_CACHE.clear()
+    with _ROLLING_LOCK:
+        _STATUS_QUO_CACHE.clear()
+        _SCENARIO_CACHE.clear()
 
 
 def _outcome_fleet_metrics(

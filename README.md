@@ -26,6 +26,13 @@ python scripts/acceptance_gate.py
 uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
 
+Для браузерных E2E-тестов (`python scripts/acceptance_gate.py --with-e2e`) установите dev-зависимости из `backend/requirements-dev.txt` и Chromium:
+
+```bash
+pip install -r backend/requirements-dev.txt
+python -m playwright install chromium
+```
+
 Для обучения установите зависимости из `ml/requirements-train.txt` и выполните `make train`. Загрузка исходных рядов и бюллетеней: `make fetch` и `make fetch-bulletins`. Готовый интерфейс доступен по `http://127.0.0.1:8000/`, спецификация API по `/docs`.
 
 Все зависимости и предрасчёт выполняются на этапе сборки [`Dockerfile`](Dockerfile) (без `pip install` при старте контейнера), встроен `HEALTHCHECK` по `/api/health`.

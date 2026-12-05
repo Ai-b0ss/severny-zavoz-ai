@@ -4942,8 +4942,8 @@
       "region_id": "yakutia_2026",
       "region_name": "Республика Саха (Якутия) — Яна и Индигирка",
       "scenario_labels_ru": {
-        "baseline": "Базовый сценарий (14 сут)",
-        "optimistic": "Расширенное окно (21 сут)"
+        "baseline": "Осторожный (14 сут)",
+        "optimistic": "Базовый (21 сут)"
       },
       "as_was_2026": {
         "summary_ru": "Шторм 28–29.08.2026 (12 баллов, порывы до 42 м/с) замыл бар Яны. С 25.09.2026 действовали ограничения осадки по ст. 77 КВВТ на участках Усть-Куйга–Северный и Белая Гора–Чокурдах. Завоз на Яну выполнен на 72% (107/148 тыс. т), на Индигирку — на 71% (36/51 тыс. т, ТЭР 61,3%).",
@@ -5002,7 +5002,7 @@
         "region_id": "yakutia_2026",
         "region_name": "Республика Саха (Якутия) — Яна и Индигирка",
         "scenario": "baseline",
-        "scenario_label_ru": "Базовый сценарий (14 сут)",
+        "scenario_label_ru": "Осторожный (14 сут)",
         "scenario_uplift_provenance": "MODEL",
         "forecast_coupled": true,
         "solver_backend": "scipy_highs_milp",
@@ -14510,7 +14510,7 @@
         "region_id": "yakutia_2026",
         "region_name": "Республика Саха (Якутия) — Яна и Индигирка",
         "scenario": "optimistic",
-        "scenario_label_ru": "Расширенное окно (21 сут)",
+        "scenario_label_ru": "Базовый (21 сут)",
         "scenario_uplift_provenance": "MODEL",
         "forecast_coupled": true,
         "solver_backend": "scipy_highs_milp",
@@ -29103,8 +29103,8 @@
       "region_id": "evenkia_2026",
       "region_name": "Красноярский край (Эвенкия) — Нижняя Тунгуска",
       "scenario_labels_ru": {
-        "baseline": "Базовый сценарий (14 сут)",
-        "optimistic": "Расширенное окно (21 сут + ДЗЗ Sentinel-2)"
+        "baseline": "Осторожный (14 сут)",
+        "optimistic": "Базовый (21 сут + ДЗЗ)"
       },
       "as_was_2026": {
         "summary_ru": "Весенняя экспедиция ЕРП 20.05–19.06.2026: 42 судна перевезли 39,4 тыс. т по Нижней Тунгуске, включая 19,2 тыс. т в Туру. Последний речной рейс состоялся в конце июля; в августе осенняя кампания остановлена из-за непроходимости Большого порога. В Илимпийской группе 9 н.п. и более 6 тыс. жителей, в Туре — около 5 тыс. С сентября по 1 декабря выполнено 57 субсидируемых авиарейсов (225 т); рост цен +343%, уголовное дело по ч. 1 ст. 293 УК РФ (14.10.2026).",
@@ -29166,7 +29166,7 @@
         "region_id": "evenkia_2026",
         "region_name": "Красноярский край (Эвенкия) — Нижняя Тунгуска",
         "scenario": "baseline",
-        "scenario_label_ru": "Базовый сценарий (14 сут)",
+        "scenario_label_ru": "Осторожный (14 сут)",
         "scenario_uplift_provenance": "MODEL",
         "forecast_coupled": true,
         "solver_backend": "scipy_highs_milp",
@@ -33227,7 +33227,7 @@
         "region_id": "evenkia_2026",
         "region_name": "Красноярский край (Эвенкия) — Нижняя Тунгуска",
         "scenario": "optimistic",
-        "scenario_label_ru": "Расширенное окно (21 сут + ДЗЗ Sentinel-2)",
+        "scenario_label_ru": "Базовый (21 сут + ДЗЗ)",
         "scenario_uplift_provenance": "MODEL",
         "forecast_coupled": true,
         "solver_backend": "scipy_highs_milp",

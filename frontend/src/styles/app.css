@@ -662,10 +662,29 @@ body,
 .dock-scroll {
   flex: 1;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 14px 16px 20px;
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.dock-scroll > *,
+.decision-proof-stack,
+.decision-proof-stack > *,
+.dock-scroll .card {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.dock-scroll .card {
+  overflow-x: hidden;
+}
+
+[data-testid="decision-journal-card"] .segmented {
+  flex-wrap: wrap;
+  max-width: 100%;
 }
 
 /* ==================== DATALENS UNIFIED SUMMARY STRIP, WIDGETS & INLINE STATUSES ==================== */

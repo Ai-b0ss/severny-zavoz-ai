@@ -1495,7 +1495,8 @@ def test_edge_case_ui_stress_and_api_resilience(extreme_session: _ExtremeSession
     )
     r_inf = page.request.post(
         f"{base}/api/validate-contract",
-        data=raw_inf,
+        # Pass raw bytes so Playwright sends literal `Infinity` without JSON-escaping the string.
+        data=raw_inf.encode("utf-8"),
         headers={"Content-Type": "application/json"},
     )
     assert r_inf.status == 200

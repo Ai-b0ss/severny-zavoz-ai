@@ -177,9 +177,9 @@ def _ensure_route_forecast(
 
 def _scenario_label_ru(scenario: str, early_warning_days: int, has_sentinel_dzz: bool) -> str:
     if scenario == "optimistic":
-        suffix = " + ДЗЗ Sentinel-2" if has_sentinel_dzz else ""
-        return f"Расширенное окно ({early_warning_days} сут{suffix})"
-    return f"Базовый сценарий ({early_warning_days} сут)"
+        suffix = " + ДЗЗ" if has_sentinel_dzz else ""
+        return f"Базовый ({early_warning_days} сут{suffix})"
+    return f"Осторожный ({early_warning_days} сут)"
 
 
 def _action(region: dict[str, Any], shipment: Shipment, decision: date) -> RerouteAction:

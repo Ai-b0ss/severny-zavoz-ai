@@ -488,6 +488,7 @@ def test_milp_reroute_decision_proof_and_hitl(app_session: _AppSession):
     live_timely = float(live_rr.json()["summary"]["cat1_timely_pre_freeze_pct"])
     timely_dot = f"{live_timely:.1f}"
     timely_comma = timely_dot.replace(".", ",")
+    timely_int = f"{int(round(live_timely))}%" if abs(live_timely - round(live_timely)) < 1e-6 else None
 
     dock_text = page.locator(".panel-dock").inner_text()
     assert "HiGHS" in dock_text or "MILP" in dock_text, "Missing HiGHS MILP badge in DecisionProofPanel"
@@ -495,7 +496,7 @@ def test_milp_reroute_decision_proof_and_hitl(app_session: _AppSession):
     assert "0 посадок на мель" in dock_text or "0 посадок" in dock_text, (
         "Missing '0 посадок на мель' solver integrity readout"
     )
-    assert timely_dot in dock_text or timely_comma in dock_text, (
+    assert timely_dot in dock_text or timely_comma in dock_text or (timely_int is not None and timely_int in dock_text), (
         f"Missing Yakutia cat1_timely_pre_freeze_pct ({timely_dot}%) in 411-ФЗ tab"
     )
     assert any(kw in dock_text for kw in ("Почему", "Отклон", "не дешевле", "заблок")), (
@@ -539,14 +540,19 @@ def test_milp_reroute_decision_proof_and_hitl(app_session: _AppSession):
         "HITL disposition stayed ACCEPTED after water_drop_cm=35 changed action parameters!"
     )
 
-    # 3. Verify DispatchPassport reflects live wd=35 dynamic negative saving directly in [data-testid="passport-live-saving"]
+    # 3. Verify DispatchPassport reflects live wd=35 dynamic saving drop directly in [data-testid="passport-live-saving"]
     page.locator('button[data-tab="contract"]').click()
     saving_wd35_el = page.locator('[data-testid="passport-live-saving"]').first
     saving_wd35_el.wait_for(state="visible", timeout=10000)
     saving_wd35_text = saving_wd35_el.inner_text().strip()
-    assert re.search(r"[−-]\s*\d", saving_wd35_text), (
-        f"Expected negative live saving in [data-testid='passport-live-saving'] at wd=35, got {saving_wd35_text!r}"
-    )
+
+    def _parse_signed_mln(text: str) -> float:
+        m = re.search(r"([+\-−]?)\s*(\d[\d\s\u00a0]*(?:[.,]\d+)?)", text)
+        assert m, f"Cannot parse signed number from {text!r}"
+        val = float(re.sub(r"[\s\u00a0]", "", m.group(2)).replace(",", "."))
+        return -val if m.group(1) in ("-", "−") else val
+
+    saving_wd35_val = _parse_signed_mln(saving_wd35_text)
 
     # Return to 411-ФЗ tab, toggle lighterage off -> await real /reroute 200 + settled KPIs
     page.locator('button[data-tab="reroute"]').click()
@@ -569,10 +575,16 @@ def test_milp_reroute_decision_proof_and_hitl(app_session: _AppSession):
     saving_wd0_el = page.locator('[data-testid="passport-live-saving"]').first
     saving_wd0_el.wait_for(state="visible", timeout=10000)
     saving_wd0_text = saving_wd0_el.inner_text().strip()
+    saving_wd0_val = _parse_signed_mln(saving_wd0_text)
     assert saving_wd35_text != saving_wd0_text, (
         f"DispatchPassport [data-testid='passport-live-saving'] did not update between wd=35 and wd=0: {saving_wd35_text!r}"
     )
-    assert re.search(r"\+\s*\d", saving_wd0_text), (
+    # With F19 remaining seasonal demand, wd=35 only affects post-decision tonnage, so saving vs 2026
+    # drops significantly relative to wd=0 (rather than necessarily crossing below zero).
+    assert saving_wd35_val < saving_wd0_val - 20.0, (
+        f"Expected wd=35 live saving ({saving_wd35_val}) to be much lower than wd=0 ({saving_wd0_val})"
+    )
+    assert saving_wd0_val > 0.0, (
         f"Expected positive live saving in [data-testid='passport-live-saving'] at wd=0, got {saving_wd0_text!r}"
     )
 

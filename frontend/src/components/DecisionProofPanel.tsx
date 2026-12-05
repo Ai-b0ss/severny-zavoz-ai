@@ -64,7 +64,8 @@ export function DecisionProofPanel({ plan }: DecisionProofPanelProps) {
 
   const rejected = plan.rejected_measures ?? [];
   const allDuals = (plan.shadow_prices ?? []).filter((sp) => sp.is_binding);
-  const shoalDual = allDuals.find((sp) => sp.category === "shoal_draft_bottleneck") ?? null;
+  const shoalDual =
+    (plan.shadow_prices ?? []).find((sp) => sp.category === "shoal_draft_bottleneck") ?? null;
   const otherDuals = allDuals
     .filter((sp) => sp.category !== "shoal_draft_bottleneck")
     .sort((a, b) => {

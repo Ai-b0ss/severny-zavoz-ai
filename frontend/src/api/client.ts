@@ -103,7 +103,13 @@ export interface ForecastRouteSegment {
   kind: string;
   transit_offset_days: number;
   bulletin_section?: string | null;
-  anchor?: { date: string; depth_cm: number; source: "FACT_2026" | "ASSUMPTION" } | null;
+  anchor?: {
+    date: string;
+    depth_cm: number;
+    source: "FACT_2026" | "ASSUMPTION";
+    method?: string;
+    age_days?: number | null;
+  } | null;
   days?: ForecastDay[];
   decades?: ForecastDecade[];
 }
@@ -243,6 +249,7 @@ export interface RegionForecast {
   fact_dates_provenance?: Provenance | null;
   overall_disruption_probability: number;
   overall_risk_level: RiskLevel;
+  provenance?: Provenance;
   nodes: ForecastNode[];
   season_filter?: SeasonFilter;
   season_meta?: {

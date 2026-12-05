@@ -1429,13 +1429,30 @@ def _cached_reroute_plan(
     *,
     with_counterfactuals: bool = True,
 ) -> ReroutePlan:
-    key = ("reroute", _artifact_version_key(), _region_input_key(region), region_id, _req_cache_tuple(req), bool(with_counterfactuals))
+    ver = _artifact_version_key()
+    reg_key = _region_input_key(region)
+    req_key = _req_cache_tuple(req)
+    key = ("reroute", ver, reg_key, region_id, req_key, bool(with_counterfactuals))
     hit, val = _compute_cache_get(key)
     if hit:
         return val
     fc = _explicit_forecast_for_request(region_id, region, req)
     plan = solve_reroute(region, req, forecast=fc, with_counterfactuals=with_counterfactuals)
     _compute_cache_set(key, plan)
+    if with_counterfactuals:
+        cf_key = ("counterfactuals", ver, reg_key, region_id, req_key)
+        _compute_cache_set(
+            cf_key,
+            CounterfactualReport(
+                region_id=plan.region_id,
+                scenario=plan.scenario,
+                base_summary=plan.summary,
+                fleet_metrics=plan.fleet_metrics,
+                levers=list(plan.counterfactuals),
+                shadow_prices=list(plan.shadow_prices),
+                provenance="MODEL",
+            ),
+        )
     return plan.model_copy(deep=True)
 
 

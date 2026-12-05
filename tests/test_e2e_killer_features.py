@@ -473,13 +473,22 @@ def test_dropin_custom_json_upload_loads_4th_region_cleanly(killer_session: _Kil
             "() => document.querySelector('[data-map-surface=\"true\"]')?.getAttribute('data-region') === 'anabar_test_2026'",
             timeout=10000,
         )
-        assert page.locator('button[data-region="anabar_test_2026"]').is_visible()
+        page.locator('button[data-region="anabar_test_2026"]').wait_for(state="visible", timeout=10000)
 
         # Verify zero horizontal overflow at 1440x900
         dims = page.evaluate(
             "() => ({ scrollW: document.documentElement.scrollWidth, innerW: window.innerWidth })"
         )
         assert dims["scrollW"] <= dims["innerW"] + 1
+
+        # Wait for in-flight queries on the active dynamic region and switch back before deleting it
+        # so DELETE does not race with background compare-2026 / export-contract fetches.
+        page.wait_for_load_state("networkidle", timeout=10000)
+        page.locator('button[data-region="yakutia_2026"]').click()
+        page.wait_for_function(
+            "() => document.querySelector('[data-map-surface=\"true\"]')?.getAttribute('data-region') === 'yakutia_2026'",
+            timeout=10000,
+        )
 
         # Clean up dynamic regions so server returns to pristine built-in state
         for rid in ("anabar_test_2026", "kolyma_2026"):

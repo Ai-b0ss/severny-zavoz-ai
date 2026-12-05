@@ -119,6 +119,7 @@ export function ForecastPanel({
   const scrubberQuery = useQuery({
     queryKey: ["forecast-scrubber", forecast.region_id],
     queryFn: () => api.forecastScrubber(forecast.region_id),
+    enabled: forecast.provenance === "MODEL",
     retry: false,
     staleTime: 60_000,
   });

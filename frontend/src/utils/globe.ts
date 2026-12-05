@@ -11,7 +11,7 @@
 
 export const GLOBE_CAMERA = {
   center: [118, 68.5] as [number, number],
-  zoom: 2.2,
+  zoom: 1.6,
   pitch: 0,
   bearing: 0,
 };
@@ -318,4 +318,30 @@ export function watchMapVisibility(onHidden: () => void, onVisible: () => void):
   const handler = () => (document.hidden ? onHidden() : onVisible());
   document.addEventListener("visibilitychange", handler);
   return () => document.removeEventListener("visibilitychange", handler);
+}
+
+// 1×1 transparent PNG returned when a Blue Marble tile is missing (never a visible 404 hole)
+const EMPTY_TILE = Uint8Array.from(
+  atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="),
+  (c) => c.charCodeAt(0)
+).buffer;
+const tileCache = new Map<string, Promise<ArrayBuffer>>();
+
+export const BLUEMARBLE_PROTOCOL = "offline-bm";
+
+/**
+ * Protocol handler for `offline-bm://map/tiles/bluemarble/{z}/{x}/{y}.webp`.
+ * Requests are deliberately NOT aborted when the camera moves: each tile is fetched once,
+ * cached in memory and reused, so fast globe flights never leave aborted/failed requests.
+ */
+export function loadBlueMarbleTile(params: { url: string }): Promise<{ data: ArrayBuffer }> {
+  const path = params.url.replace(`${BLUEMARBLE_PROTOCOL}://`, "/");
+  let pending = tileCache.get(path);
+  if (!pending) {
+    pending = fetch(path)
+      .then((r) => (r.ok ? r.arrayBuffer() : EMPTY_TILE))
+      .catch(() => EMPTY_TILE);
+    tileCache.set(path, pending);
+  }
+  return pending.then((data) => ({ data: data.slice(0) }));
 }

@@ -38,6 +38,8 @@ import {
 } from "../api/client";
 import {
   BASIN_BEACON_COORDS,
+  BLUEMARBLE_PROTOCOL,
+  loadBlueMarbleTile,
   GLOBE_CAMERA,
   GLOBE_PROJECTION,
   GLOBE_ZOOM_THRESHOLD,
@@ -342,6 +344,13 @@ function readMapColors() {
   };
 }
 
+let blueMarbleProtocolReady = false;
+function ensureBlueMarbleProtocol(): void {
+  if (blueMarbleProtocolReady) return;
+  blueMarbleProtocolReady = true;
+  maplibregl.addProtocol(BLUEMARBLE_PROTOCOL, loadBlueMarbleTile);
+}
+
 function isDarkTheme(): boolean {
   return document.documentElement.getAttribute("data-theme") === "dark";
 }
@@ -373,7 +382,7 @@ function blueMarblePaint(dark: boolean): Record<string, unknown> {
 function buildStyleFromTokens(): StyleSpecification {
   const c = readMapColors();
   const hasBlueMarble = typeof __BLUEMARBLE__ !== "undefined" && __BLUEMARBLE__;
-  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  if (hasBlueMarble) ensureBlueMarbleProtocol();
   const pulseBase = (id: FlowPulseLayer, source: string, filter: unknown[]): maplibregl.LineLayerSpecification => ({
     id,
     type: "line",
@@ -400,7 +409,7 @@ function buildStyleFromTokens(): StyleSpecification {
         ? {
             bluemarble: {
               type: "raster" as const,
-              tiles: [`${origin}/map/tiles/bluemarble/{z}/{x}/{y}.webp`],
+              tiles: [`${BLUEMARBLE_PROTOCOL}://map/tiles/bluemarble/{z}/{x}/{y}.webp`],
               tileSize: 256,
               minzoom: 0,
               maxzoom: 4,

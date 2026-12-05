@@ -233,10 +233,7 @@
             "in": "query",
             "required": false,
             "schema": {
-              "enum": [
-                "baseline",
-                "optimistic"
-              ],
+              "const": "baseline",
               "type": "string",
               "default": "baseline",
               "title": "Scenario"
@@ -260,7 +257,7 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 35,
+              "maximum": 14,
               "minimum": 3,
               "default": 14,
               "title": "Early Warning Days"
@@ -1263,10 +1260,7 @@
             "in": "query",
             "required": false,
             "schema": {
-              "enum": [
-                "baseline",
-                "optimistic"
-              ],
+              "const": "baseline",
               "type": "string",
               "default": "baseline",
               "title": "Scenario"
@@ -1290,7 +1284,7 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 35,
+              "maximum": 14,
               "minimum": 3,
               "default": 14,
               "title": "Early Warning Days"
@@ -1380,10 +1374,7 @@
             "in": "query",
             "required": false,
             "schema": {
-              "enum": [
-                "baseline",
-                "optimistic"
-              ],
+              "const": "baseline",
               "type": "string",
               "default": "baseline",
               "title": "Scenario"
@@ -1407,7 +1398,7 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 35,
+              "maximum": 14,
               "minimum": 3,
               "default": 14,
               "title": "Early Warning Days"
@@ -1917,60 +1908,6 @@
         ],
         "title": "AsWas2026"
       },
-      "Base21dScenarioSummary": {
-        "properties": {
-          "scenario": {
-            "type": "string",
-            "title": "Scenario",
-            "default": "optimistic"
-          },
-          "scenario_label_ru": {
-            "type": "string",
-            "title": "Scenario Label Ru"
-          },
-          "early_warning_days": {
-            "type": "integer",
-            "title": "Early Warning Days",
-            "default": 21
-          },
-          "total_cost_mln_rub": {
-            "type": "number",
-            "minimum": 0.0,
-            "title": "Total Cost Mln Rub"
-          },
-          "aviation_flights": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Aviation Flights"
-          },
-          "lighterage_tons": {
-            "type": "number",
-            "minimum": 0.0,
-            "title": "Lighterage Tons"
-          },
-          "cat1_timely_pre_freeze_pct": {
-            "type": "number",
-            "maximum": 100.0,
-            "minimum": 0.0,
-            "title": "Cat1 Timely Pre Freeze Pct"
-          },
-          "groundings": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Groundings"
-          }
-        },
-        "type": "object",
-        "required": [
-          "scenario_label_ru",
-          "total_cost_mln_rub",
-          "aviation_flights",
-          "lighterage_tons",
-          "cat1_timely_pre_freeze_pct",
-          "groundings"
-        ],
-        "title": "Base21dScenarioSummary"
-      },
       "Compare2026Response": {
         "properties": {
           "region_id": {
@@ -1992,9 +1929,6 @@
             "$ref": "#/components/schemas/AsWas2026"
           },
           "baseline_scenario": {
-            "$ref": "#/components/schemas/ReroutePlan"
-          },
-          "optimistic_scenario": {
             "$ref": "#/components/schemas/ReroutePlan"
           },
           "deltas": {
@@ -2049,28 +1983,6 @@
               }
             ],
             "title": "Actual Depth Source"
-          },
-          "optimistic_failed_trips": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Optimistic Failed Trips"
-          },
-          "optimistic_actual_depth_source": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Optimistic Actual Depth Source"
           }
         },
         "additionalProperties": true,
@@ -2080,7 +1992,6 @@
           "region_name",
           "as_was_2026",
           "baseline_scenario",
-          "optimistic_scenario",
           "deltas"
         ],
         "title": "Compare2026Response"
@@ -2090,10 +2001,6 @@
           "baseline_cost_saving_mln_rub": {
             "type": "number",
             "title": "Baseline Cost Saving Mln Rub"
-          },
-          "optimistic_cost_saving_mln_rub": {
-            "type": "number",
-            "title": "Optimistic Cost Saving Mln Rub"
           },
           "baseline_aviation_cost_saving_mln_rub": {
             "anyOf": [
@@ -2106,24 +2013,9 @@
             ],
             "title": "Baseline Aviation Cost Saving Mln Rub"
           },
-          "optimistic_aviation_cost_saving_mln_rub": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Optimistic Aviation Cost Saving Mln Rub"
-          },
           "baseline_avia_flights_avoided": {
             "type": "integer",
             "title": "Baseline Avia Flights Avoided"
-          },
-          "optimistic_avia_flights_avoided": {
-            "type": "integer",
-            "title": "Optimistic Avia Flights Avoided"
           },
           "cat1_completion_baseline_pct": {
             "type": "number",
@@ -2133,35 +2025,9 @@
             "type": "number",
             "title": "Cat1 Timely Baseline Pct"
           },
-          "cat1_completion_optimistic_pct": {
-            "type": "number",
-            "title": "Cat1 Completion Optimistic Pct"
-          },
-          "cat1_timely_optimistic_pct": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cat1 Timely Optimistic Pct"
-          },
           "demurrage_saving_baseline_mln_rub": {
             "type": "number",
             "title": "Demurrage Saving Baseline Mln Rub"
-          },
-          "demurrage_saving_optimistic_mln_rub": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Demurrage Saving Optimistic Mln Rub"
           },
           "cost_comparison_basis_ru": {
             "anyOf": [
@@ -2196,17 +2062,6 @@
             ],
             "title": "Carrier K1 Saving Baseline Mln Rub"
           },
-          "carrier_k1_saving_optimistic_mln_rub": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Carrier K1 Saving Optimistic Mln Rub"
-          },
           "budget_k2_saving_baseline_mln_rub": {
             "anyOf": [
               {
@@ -2218,17 +2073,6 @@
             ],
             "title": "Budget K2 Saving Baseline Mln Rub"
           },
-          "budget_k2_saving_optimistic_mln_rub": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Budget K2 Saving Optimistic Mln Rub"
-          },
           "baseline_avia_flights_avoided_vs_status_quo": {
             "anyOf": [
               {
@@ -2239,17 +2083,6 @@
               }
             ],
             "title": "Baseline Avia Flights Avoided Vs Status Quo"
-          },
-          "optimistic_avia_flights_avoided_vs_status_quo": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Optimistic Avia Flights Avoided Vs Status Quo"
           },
           "provenance": {
             "type": "string",
@@ -2265,12 +2098,9 @@
         "type": "object",
         "required": [
           "baseline_cost_saving_mln_rub",
-          "optimistic_cost_saving_mln_rub",
           "baseline_avia_flights_avoided",
-          "optimistic_avia_flights_avoided",
           "cat1_completion_baseline_pct",
           "cat1_timely_baseline_pct",
-          "cat1_completion_optimistic_pct",
           "demurrage_saving_baseline_mln_rub",
           "provenance"
         ],
@@ -4068,78 +3898,6 @@
         ],
         "title": "ForecastDayPoint"
       },
-      "ForecastDecadePoint": {
-        "properties": {
-          "start": {
-            "type": "string",
-            "title": "Start"
-          },
-          "end": {
-            "type": "string",
-            "title": "End"
-          },
-          "h_from": {
-            "type": "integer",
-            "minimum": 1.0,
-            "title": "H From"
-          },
-          "h_to": {
-            "type": "integer",
-            "minimum": 1.0,
-            "title": "H To"
-          },
-          "min_depth_p50_cm": {
-            "type": "number",
-            "minimum": 0.0,
-            "title": "Min Depth P50 Cm"
-          },
-          "min_depth_p10_cm": {
-            "type": "number",
-            "minimum": 0.0,
-            "title": "Min Depth P10 Cm"
-          },
-          "min_depth_p05_cm": {
-            "type": "number",
-            "minimum": 0.0,
-            "title": "Min Depth P05 Cm"
-          },
-          "p_below_std_draft": {
-            "type": "number",
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "P Below Std Draft"
-          },
-          "p_below_lgt_draft": {
-            "type": "number",
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "P Below Lgt Draft"
-          },
-          "source": {
-            "type": "string",
-            "enum": [
-              "MODEL",
-              "CLIMATOLOGY"
-            ],
-            "title": "Source"
-          }
-        },
-        "additionalProperties": true,
-        "type": "object",
-        "required": [
-          "start",
-          "end",
-          "h_from",
-          "h_to",
-          "min_depth_p50_cm",
-          "min_depth_p10_cm",
-          "min_depth_p05_cm",
-          "p_below_std_draft",
-          "p_below_lgt_draft",
-          "source"
-        ],
-        "title": "ForecastDecadePoint"
-      },
       "ForecastFreezeUp": {
         "properties": {
           "p10": {
@@ -4850,23 +4608,6 @@
             },
             "type": "array",
             "title": "Days"
-          },
-          "decades": {
-            "items": {
-              "$ref": "#/components/schemas/ForecastDecadePoint"
-            },
-            "type": "array",
-            "title": "Decades"
-          },
-          "seasonal_outlook": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SeasonalOutlook"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "route": {
             "items": {
@@ -6088,10 +5829,7 @@
           },
           "scenario": {
             "type": "string",
-            "enum": [
-              "baseline",
-              "optimistic"
-            ],
+            "const": "baseline",
             "title": "Scenario"
           },
           "idempotency_key": {
@@ -6293,7 +6031,7 @@
           },
           "early_warning_days": {
             "type": "integer",
-            "maximum": 35.0,
+            "maximum": 14.0,
             "minimum": 3.0,
             "title": "Early Warning Days",
             "default": 14
@@ -6315,10 +6053,7 @@
           },
           "scenario": {
             "type": "string",
-            "enum": [
-              "baseline",
-              "optimistic"
-            ],
+            "const": "baseline",
             "title": "Scenario",
             "default": "baseline"
           },
@@ -6355,10 +6090,7 @@
           },
           "scenario": {
             "type": "string",
-            "enum": [
-              "baseline",
-              "optimistic"
-            ],
+            "const": "baseline",
             "title": "Scenario"
           },
           "created_at_utc": {
@@ -6903,7 +6635,7 @@
           },
           "early_warning_days": {
             "type": "integer",
-            "maximum": 35.0,
+            "maximum": 14.0,
             "minimum": 3.0,
             "title": "Early Warning Days",
             "default": 14
@@ -6925,10 +6657,7 @@
           },
           "scenario": {
             "type": "string",
-            "enum": [
-              "baseline",
-              "optimistic"
-            ],
+            "const": "baseline",
             "title": "Scenario",
             "default": "baseline"
           },
@@ -6961,10 +6690,7 @@
           },
           "scenario": {
             "type": "string",
-            "enum": [
-              "baseline",
-              "optimistic"
-            ],
+            "const": "baseline",
             "title": "Scenario"
           },
           "strategies": {
@@ -7224,52 +6950,6 @@
         ],
         "title": "ProvenanceResponse"
       },
-      "QuantileDateBand": {
-        "properties": {
-          "p10": {
-            "type": "string",
-            "title": "P10"
-          },
-          "p50": {
-            "type": "string",
-            "title": "P50"
-          },
-          "p90": {
-            "type": "string",
-            "title": "P90"
-          }
-        },
-        "type": "object",
-        "required": [
-          "p10",
-          "p50",
-          "p90"
-        ],
-        "title": "QuantileDateBand"
-      },
-      "QuantileIntBand": {
-        "properties": {
-          "p10": {
-            "type": "integer",
-            "title": "P10"
-          },
-          "p50": {
-            "type": "integer",
-            "title": "P50"
-          },
-          "p90": {
-            "type": "integer",
-            "title": "P90"
-          }
-        },
-        "type": "object",
-        "required": [
-          "p10",
-          "p50",
-          "p90"
-        ],
-        "title": "QuantileIntBand"
-      },
       "RegionCenter": {
         "properties": {
           "lat": {
@@ -7444,16 +7124,6 @@
             "type": "array",
             "title": "Grid"
           },
-          "base_21d_scenario": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Base21dScenarioSummary"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "forecast_bias_sensitivity": {
             "items": {
               "$ref": "#/components/schemas/ForecastBiasSensitivityRow"
@@ -7557,7 +7227,8 @@
               "REALLOCATE_VESSEL",
               "WINTER_ROAD",
               "AVIATION_LAST_RESORT",
-              "UNMET_DEMAND"
+              "UNMET_DEMAND",
+              "DEFERRED"
             ],
             "title": "Measure Type"
           },
@@ -7707,7 +7378,8 @@
               "REALLOCATE_VESSEL",
               "WINTER_ROAD",
               "AVIATION_LAST_RESORT",
-              "UNMET_DEMAND"
+              "UNMET_DEMAND",
+              "DEFERRED"
             ],
             "title": "Measure Type"
           },
@@ -8028,7 +7700,7 @@
           },
           "early_warning_days": {
             "type": "integer",
-            "maximum": 35.0,
+            "maximum": 14.0,
             "minimum": 3.0,
             "title": "Early Warning Days",
             "default": 14
@@ -8050,10 +7722,7 @@
           },
           "scenario": {
             "type": "string",
-            "enum": [
-              "baseline",
-              "optimistic"
-            ],
+            "const": "baseline",
             "title": "Scenario",
             "default": "baseline"
           },
@@ -8107,6 +7776,12 @@
             "title": "Unmet Tons",
             "default": 0.0
           },
+          "deferred_tons": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Deferred Tons",
+            "default": 0.0
+          },
           "unmet_cat2_tons": {
             "type": "number",
             "minimum": 0.0,
@@ -8122,6 +7797,12 @@
             "type": "number",
             "minimum": 0.0,
             "title": "Cat1 Delivered Tons"
+          },
+          "cat1_deferred_tons": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Cat1 Deferred Tons",
+            "default": 0.0
           },
           "cat1_completion_pct": {
             "type": "number",
@@ -8354,20 +8035,6 @@
             },
             "type": "array",
             "title": "Days"
-          },
-          "decades": {
-            "items": {
-              "$ref": "#/components/schemas/ForecastDecadePoint"
-            },
-            "type": "array",
-            "title": "Decades"
-          },
-          "season_curve": {
-            "items": {
-              "$ref": "#/components/schemas/SeasonCurvePoint"
-            },
-            "type": "array",
-            "title": "Season Curve"
           }
         },
         "additionalProperties": true,
@@ -8574,13 +8241,6 @@
             },
             "type": "array",
             "title": "Days"
-          },
-          "decades": {
-            "items": {
-              "$ref": "#/components/schemas/ForecastDecadePoint"
-            },
-            "type": "array",
-            "title": "Decades"
           }
         },
         "additionalProperties": true,
@@ -8589,40 +8249,9 @@
           "disruption_probability",
           "navigable_window_days",
           "forecast_min_depth_cm",
-          "days",
-          "decades"
+          "days"
         ],
         "title": "ScrubberNodeSnapshot"
-      },
-      "SeasonCurvePoint": {
-        "properties": {
-          "date": {
-            "type": "string",
-            "title": "Date"
-          },
-          "depth_p50_cm": {
-            "type": "number",
-            "minimum": 0.0,
-            "title": "Depth P50 Cm"
-          },
-          "depth_p05_cm": {
-            "type": "number",
-            "minimum": 0.0,
-            "title": "Depth P05 Cm"
-          },
-          "source": {
-            "type": "string",
-            "title": "Source"
-          }
-        },
-        "type": "object",
-        "required": [
-          "date",
-          "depth_p50_cm",
-          "depth_p05_cm",
-          "source"
-        ],
-        "title": "SeasonCurvePoint"
       },
       "SeasonRunSummary": {
         "properties": {
@@ -8721,63 +8350,6 @@
         ],
         "title": "SeasonRunSummary",
         "description": "One daily season simulation (status quo or scenario) on actual 2026 depths."
-      },
-      "SeasonalOutlook": {
-        "properties": {
-          "issued_at": {
-            "type": "string",
-            "title": "Issued At"
-          },
-          "flood_volume_class": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "low",
-                  "normal",
-                  "high"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Flood Volume Class"
-          },
-          "recession_date": {
-            "$ref": "#/components/schemas/QuantileDateBand"
-          },
-          "navigable_days_std": {
-            "$ref": "#/components/schemas/QuantileIntBand"
-          },
-          "navigable_days_lgt": {
-            "$ref": "#/components/schemas/QuantileIntBand"
-          },
-          "skill_vs_climatology": {
-            "type": "number",
-            "title": "Skill Vs Climatology"
-          },
-          "source": {
-            "type": "string",
-            "enum": [
-              "MODEL",
-              "CLIMATOLOGY"
-            ],
-            "title": "Source"
-          }
-        },
-        "additionalProperties": true,
-        "type": "object",
-        "required": [
-          "issued_at",
-          "flood_volume_class",
-          "recession_date",
-          "navigable_days_std",
-          "navigable_days_lgt",
-          "skill_vs_climatology",
-          "source"
-        ],
-        "title": "SeasonalOutlook"
       },
       "SecurityBoundaries": {
         "properties": {
@@ -9807,6 +9379,12 @@
             "minimum": 0.0,
             "title": "Deficit Tons"
           },
+          "deferred_tons": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Deferred Tons",
+            "default": 0.0
+          },
           "cat1_completion_pct": {
             "type": "number",
             "maximum": 100.0,
@@ -10040,10 +9618,7 @@
           },
           "scenario": {
             "type": "string",
-            "enum": [
-              "baseline",
-              "optimistic"
-            ],
+            "const": "baseline",
             "title": "Scenario",
             "default": "baseline"
           }
@@ -10066,10 +9641,7 @@
           },
           "scenario": {
             "type": "string",
-            "enum": [
-              "baseline",
-              "optimistic"
-            ],
+            "const": "baseline",
             "title": "Scenario"
           },
           "inputs": {
@@ -10189,6 +9761,12 @@
             "type": "number",
             "minimum": 0.0,
             "title": "Deficit Tons"
+          },
+          "deferred_tons": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Deferred Tons",
+            "default": 0.0
           },
           "navigable_days": {
             "type": "integer",
@@ -10323,7 +9901,8 @@
               "REALLOCATE_VESSEL",
               "WINTER_ROAD",
               "AVIATION_LAST_RESORT",
-              "UNMET_DEMAND"
+              "UNMET_DEMAND",
+              "DEFERRED"
             ],
             "title": "Measure Type"
           },
@@ -10465,10 +10044,7 @@
           },
           "scenario": {
             "type": "string",
-            "enum": [
-              "baseline",
-              "optimistic"
-            ],
+            "const": "baseline",
             "title": "Scenario",
             "default": "baseline"
           }
@@ -10692,10 +10268,7 @@
           },
           "scenario": {
             "type": "string",
-            "enum": [
-              "baseline",
-              "optimistic"
-            ],
+            "const": "baseline",
             "title": "Scenario",
             "default": "baseline"
           },

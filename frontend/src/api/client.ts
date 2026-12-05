@@ -8,7 +8,8 @@ export type MeasureType =
   | "REALLOCATE_VESSEL"
   | "WINTER_ROAD"
   | "AVIATION_LAST_RESORT"
-  | "UNMET_DEMAND";
+  | "UNMET_DEMAND"
+  | "DEFERRED";
 
 export interface HealthResponse {
   status: "ok" | "degraded";
@@ -74,30 +75,7 @@ export interface ForecastDay {
   passable_lgt_at_p05: boolean;
 }
 
-export interface ForecastDecade {
-  start: string;
-  end: string;
-  h_from: number;
-  h_to: number;
-  min_depth_p50_cm: number;
-  min_depth_p10_cm: number;
-  min_depth_p05_cm: number;
-  p_below_std_draft: number;
-  p_below_lgt_draft: number;
-  source: "MODEL" | "CLIMATOLOGY";
-}
-
 export interface QuantileValues<T> { p10: T; p50: T; p90: T }
-
-export interface SeasonalOutlook {
-  issued_at: string;
-  flood_volume_class: "low" | "normal" | "high";
-  recession_date: QuantileValues<string>;
-  navigable_days_std: QuantileValues<number>;
-  navigable_days_lgt: QuantileValues<number>;
-  skill_vs_climatology?: number | null;
-  source: "MODEL" | "CLIMATOLOGY";
-}
 
 export interface ForecastRouteSegment {
   segment_id: string;
@@ -113,7 +91,6 @@ export interface ForecastRouteSegment {
     age_days?: number | null;
   } | null;
   days?: ForecastDay[];
-  decades?: ForecastDecade[];
 }
 
 export interface ForecastNode {
@@ -149,8 +126,6 @@ export interface ForecastNode {
   sensor_health?: SensorHealthInfo | null;
   provenance: Provenance;
   days?: ForecastDay[];
-  decades?: ForecastDecade[];
-  seasonal_outlook?: SeasonalOutlook | null;
   route?: ForecastRouteSegment[];
 }
 
@@ -271,7 +246,7 @@ export interface RerouteRequest {
   storm_disruption: boolean;
   allow_lighterage: boolean;
   allow_winter_road: boolean;
-  scenario: "baseline" | "optimistic";
+  scenario: "baseline";
   excluded_actions?: string[];
   node_caps?: Record<string, Record<string, number>>;
   pareto_mode?: boolean;
@@ -421,6 +396,7 @@ export interface CorporateFleetMetrics {
 }
 
 export interface RerouteSummary {
+  deferred_tons?: number;
   total_planned_tons: number;
   delivered_tons: number;
   completion_pct: number;
@@ -506,12 +482,9 @@ export interface Compare2026Response {
   rolling_days?: number | null;
   failed_trips?: number | null;
   actual_depth_source?: string | null;
-  optimistic_failed_trips?: number | null;
-  optimistic_actual_depth_source?: string | null;
   sentinel_available?: boolean;
   scenario_labels_ru?: Record<string, string>;
   baseline_scenario_label_ru?: string;
-  optimistic_scenario_label_ru?: string;
   as_was_2026: {
     summary_ru: string;
     planned_tons: number;
@@ -530,28 +503,18 @@ export interface Compare2026Response {
     provenance_notes: string;
   };
   baseline_scenario: ReroutePlan;
-  optimistic_scenario: ReroutePlan;
   deltas: {
     baseline_cost_saving_mln_rub: number;
-    optimistic_cost_saving_mln_rub: number;
     baseline_aviation_cost_saving_mln_rub?: number | null;
-    optimistic_aviation_cost_saving_mln_rub?: number | null;
     baseline_avia_flights_avoided: number;
-    optimistic_avia_flights_avoided: number;
     cat1_completion_baseline_pct: number;
     cat1_timely_baseline_pct?: number;
-    cat1_completion_optimistic_pct: number;
-    cat1_timely_optimistic_pct?: number | null;
     demurrage_saving_baseline_mln_rub?: number;
-    demurrage_saving_optimistic_mln_rub?: number | null;
     cost_comparison_basis_ru?: string | null;
     status_quo_total_cost_mln_rub?: number | null;
     carrier_k1_saving_baseline_mln_rub?: number | null;
-    carrier_k1_saving_optimistic_mln_rub?: number | null;
     budget_k2_saving_baseline_mln_rub?: number | null;
-    budget_k2_saving_optimistic_mln_rub?: number | null;
     baseline_avia_flights_avoided_vs_status_quo?: number | null;
-    optimistic_avia_flights_avoided_vs_status_quo?: number | null;
     provenance: Provenance;
   };
   status_quo_2026?: StatusQuo2026 | null;
@@ -701,7 +664,7 @@ export interface StressTestRequest {
   depth_shift_cm: number;
   freeze_shift_days: number;
   aviation_tariff_pct: number;
-  scenario?: "baseline" | "optimistic";
+  scenario?: "baseline";
 }
 
 export interface StressTestKpiSnapshot {
@@ -775,7 +738,7 @@ export type StressStatusBadge =
 export interface StressTestResponse {
   region_id: string;
   region_name: string;
-  scenario: "baseline" | "optimistic" | string;
+  scenario: "baseline" | string;
   inputs: StressTestRequest;
   solver_backend: string;
   solver_status: string;
@@ -816,7 +779,7 @@ export interface StressTestResponse {
 export interface WhatIfAgentRequest {
   region_id: string;
   query: string;
-  scenario?: "baseline" | "optimistic";
+  scenario?: "baseline";
 }
 
 export interface WhatIfParsedParams {
@@ -824,7 +787,7 @@ export interface WhatIfParsedParams {
   depth_shift_cm: number;
   freeze_shift_days: number;
   aviation_tariff_pct: number;
-  scenario: "baseline" | "optimistic" | string;
+  scenario: "baseline" | string;
   region_switched: boolean;
   matched_rules: string[];
 }
@@ -891,7 +854,7 @@ export interface A2UIApplyAction {
     depth_shift_cm?: number;
     freeze_shift_days?: number;
     aviation_tariff_pct?: number;
-    scenario?: "baseline" | "optimistic" | string;
+    scenario?: "baseline" | string;
   };
 }
 
@@ -951,7 +914,7 @@ export type HitlRiskTier = "green" | "red";
 export type Slo411Status = "PASS" | "WARN" | "BREACH";
 
 export interface HitlQuoteRequest {
-  scenario?: "baseline" | "optimistic";
+  scenario?: "baseline";
   water_drop_cm?: number;
   early_warning_days?: number;
   storm_disruption?: boolean;
@@ -1048,7 +1011,7 @@ export interface HitlJournalResponse {
 }
 
 export interface ParetoPortfolioRequest {
-  scenario?: "baseline" | "optimistic";
+  scenario?: "baseline";
   water_drop_cm?: number;
   early_warning_days?: number;
   storm_disruption?: boolean;
@@ -1371,32 +1334,17 @@ export const formatPeriodShort = (period: string): string =>
     .replace(" (16-31)", " II")
     .replace("Прогноз (14 сут)", "Прогн. 14с");
 
-export const SCENARIO_LABEL_RU: Record<"baseline" | "optimistic", string> = {
-  baseline: "Осторожный (14 сут)",
-  optimistic: "Базовый (21 сут + ДЗЗ)",
+export const SCENARIO_LABEL_RU: Record<"baseline", string> = {
+  baseline: "Прогноз 14 сут",
 };
 
-export const SCENARIO_SHORT_RU: Record<"baseline" | "optimistic", string> = {
-  baseline: "Осторожный (14с)",
-  optimistic: "Базовый (21с+ДЗЗ)",
+export const SCENARIO_SHORT_RU: Record<"baseline", string> = {
+  baseline: "Прогноз 14с",
 };
 
-export function scenarioLabelForRegion(
-  scenario: "baseline" | "optimistic",
-  sentinelAvailable?: boolean,
-  explicitLabel?: string | null
-): string {
+export function scenarioLabelForRegion(explicitLabel?: string | null): string {
   if (explicitLabel && explicitLabel.trim()) return explicitLabel.trim();
-  if (scenario === "baseline") return "Осторожный (14 сут)";
-  return sentinelAvailable ? "Базовый (21 сут + ДЗЗ)" : "Базовый (21 сут)";
-}
-
-export function scenarioShortForRegion(
-  scenario: "baseline" | "optimistic",
-  sentinelAvailable?: boolean
-): string {
-  if (scenario === "baseline") return "Осторожный (14с)";
-  return sentinelAvailable ? "Базовый (21с+ДЗЗ)" : "Базовый (21с)";
+  return SCENARIO_LABEL_RU.baseline;
 }
 
 export const SEASON_LABEL_RU: Record<SeasonFilter, string> = {

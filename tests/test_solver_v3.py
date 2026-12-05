@@ -29,13 +29,9 @@ def _flat_forecast(region: dict, depth: float) -> dict:
     for node in forecast["nodes"]:
         for segment in node["route"]:
             for row in segment["days"]:
-                row["depth_p05_cm"] = depth
+                for key in ("depth_p01_cm", "depth_p02_cm", "depth_p05_cm", "depth_p10_cm", "depth_p50_cm"):
+                    row[key] = depth
                 row["p_below_std_draft"] = 0.0
-            for row in segment["decades"]:
-                row["min_depth_p05_cm"] = depth
-                row["p_below_std_draft"] = 0.0
-            for row in segment["season_curve"]:
-                row["depth_p05_cm"] = depth
     return forecast
 
 
@@ -49,7 +45,7 @@ def test_partial_load_formula_and_floor() -> None:
     fraction, checks, _ = _passage(forecast["nodes"][0]["route"], vessel, issued, issued, ukc, True)
     assert F_MIN < fraction < 1
     assert all(check["depth_p05_cm"] >= check["required_cm"] for check in checks)
-    plan = solve_reroute(region, RerouteRequest(), forecast, with_counterfactuals=False)
+    plan = solve_reroute(region, RerouteRequest(allow_lighterage=False), forecast, with_counterfactuals=False)
     assert any(action.measure_type == "PARTIAL_LOAD" for action in plan.actions)
 
 

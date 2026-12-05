@@ -259,7 +259,7 @@ export function App() {
     }
     const standardRiver = Math.max(
       0,
-      s.delivered_tons - s.lighterage_tons - s.winter_road_tons - s.aviation_tons
+      s.delivered_tons - s.lighterage_tons - s.winter_road_tons - s.aviation_tons - (s.deferred_tons ?? 0)
     );
     return {
       source: "baseline",
@@ -419,10 +419,6 @@ export function App() {
     [regionsQuery.data]
   );
 
-  const activeSentinelAvailable =
-    forecastQuery.data?.sentinel_available ??
-    activeRegionObj?.sentinel_available ??
-    Boolean(forecastQuery.data?.nodes.some((n) => n.hydropost_status?.includes("SENTINEL")));
   const periodsCount = forecastQuery.data?.nodes[0]?.timeline.length ?? 6;
   const safeSeasonIndex = Math.max(0, Math.min(seasonIndex, Math.max(0, periodsCount - 1)));
 
@@ -758,7 +754,6 @@ export function App() {
                 plan={rerouteQuery.data}
                 counterfactuals={cfQuery.data ?? null}
                 seasonFilter={seasonFilter}
-                sentinelAvailable={activeSentinelAvailable}
                 isFetching={rerouteQuery.isFetching || cfQuery.isFetching}
                 provenance={provenanceQuery.data ?? null}
                 forecast={forecastQuery.data ?? null}
@@ -779,13 +774,6 @@ export function App() {
               regionId={currentRegion}
               regionName={activeRegionObj?.name ?? currentRegion}
               scenario={request.scenario}
-              onChangeScenario={(nextScenario) =>
-                setRequest((prev) => ({
-                  ...prev,
-                  scenario: nextScenario,
-                  early_warning_days: nextScenario === "optimistic" ? 21 : 14,
-                }))
-              }
               onSwitchRegion={handleSelectRegion}
               selectedNodeId={selectedNodeId}
               onFlowChange={setActiveStressFlow}
@@ -803,7 +791,6 @@ export function App() {
             ) : compareQuery.data ? (
               <ComparePanel
                 compare={compareQuery.data}
-                sentinelAvailable={activeSentinelAvailable}
               />
             ) : (
               <PanelSkeleton label="Загрузка ретроспективы 2026" />

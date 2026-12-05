@@ -46,7 +46,7 @@ def builtin_plans(builtin_regions: dict[str, dict[str, Any]]) -> dict[tuple[str,
     plans: dict[tuple[str, str], Any] = {}
     for rid, reg in builtin_regions.items():
         fc = build_region_forecast(reg, water_drop_cm=0)
-        for scen, ew in (("baseline", 14), ("optimistic", 21)):
+        for scen, ew in (("baseline", 14),):
             req = RerouteRequest(
                 water_drop_cm=0,
                 early_warning_days=ew,
@@ -112,12 +112,12 @@ DISPATCHER_EVAL_64: list[tuple[str, str, str, str, str, dict[str, Any]]] = [
         {"region_id": "yakutia_2026", "depth": -30.0, "freeze": -7, "avia": 20.0},
     ),
     (
-        "st_06_yak_optimistic",
+        "st_06_yak_forecast14",
         "yakutia_2026",
-        "Оптимистичный сценарий 21 сутки: падение глубины 15 см",
+        "Базовый сценарий 14 суток: падение глубины 15 см",
         "run_stress_test",
         "ok",
-        {"region_id": "yakutia_2026", "depth": -15.0, "freeze": 0, "avia": 0.0, "scenario": "optimistic"},
+        {"region_id": "yakutia_2026", "depth": -15.0, "freeze": 0, "avia": 0.0, "scenario": "baseline"},
     ),
     (
         "st_07_yak_en_triple",
@@ -189,7 +189,7 @@ DISPATCHER_EVAL_64: list[tuple[str, str, str, str, str, dict[str, Any]]] = [
         "Perfect storm on Nizhnyaya Tunguska in optimistic scenario",
         "run_stress_test",
         "ok",
-        {"region_id": "evenkia_2026", "depth": -30.0, "freeze": -7, "avia": 20.0, "scenario": "optimistic"},
+        {"region_id": "evenkia_2026", "depth": -30.0, "freeze": -7, "avia": 20.0, "scenario": "baseline"},
     ),
     (
         "st_16_yak_nominal",
@@ -379,20 +379,20 @@ DISPATCHER_EVAL_64: list[tuple[str, str, str, str, str, dict[str, Any]]] = [
     ),
     # --- Group D: Counterfactual Comparison queries (8) ---
     (
-        "cf_39_yak_base_vs_opt",
+        "cf_39_yak_default_compare",
         "yakutia_2026",
-        "Сравни базовый (14 сут) и оптимистичный (21 сут) сценарии для Якутии",
+        "Сравни два сценария для Якутии",
         "compare_counterfactuals",
         "ok",
-        {"region_id": "yakutia_2026", "scen_a": "baseline", "scen_b": "optimistic"},
+        {"region_id": "yakutia_2026", "scen_a": "baseline", "scen_b": "baseline"},
     ),
     (
-        "cf_40_evk_base_vs_dzz",
+        "cf_40_evk_default_compare",
         "evenkia_2026",
-        "В чём разница между базовым сценарием и сценарием с ДЗЗ (21 день) в Эвенкии?",
+        "Сравни сценарии для Эвенкии",
         "compare_counterfactuals",
         "ok",
-        {"region_id": "evenkia_2026", "scen_a": "baseline", "scen_b": "optimistic"},
+        {"region_id": "evenkia_2026", "scen_a": "baseline", "scen_b": "baseline"},
     ),
     (
         "cf_41_yak_depth_15_vs_35",
@@ -819,7 +819,7 @@ def test_dynamic_dropin_kolyma_works_across_all_analytical_tools(
         ("На Колыме в Зырянке глубина просядет на 25 см", "run_stress_test"),
         ("При каком падении воды на Колыме авиация превысит 60 рейсов?", "find_breaking_point"),
         ("Объясни теневые цены и решение MILP для Колымы", "explain_decision"),
-        ("Сравни базовый (14 сут) и оптимистичный (21 сут) сценарии для Колымы", "compare_counterfactuals"),
+        ("Сравни сценарии для Колымы", "compare_counterfactuals"),
     ]
     for q, exp_tool in queries:
         resp = run_whatif_agent(

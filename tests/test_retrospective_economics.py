@@ -31,29 +31,24 @@ def compares() -> dict[str, dict[str, Any]]:
 
 
 @pytest.mark.parametrize("region_id", sorted(REGIONS))
-def test_warning_days_set_switch_date_and_scenarios_differ(region_id: str, compares) -> None:
+def test_single_14_day_scenario_and_switch_date(region_id: str, compares) -> None:
     region = REGIONS[region_id]
     disruption = date.fromisoformat(region["historical_2026"]["disruption_date"])
     assert rolling.scenario_switch_date(region, 14) == disruption - timedelta(days=14)
-    assert rolling.scenario_switch_date(region, 21) == disruption - timedelta(days=21)
+    assert rolling.scenario_switch_date(region, 7) == disruption - timedelta(days=7)
 
     cmp = compares[region_id]
-    runs = cmp["scenario_runs"]
-    assert runs["baseline"]["switch_date"] == (disruption - timedelta(days=14)).isoformat()
-    assert runs["optimistic"]["switch_date"] == (disruption - timedelta(days=21)).isoformat()
-    # One more week planned by the forecast changes the dispatched river program.
-    base_actions = [(a["node_id"], a["measure_type"], a["departure_date"], round(a["tons"], 3)) for a in cmp["baseline_scenario"]["actions"]]
-    opt_actions = [(a["node_id"], a["measure_type"], a["departure_date"], round(a["tons"], 3)) for a in cmp["optimistic_scenario"]["actions"]]
-    assert base_actions != opt_actions
+    assert set(cmp["scenario_runs"]) == {"baseline"}
+    assert "optimistic_scenario" not in cmp
+    assert cmp["scenario_runs"]["baseline"]["switch_date"] == (disruption - timedelta(days=14)).isoformat()
     assert cmp["baseline_scenario"]["request"]["early_warning_days"] == 14
-    assert cmp["optimistic_scenario"]["request"]["early_warning_days"] == 21
 
 
 def test_scenario_branches_from_status_quo_before_switch() -> None:
     """Before the switch date the scenario is the status quo: same state, dispatches and idle time."""
     region = REGIONS["yakutia_2026"]
     ctx, run = rolling._status_quo_run(region)
-    switch = rolling.scenario_switch_date(region, 21)
+    switch = rolling.scenario_switch_date(region, 14)
     before = run.snapshots[switch.isoformat()]
     earlier = run.snapshots[(switch - timedelta(days=1)).isoformat()]
     # Monotone: nothing undelivered appears from nowhere, cargo only leaves the pool.
@@ -141,7 +136,7 @@ def test_empty_return_failure_keeps_cargo_delivered(monkeypatch: pytest.MonkeyPa
 @pytest.mark.parametrize("region_id", sorted(REGIONS))
 def test_season_mass_balance_and_single_freight(region_id: str, compares) -> None:
     region = REGIONS[region_id]
-    for warning in (14, 21):
+    for warning in (7, 14):
         outcome = rolling.scenario_outcome(region, warning)
         delivered_freight = sum(s.cost_rub for s in outcome.result.shipments if s.mode != "UNMET_DEMAND")
         assert outcome.freight_rub == pytest.approx(delivered_freight)
@@ -172,7 +167,7 @@ def test_already_delivered_counts_each_dispatched_trip_once(region_id: str) -> N
 @pytest.mark.parametrize("region_id", sorted(REGIONS))
 def test_retrospective_respects_seasonal_barge_pool(region_id: str, compares) -> None:
     cap = next(f for f in REGIONS[region_id]["fleet"] if f["type"] == "LIGHTERAGE_BARGE")["max_seasonal_capacity_tons"]
-    for key in ("baseline", "optimistic"):
+    for key in ("baseline",):
         assert compares[region_id]["scenario_runs"][key]["lighterage_tons"] <= cap + 1.0
     assert compares[region_id]["status_quo_2026"]["lighterage_tons"] <= cap + 1.0
 
@@ -189,7 +184,7 @@ def test_comparison_basis_is_symmetric(region_id: str, compares) -> None:
     sq = cmp["status_quo_2026"]
     assert "статус-кво" in d["cost_comparison_basis_ru"]
     assert d["status_quo_total_cost_mln_rub"] == pytest.approx(sq["total_cost_mln_rub"], abs=1e-3)
-    for key, run in (("baseline", "baseline_scenario"), ("optimistic", "optimistic_scenario")):
+    for key, run in (("baseline", "baseline_scenario"),):
         total = cmp[run]["summary"]["total_cost_mln_rub"]
         assert d[f"{key}_cost_saving_mln_rub"] == pytest.approx(sq["total_cost_mln_rub"] - total, abs=2e-3)
         # K1 (carrier idle time) + K2 (budget: freight, winter road, aviation, unmet) = total saving

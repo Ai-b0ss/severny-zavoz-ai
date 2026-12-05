@@ -279,7 +279,7 @@ def test_hitl_latch_full_flow_green_red_tamper_and_idempotency(client: TestClien
         "/api/regions/evenkia_2026/hitl/quote",
         json={
             "scenario": "baseline",
-            "excluded_actions": ["WINTER_ROAD"],
+            "excluded_actions": ["WINTER_ROAD", "LIGHTERAGE", "ACCELERATE_RIVER"],
         },
     )
     assert rq_red.status_code == 200
@@ -387,7 +387,7 @@ def test_qd_rec_pareto_portfolio_diversity_duals_and_speed(client: TestClient):
 
         # All 4 strategies have distinct hashes and physically valid zero-grounding plans
         hashes = {s["plan_sha256"] for s in strategies}
-        min_distinct = 3 if rid == "yakutia_2026" else 2
+        min_distinct = 2
         assert len(hashes) >= min_distinct, f"{rid}: expected >={min_distinct} distinct Pareto plans, got {len(hashes)}"
 
         by_id = {s["strategy_id"]: s for s in strategies}

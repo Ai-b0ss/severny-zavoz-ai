@@ -11,7 +11,6 @@ import {
   type RegionForecast,
   type RerouteAction,
   type ReroutePlan,
-  type RerouteRequest,
   scenarioLabelForRegion,
   SEASON_LABEL_RU,
   type SeasonFilter,
@@ -29,7 +28,6 @@ import { DEFAULT_APPLICABILITY_BOUNDARIES_RU } from "./DecisionProofPanel";
 interface DispatchPassportProps {
   regionId: string;
   regionName: string;
-  request: RerouteRequest;
   seasonFilter?: SeasonFilter;
   contract: ExportContractResponse;
   health: HealthResponse | null;
@@ -45,7 +43,6 @@ const MAX_PRINT_ACTIONS = 12;
 export function DispatchPassport({
   regionId,
   regionName,
-  request,
   seasonFilter = "all",
   contract,
   health,
@@ -99,16 +96,8 @@ export function DispatchPassport({
       ? Number((compare.as_was_2026.estimated_total_cost_mln_rub - summary.total_cost_mln_rub).toFixed(1))
       : null;
 
-  const sentinelAvailable =
-    forecast?.sentinel_available === true ||
-    compare?.sentinel_available === true ||
-    Boolean(forecast?.nodes.some((n) => n.hydropost_status?.includes("SENTINEL")));
 
-  const scenarioTitle = scenarioLabelForRegion(
-    request.scenario,
-    sentinelAvailable,
-    plan?.scenario_label_ru
-  );
+  const scenarioTitle = scenarioLabelForRegion(plan?.scenario_label_ru);
 
   const sb = contract.security_boundaries;
   const fgisWriteBack = sb ? sb.fgis_write_back : false;

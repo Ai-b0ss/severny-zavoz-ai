@@ -54,7 +54,7 @@ def _shift_forecast_depths(
 ) -> dict[str, Any]:
     """Shift forecast depths by ``delta_cm`` (positive = deeper, negative = shallower).
 
-    Updates both route-level curves (days/decades/season_curve) and legacy top-level node fields.
+    Updates both route-level daily curves and legacy top-level node fields.
     """
     fc_copy = copy.deepcopy(fc_src)
     for nd in fc_copy.get("nodes", []):
@@ -87,14 +87,6 @@ def _shift_forecast_depths(
                 for k in ("depth_p50_cm", "depth_p10_cm", "depth_p05_cm", "depth_p02_cm", "depth_p01_cm"):
                     if row.get(k) is not None:
                         row[k] = round(max(0.0, float(row[k]) + delta_cm), 2)
-            for row in seg.get("decades", []):
-                for k in ("min_depth_p50_cm", "min_depth_p10_cm", "min_depth_p05_cm"):
-                    if row.get(k) is not None:
-                        row[k] = round(max(0.0, float(row[k]) + delta_cm), 2)
-            for row in seg.get("season_curve", []):
-                for k in ("depth_p50_cm", "depth_p10_cm", "depth_p05_cm", "depth_p02_cm"):
-                    if row.get(k) is not None:
-                        row[k] = round(max(0.0, float(row[k]) + delta_cm), 2)
     return fc_copy
 
 
@@ -110,11 +102,7 @@ def _find_bottleneck_segment(fc_base: dict[str, Any]) -> tuple[str | None, str |
         route = nd.get("route") or []
         if route:
             for seg in route:
-                # Только дневной горизонт (14 сут), на котором план отправляет рейсы: декадный минимум p05
-                # занижен и делал «узким местом» дальний участок, не ограничивающий план (R4 #3).
-                depths = [float(r["depth_p05_cm"]) for r in seg.get("days", [])] or [
-                    float(r["min_depth_p05_cm"]) for r in seg.get("decades", [])
-                ]
+                depths = [float(r["depth_p05_cm"]) for r in seg.get("days", [])]
                 seg_min = min(depths) if depths else float("inf")
                 if seg_min < best_depth:
                     best_depth = seg_min
@@ -405,6 +393,7 @@ def compute_robustness(
             (s1.accelerated_river_tons, s2.accelerated_river_tons),
             (s1.lighterage_tons, s2.lighterage_tons),
             (s1.winter_road_tons, s2.winter_road_tons),
+            (s1.deferred_tons, s2.deferred_tons),
             (s1.aviation_tons, s2.aviation_tons),
             (s1.unmet_tons, s2.unmet_tons),
         ):

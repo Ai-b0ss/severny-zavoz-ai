@@ -185,6 +185,7 @@ VALID_MEASURE_TYPES = {
     "WINTER_ROAD",
     "AVIATION_LAST_RESORT",
     "UNMET_DEMAND",
+    "DEFERRED",
 }
 RIVER_MEASURE_TYPES = {"ACCELERATE_RIVER", "PARTIAL_LOAD", "LIGHTERAGE", "REALLOCATE_VESSEL"}
 
@@ -259,7 +260,7 @@ SHADOW_MODE_ROADMAP = [
             "параллельно штатной работе без вмешательства во ФГИС. Раздельный учёт 2 кошельков: "
             "К1 (P&L перевозчика ПАО «ЛОРП» / АО «ЕРП» — себестоимость простоя флота) и К2 (бюджет региона / 411-ФЗ)."
         ),
-        "kpi": "Заблаговременность ≥ 14–21 сут, 0 посадок на мель, 100% исполнение 1-й категории 411-ФЗ",
+        "kpi": "Прогноз на 1–14 сут, 0 посадок на мель, 100% исполнение 1-й категории 411-ФЗ",
     },
     {
         "stage": "Этап 3 — Фиксация эффекта, опция автозимников 2027–2028 и тиражирование",
@@ -437,45 +438,6 @@ class ForecastSegmentDayPoint(BaseModel):
     p_below_lgt_draft: float = Field(ge=0.0, le=1.0)
 
 
-class ForecastDecadePoint(BaseModel):
-    model_config = ConfigDict(extra="allow")
-
-    start: str
-    end: str
-    h_from: int = Field(ge=1)
-    h_to: int = Field(ge=1)
-    min_depth_p50_cm: float = Field(ge=0.0)
-    min_depth_p10_cm: float = Field(ge=0.0)
-    min_depth_p05_cm: float = Field(ge=0.0)
-    p_below_std_draft: float = Field(ge=0.0, le=1.0)
-    p_below_lgt_draft: float = Field(ge=0.0, le=1.0)
-    source: Literal["MODEL", "CLIMATOLOGY"]
-
-
-class QuantileDateBand(BaseModel):
-    p10: str
-    p50: str
-    p90: str
-
-
-class QuantileIntBand(BaseModel):
-    p10: int
-    p50: int
-    p90: int
-
-
-class SeasonalOutlook(BaseModel):
-    model_config = ConfigDict(extra="allow")
-
-    issued_at: str
-    flood_volume_class: Literal["low", "normal", "high"] | None
-    recession_date: QuantileDateBand
-    navigable_days_std: QuantileIntBand
-    navigable_days_lgt: QuantileIntBand
-    skill_vs_climatology: float
-    source: Literal["MODEL", "CLIMATOLOGY"]
-
-
 class SegmentAnchor(BaseModel):
     date: str
     depth_cm: float = Field(ge=0.0)
@@ -491,13 +453,6 @@ class SegmentRating(BaseModel):
     provenance: Provenance
 
 
-class SeasonCurvePoint(BaseModel):
-    date: str
-    depth_p50_cm: float = Field(ge=0.0)
-    depth_p05_cm: float = Field(ge=0.0)
-    source: str
-
-
 class RouteSegmentForecast(BaseModel):
     model_config = ConfigDict(extra="allow")
 
@@ -509,8 +464,6 @@ class RouteSegmentForecast(BaseModel):
     anchor: SegmentAnchor
     rating: SegmentRating
     days: list[ForecastSegmentDayPoint] = Field(default_factory=list)
-    decades: list[ForecastDecadePoint] = Field(default_factory=list)
-    season_curve: list[SeasonCurvePoint] = Field(default_factory=list)
 
 
 class ForecastFreezeUp(BaseModel):
@@ -563,8 +516,6 @@ class ForecastNode(BaseModel):
     timeline: list[ForecastTimelinePoint]
     sensor_health: SensorHealthInfo | None = None
     days: list[ForecastDayPoint] = Field(default_factory=list)
-    decades: list[ForecastDecadePoint] = Field(default_factory=list)
-    seasonal_outlook: SeasonalOutlook | None = None
     route: list[RouteSegmentForecast] = Field(default_factory=list)
     provenance: Provenance
 
@@ -696,7 +647,6 @@ class ScrubberNodeSnapshot(BaseModel):
     forecast_min_depth_cm: int = Field(ge=0)
     depth_provenance: Provenance | None = None
     days: list[ScrubberDayPoint]
-    decades: list[ForecastDecadePoint]
 
 
 class ScrubberDateSnapshot(BaseModel):
@@ -744,25 +694,16 @@ class CompareDeltas(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     baseline_cost_saving_mln_rub: float = Field(allow_inf_nan=False)
-    optimistic_cost_saving_mln_rub: float = Field(allow_inf_nan=False)
     baseline_aviation_cost_saving_mln_rub: float | None = Field(default=None, allow_inf_nan=False)
-    optimistic_aviation_cost_saving_mln_rub: float | None = Field(default=None, allow_inf_nan=False)
     baseline_avia_flights_avoided: int
-    optimistic_avia_flights_avoided: int
     cat1_completion_baseline_pct: float = Field(allow_inf_nan=False)
     cat1_timely_baseline_pct: float = Field(allow_inf_nan=False)
-    cat1_completion_optimistic_pct: float = Field(allow_inf_nan=False)
-    cat1_timely_optimistic_pct: float | None = Field(default=None, allow_inf_nan=False)
     demurrage_saving_baseline_mln_rub: float = Field(allow_inf_nan=False)
-    demurrage_saving_optimistic_mln_rub: float | None = Field(default=None, allow_inf_nan=False)
     cost_comparison_basis_ru: str | None = None
     status_quo_total_cost_mln_rub: float | None = Field(default=None, allow_inf_nan=False)
     carrier_k1_saving_baseline_mln_rub: float | None = Field(default=None, allow_inf_nan=False)
-    carrier_k1_saving_optimistic_mln_rub: float | None = Field(default=None, allow_inf_nan=False)
     budget_k2_saving_baseline_mln_rub: float | None = Field(default=None, allow_inf_nan=False)
-    budget_k2_saving_optimistic_mln_rub: float | None = Field(default=None, allow_inf_nan=False)
     baseline_avia_flights_avoided_vs_status_quo: int | None = None
-    optimistic_avia_flights_avoided_vs_status_quo: int | None = None
     provenance: Provenance
 
 
@@ -803,15 +744,12 @@ class Compare2026Response(BaseModel):
     scenario_labels_ru: dict[str, str] = Field(default_factory=dict)
     as_was_2026: AsWas2026
     baseline_scenario: ReroutePlan
-    optimistic_scenario: ReroutePlan
     deltas: CompareDeltas
     status_quo_2026: StatusQuo2026 | None = None
     scenario_runs: dict[str, SeasonRunSummary] = Field(default_factory=dict)
     rolling_days: int | None = None
     failed_trips: int | None = None
     actual_depth_source: str | None = None
-    optimistic_failed_trips: int | None = None
-    optimistic_actual_depth_source: str | None = None
 
 
 class SecurityBoundaries(BaseModel):
@@ -880,24 +818,12 @@ class ForecastBiasSensitivityRow(BaseModel):
     groundings: int = Field(ge=0)
 
 
-class Base21dScenarioSummary(BaseModel):
-    scenario: str = "optimistic"
-    scenario_label_ru: str
-    early_warning_days: int = 21
-    total_cost_mln_rub: float = Field(ge=0.0, allow_inf_nan=False)
-    aviation_flights: int = Field(ge=0)
-    lighterage_tons: float = Field(ge=0.0, allow_inf_nan=False)
-    cat1_timely_pre_freeze_pct: float = Field(ge=0.0, le=100.0, allow_inf_nan=False)
-    groundings: int = Field(ge=0)
-
-
 class RegionSensitivityResponse(BaseModel):
     region_id: str
     generated_at: str
     water_drop_values: list[int]
     lead_days_values: list[int]
     grid: list[SensitivityGridCell]
-    base_21d_scenario: Base21dScenarioSummary | None = None
     forecast_bias_sensitivity: list[ForecastBiasSensitivityRow] = Field(default_factory=list)
     latency_p50_ms: float = Field(ge=0.0, allow_inf_nan=False)
     latency_p95_ms: float = Field(ge=0.0, allow_inf_nan=False)
@@ -1056,11 +982,11 @@ class ShoalsSarFeatureCollection(BaseModel):
 
 class HitlQuoteRequest(BaseModel):
     water_drop_cm: int = Field(default=0, ge=0, le=120)
-    early_warning_days: int = Field(default=14, ge=3, le=35)
+    early_warning_days: int = Field(default=14, ge=3, le=14)
     storm_disruption: bool = Field(default=True)
     allow_lighterage: bool = Field(default=True)
     allow_winter_road: bool = Field(default=True)
-    scenario: Literal["baseline", "optimistic"] = Field(default="baseline")
+    scenario: Literal["baseline"] = Field(default="baseline")
     excluded_actions: list[str] = Field(default_factory=list)
     node_caps: dict[str, dict[str, float]] = Field(default_factory=dict)
 
@@ -1083,7 +1009,7 @@ class HitlQuoteRequest(BaseModel):
 class HitlQuoteResponse(BaseModel):
     quote_id: str
     region_id: str
-    scenario: Literal["baseline", "optimistic"]
+    scenario: Literal["baseline"]
     created_at_utc: str
     excluded_actions: list[str] = Field(default_factory=list)
     node_caps: dict[str, dict[str, float]] = Field(default_factory=dict)
@@ -1122,7 +1048,7 @@ class HitlJournalEntry(BaseModel):
     commit_id: str
     quote_id: str
     region_id: str
-    scenario: Literal["baseline", "optimistic"]
+    scenario: Literal["baseline"]
     idempotency_key: str
     committed_at_utc: str
     approved_by: str
@@ -1171,11 +1097,11 @@ class HitlJournalResponse(BaseModel):
 
 class ParetoPortfolioRequest(BaseModel):
     water_drop_cm: int = Field(default=0, ge=0, le=120)
-    early_warning_days: int = Field(default=14, ge=3, le=35)
+    early_warning_days: int = Field(default=14, ge=3, le=14)
     storm_disruption: bool = Field(default=True)
     allow_lighterage: bool = Field(default=True)
     allow_winter_road: bool = Field(default=True)
-    scenario: Literal["baseline", "optimistic"] = Field(default="baseline")
+    scenario: Literal["baseline"] = Field(default="baseline")
     excluded_actions: list[str] = Field(default_factory=list)
     node_caps: dict[str, dict[str, float]] = Field(default_factory=dict)
 
@@ -1196,7 +1122,7 @@ class ParetoPortfolioRequest(BaseModel):
 
 class ParetoPortfolioResponse(BaseModel):
     region_id: str
-    scenario: Literal["baseline", "optimistic"]
+    scenario: Literal["baseline"]
     strategies: list[ParetoStrategy]
     compute_ms: float = Field(ge=0.0, allow_inf_nan=False)
     fgis_write_back: bool = False
@@ -1753,7 +1679,7 @@ def _explicit_forecast_for_request(region_id: str, region: dict[str, Any], req: 
     """Explicit ``as_of_date`` -> forecast issued on that date (422 on bad date).
 
     Without ``as_of_date`` the solver itself issues the ML v3 forecast on its decision date
-    (``disruption_date - early_warning_days``), so a 14- and a 21-day request never share one forecast.
+    (``disruption_date - early_warning_days``), so requests with different lead days never share one forecast.
     """
     if req.as_of_date is None:
         return None
@@ -2035,9 +1961,9 @@ def delete_dropin_region(region_id: str) -> DropInDeleteResponse:
 )
 def get_region_plan(
     region_id: str,
-    scenario: Literal["baseline", "optimistic"] = Query(default="baseline"),
+    scenario: Literal["baseline"] = Query(default="baseline"),
     water_drop_cm: int = Query(default=0, ge=0, le=120),
-    early_warning_days: int = Query(default=14, ge=3, le=35),
+    early_warning_days: int = Query(default=14, ge=3, le=14),
 ) -> ReroutePlan:
     """Return HiGHS MILP reroute plan for any built-in or dynamically dropped-in region."""
     region = _get(region_id)
@@ -2067,15 +1993,13 @@ def post_stress_test(req: StressTestRequest) -> StressTestResponse:
 
 def _resolve_baseline_plan_for_agent(region_id: str, scenario: str = "baseline") -> ReroutePlan:
     region = _get(region_id)
-    sc: Literal["baseline", "optimistic"] = "optimistic" if scenario == "optimistic" else "baseline"
-    ew = 21 if sc == "optimistic" else 14
     req = RerouteRequest(
         water_drop_cm=0,
-        early_warning_days=ew,
+        early_warning_days=14,
         storm_disruption=True,
         allow_lighterage=True,
         allow_winter_road=True,
-        scenario=sc,
+        scenario="baseline",
     )
     return _cached_reroute_plan(region_id, region, req, with_counterfactuals=False)
 
@@ -2094,15 +2018,13 @@ def _mcp_baseline_plan_resolver(region_id: str, scenario: str = "baseline") -> R
     region = _mcp_region_resolver(region_id)
     if region is None:
         return None
-    sc: Literal["baseline", "optimistic"] = "optimistic" if scenario == "optimistic" else "baseline"
-    ew = 21 if sc == "optimistic" else 14
     req = RerouteRequest(
         water_drop_cm=0,
-        early_warning_days=ew,
+        early_warning_days=14,
         storm_disruption=True,
         allow_lighterage=True,
         allow_winter_road=True,
-        scenario=sc,
+        scenario="baseline",
     )
     return _cached_reroute_plan(region_id, region, req, with_counterfactuals=False)
 
@@ -2987,9 +2909,9 @@ def post_simulate_region(payload: SimulateRegionRequest) -> SimulateRegionRespon
 )
 def get_export_contract(
     region_id: str,
-    scenario: Literal["baseline", "optimistic"] = Query(default="baseline"),
+    scenario: Literal["baseline"] = Query(default="baseline"),
     water_drop_cm: int = Query(default=0, ge=0, le=120),
-    early_warning_days: int = Query(default=14, ge=3, le=35),
+    early_warning_days: int = Query(default=14, ge=3, le=14),
     allow_lighterage: bool = Query(default=True),
     allow_winter_road: bool = Query(default=True),
     storm_disruption: bool = Query(default=True),
@@ -3078,9 +3000,9 @@ def get_export_contract(
 )
 def get_export_csv(
     region_id: str,
-    scenario: Literal["baseline", "optimistic"] = Query(default="baseline"),
+    scenario: Literal["baseline"] = Query(default="baseline"),
     water_drop_cm: int = Query(default=0, ge=0, le=120),
-    early_warning_days: int = Query(default=14, ge=3, le=35),
+    early_warning_days: int = Query(default=14, ge=3, le=14),
     allow_lighterage: bool = Query(default=True),
     allow_winter_road: bool = Query(default=True),
     storm_disruption: bool = Query(default=True),

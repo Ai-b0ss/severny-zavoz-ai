@@ -35,8 +35,7 @@ import { DraftCrossSection } from "./DraftCrossSection";
 interface StressTestPanelProps {
   regionId: string;
   regionName: string;
-  scenario: "baseline" | "optimistic";
-  onChangeScenario: (next: "baseline" | "optimistic") => void;
+  scenario: "baseline";
   onSwitchRegion: (rid: string) => void;
   selectedNodeId: string | null;
   onFlowChange?: (flow: MapFlowSnapshot | null) => void;
@@ -248,7 +247,6 @@ export function StressTestPanel({
   regionId,
   regionName,
   scenario,
-  onChangeScenario,
   onSwitchRegion,
   selectedNodeId,
   onFlowChange,
@@ -454,12 +452,7 @@ export function StressTestPanel({
       const targetDepth = typeof p.depth_shift_cm === "number" ? p.depth_shift_cm : depthShiftCm;
       const targetFreeze = typeof p.freeze_shift_days === "number" ? p.freeze_shift_days : freezeShiftDays;
       const targetAvia = typeof p.aviation_tariff_pct === "number" ? p.aviation_tariff_pct : aviationTariffPct;
-      const targetScenario: "baseline" | "optimistic" =
-        p.scenario === "optimistic" || p.scenario === "baseline" ? p.scenario : scenario;
 
-      if (targetScenario !== scenario) {
-        onChangeScenario(targetScenario);
-      }
       if (targetRegion !== regionId) {
         prevRegionRef.current = targetRegion;
         onSwitchRegion(targetRegion);
@@ -479,7 +472,7 @@ export function StressTestPanel({
           targetDepth,
           targetFreeze,
           targetAvia,
-          targetScenario
+          scenario
         );
         setDepthShiftCm(targetDepth);
         setFreezeShiftDays(targetFreeze);
@@ -499,14 +492,14 @@ export function StressTestPanel({
           depth_shift_cm: targetDepth,
           freeze_shift_days: targetFreeze,
           aviation_tariff_pct: targetAvia,
-          scenario: targetScenario,
+          scenario: scenario,
         });
         skipFetchKeyRef.current = makeParamKey(
           targetRegion,
           targetDepth,
           targetFreeze,
           targetAvia,
-          targetScenario
+          scenario
         );
         setStressResult(liveRes);
         onFlowChange?.(buildFlowSnapshotFromStress(liveRes, "a2ui", true));
@@ -520,7 +513,6 @@ export function StressTestPanel({
       aviationTariffPct,
       depthShiftCm,
       freezeShiftDays,
-      onChangeScenario,
       onFlowChange,
       onSwitchRegion,
       regionId,
@@ -553,8 +545,6 @@ export function StressTestPanel({
         // Synchronize sliders, active region, live MILP visuals & ArcticMap Shared State
         const p = res.parsed_params;
         const targetRegion = p.region_id || sr.region_id || regionId;
-        const targetScenario =
-          p.scenario === "optimistic" || p.scenario === "baseline" ? p.scenario : scenario;
         const targetDepth = sr.inputs?.depth_shift_cm ?? p.depth_shift_cm;
         const targetFreeze = sr.inputs?.freeze_shift_days ?? p.freeze_shift_days;
         const targetAvia = sr.inputs?.aviation_tariff_pct ?? p.aviation_tariff_pct;
@@ -564,7 +554,7 @@ export function StressTestPanel({
           targetDepth,
           targetFreeze,
           targetAvia,
-          targetScenario
+          scenario
         );
         setStressResult(sr);
         setStressError(null);
@@ -574,9 +564,6 @@ export function StressTestPanel({
         const perturbed = targetDepth !== 0 || targetFreeze !== 0 || targetAvia !== 0;
         if (perturbed) {
           onFlowChange?.(buildFlowSnapshotFromStress(sr, "a2ui", true));
-        }
-        if (targetScenario !== scenario) {
-          onChangeScenario(targetScenario);
         }
         if (p.region_switched && targetRegion !== regionId) {
           prevRegionRef.current = targetRegion;
@@ -588,7 +575,7 @@ export function StressTestPanel({
         setAgentLoading(false);
       }
     },
-    [regionId, scenario, onChangeScenario, onSwitchRegion, onFlowChange]
+    [regionId, scenario, onSwitchRegion, onFlowChange]
   );
 
   const handleAgentSubmit = (e: React.FormEvent) => {
@@ -769,25 +756,6 @@ export function StressTestPanel({
         </div>
 
         <div className="stress-controls-foot">
-          <div className="segmented" role="group" aria-label="Сценарий планирования">
-            <button
-              type="button"
-              className={`seg-btn ${scenario === "baseline" ? "active" : ""}`}
-              style={{ padding: "4px 9px", fontSize: 11.5 }}
-              onClick={() => onChangeScenario("baseline")}
-            >
-              Осторожный (14с)
-            </button>
-            <button
-              type="button"
-              className={`seg-btn ${scenario === "optimistic" ? "active" : ""}`}
-              style={{ padding: "4px 9px", fontSize: 11.5 }}
-              onClick={() => onChangeScenario("optimistic")}
-            >
-              Базовый (21с)
-            </button>
-          </div>
-
           {isPerturbed && (
             <button
               type="button"

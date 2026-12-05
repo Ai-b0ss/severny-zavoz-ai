@@ -155,8 +155,9 @@ def test_stress_test_determinism_and_fast_highs_latency(client: TestClient):
             + b1["baseline"]["winter_road_tons"]
             + b1["baseline"]["aviation_tons"]
             + b1["baseline"]["deficit_tons"]
+        + b1["baseline"]["deferred_tons"]
         )
-        stressed_sum = b1["river_tons"] + b1["winter_road_tons"] + b1["aviation_tons"] + b1["deficit_tons"]
+        stressed_sum = b1["river_tons"] + b1["winter_road_tons"] + b1["aviation_tons"] + b1["deficit_tons"] + b1["deferred_tons"]
         assert abs(stressed_sum - planned) <= 0.5
 
     assert statistics.median(solve_times) < 10.0, f"Median HiGHS MILP latency {solve_times} >= 10 ms"

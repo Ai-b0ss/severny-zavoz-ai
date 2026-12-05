@@ -28,7 +28,7 @@ def test_invariant_determinism_full_payload():
     requests = [
         RerouteRequest(water_drop_cm=0, early_warning_days=14, scenario="baseline"),
         RerouteRequest(water_drop_cm=15, early_warning_days=14, scenario="baseline"),
-        RerouteRequest(water_drop_cm=30, early_warning_days=21, scenario="optimistic"),
+        RerouteRequest(water_drop_cm=30, early_warning_days=10, scenario="baseline"),
         RerouteRequest(water_drop_cm=20, allow_lighterage=False, allow_winter_road=True),
         RerouteRequest(water_drop_cm=20, allow_lighterage=True, allow_winter_road=False),
     ]
@@ -44,7 +44,7 @@ def test_invariant_mass_conservation_and_411fz_cat1():
     scenarios = [
         RerouteRequest(water_drop_cm=0, early_warning_days=14, allow_lighterage=True, allow_winter_road=True, scenario="baseline"),
         RerouteRequest(water_drop_cm=30, early_warning_days=14, allow_lighterage=True, allow_winter_road=True, scenario="baseline"),
-        RerouteRequest(water_drop_cm=30, early_warning_days=21, allow_lighterage=True, allow_winter_road=True, scenario="optimistic"),
+        RerouteRequest(water_drop_cm=30, early_warning_days=10, allow_lighterage=True, allow_winter_road=True, scenario="baseline"),
         RerouteRequest(water_drop_cm=20, early_warning_days=14, allow_lighterage=False, allow_winter_road=True, scenario="baseline"),
         RerouteRequest(water_drop_cm=20, early_warning_days=14, allow_lighterage=True, allow_winter_road=False, scenario="baseline"),
         RerouteRequest(water_drop_cm=120, early_warning_days=14, allow_lighterage=True, allow_winter_road=True, scenario="baseline"),
@@ -84,11 +84,11 @@ def test_invariant_hard_physical_draft_every_river_action():
     river_actions_checked = 0
 
     for region in regions.values():
-        for scenario in ("baseline", "optimistic"):
+        for scenario, lead in (("baseline", 14), ("baseline", 7)):
             for water_drop_cm in (0, 5, 10, 15, 20, 30, 40, 60, 90, 120):
                 req = RerouteRequest(
                     water_drop_cm=water_drop_cm,
-                    early_warning_days=14 if scenario == "baseline" else 21,
+                    early_warning_days=lead,
                     allow_lighterage=True,
                     allow_winter_road=True,
                     scenario=scenario,
@@ -198,11 +198,8 @@ def test_invariant_lighterage_activates_in_shallow_water_non_vacuous():
     fc_pass = build_stub_forecast(base_region, water_drop_cm=0, as_of_date=nav_start)
     for segment in fc_pass["nodes"][0]["route"]:
         for row in segment["days"]:
-            row["depth_p05_cm"] = min_lgt_depth
-        for row in segment["decades"]:
-            row["min_depth_p05_cm"] = min_lgt_depth
-        for row in segment["season_curve"]:
-            row["depth_p05_cm"] = min_lgt_depth
+            for key in ("depth_p01_cm", "depth_p02_cm", "depth_p05_cm", "depth_p10_cm", "depth_p50_cm"):
+                row[key] = min_lgt_depth
     plan_pass = solve_reroute(
         base_region,
         RerouteRequest(water_drop_cm=0, allow_lighterage=True, as_of_date=nav_start),
@@ -220,10 +217,6 @@ def test_invariant_lighterage_activates_in_shallow_water_non_vacuous():
     min_operating_depth = 97
     for segment in fc_block["nodes"][0]["route"]:
         for row in segment["days"]:
-            row["depth_p05_cm"] = min_operating_depth
-        for row in segment["decades"]:
-            row["min_depth_p05_cm"] = min_operating_depth
-        for row in segment["season_curve"]:
             row["depth_p05_cm"] = min_operating_depth
     plan_block = solve_reroute(
         base_region,
@@ -250,19 +243,11 @@ def test_invariant_forecast_to_solver_coupling_real():
         for segment in node["route"]:
             for row in segment["days"]:
                 row["depth_p05_cm"] = lgt_draft + 15
-            for row in segment["decades"]:
-                row["min_depth_p05_cm"] = lgt_draft + 15
-            for row in segment["season_curve"]:
-                row["depth_p05_cm"] = lgt_draft + 15
 
     fc_blocked = copy.deepcopy(fc_navigable)
     for node in fc_blocked["nodes"]:
         for segment in node["route"]:
             for row in segment["days"]:
-                row["depth_p05_cm"] = 70
-            for row in segment["decades"]:
-                row["min_depth_p05_cm"] = 70
-            for row in segment["season_curve"]:
                 row["depth_p05_cm"] = 70
 
     p_nav = solve_reroute(region, req, forecast=fc_navigable, with_counterfactuals=False)
@@ -329,7 +314,7 @@ def test_invariant_counterfactuals_unified_and_sane():
             assert "экономит -" not in lv["explanation_ru"]
 
 
-def test_invariant_retrospective_evenkia_flights_and_optimistic_dominance():
+def test_invariant_retrospective_evenkia_flights():
     """Evenkia prevented flights must NEVER exceed baseline/actual flights (57);
     optimistic scenario dominates baseline."""
     regions = _load_fresh_regions()
@@ -342,14 +327,12 @@ def test_invariant_retrospective_evenkia_flights_and_optimistic_dominance():
         assert cmp["failed_trips"] >= 0
         assert cmp["actual_depth_source"]
         assert deltas["baseline_avia_flights_avoided"] <= as_was["emergency_aviation_flights"]
-        assert deltas["optimistic_avia_flights_avoided"] <= as_was["emergency_aviation_flights"]
 
         if rid == "evenkia_2026":
             assert as_was["emergency_aviation_flights"] == 57, (
                 f"Evenkia baseline flights should be FACT_2026 57, got {as_was['emergency_aviation_flights']}"
             )
             assert deltas["baseline_avia_flights_avoided"] <= 57
-            assert deltas["optimistic_avia_flights_avoided"] <= 57
 
 
 def test_invariant_csv_bom_columns_and_distinct_geojson():
@@ -387,11 +370,11 @@ def test_invariant_zero_groundings_including_empty_return_draft():
         std_empty = int(fleet_by_type["RIVER_STANDARD"]["draft_empty_cm"])
         lgt_empty = int(fleet_by_type["LIGHTERAGE_BARGE"]["draft_empty_cm"])
 
-        for scenario in ("baseline", "optimistic"):
+        for scenario, lead in (("baseline", 14), ("baseline", 7)):
             for wd in (0, 10, 20, 30, 60, 120):
                 req = RerouteRequest(
                     water_drop_cm=wd,
-                    early_warning_days=14 if scenario == "baseline" else 21,
+                    early_warning_days=lead,
                     allow_lighterage=True,
                     allow_winter_road=True,
                     scenario=scenario,
@@ -425,13 +408,6 @@ def test_invariant_zero_groundings_including_empty_return_draft():
                     row["depth_p10_cm"] = shallow_d
                     row["depth_p05_cm"] = shallow_d
                     row["depth_p02_cm"] = shallow_d
-                for row in seg.get("decades", []):
-                    row["min_depth_p50_cm"] = shallow_d
-                    row["min_depth_p10_cm"] = shallow_d
-                    row["min_depth_p05_cm"] = shallow_d
-                for row in seg.get("season_curve", []):
-                    row["depth_p50_cm"] = shallow_d
-                    row["depth_p05_cm"] = shallow_d
         plan_shallow = solve_reroute(
             shallow_region,
             RerouteRequest(water_drop_cm=0, allow_lighterage=True, allow_winter_road=True),

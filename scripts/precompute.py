@@ -92,28 +92,12 @@ def build_scrubber_snapshot(
                     }
                     for d in nd["days"]
                 ]
-                compact_decades = [
-                    {
-                        "start": dec["start"],
-                        "end": dec["end"],
-                        "h_from": dec["h_from"],
-                        "h_to": dec["h_to"],
-                        "min_depth_p50_cm": dec["min_depth_p50_cm"],
-                        "min_depth_p10_cm": dec["min_depth_p10_cm"],
-                        "min_depth_p05_cm": dec["min_depth_p05_cm"],
-                        "p_below_std_draft": round(float(dec["p_below_std_draft"]), 3),
-                        "p_below_lgt_draft": round(float(dec["p_below_lgt_draft"]), 3),
-                        "source": dec["source"],
-                    }
-                    for dec in nd["decades"]
-                ]
                 nodes_compact[str(nd["node_id"])] = {
                     "disruption_probability": round(float(nd["disruption_probability"]), 3),
                     "navigable_window_days": nd["navigable_window_days"],
                     "forecast_min_depth_cm": nd["forecast_min_depth_cm"],
                     "depth_provenance": nd.get("depth_provenance"),
                     "days": compact_days,
-                    "decades": compact_decades,
                 }
             date_rows.append(
                 {

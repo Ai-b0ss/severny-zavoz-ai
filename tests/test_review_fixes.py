@@ -70,15 +70,6 @@ def test_r2_2_same_segment_same_anchor_in_every_node():
         fc = build_region_forecast(REGIONS[region_id], as_of_date="2026-07-01")
         a, b = _segment(fc, node_a, seg_id), _segment(fc, node_b, seg_id)
         assert a["anchor"]["depth_cm"] == b["anchor"]["depth_cm"]
-        assert a["season_curve"] == b["season_curve"]
-
-
-def test_r2_4_season_curve_continues_last_decade():
-    fc = build_region_forecast(REGIONS["evenkia_2026"], as_of_date="2026-07-17")
-    seg = _segment(fc, "evenkia_ilimpiya_north", "evenkia_bolshoy_porog")
-    assert seg["season_curve"], "season curve expected for July issue"
-    assert seg["season_curve"][0]["depth_p05_cm"] == pytest.approx(seg["decades"][-1]["min_depth_p05_cm"], abs=0.2)
-    assert seg["season_curve"][0]["depth_p50_cm"] == pytest.approx(seg["decades"][-1]["min_depth_p50_cm"], abs=0.2)
 
 
 def test_r4_1_calm_recovery_is_idempotent():
@@ -212,23 +203,6 @@ def test_step_3_3_online_calibration_p_below_consistent():
                 assert day["p_below_lgt_draft"] <= day["p_below_std_draft"] + 1e-6
 
 
-def test_ml_5_b0_decades_widen_with_horizon():
-    """ML #5: для b=0 (бар Яны) декады расширяются с горизонтом и не превышают day14.p05."""
-    fc = build_region_forecast(REGIONS["yakutia_2026"], water_drop_cm=0, as_of_date="2026-08-14")
-    bar = next(
-        s for n in fc["nodes"] for s in n["route"] if s["segment_id"] == "yana_bar_cut"
-    )
-    day14_p05 = bar["days"][-1]["depth_p05_cm"]
-    dec_p05 = [d["min_depth_p05_cm"] for d in bar["decades"]]
-    assert len(dec_p05) >= 3
-    for val in dec_p05:
-        assert val <= day14_p05 + 1e-6
-    for a, b in zip(dec_p05, dec_p05[1:]):
-        assert b <= a + 1e-6
-    assert dec_p05[-1] < dec_p05[0]
-    assert len({decade["min_depth_p50_cm"] for decade in bar["decades"]}) > 1
-
-
 def test_ml_7_censored_bulletin_gt_floor():
     """ML #7: цензурированные '>N' наблюдения используются как нижняя граница якоря."""
     fc = build_region_forecast(REGIONS["yakutia_2026"], water_drop_cm=0, as_of_date="2026-08-14")
@@ -314,18 +288,6 @@ def test_ml_9_freeze_up_by_river_and_fallback():
 
 def test_ml_10_provenance_and_early_flood_volume():
     """ML #10: разделение volume_source/window_source и None для flood_volume_class до 15.04."""
-    from ml.forecast_model import _seasonal_outlook_for_river, load_v3_bundle
-
-    bundle, _ = load_v3_bundle()
-    early = _seasonal_outlook_for_river(bundle, "Яна", 2026, as_of_str="2026-04-01")
-    assert early is not None
-    assert early["flood_volume_class"] is None
-    assert early["window_source"] == "CLIMATOLOGY"
-    assert "volume_source" in early
-
-    late = _seasonal_outlook_for_river(bundle, "Яна", 2026, as_of_str="2026-08-14")
-    assert late is not None
-    assert late["flood_volume_class"] is not None
 
 
 def test_ml_11_as_of_date_domain_guard():

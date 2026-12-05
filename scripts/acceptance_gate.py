@@ -406,7 +406,7 @@ def _check_ml_artifacts() -> tuple[bool, str]:
             if (m.get("mae_depth_cm"), m.get("roc_auc_disruption")) in {(11.4, 0.86), (14.8, 0.82)}:
                 return False, f"Hardcoded 11.4/0.86 stub metrics in {r['region_id']}"
             for nd in fc["nodes"]:
-                if len(nd.get("days", [])) != 14 or len(nd.get("decades", [])) != 5 or not nd.get("route"):
+                if len(nd.get("days", [])) != 14 or "decades" in nd or not nd.get("route"):
                     return False, f"Incomplete v3 forecast contract in {r['region_id']}/{nd.get('node_id')}"
     except Exception as exc:
         return False, f"ML v3 forecast check error: {exc}"
@@ -495,7 +495,7 @@ def _check_solver_invariants() -> tuple[bool, str]:
             as_was_fl = cmp["as_was_2026"]["emergency_aviation_flights"]
             if rid == "evenkia_2026" and as_was_fl != 57:
                 return False, f"evenkia_2026 emergency_aviation_flights={as_was_fl} != 57"
-            if cmp["deltas"]["baseline_avia_flights_avoided"] > as_was_fl or cmp["deltas"]["optimistic_avia_flights_avoided"] > as_was_fl:
+            if cmp["deltas"]["baseline_avia_flights_avoided"] > as_was_fl:
                 return False, f"{rid}: prevented flights exceed baseline flights ({as_was_fl})"
 
         if river_checked == 0:
@@ -779,8 +779,6 @@ def _check_milp_numerical_sync() -> tuple[bool, str]:
                 return False, f"{rid}: missing rolling_days in precomputed_2026.json"
             if cmp_obj["baseline_scenario"]["summary"].get("groundings_count", -1) != 0:
                 return False, f"{rid}: non-zero groundings_count in baseline_scenario"
-            if cmp_obj["optimistic_scenario"]["summary"].get("groundings_count", -1) != 0:
-                return False, f"{rid}: non-zero groundings_count in optimistic_scenario"
         evk_fl = int(evk_cmp["as_was_2026"]["emergency_aviation_flights"])
         if evk_fl != 57:
             return False, f"evenkia_2026 emergency_aviation_flights={evk_fl} != 57"

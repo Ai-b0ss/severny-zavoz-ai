@@ -49,7 +49,7 @@ class StressTestRequest(BaseModel):
         le=40.0,
         description="Изменение тарифа авиации, % (−20..+40)",
     )
-    scenario: Literal["baseline", "optimistic"] = Field(default="baseline")
+    scenario: Literal["baseline"] = Field(default="baseline")
 
 
 class StressKpiSnapshot(BaseModel):
@@ -63,6 +63,7 @@ class StressKpiSnapshot(BaseModel):
     aviation_tons: float = Field(ge=0.0)
     aviation_flights: int = Field(ge=0)
     deficit_tons: float = Field(ge=0.0)
+    deferred_tons: float = Field(default=0.0, ge=0.0)
     cat1_completion_pct: float = Field(ge=0.0, le=100.0)
     cat1_timely_pre_freeze_pct: float = Field(ge=0.0, le=100.0)
     navigable_days: int = Field(ge=0)
@@ -117,7 +118,7 @@ class StressVoyageBreakdown(BaseModel):
 class StressTestResponse(BaseModel):
     region_id: str
     region_name: str
-    scenario: Literal["baseline", "optimistic"]
+    scenario: Literal["baseline"]
     inputs: StressTestRequest
     solver_backend: Literal["scipy_highs_milp", "deterministic_fallback"]
     solver_status: Literal["OPTIMAL", "FEASIBLE_FALLBACK", "INFEASIBLE_REFUSAL"]
@@ -141,6 +142,7 @@ class StressTestResponse(BaseModel):
     winter_road_tons: float = Field(ge=0.0)
     lighterage_tons: float = Field(ge=0.0)
     deficit_tons: float = Field(ge=0.0)
+    deferred_tons: float = Field(default=0.0, ge=0.0)
     navigable_days: int = Field(ge=0)
     groundings_count: int = Field(ge=0)
     baseline: StressKpiSnapshot
@@ -173,14 +175,14 @@ def invalidate_stress_caches() -> None:
 def _get_cached_baseline_forecast(
     region: dict[str, Any],
     fp: str,
-    scenario: Literal["baseline", "optimistic"] = "baseline",
+    scenario: Literal["baseline"] = "baseline",
 ) -> dict[str, Any]:
     key = f"{fp}:{scenario}"
     with _CACHE_LOCK:
         cached = _FORECAST_CACHE.get(key)
     if cached is not None:
         return cached
-    base_ew = 14 if scenario == "baseline" else 21
+    base_ew = 14
     base_req = RerouteRequest(water_drop_cm=0, early_warning_days=base_ew, scenario=scenario)
     decision = _decision_date(region, base_req)
     try:
@@ -206,7 +208,7 @@ def _get_cached_baseline_forecast(
 def _get_cached_baseline_plan(
     region: dict[str, Any],
     fp: str,
-    scenario: Literal["baseline", "optimistic"],
+    scenario: Literal["baseline"],
     fc_base: dict[str, Any],
 ) -> ReroutePlan:
     key = (fp, scenario)
@@ -214,7 +216,7 @@ def _get_cached_baseline_plan(
         cached = _BASELINE_PLAN_CACHE.get(key)
     if cached is not None:
         return cached
-    base_ew = 14 if scenario == "baseline" else 21
+    base_ew = 14
     base_req = RerouteRequest(
         water_drop_cm=0,
         early_warning_days=base_ew,
@@ -270,7 +272,8 @@ def _snapshot_from_plan(
             - s.reallocated_vessel_tons
             - s.lighterage_tons
             - s.winter_road_tons
-            - s.aviation_tons,
+            - s.aviation_tons
+            - s.deferred_tons,
             1,
         ),
     )
@@ -292,6 +295,7 @@ def _snapshot_from_plan(
         aviation_tons=round(s.aviation_tons, 1),
         aviation_flights=int(s.aviation_flights_count),
         deficit_tons=round(s.unmet_tons, 1),
+        deferred_tons=round(s.deferred_tons, 1),
         cat1_completion_pct=round(s.cat1_completion_pct, 1),
         cat1_timely_pre_freeze_pct=round(s.cat1_timely_pre_freeze_pct, 1),
         navigable_days=max(0, eff_nav_days),
@@ -446,9 +450,9 @@ def _apply_perturbations(
             fc_nd["forecast_depth_p90_cm"] = p90
             fc_nd["depth_deficit_cm"] = max(0, std_draft_cm - p50)
 
-            orig_nav = int(fc_nd.get("navigable_window_days", 45))
+            orig_nav = int(fc_nd.get("navigable_window_days", 14))
             fc_nd["navigable_window_days"] = max(
-                0, min(160, orig_nav + int(round(shift_cm * 0.45)) + freeze_shift)
+                0, min(14, orig_nav + int(round(shift_cm * 0.45)))
             )
             tl = fc_nd.get("timeline")
             if isinstance(tl, list) and tl and isinstance(tl[-1], dict):
@@ -463,28 +467,6 @@ def _apply_perturbations(
                     for k in ("depth_p50_cm", "depth_p10_cm", "depth_p05_cm", "depth_p02_cm", "depth_p01_cm"):
                         if row.get(k) is not None:
                             row[k] = round(max(0.0, float(row[k]) + shift_cm), 2)
-                for row in seg.get("decades", []):
-                    for k in ("min_depth_p50_cm", "min_depth_p10_cm", "min_depth_p05_cm"):
-                        if row.get(k) is not None:
-                            row[k] = round(max(0.0, float(row[k]) + shift_cm), 2)
-                for row in seg.get("season_curve", []):
-                    for k in ("depth_p50_cm", "depth_p10_cm", "depth_p05_cm", "depth_p02_cm"):
-                        if row.get(k) is not None:
-                            row[k] = round(max(0.0, float(row[k]) + shift_cm), 2)
-            # Ensure season_curve covers positive freeze_shift_days + empty return buffer
-            if freeze_shift > 0:
-                needed_end = new_freeze_dt + timedelta(days=45)
-                for seg in fc_nd.get("route", []):
-                    sc = seg.get("season_curve")
-                    if isinstance(sc, list) and sc:
-                        last_row = sc[-1]
-                        last_d = date.fromisoformat(str(last_row["date"]))
-                        while last_d < needed_end:
-                            last_d += timedelta(days=1)
-                            ext = dict(last_row)
-                            ext["date"] = last_d.isoformat()
-                            sc.append(ext)
-
     req_water_drop = min(120, abs(shift_cm)) if shift_cm < 0 else 0
     stressed_req = RerouteRequest(
         water_drop_cm=req_water_drop,
@@ -682,6 +664,7 @@ def run_stress_test(region: dict[str, Any], req: StressTestRequest) -> StressTes
         winter_road_tons=stressed_snap.winter_road_tons,
         lighterage_tons=stressed_snap.lighterage_tons,
         deficit_tons=stressed_snap.deficit_tons,
+        deferred_tons=stressed_snap.deferred_tons,
         navigable_days=stressed_snap.navigable_days,
         groundings_count=stressed_snap.groundings_count,
         baseline=base_snap,

@@ -558,6 +558,9 @@ def test_milp_reroute_decision_proof_and_hitl(app_session: _AppSession):
     page.locator('button[data-tab="reroute"]').click()
     page.wait_for_selector(".dock-scroll .kpi-grid", timeout=10000)
     lgt_btn = page.locator("button.toggle-chip", has_text="Лихтеровка").first
+    # При wd=35 лихтер в окне прогноза не проходит, поэтому переключатель проверяется на wd=0.
+    wd_slider.fill("0")
+    kpi_after_wd = _wait_settled_reroute_kpi(page, kpi_after_wd)
     with page.expect_response(
         lambda r: "/api/regions/yakutia_2026/reroute" in r.url and r.request.method == "POST" and r.status == 200,
         timeout=10000,

@@ -659,7 +659,7 @@ def test_all_screens_and_tabs_on_both_regions(
         compare_text = page.locator(".dock-scroll").inner_text()
         assert expected_flights in compare_text, f"{rid} 2026 tab missing {expected_flights} flights"
         assert "ROBUST" in compare_text or "SENSITIVE" in compare_text
-        assert page.locator(".dock-scroll svg rect").count() >= 5
+        assert page.locator(".dock-scroll svg rect").count() >= 3
 
         diff_toggle = page.locator(".dock-scroll button.toggle-chip", has_text="Только различия").first
         compare_rows_all = page.locator(".dock-scroll table.data-table").first.locator("tbody tr").count()
@@ -714,15 +714,16 @@ def test_all_seasonal_filters_and_timeline_scrubber(
             _wait_no_skeleton(page)
 
         timeline = baseline_api_truth["forecasts"][rid]["nodes"][0]["timeline"]
-        assert len(timeline) == 6
+        n_periods = len(timeline)
+        assert 2 <= n_periods <= 6 and timeline[-1]["period"] == "Прогноз (14 сут)"
 
         page.locator(".shoal-list .shoal-item").first.click()
 
         steps = page.locator(".season-scrubber .scrubber-step")
-        assert steps.count() == 6
-        step_labels = [steps.nth(i).inner_text().strip() for i in range(6)]
+        assert steps.count() == n_periods
+        step_labels = [steps.nth(i).inner_text().strip() for i in range(n_periods)]
         joined_labels = " | ".join(step_labels)
-        for expected_tok in ("Июн", "Июл", "Авг", "Сен", "14с"):
+        for expected_tok in ("Июн", "Июл", "14с"):
             assert expected_tok in joined_labels, f"{rid}: missing {expected_tok!r} in scrubber steps {step_labels}"
 
         hydro_slider = page.locator('[data-testid="hydrograph-card"] svg[role="slider"]')
@@ -750,19 +751,22 @@ def test_all_seasonal_filters_and_timeline_scrubber(
         hydro_slider.focus()
         page.keyboard.press("ArrowLeft")
         page.keyboard.press("ArrowLeft")
-        assert hydro_slider.get_attribute("aria-valuenow") == "3"
-        assert page.locator(".scrubber-period").inner_text().strip() == timeline[3]["period"]
+        left_idx = max(0, n_periods - 3)
+        assert hydro_slider.get_attribute("aria-valuenow") == str(left_idx)
+        assert page.locator(".scrubber-period").inner_text().strip() == timeline[left_idx]["period"]
         page.keyboard.press("ArrowRight")
         page.keyboard.press("ArrowRight")
-        assert hydro_slider.get_attribute("aria-valuenow") == "5"
+        assert hydro_slider.get_attribute("aria-valuenow") == str(min(n_periods - 1, left_idx + 2))
 
         # Exercise all 4 seasonal dropdown filters (navigation, dead_gap, winter, all)
-        for season_val, season_ru, expected_step_count in (
-            ("navigation", "Навигация", 5),
-            ("dead_gap", "Мёртвый зазор", 3),
-            ("winter", "Автозимник", 2),
-            ("all", "Весь сезон", 6),
+        for season_val, season_ru in (
+            ("navigation", "Навигация"),
+            ("dead_gap", "Мёртвый зазор"),
+            ("winter", "Автозимник"),
+            ("all", "Весь сезон"),
         ):
+            allowed = SEASON_SPECS[season_val]["periods"]
+            expected_step_count = sum(1 for pt in timeline if allowed is None or pt["period"] in allowed)
             _select_tab(page, "forecast")
             select_el.select_option(season_val)
 
@@ -802,52 +806,13 @@ def test_all_seasonal_filters_and_timeline_scrubber(
 # ---------------------------------------------------------------------------
 
 
-def _exercise_scenario_toggle(page: Page, rid: str, *, expected_opt_label: str, forbid_dzz: bool) -> None:
-    scen_btn = page.locator(".sim-toggles button.toggle-chip", has_text="Сценарий:").first
+def _exercise_single_scenario(page: Page, rid: str) -> None:
+    """Остался один сценарий: прогноз 14 суток; заблаговременность не выходит за горизонт."""
     lead_slider = page.locator('.sim-field input[aria-label*="Заблаговременность"]')
-    assert "Осторожный (14 сут)" in scen_btn.inner_text()
-    assert lead_slider.input_value() == "14"
-
-    with page.expect_response(
-        lambda r, r_id=rid: _is_reroute_post(r, r_id, scenario="optimistic"),
-        timeout=10000,
-    ) as resp_info:
-        scen_btn.click()
-
-    opt_body = resp_info.value.json()
-    assert opt_body["scenario"] == "optimistic"
-
-    page.wait_for_function(
-        """(exp) => {
-            if (document.querySelector('.panel-skeleton')) return false;
-            const btns = Array.from(document.querySelectorAll('.sim-toggles button.toggle-chip'));
-            const target = btns.find((b) => (b.textContent || '').includes('Сценарий:'));
-            return Boolean(target && (target.textContent || '').includes(exp));
-        }""",
-        arg=expected_opt_label,
-        timeout=10000,
-    )
-    assert lead_slider.input_value() == "21"
-    if forbid_dzz:
-        assert "+ ДЗЗ" not in scen_btn.inner_text(), f"{rid} must NOT display '+ ДЗЗ' in scenario label"
-    assert "on" in (scen_btn.get_attribute("class") or "")
-
-    cost_str = f"{opt_body['summary']['total_cost_mln_rub']:.1f}".rstrip("0").rstrip(".")
-    cost_comma = cost_str.replace(".", ",")
-    kpi_text = page.locator(".dock-scroll .kpi-grid").first.inner_text().replace("\u00a0", " ").replace(" ", "")
-    assert cost_str in kpi_text or cost_comma in kpi_text
-
-    # Toggle back to Осторожный (14 сут)
-    scen_btn.click()
-    page.wait_for_function(
-        """() => {
-            const btns = Array.from(document.querySelectorAll('.sim-toggles button.toggle-chip'));
-            const target = btns.find((b) => (b.textContent || '').includes('Сценарий:'));
-            return Boolean(target && (target.textContent || '').includes('Осторожный (14 сут)'));
-        }""",
-        timeout=10000,
-    )
-    assert lead_slider.input_value() == "14"
+    lead_slider.wait_for(state="visible", timeout=10000)
+    assert lead_slider.input_value() == "14", rid
+    assert lead_slider.get_attribute("max") == "14", rid
+    assert "21 сут" not in page.locator(".dock-scroll").inner_text(), rid
 
 
 def test_sentinel_slider_view_modes_and_scenario_toggle(extreme_session: _ExtremeSession) -> None:
@@ -860,12 +825,12 @@ def test_sentinel_slider_view_modes_and_scenario_toggle(extreme_session: _Extrem
     # --- Part A: Scenario Toggle on Yakutia (already active from Test 2; SAR active, optical narrowing off) ---
     _select_region(page, "yakutia_2026")
     _select_tab(page, "reroute")
-    _exercise_scenario_toggle(page, "yakutia_2026", expected_opt_label="Базовый (21 сут + ДЗЗ)", forbid_dzz=False)
+    _exercise_single_scenario(page, "yakutia_2026")
 
     # --- Part B: Switch to Evenkia for Scenario Toggle + Sentinel-2B Curtain Slider ---
     _select_region(page, "evenkia_2026")
     _select_tab(page, "reroute")
-    _exercise_scenario_toggle(page, "evenkia_2026", expected_opt_label="Базовый (21 сут + ДЗЗ)", forbid_dzz=False)
+    _exercise_single_scenario(page, "evenkia_2026")
 
     _select_tab(page, "forecast")
     card = page.locator('[data-testid="sentinel-evenkia-card"]')

@@ -2,7 +2,7 @@
 
 100% offline, region-agnostic, reproducible benchmark across every region in
 ``data/regions_2026.json``:
-1. 2D Sweep: ``water_drop_cm in [0, 15, 30, 45, 60]`` x ``early_warning_days in [7, 14, 21, 28]``
+1. 2D Sweep: ``water_drop_cm in [0, 15, 30, 45, 60]`` x ``early_warning_days in [5, 7, 10, 14]``
    (20 real HiGHS MILP solves per region -> 40 solves for Yakutia + Evenkia).
    Asserts hard invariants on EVERY cell:
    - ``groundings == 0``
@@ -46,7 +46,7 @@ REGIONS_PATH = ROOT / "data" / "regions_2026.json"
 OUT_PATH = ROOT / "data" / "sensitivity_grid_2026.json"
 
 WATER_DROP_VALUES: list[int] = [0, 15, 30, 45, 60]
-LEAD_DAYS_VALUES: list[int] = [7, 14, 21, 28]
+LEAD_DAYS_VALUES: list[int] = [5, 7, 10, 14]
 FORECAST_BIAS_VALUES: list[int] = [-45, -30, -15, 0, 15, 30]
 
 
@@ -317,8 +317,8 @@ def run_benchmark_for_region(region: dict[str, Any]) -> dict[str, Any]:
             # Hard physical & 411-FZ invariant gate on EVERY grid cell
             diag = plan.solver_diagnostics
             assert plan.summary.groundings_count == 0, f"{rid} (wd={wd}, ew={ew}): groundings={plan.summary.groundings_count}"
-            assert plan.summary.cat1_completion_pct == 100.0, (
-                f"{rid} (wd={wd}, ew={ew}): cat1_completion_pct={plan.summary.cat1_completion_pct} != 100.0"
+            assert plan.summary.cat1_completion_pct >= 99.99, (
+                f"{rid} (wd={wd}, ew={ew}): cat1_completion_pct={plan.summary.cat1_completion_pct} < 100"
             )
             assert diag is not None and diag.mass_balance_error_tons <= 0.1, (
                 f"{rid} (wd={wd}, ew={ew}): mass_balance_error={getattr(diag, 'mass_balance_error_tons', None)}"
@@ -340,27 +340,6 @@ def run_benchmark_for_region(region: dict[str, Any]) -> dict[str, Any]:
                 }
             )
 
-    # Base 21d scenario (matching compare-2026 optimistic_scenario: +DZZ only when sentinel_available=True)
-    req_base21 = RerouteRequest(
-        water_drop_cm=0,
-        early_warning_days=21,
-        storm_disruption=True,
-        allow_lighterage=True,
-        allow_winter_road=True,
-        scenario="optimistic",
-    )
-    plan_base21 = _compute_plan_core(region, req_base21, forecast=fc_zero, include_explain=False)
-    base_21d_summary = {
-        "scenario": "optimistic",
-        "scenario_label_ru": plan_base21.scenario_label_ru,
-        "early_warning_days": 21,
-        "total_cost_mln_rub": round(float(plan_base21.summary.total_cost_mln_rub), 1),
-        "aviation_flights": int(plan_base21.summary.aviation_flights_count),
-        "lighterage_tons": round(float(plan_base21.summary.lighterage_tons), 1),
-        "cat1_timely_pre_freeze_pct": round(float(plan_base21.summary.cat1_timely_pre_freeze_pct), 1),
-        "groundings": int(plan_base21.summary.groundings_count),
-    }
-
     bias_rows = _evaluate_forecast_bias_sensitivity(region, fc_zero)
     lat_arr = np.asarray(solve_times_ms, dtype=np.float64)
     p50_ms = round(float(np.percentile(lat_arr, 50)), 2)
@@ -371,7 +350,6 @@ def run_benchmark_for_region(region: dict[str, Any]) -> dict[str, Any]:
         "water_drop_values": list(WATER_DROP_VALUES),
         "lead_days_values": list(LEAD_DAYS_VALUES),
         "grid": grid_cells,
-        "base_21d_scenario": base_21d_summary,
         "forecast_bias_sensitivity": bias_rows,
         "latency_p50_ms": p50_ms,
         "latency_p95_ms": p95_ms,

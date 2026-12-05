@@ -428,11 +428,11 @@ def _generate_perturbed_builtin_case(
 
     req = RerouteRequest(
         water_drop_cm=rng.choice([0, 5, 10, 15, 25, 40, 65, 95, 120]),
-        early_warning_days=rng.randint(3, 35),
+        early_warning_days=rng.randint(3, 14),
         storm_disruption=rng.choice([True, False]),
         allow_lighterage=rng.choice([True, True, False]),
         allow_winter_road=rng.choice([True, True, False]),
-        scenario=rng.choice(["baseline", "optimistic"]),
+        scenario=rng.choice(["baseline"]),
     )
     return reg, req
 
@@ -608,11 +608,11 @@ def _generate_synthetic_network_case(
 
     req = RerouteRequest(
         water_drop_cm=rng.choice([0, 10, 20, 35, 50, 80, 120]),
-        early_warning_days=rng.randint(3, 35),
+        early_warning_days=rng.randint(3, 14),
         storm_disruption=rng.choice([True, False]),
         allow_lighterage=rng.choice([True, True, False]),
         allow_winter_road=rng.choice([True, True, False]),
-        scenario=rng.choice(["baseline", "optimistic"]),
+        scenario=rng.choice(["baseline"]),
     )
     return region, req
 
@@ -691,7 +691,7 @@ def test_property_randomized_stress_test_engine_16_scenarios():
             depth_shift_cm=round(rng.uniform(-50.0, 30.0), 1),
             freeze_shift_days=rng.randint(-14, 14),
             aviation_tariff_pct=round(rng.uniform(-20.0, 40.0), 1),
-            scenario=rng.choice(["baseline", "optimistic"]),
+            scenario=rng.choice(["baseline"]),
         )
         res = run_stress_test(region, sreq)
 
@@ -707,8 +707,11 @@ def test_property_randomized_stress_test_engine_16_scenarios():
             + res.baseline.winter_road_tons
             + res.baseline.aviation_tons
             + res.baseline.deficit_tons
+            + res.baseline.deferred_tons
         )
-        stressed_sum = res.river_tons + res.winter_road_tons + res.aviation_tons + res.deficit_tons
+        stressed_sum = (
+            res.river_tons + res.winter_road_tons + res.aviation_tons + res.deficit_tons + res.deferred_tons
+        )
         assert abs(stressed_sum - planned) <= 0.6, f"Stress-test #{idx} mass mismatch: {stressed_sum} vs {planned}"
 
         for v in res.voyages:
@@ -730,7 +733,7 @@ def test_property_deterministic_reproducibility_digests():
 
     cases: list[tuple[dict[str, Any], RerouteRequest]] = [
         (builtins["yakutia_2026"], RerouteRequest(water_drop_cm=0, early_warning_days=14, scenario="baseline")),
-        (builtins["yakutia_2026"], RerouteRequest(water_drop_cm=25, early_warning_days=21, scenario="optimistic")),
+        (builtins["yakutia_2026"], RerouteRequest(water_drop_cm=25, early_warning_days=10, scenario="baseline")),
         (builtins["evenkia_2026"], RerouteRequest(water_drop_cm=0, early_warning_days=14, scenario="baseline")),
         (builtins["evenkia_2026"], RerouteRequest(water_drop_cm=30, allow_lighterage=False, allow_winter_road=True)),
     ]
@@ -761,7 +764,7 @@ def test_property_legal_kii_compliance_across_api_and_dropin():
             # Built-in regions across multiple query perturbations
             query_variants = [
                 "scenario=baseline&water_drop_cm=0&early_warning_days=14",
-                "scenario=optimistic&water_drop_cm=20&early_warning_days=21",
+                "scenario=baseline&water_drop_cm=20&early_warning_days=14",
                 "scenario=baseline&water_drop_cm=45&allow_lighterage=false",
                 "scenario=baseline&water_drop_cm=30&allow_winter_road=false",
             ]

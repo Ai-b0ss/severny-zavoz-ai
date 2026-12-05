@@ -48,9 +48,10 @@ def test_relative_tariff_robustness_not_uniform_scaling():
     for f in synth["fleet"]:
         if f["type"] == "LIGHTERAGE_BARGE":
             f["tariff_rub_per_ton"] = 36000
+            f["max_seasonal_capacity_tons"] = 40000
         elif f["type"] == "WINTER_ROAD":
             f["tariff_rub_per_ton"] = 38000
-            f["max_seasonal_capacity_tons"] = 15000
+            f["max_seasonal_capacity_tons"] = 40000
 
     plan_sens = solve_reroute(
         synth,
@@ -59,6 +60,7 @@ def test_relative_tariff_robustness_not_uniform_scaling():
             as_of_date=synth["historical_2026"]["navigation_start_date"],
             early_warning_days=14,
             scenario="baseline",
+            excluded_actions=["ACCELERATE_RIVER"],
         ),
         with_counterfactuals=False,
     )
@@ -100,13 +102,6 @@ def test_solver_consumes_conformal_p05_and_p02_from_forecast():
                 row["depth_p10_cm"] = p05_high + 10
                 row["depth_p05_cm"] = p05_high
                 row["depth_p02_cm"] = p05_high - 10
-            for row in seg["decades"]:
-                row["min_depth_p50_cm"] = p05_high + 20
-                row["min_depth_p10_cm"] = p05_high + 10
-                row["min_depth_p05_cm"] = p05_high
-            for row in seg["season_curve"]:
-                row["depth_p50_cm"] = p05_high + 20
-                row["depth_p05_cm"] = p05_high
 
     fc_low = copy.deepcopy(fc_high)
     p05_low = max(20, lgt_empty_req - 15)
@@ -115,10 +110,6 @@ def test_solver_consumes_conformal_p05_and_p02_from_forecast():
             for row in seg["days"]:
                 row["depth_p05_cm"] = p05_low
                 row["depth_p02_cm"] = max(10, p05_low - 10)
-            for row in seg["decades"]:
-                row["min_depth_p05_cm"] = p05_low
-            for row in seg["season_curve"]:
-                row["depth_p05_cm"] = p05_low
 
     p_high = solve_reroute(region, req, forecast=fc_high, with_counterfactuals=False)
     p_low = solve_reroute(region, req, forecast=fc_low, with_counterfactuals=False)
@@ -138,7 +129,7 @@ def test_extreme_stress_aviation_exceeding_cutoff_disables_dead_gap_protection()
     # status-quo season has already shipped all Cat-1 cargo and only Cat-2 remains (no airlift is justified).
     req = RerouteRequest(
         water_drop_cm=120,
-        early_warning_days=35,
+        early_warning_days=14,
         storm_disruption=True,
         allow_lighterage=False,
         allow_winter_road=False,
@@ -331,13 +322,6 @@ def test_shared_regional_aviation_deadline_across_two_nodes():
                 row["depth_p10_cm"] = 30
                 row["depth_p05_cm"] = 20
                 row["depth_p02_cm"] = 15
-            for row in seg["decades"]:
-                row["min_depth_p50_cm"] = 40
-                row["min_depth_p10_cm"] = 30
-                row["min_depth_p05_cm"] = 20
-            for row in seg["season_curve"]:
-                row["depth_p50_cm"] = 40
-                row["depth_p05_cm"] = 20
 
     req = RerouteRequest(
         as_of_date=nav_start,

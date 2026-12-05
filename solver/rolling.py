@@ -300,7 +300,6 @@ def _rolling_forecast(region: dict[str, Any], as_of_iso: str) -> dict[str, Any]:
 
 
 _DEPTH_KEYS_DAY = ("depth_p50_cm", "depth_p10_cm", "depth_p05_cm", "depth_p02_cm", "depth_p01_cm")
-_DEPTH_KEYS_DECADE = ("min_depth_p50_cm", "min_depth_p10_cm", "min_depth_p05_cm")
 _RISK_KEYS = ("p_below_std_draft", "p_below_lgt_draft")
 
 
@@ -336,14 +335,6 @@ def _status_quo_forecast(
             seg_out["days"] = [
                 {**row, **{k: observed for k in _DEPTH_KEYS_DAY}, **{k: 0.0 for k in _RISK_KEYS}}
                 for row in seg.get("days", [])
-            ]
-            seg_out["decades"] = [
-                {**row, **{k: observed for k in _DEPTH_KEYS_DECADE}, **{k: 0.0 for k in _RISK_KEYS}}
-                for row in seg.get("decades", [])
-            ]
-            seg_out["season_curve"] = [
-                {**row, **{k: observed for k in ("depth_p50_cm", "depth_p05_cm", "depth_p10_cm", "depth_p02_cm") if k in row}}
-                for row in seg.get("season_curve", [])
             ]
             route_out.append(seg_out)
         fn_out["route"] = route_out
@@ -940,11 +931,8 @@ def _outcome_plan(
         label_ru = "Статус-кво 2026 (без прогноза глубины, та же модель флота)"
         rep_plan = None
     else:
-        req = RerouteRequest(
-            early_warning_days=warning_days,
-            scenario="baseline" if warning_days == 14 else "optimistic",
-        )
-        label_ru = _scenario_label_ru(req.scenario, warning_days, bool(region.get("sentinel_available", False)))
+        req = RerouteRequest(early_warning_days=warning_days)
+        label_ru = _scenario_label_ru(warning_days)
         # Representative decision-point explain layer (robustness, shadow prices, risk profile)
         rep_plan = _compute_plan_core(region, req, forecast=None, include_explain=True)
 
@@ -1069,9 +1057,7 @@ def compare_region_rolling(region: dict[str, Any]) -> dict[str, Any]:
     sq_outcome = status_quo_outcome(region)
     sq_plan = _outcome_plan(region, sq_outcome, sq_outcome, None)
     baseline, days, failed, source = _rolling_plan(region, 14)
-    optimistic, _, optimistic_failed, optimistic_source = _rolling_plan(region, 21)
     base_outcome = scenario_outcome(region, 14)
-    opt_outcome = scenario_outcome(region, 21)
 
     sq_total = sq_plan.summary.total_cost_mln_rub
     sq_flights = sq_plan.summary.aviation_flights_count
@@ -1083,7 +1069,6 @@ def compare_region_rolling(region: dict[str, Any]) -> dict[str, Any]:
         return round(total, 3), round(k1, 3), round(total - k1, 3)
 
     base_total, base_k1, base_k2 = _split(baseline, base_outcome)
-    opt_total, opt_k1, opt_k2 = _split(optimistic, opt_outcome)
 
     field_prov = history.get(
         "field_provenance",
@@ -1106,7 +1091,6 @@ def compare_region_rolling(region: dict[str, Any]) -> dict[str, Any]:
         "region_name": region["name"],
         "scenario_labels_ru": {
             "baseline": baseline.scenario_label_ru,
-            "optimistic": optimistic.scenario_label_ru,
         },
         "as_was_2026": {
             "summary_ru": history.get("summary", ""),
@@ -1141,41 +1125,26 @@ def compare_region_rolling(region: dict[str, Any]) -> dict[str, Any]:
             "provenance": "MODEL",
         },
         "baseline_scenario": to_dict(baseline),
-        "optimistic_scenario": to_dict(optimistic),
         "scenario_runs": {
             "baseline": _outcome_block(base_outcome, baseline),
-            "optimistic": _outcome_block(opt_outcome, optimistic),
         },
         "deltas": {
             "baseline_cost_saving_mln_rub": base_total,
-            "optimistic_cost_saving_mln_rub": opt_total,
             "cost_comparison_basis_ru": COST_COMPARISON_BASIS_RU,
             "status_quo_total_cost_mln_rub": round(sq_total, 3),
             "carrier_k1_saving_baseline_mln_rub": base_k1,
-            "carrier_k1_saving_optimistic_mln_rub": opt_k1,
             "budget_k2_saving_baseline_mln_rub": base_k2,
-            "budget_k2_saving_optimistic_mln_rub": opt_k2,
             "baseline_aviation_cost_saving_mln_rub": round(
                 (sq_flights - baseline.summary.aviation_flights_count) * avia_flight_cost / 1e6, 3
             ),
-            "optimistic_aviation_cost_saving_mln_rub": round(
-                (sq_flights - optimistic.summary.aviation_flights_count) * avia_flight_cost / 1e6, 3
-            ),
             "baseline_avia_flights_avoided": fact_flights - baseline.summary.aviation_flights_count,
-            "optimistic_avia_flights_avoided": fact_flights - optimistic.summary.aviation_flights_count,
             "baseline_avia_flights_avoided_vs_status_quo": sq_flights - baseline.summary.aviation_flights_count,
-            "optimistic_avia_flights_avoided_vs_status_quo": sq_flights - optimistic.summary.aviation_flights_count,
             "cat1_completion_baseline_pct": baseline.summary.cat1_completion_pct,
             "cat1_timely_baseline_pct": baseline.summary.cat1_timely_pre_freeze_pct,
-            "cat1_completion_optimistic_pct": optimistic.summary.cat1_completion_pct,
-            "cat1_timely_optimistic_pct": optimistic.summary.cat1_timely_pre_freeze_pct,
             "demurrage_saving_baseline_mln_rub": baseline.fleet_metrics.demurrage_saving_mln_rub,
-            "demurrage_saving_optimistic_mln_rub": optimistic.fleet_metrics.demurrage_saving_mln_rub,
             "provenance": "MODEL",
         },
         "rolling_days": days,
         "failed_trips": failed,
         "actual_depth_source": source,
-        "optimistic_failed_trips": optimistic_failed,
-        "optimistic_actual_depth_source": optimistic_source,
     }

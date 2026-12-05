@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 import ml.forecast_model as fm
 import solver.optimizer as solver_optimizer
 from backend.main import app
-from ml.config import BULLETIN_DIR, DECADE_WINDOWS, H_DAYS, POINTS_DIR
+from ml.config import BULLETIN_DIR, H_DAYS, POINTS_DIR
 from ml.forecast_model import build_region_forecast, clear_forecast_caches, load_v3_bundle
 from solver.models import RerouteRequest
 from solver.optimizer import compare_2026_retrospective, solve_reroute
@@ -74,19 +74,16 @@ def test_v3_contract_structure_and_compatibility() -> None:
             assert node["forecast_depth_p90_cm"] is None
             assert node["forecast_discharge_p90_m3s"] is None
             assert len(node["days"]) == H_DAYS
-            assert len(node["decades"]) == len(DECADE_WINDOWS)
-            assert len(node["timeline"]) == 6
-            assert node["seasonal_outlook"] is not None
-            assert node["seasonal_outlook"]["flood_volume_class"] in {"low", "normal", "high"}
+            assert "decades" not in node and "seasonal_outlook" not in node
+            assert node["timeline"][-1]["period"] == "Прогноз (14 сут)"
             assert len(node["route"]) >= 1
-            assert 0 <= node["navigable_window_days"] <= 60
+            assert 0 <= node["navigable_window_days"] <= H_DAYS
             assert node["depth_provenance"] in {"FACT_2026", "ASSUMPTION"}
             for seg in node["route"]:
                 assert seg["anchor"]["source"] in {"FACT_2026", "ASSUMPTION"}
                 assert seg["anchor"]["depth_cm"] > 0
                 assert len(seg["days"]) == H_DAYS
-                assert len(seg["decades"]) == len(DECADE_WINDOWS)
-                assert isinstance(seg["season_curve"], list)
+                assert "decades" not in seg and "season_curve" not in seg
 
 
 def test_anchoring_and_rating_date_gate() -> None:
@@ -207,7 +204,7 @@ def test_quantiles_monotonicity_nonnegativity_and_probability_bounds() -> None:
                 assert 0.0 <= node["disruption_probability"] <= 1.0
                 assert 0 <= node["forecast_depth_p02_cm"] <= node["forecast_depth_p05_cm"]
                 assert node["forecast_depth_p05_cm"] <= node["forecast_depth_p10_cm"] <= node["forecast_min_depth_cm"]
-                assert 0 <= node["navigable_window_days"] <= 60
+                assert 0 <= node["navigable_window_days"] <= H_DAYS
 
                 if prev_fc is not None:
                     prev_node = prev_fc["nodes"][idx_n]
@@ -220,20 +217,12 @@ def test_quantiles_monotonicity_nonnegativity_and_probability_bounds() -> None:
                     assert day["depth_p05_cm"] <= day["depth_p10_cm"] <= day["depth_p50_cm"]
                     assert 0.0 <= day["p_below_lgt_draft"] <= day["p_below_std_draft"] <= 1.0
 
-                for dec in node["decades"]:
-                    assert 0.0 <= dec["min_depth_p05_cm"] <= dec["min_depth_p10_cm"] <= dec["min_depth_p50_cm"]
-                    assert 0.0 <= dec["p_below_lgt_draft"] <= dec["p_below_std_draft"] <= 1.0
 
                 for seg in node["route"]:
                     for day in seg["days"]:
                         assert 0.0 <= day["depth_p01_cm"] <= day["depth_p02_cm"] <= day["depth_p05_cm"]
                         assert day["depth_p05_cm"] <= day["depth_p10_cm"] <= day["depth_p50_cm"]
                         assert 0.0 <= day["p_below_lgt_draft"] <= day["p_below_std_draft"] <= 1.0
-                    for dec in seg["decades"]:
-                        assert 0.0 <= dec["min_depth_p05_cm"] <= dec["min_depth_p10_cm"] <= dec["min_depth_p50_cm"]
-                        assert 0.0 <= dec["p_below_lgt_draft"] <= dec["p_below_std_draft"] <= 1.0
-                    for pt in seg["season_curve"]:
-                        assert 0.0 <= pt["depth_p05_cm"] <= pt["depth_p50_cm"]
 
             prev_fc = fc
 
@@ -261,7 +250,7 @@ def test_api_as_of_date_validation_and_scrubber_endpoint() -> None:
         assert body["issued_at"] == "2026-08-20"
         assert body["scenario"]["water_drop_cm"] == 10
         assert len(body["nodes"][0]["days"]) == H_DAYS
-        assert len(body["nodes"][0]["decades"]) == len(DECADE_WINDOWS)
+        assert "decades" not in body["nodes"][0]
 
         for bad_date in ("not-a-date", "1900-01-01", "1996-06-01", "2099-08-15"):
             r_bad = client.get(f"/api/regions/yakutia_2026/forecast?as_of_date={bad_date}")
@@ -295,7 +284,7 @@ def test_api_as_of_date_validation_and_scrubber_endpoint() -> None:
             first_node = next(iter(scr["dates"][0]["nodes"].values()))
             assert "route" not in first_node
             assert len(first_node["days"]) == H_DAYS
-            assert len(first_node["decades"]) == len(DECADE_WINDOWS)
+            assert "decades" not in first_node
 
         assert client.get("/api/regions/nonexistent_region/forecast-scrubber").status_code == 404
 
@@ -353,8 +342,8 @@ def test_solver_uses_real_v3_forecast_without_stub_warning_and_remaining_demand_
     assert stub_warnings == [], f"Обнаружен нежелательный fallback в forecast_stub: {stub_warnings}"
 
 
-def test_b0_segment_persistence_band_and_ice_free_seasonal_outlook() -> None:
-    """F36 + F37: при b=0 полоса не плоская и монотонная; сезонное окно не включает дни подо льдом."""
+def test_b0_segment_persistence_band() -> None:
+    """F36: при b=0 полоса не плоская и квантили монотонны."""
     yak = REGIONS["yakutia_2026"]
     fc_yak = build_region_forecast(yak, water_drop_cm=0, as_of_date="2026-08-14")
     bundle, _ = load_v3_bundle()
@@ -367,21 +356,4 @@ def test_b0_segment_persistence_band_and_ice_free_seasonal_outlook() -> None:
             assert day["depth_p05_cm"] < day["depth_p50_cm"], f"Плоская полоса на баре Яны при h={day['h']}"
             assert day["depth_p01_cm"] < day["depth_p05_cm"], f"Вырожденный хвост p01 при h={day['h']}"
             assert 0.001 < day["p_below_std_draft"] < 0.999
-    for dec in bar_seg["decades"]:
-        assert dec["min_depth_p05_cm"] <= dec["min_depth_p10_cm"] <= dec["min_depth_p50_cm"]
-        if bundle.get("persistence_band_enabled", False):
-            assert dec["min_depth_p05_cm"] < dec["min_depth_p50_cm"], f"Плоская декада на баре Яны: {dec}"
 
-    for rid, region in REGIONS.items():
-        fc = build_region_forecast(region, water_drop_cm=0)
-        freeze_p50 = fc["freeze_up_forecast"]["p50"]
-        for node in fc["nodes"]:
-            so = node["seasonal_outlook"]
-            assert so is not None
-            # Безлёдное окно (01.06/20.05..ледостав) строго короче 184 сут (01.05..31.10).
-            assert so["navigable_days_std"]["p10"] <= so["navigable_days_std"]["p50"] <= so["navigable_days_std"]["p90"]
-            assert so["navigable_days_std"]["p90"] < 184, f"{rid}/{node['node_id']}: слишком много судоходных дней"
-            assert so["recession_date"]["p10"] <= so["recession_date"]["p50"] <= so["recession_date"]["p90"]
-            assert so["recession_date"]["p50"] < freeze_p50, (
-                f"{rid}/{node['node_id']}: спад {so['recession_date']['p50']} не раньше ледостава {freeze_p50}"
-            )

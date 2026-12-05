@@ -52,7 +52,6 @@ interface ReroutePanelProps {
   plan: ReroutePlan;
   counterfactuals: CounterfactualResponse | null;
   seasonFilter: SeasonFilter;
-  sentinelAvailable?: boolean;
   isFetching: boolean;
   provenance?: ProvenanceResponse | null;
   forecast?: RegionForecast | null;
@@ -75,7 +74,7 @@ function planToFlowSnapshot(
   const s = p.summary;
   const standardRiver = Math.max(
     0,
-    s.delivered_tons - s.lighterage_tons - s.winter_road_tons - s.aviation_tons
+    s.delivered_tons - s.lighterage_tons - s.winter_road_tons - s.aviation_tons - (s.deferred_tons ?? 0)
   );
   return {
     source,
@@ -121,7 +120,7 @@ function paretoStrategyToFlowSnapshot(
   if (s) {
     const standardRiver = Math.max(
       0,
-      s.delivered_tons - s.lighterage_tons - s.winter_road_tons - s.aviation_tons
+      s.delivered_tons - s.lighterage_tons - s.winter_road_tons - s.aviation_tons - (s.deferred_tons ?? 0)
     );
     return {
       source: "pareto",
@@ -177,7 +176,6 @@ export function ReroutePanel({
   plan,
   counterfactuals,
   seasonFilter,
-  sentinelAvailable,
   isFetching,
   provenance = null,
   forecast = null,
@@ -211,11 +209,7 @@ export function ReroutePanel({
 
   const s = plan.summary;
   const fm = plan.fleet_metrics;
-  const currentScenarioLabel = scenarioLabelForRegion(
-    request.scenario,
-    sentinelAvailable,
-    plan.scenario_label_ru
-  );
+  const currentScenarioLabel = scenarioLabelForRegion(plan.scenario_label_ru);
 
   const actionDispKeys = makeActionDispositionKeys(plan.region_id, plan.actions);
   const indexedActions = plan.actions.map((action, origIdx) => ({
@@ -410,22 +404,6 @@ export function ReroutePanel({
 
   const dispSummary = summarizeDispositions(plan.region_id, plan.actions, dispositions);
 
-  const handleToggleScenario = () => {
-    const nextScenario: "baseline" | "optimistic" =
-      request.scenario === "optimistic" ? "baseline" : "optimistic";
-    const syncedLead =
-      nextScenario === "optimistic" && request.early_warning_days === 14
-        ? 21
-        : nextScenario === "baseline" && request.early_warning_days === 21
-          ? 14
-          : request.early_warning_days;
-    onChangeRequest({
-      ...request,
-      scenario: nextScenario,
-      early_warning_days: syncedLead,
-    });
-  };
-
   const handleExportJournalJson = () => {
     const payload = {
       region_id: plan.region_id,
@@ -498,7 +476,7 @@ export function ReroutePanel({
             <input
               type="range"
               min={5}
-              max={28}
+              max={14}
               step={1}
               value={request.early_warning_days}
               aria-label="Заблаговременность предупреждения, суток"
@@ -508,13 +486,7 @@ export function ReroutePanel({
         </div>
 
         <div className="sim-toggles">
-          <button
-            type="button"
-            className={`toggle-chip ${request.scenario === "optimistic" ? "on" : ""}`}
-            onClick={handleToggleScenario}
-          >
-            Сценарий: {currentScenarioLabel}
-          </button>
+          <span className="badge badge-MODEL">Сценарий: {currentScenarioLabel}</span>
           <button
             type="button"
             className={`toggle-chip ${request.storm_disruption ? "on" : ""}`}
@@ -573,6 +545,7 @@ export function ReroutePanel({
           </div>
           <div className="kpi-sub">
             Авиа: {fmt(s.aviation_tons)} т · зимник: {fmt(s.winter_road_tons)} т
+            {(s.deferred_tons ?? 0) > 0 ? ` · отложено до следующего прогноза: ${fmt(s.deferred_tons ?? 0)} т` : ""}
           </div>
         </div>
 
@@ -777,6 +750,7 @@ export function ReroutePanel({
             ["CAT2", "2-я кат."],
             ["LIGHTERAGE", "Лихтеровка"],
             ["PARTIAL_LOAD", "Недогруз"],
+            ["DEFERRED", "Отложено"],
             ["AVIATION_LAST_RESORT", "Авиа"],
           ].map(([k, lbl]) => (
             <button

@@ -43,6 +43,7 @@ const MEASURE_LABEL_SHORT: Record<MeasureType, string> = {
   WINTER_ROAD: "Автозимник",
   AVIATION_LAST_RESORT: "Авиамост",
   UNMET_DEMAND: "Недовоз",
+  DEFERRED: "Отложено",
 };
 
 const REASON_CODE_RU: Record<RejectedMeasure["reason_code"], string> = {

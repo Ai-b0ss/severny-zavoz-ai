@@ -549,7 +549,7 @@ def test_cp2_latch_green_red_pareto_and_provenance_boundaries(cp2_session: _Cp2S
 
     # Порядок отправлений меняется с прогнозом. Выбираем меру по узлу, виду и категории груза.
     journal = page.get_by_test_id("decision-journal-card")
-    green_reject_btn = journal.locator('[data-action-key="yana_bar:LIGHTERAGE:1"] button.hitl-btn.reject').first
+    green_reject_btn = journal.locator('[data-action-key="yana_bar:LIGHTERAGE:2"] button.hitl-btn.reject').first
     green_reject_btn.scroll_into_view_if_needed()
     with page.expect_response(
         lambda r: "/api/regions/yakutia_2026/hitl/quote" in r.url and r.request.method == "POST" and r.status == 200,
@@ -573,11 +573,11 @@ def test_cp2_latch_green_red_pareto_and_provenance_boundaries(cp2_session: _Cp2S
     assert green_c_resp.value.json()["fgis_write_back"] is False
     page.locator('[data-testid="latch-committed-badge"]').wait_for(state="visible", timeout=6000)
 
-    # Отменяем отказ от лихтеровки и запрещаем зимник для груза кат. 1 у Усть-Куйги.
+    # Отменяем отказ от лихтеровки и запрещаем зимник для груза кат. 1 на Индигирке.
     green_reject_btn.scroll_into_view_if_needed()
     green_reject_btn.click()
 
-    red_reject_btn = journal.locator('[data-action-key="yana_ust_kuyga:WINTER_ROAD:1"] button.hitl-btn.reject').first
+    red_reject_btn = journal.locator('[data-action-key="indigirka_sypnoy:WINTER_ROAD:1"] button.hitl-btn.reject').first
     red_reject_btn.scroll_into_view_if_needed()
     with page.expect_response(
         lambda r: "/api/regions/yakutia_2026/hitl/quote" in r.url and r.request.method == "POST" and r.status == 200,

@@ -496,7 +496,5 @@ def test_baseline_milp_numbers_preserved_with_yakutia_sentinel_enabled():
     evk_cmp = compare_2026_retrospective(by_id["evenkia_2026"])
 
     assert yak_cmp_on["deltas"]["baseline_cost_saving_mln_rub"] == yak_cmp_off["deltas"]["baseline_cost_saving_mln_rub"]
-    assert yak_cmp_on["deltas"]["optimistic_cost_saving_mln_rub"] == yak_cmp_off["deltas"]["optimistic_cost_saving_mln_rub"]
     assert yak_cmp_on["deltas"]["carrier_k1_saving_baseline_mln_rub"] == yak_cmp_off["deltas"]["carrier_k1_saving_baseline_mln_rub"]
-    assert yak_cmp_on["deltas"]["carrier_k1_saving_optimistic_mln_rub"] == yak_cmp_off["deltas"]["carrier_k1_saving_optimistic_mln_rub"]
     assert evk_cmp["as_was_2026"]["emergency_aviation_flights"] == 57

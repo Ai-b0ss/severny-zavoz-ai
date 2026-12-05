@@ -1370,7 +1370,6 @@ def run_solver_benchmark(n_runs_per_region: int = 100) -> dict[str, Any]:
             "lighterage_tons": plan_kol_full.summary.lighterage_tons,
             "aviation_flights": plan_kol_full.summary.aviation_flights_count,
             "baseline_saving_mln_rub": cmp_kol["deltas"]["baseline_cost_saving_mln_rub"],
-            "optimistic_saving_mln_rub": cmp_kol["deltas"]["optimistic_cost_saving_mln_rub"],
             "counterfactual_levers": len(cf_kol.levers),
             "core_milp_latency_30runs": _pct_stats(kol_times),
             "scalability_curve": scalability_rows,

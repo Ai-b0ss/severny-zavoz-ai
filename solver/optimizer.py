@@ -120,14 +120,6 @@ def _apply_calm_to_route_forecast(
                 for k in ("depth_p50_cm", "depth_p10_cm", "depth_p05_cm", "depth_p02_cm", "depth_p01_cm"):
                     if row.get(k) is not None and float(row[k]) < norm:
                         row[k] = round(float(row[k]) + recovery * (norm - float(row[k])), 2)
-            for row in seg.get("decades", []):
-                for k in ("min_depth_p50_cm", "min_depth_p10_cm", "min_depth_p05_cm"):
-                    if row.get(k) is not None and float(row[k]) < norm:
-                        row[k] = round(float(row[k]) + recovery * (norm - float(row[k])), 2)
-            for row in seg.get("season_curve", []):
-                for k in ("depth_p50_cm", "depth_p10_cm", "depth_p05_cm", "depth_p02_cm"):
-                    if row.get(k) is not None and float(row[k]) < norm:
-                        row[k] = round(float(row[k]) + recovery * (norm - float(row[k])), 2)
     return out
 
 
@@ -184,11 +176,8 @@ def _ensure_route_forecast(
     return stub
 
 
-def _scenario_label_ru(scenario: str, early_warning_days: int, has_sentinel_dzz: bool) -> str:
-    if scenario == "optimistic":
-        suffix = " + ДЗЗ" if has_sentinel_dzz else ""
-        return f"Базовый ({early_warning_days} сут{suffix})"
-    return f"Осторожный ({early_warning_days} сут)"
+def _scenario_label_ru(early_warning_days: int) -> str:
+    return f"Прогноз 14 сут (решение за {early_warning_days} сут до срыва)"
 
 
 def _action(region: dict[str, Any], shipment: Shipment, decision: date) -> RerouteAction:
@@ -204,6 +193,7 @@ def _action(region: dict[str, Any], shipment: Shipment, decision: date) -> Rerou
         "WINTER_ROAD": "Перенос на автозимник",
         "AVIATION_LAST_RESORT": "Аварийный авиамост",
         "UNMET_DEMAND": "Недопоставка (дефицит мощности)",
+        "DEFERRED": "Отложено до следующего прогноза",
     }
     mode = shipment.mode
     if mode == "RIVER_STANDARD":
@@ -215,7 +205,10 @@ def _action(region: dict[str, Any], shipment: Shipment, decision: date) -> Rerou
     else:
         measure = mode
 
-    depth = min((float(item["depth_p05_cm"]) for item in shipment.passage_checks), default=0.0)
+    depth = min(
+        (float(item["depth_p05_cm"]) for item in shipment.passage_checks if item.get("binding") is not False),
+        default=0.0,
+    )
     required = max((float(item["required_cm"]) for item in shipment.passage_checks), default=0.0)
     ret_depth = shipment.return_depth_cm
     req_empty = shipment.required_empty_draft_cm
@@ -266,10 +259,11 @@ def _action(region: dict[str, Any], shipment: Shipment, decision: date) -> Rerou
 
     if shipment.passage_checks:
         advisory = [c for c in shipment.return_passage_checks if c.get("binding") is False]
+        later_loaded = sum(1 for c in shipment.passage_checks if c.get("binding") is False)
         if advisory:
             adv_min = min(float(c["depth_p05_cm"]) for c in advisory)
             return_note = (
-                f"возврат порожнём {advisory[0]['date']} за 14-сут горизонтом дневного прогноза: декадный p05 "
+                f"возврат порожнём {advisory[0]['date']} за 14-сут горизонтом: по состоянию на 14-е сутки p05 "
                 f"{adv_min:.1f} см при нужных {req_empty:.1f} см — риск оценён простоем и проверяется "
                 f"ежедневно; маршрут подтверждён на {ret_depth:.1f} см (УКЦ {ukc} см)"
             )
@@ -279,12 +273,17 @@ def _action(region: dict[str, Any], shipment: Shipment, decision: date) -> Rerou
             f"Отправление {departure}, прибытие {arrival}: {_fmt_num(shipment.tons, 1)} т "
             f"({voyages} рейс., загрузка {shipment.load_fraction * 100:.0f}%), "
             f"гружёный p05 {depth:.1f} ≥ {required:.1f} см, {return_note}, стоимость {cost_mln:.2f} млн ₽. "
-            f"Проверено участков: {len(shipment.passage_checks)}."
+            f"Проверено участков: {len(shipment.passage_checks)}, из них за горизонтом {later_loaded}."
         )
     elif mode == "AVIATION_AN26":
         explanation = (
             f"Авиамост с {departure or 'даты решения'}: {_fmt_num(shipment.tons, 1)} т ({voyages} рейс.) "
             f"для защиты скоропортящегося груза 411-ФЗ; стоимость {cost_mln:.2f} млн ₽."
+        )
+    elif mode == "DEFERRED":
+        explanation = (
+            f"{_fmt_num(shipment.tons, 1)} т не отправляются в ближайшие 14 суток: решение переносится на "
+            f"следующий прогноз; ожидаемая стоимость с учётом риска {cost_mln:.2f} млн ₽."
         )
     elif mode == "WINTER_ROAD":
         explanation = (
@@ -342,6 +341,8 @@ def _summary(
     unmet_cat1 = sum(
         item.tons for item in result.shipments if item.mode == "UNMET_DEMAND" and item.category == 1
     )
+    deferred = sum(item.tons for item in result.shipments if item.mode == "DEFERRED")
+    deferred_cat1 = sum(item.tons for item in result.shipments if item.mode == "DEFERRED" and item.category == 1)
     hist = region.get("historical_2026") or {}
     freeze = date.fromisoformat(str(hist.get("freeze_up_date", "2026-10-10")))
     timely_lp = sum(
@@ -374,6 +375,7 @@ def _summary(
     transport_total_rub = already_cost_rub + result.transport_rub
     objective_total_rub = already_cost_rub + result.objective_rub
     risk_rub = max(0.0, result.objective_rub - result.transport_rub - result.penalty_rub)
+    # delivered = всё, что не в недовозе; отложенное (deferred_tons) входит сюда и показывается отдельно.
     delivered = max(0.0, total - unmet)
     cat1_delivered = max(0.0, cat1 - unmet_cat1)
     return RerouteSummary(
@@ -381,9 +383,11 @@ def _summary(
         delivered_tons=round(delivered, 4),
         completion_pct=round(min(100.0, 100.0 * delivered / total), 4) if total else 100.0,
         unmet_tons=round(unmet, 4),
+        deferred_tons=round(deferred, 4),
         unmet_cat2_tons=round(max(0.0, unmet - unmet_cat1), 4),
         cat1_planned_tons=round(cat1, 4),
         cat1_delivered_tons=round(cat1_delivered, 4),
+        cat1_deferred_tons=round(deferred_cat1, 4),
         cat1_completion_pct=round(min(100.0, 100.0 * cat1_delivered / cat1), 4) if cat1 else 100.0,
         cat1_timely_pre_freeze_tons=round(timely, 4),
         cat1_timely_pre_freeze_pct=round(min(100.0, 100.0 * timely / cat1), 4) if cat1 else 100.0,
@@ -622,7 +626,11 @@ def _build_diagnostics(
             out_ok = (
                 act.required_draft_cm > 0
                 and act.physical_depth_cm >= act.required_draft_cm
-                and all(float(c["depth_p05_cm"]) + 1e-6 >= float(c["required_cm"]) for c in act.passage_checks)
+                and all(
+                    float(c["depth_p05_cm"]) + 1e-6 >= float(c["required_cm"])
+                    for c in act.passage_checks
+                    if c.get("binding") is not False
+                )
             )
             ret_ok = (
                 act.required_empty_draft_cm > 0
@@ -775,9 +783,7 @@ def _compute_plan_core(
         region_id=region["region_id"],
         region_name=region["name"],
         scenario=req.scenario,
-        scenario_label_ru=_scenario_label_ru(
-            req.scenario, req.early_warning_days, bool(region.get("sentinel_available", False))
-        ),
+        scenario_label_ru=_scenario_label_ru(req.early_warning_days),
         scenario_uplift_provenance="MODEL",
         forecast_coupled=True,
         solver_backend="scipy_highs_milp",
@@ -898,7 +904,7 @@ def compute_hitl_quote(
     """Run live HiGHS LP for dispatcher overrides and compute LATCH price-of-override quote."""
     t0 = time.perf_counter()
     base_req = baseline_plan.request
-    eff_scenario = "optimistic" if scenario == "optimistic" else "baseline"
+    eff_scenario = "baseline"
     override_req = RerouteRequest(
         as_of_date=base_req.as_of_date,
         water_drop_cm=base_req.water_drop_cm,

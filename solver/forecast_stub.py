@@ -339,25 +339,6 @@ def build_stub_forecast(
                     item["p_below_std_draft"] = 0.15 if p05 < std_draft else 0.02
                     item["p_below_lgt_draft"] = 0.05 if p05 < lgt_draft else 0.01
 
-            decades = []
-            for start_h in (15, 25, 35, 45, 55):
-                subset = series[start_h - 1 : min(start_h + 9, len(series))]
-                if not subset:
-                    continue
-                decades.append(
-                    {
-                        "start": subset[0]["date"],
-                        "end": subset[-1]["date"],
-                        "h_from": start_h,
-                        "h_to": min(start_h + 9, len(series)),
-                        "min_depth_p05_cm": min(item["depth_p05_cm"] for item in subset),
-                        "min_depth_p10_cm": min(item["depth_p10_cm"] for item in subset),
-                        "min_depth_p50_cm": min(item["depth_p50_cm"] for item in subset),
-                        "p_below_std_draft": max(item["p_below_std_draft"] for item in subset),
-                        "p_below_lgt_draft": max(item["p_below_lgt_draft"] for item in subset),
-                        "source": "CLIMATOLOGY",
-                    }
-                )
             route.append(
                 {
                     "segment_id": segment["segment_id"],
@@ -366,18 +347,6 @@ def build_stub_forecast(
                     "transit_offset_days": int(segment.get("transit_offset_days", 1)),
                     "bulletin_section": segment.get("bulletin_section"),
                     "days": series[:14],
-                    "decades": decades,
-                    "season_curve": [
-                        {
-                            "date": item["date"],
-                            "depth_p05_cm": item["depth_p05_cm"],
-                            "depth_p10_cm": item["depth_p10_cm"],
-                            "depth_p50_cm": item["depth_p50_cm"],
-                            "depth_p02_cm": item["depth_p02_cm"],
-                            "source": "CLIMATOLOGY_ANCHORED",
-                        }
-                        for item in series[60:]
-                    ],
                 }
             )
 

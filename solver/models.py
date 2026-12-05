@@ -14,6 +14,7 @@ MeasureType = Literal[
     "WINTER_ROAD",
     "AVIATION_LAST_RESORT",
     "UNMET_DEMAND",
+    "DEFERRED",
 ]
 
 WATER_VESSEL_MEASURES: tuple[str, ...] = (
@@ -31,11 +32,11 @@ HitlRiskTier = Literal["green", "red"]
 class RerouteRequest(BaseModel):
     as_of_date: str | None = None
     water_drop_cm: int = Field(default=0, ge=0, le=120)
-    early_warning_days: int = Field(default=14, ge=3, le=35)
+    early_warning_days: int = Field(default=14, ge=3, le=14)
     storm_disruption: bool = Field(default=True)
     allow_lighterage: bool = Field(default=True)
     allow_winter_road: bool = Field(default=True)
-    scenario: Literal["baseline", "optimistic"] = Field(default="baseline")
+    scenario: Literal["baseline"] = Field(default="baseline")
     excluded_actions: list[str] = Field(default_factory=list)
     node_caps: dict[str, dict[str, float]] = Field(default_factory=dict)
     pareto_mode: bool = Field(default=False)
@@ -129,10 +130,12 @@ class RerouteAction(BaseModel):
                     f"(incl. UKC {self.under_keel_clearance_cm} cm)"
                 )
             for check in self.passage_checks:
+                if check.get("binding") is False:
+                    continue
                 if float(check["depth_p05_cm"]) + 1e-6 < float(check["required_cm"]):
                     raise ValueError(f"Недостаточная глубина участка {check['segment_id']} на {check['date']}")
             for check in self.return_passage_checks:
-                # Beyond the 14-day daily horizon the empty return is advisory (priced risk, re-checked daily).
+                # Beyond the 14-day horizon a passage is advisory (priced risk, re-checked daily).
                 if check.get("binding") is False:
                     continue
                 if float(check["depth_p05_cm"]) + 1e-6 < float(check["required_cm"]):
@@ -279,9 +282,11 @@ class RerouteSummary(BaseModel):
     delivered_tons: float = Field(ge=0.0, allow_inf_nan=False)
     completion_pct: float = Field(ge=0.0, le=100.0, allow_inf_nan=False)
     unmet_tons: float = Field(default=0.0, ge=0.0, allow_inf_nan=False)
+    deferred_tons: float = Field(default=0.0, ge=0.0, allow_inf_nan=False)
     unmet_cat2_tons: float = Field(default=0.0, ge=0.0, allow_inf_nan=False)
     cat1_planned_tons: float = Field(ge=0.0, allow_inf_nan=False)
     cat1_delivered_tons: float = Field(ge=0.0, allow_inf_nan=False)
+    cat1_deferred_tons: float = Field(default=0.0, ge=0.0, allow_inf_nan=False)
     cat1_completion_pct: float = Field(ge=0.0, le=100.0, allow_inf_nan=False)
     cat1_timely_pre_freeze_tons: float = Field(default=0.0, ge=0.0, allow_inf_nan=False)
     cat1_timely_pre_freeze_pct: float = Field(default=0.0, ge=0.0, le=100.0, allow_inf_nan=False)

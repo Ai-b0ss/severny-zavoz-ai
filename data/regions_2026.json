@@ -80,6 +80,33 @@
           "logistics_cutoff_gap_days": 145,
           "river_transit_days": 9,
           "lighterage_transit_days": 14,
+          "cargo_ready_date": "2026-06-05",
+          "route": [
+            {
+              "segment_id": "yana_bar_cut",
+              "name_ru": "Бар Яны (прорезь Уэдей – залив Янский)",
+              "point_id": "yana_bar",
+              "bulletin_river": "Яна",
+              "bulletin_section": "Уэдей – залив Янский",
+              "kind": "bar",
+              "transit_offset_days": 1,
+              "normal_depth_cm": 315,
+              "notes_ru": "ASSUMPTION: оценочные 75 км от входа до прорези / 150 км/сут вверх по течению = 0,5 сут, округление вверх до 1 сут; глубина принята равной normal_depth_cm узла до калибровки.",
+              "provenance": "ASSUMPTION"
+            },
+            {
+              "segment_id": "yana_nizhneyansk_uedey",
+              "name_ru": "Уэдей – Нижнеянск",
+              "point_id": "yana_uedey",
+              "bulletin_river": "Яна",
+              "bulletin_section": "Нижнеянск – Уэдей",
+              "kind": "shoal",
+              "transit_offset_days": 2,
+              "normal_depth_cm": 315,
+              "notes_ru": "ASSUMPTION: оценочные 225 км от морского входа до Нижнеянска / 150 км/сут = 1,5 сут, округление вверх до 2 сут; глубина принята равной normal_depth_cm узла до калибровки.",
+              "provenance": "ASSUMPTION"
+            }
+          ],
           "provenance": "ASSUMPTION"
         },
         {
@@ -102,6 +129,57 @@
           "logistics_cutoff_gap_days": 145,
           "river_transit_days": 12,
           "lighterage_transit_days": 16,
+          "cargo_ready_date": "2026-06-05",
+          "route": [
+            {
+              "segment_id": "yana_bar_cut",
+              "name_ru": "Бар Яны (прорезь Уэдей – залив Янский)",
+              "point_id": "yana_bar",
+              "bulletin_river": "Яна",
+              "bulletin_section": "Уэдей – залив Янский",
+              "kind": "bar",
+              "transit_offset_days": 1,
+              "normal_depth_cm": 295,
+              "notes_ru": "ASSUMPTION: 75 км / 150 км/сут = 0,5 сут, округление вверх до 1 сут; глубина узла использована как некалиброванная опорная.",
+              "provenance": "ASSUMPTION"
+            },
+            {
+              "segment_id": "yana_nizhneyansk_uedey",
+              "name_ru": "Уэдей – Нижнеянск",
+              "point_id": "yana_uedey",
+              "bulletin_river": "Яна",
+              "bulletin_section": "Нижнеянск – Уэдей",
+              "kind": "shoal",
+              "transit_offset_days": 2,
+              "normal_depth_cm": 295,
+              "notes_ru": "ASSUMPTION: 225 км от входа / 150 км/сут = 1,5 сут, округление вверх до 2 сут; глубина узла использована как некалиброванная опорная.",
+              "provenance": "ASSUMPTION"
+            },
+            {
+              "segment_id": "yana_severny_nizhneyansk",
+              "name_ru": "Нижнеянск – Северный",
+              "point_id": "yana_samondon",
+              "bulletin_river": "Яна",
+              "bulletin_section": "Северный – Нижнеянск",
+              "kind": "shoal",
+              "transit_offset_days": 6,
+              "normal_depth_cm": 295,
+              "notes_ru": "ASSUMPTION: 825 км от входа / 150 км/сут = 5,5 сут, округление вверх до 6 сут; глубина узла использована как некалиброванная опорная.",
+              "provenance": "ASSUMPTION"
+            },
+            {
+              "segment_id": "yana_ust_kuyga_severny",
+              "name_ru": "Северный – Усть-Куйга",
+              "point_id": "yana_kuyginsky",
+              "bulletin_river": "Яна",
+              "bulletin_section": "Усть-Куйга – Северный",
+              "kind": "shoal",
+              "transit_offset_days": 10,
+              "normal_depth_cm": 295,
+              "notes_ru": "ASSUMPTION: 1425 км от входа / 150 км/сут = 9,5 сут, округление вверх до 10 сут, не позже river_transit_days=12; глубина узла использована как некалиброванная опорная.",
+              "provenance": "ASSUMPTION"
+            }
+          ],
           "provenance": "ASSUMPTION"
         },
         {
@@ -124,6 +202,45 @@
           "logistics_cutoff_gap_days": 145,
           "river_transit_days": 13,
           "lighterage_transit_days": 17,
+          "cargo_ready_date": "2026-06-05",
+          "route": [
+            {
+              "segment_id": "indigirka_bar_cut",
+              "name_ru": "Бар Индигирки (прорезь у в/п Немков)",
+              "point_id": "indigirka_bar",
+              "bulletin_river": "Индигирка",
+              "bulletin_section": "в/п Немков – Восточно-Сибирское море",
+              "kind": "bar",
+              "transit_offset_days": 1,
+              "normal_depth_cm": 285,
+              "notes_ru": "ASSUMPTION: 75 км от морского входа / 150 км/сут = 0,5 сут, округление вверх до 1 сут; глубина узла до калибровки.",
+              "provenance": "ASSUMPTION"
+            },
+            {
+              "segment_id": "indigirka_chokurdakh_nemkov",
+              "name_ru": "в/п Немков – Чокурдах",
+              "point_id": "indigirka_nemkov",
+              "bulletin_river": "Индигирка",
+              "bulletin_section": "Чокурдах – в/п Немков",
+              "kind": "shoal",
+              "transit_offset_days": 4,
+              "normal_depth_cm": 285,
+              "notes_ru": "ASSUMPTION: 525 км от морского входа / 150 км/сут = 3,5 сут, округление вверх до 4 сут; глубина узла до калибровки.",
+              "provenance": "ASSUMPTION"
+            },
+            {
+              "segment_id": "indigirka_belaya_gora_chokurdakh",
+              "name_ru": "Чокурдах – Белая Гора (перекат Сыпной Яр)",
+              "point_id": "indigirka_sypnoy",
+              "bulletin_river": "Индигирка",
+              "bulletin_section": "Белая Гора – Чокурдах",
+              "kind": "shoal",
+              "transit_offset_days": 10,
+              "normal_depth_cm": 285,
+              "notes_ru": "ASSUMPTION: 1425 км от морского входа / 150 км/сут = 9,5 сут, округление вверх до 10 сут, не позже river_transit_days=13; глубина узла до калибровки.",
+              "provenance": "ASSUMPTION"
+            }
+          ],
           "provenance": "ASSUMPTION"
         }
       ],
@@ -136,6 +253,9 @@
           "draft_hull_cm": 275,
           "draft_loaded_cm": 290,
           "tariff_rub_per_ton": 18000,
+          "vessels_count": 25,
+          "loading_days": 2,
+          "notes_ru": "ASSUMPTION: 25 судов принято по carrier.affected_vessels_count=25; 2 сут на погрузку/выгрузку — единое операционное допущение.",
           "provenance": "ASSUMPTION"
         },
         {
@@ -147,6 +267,9 @@
           "draft_loaded_cm": 190,
           "tariff_rub_per_ton": 36000,
           "max_seasonal_capacity_tons": 30000,
+          "vessels_count": 8,
+          "loading_days": 2,
+          "notes_ru": "ASSUMPTION: ceil(30000 т / (950 т × 4 рейса за сезон)) = 8 барж; 2 сут на погрузку/выгрузку.",
           "provenance": "ASSUMPTION"
         },
         {
@@ -156,6 +279,8 @@
           "draft_empty_cm": 0,
           "draft_loaded_cm": 0,
           "tariff_rub_per_ton": 45000,
+          "max_seasonal_capacity_tons": 60000,
+          "notes_ru": "ASSUMPTION: 60000 т как округлённая вверх нижняя граница по оценке зимнего дозавоза 55580 т в 2026 г.",
           "provenance": "ASSUMPTION"
         },
         {
@@ -251,6 +376,33 @@
           "logistics_cutoff_gap_days": 152,
           "river_transit_days": 8,
           "lighterage_transit_days": 12,
+          "cargo_ready_date": "2026-05-25",
+          "route": [
+            {
+              "segment_id": "evenkia_bolshoy_porog",
+              "name_ru": "Туруханск – Тура (Большой порог)",
+              "point_id": "evenkia_bolshoy_porog",
+              "bulletin_river": "Нижняя Тунгуска",
+              "bulletin_section": null,
+              "kind": "shoal",
+              "transit_offset_days": 2,
+              "normal_depth_cm": 240,
+              "notes_ru": "ASSUMPTION: Большой порог примерно в 130 км от устья; 130 км / 100 км/сут = 1,3 сут, округление вверх до 2 сут; глубина узла до калибровки.",
+              "provenance": "ASSUMPTION"
+            },
+            {
+              "segment_id": "evenkia_tura_reach",
+              "name_ru": "Перекаты нижнего течения у Туры",
+              "point_id": "evenkia_tura_reach",
+              "bulletin_river": "Нижняя Тунгуска",
+              "bulletin_section": null,
+              "kind": "shoal",
+              "transit_offset_days": 8,
+              "normal_depth_cm": 240,
+              "notes_ru": "ASSUMPTION: оценочные 750 км по реке от Туруханска / 100 км/сут = 7,5 сут, округление вверх до 8 сут, не позже river_transit_days=8; глубина узла до калибровки.",
+              "provenance": "ASSUMPTION"
+            }
+          ],
           "provenance": "ASSUMPTION"
         },
         {
@@ -273,6 +425,45 @@
           "logistics_cutoff_gap_days": 152,
           "river_transit_days": 11,
           "lighterage_transit_days": 15,
+          "cargo_ready_date": "2026-05-25",
+          "route": [
+            {
+              "segment_id": "evenkia_bolshoy_porog",
+              "name_ru": "Туруханск – Тура (Большой порог)",
+              "point_id": "evenkia_bolshoy_porog",
+              "bulletin_river": "Нижняя Тунгуска",
+              "bulletin_section": null,
+              "kind": "shoal",
+              "transit_offset_days": 2,
+              "normal_depth_cm": 195,
+              "notes_ru": "ASSUMPTION: 130 км от устья / 100 км/сут = 1,3 сут, округление вверх до 2 сут; глубина узла до калибровки.",
+              "provenance": "ASSUMPTION"
+            },
+            {
+              "segment_id": "evenkia_tura_reach",
+              "name_ru": "Перекаты нижнего течения у Туры",
+              "point_id": "evenkia_tura_reach",
+              "bulletin_river": "Нижняя Тунгуска",
+              "bulletin_section": null,
+              "kind": "shoal",
+              "transit_offset_days": 8,
+              "normal_depth_cm": 195,
+              "notes_ru": "ASSUMPTION: 750 км от Туруханска / 100 км/сут = 7,5 сут, округление вверх до 8 сут; глубина узла до калибровки.",
+              "provenance": "ASSUMPTION"
+            },
+            {
+              "segment_id": "evenkia_ilimpiya_reach",
+              "name_ru": "Тура – Илимпийская группа (верхние перекаты)",
+              "point_id": "evenkia_ilimpiya_reach",
+              "bulletin_river": "Нижняя Тунгуска",
+              "bulletin_section": null,
+              "kind": "shoal",
+              "transit_offset_days": 11,
+              "normal_depth_cm": 195,
+              "notes_ru": "ASSUMPTION: 1050 км от Туруханска / 100 км/сут = 10,5 сут, округление вверх до 11 сут, не позже river_transit_days=11; глубина узла до калибровки.",
+              "provenance": "ASSUMPTION"
+            }
+          ],
           "provenance": "ASSUMPTION"
         }
       ],
@@ -285,6 +476,9 @@
           "draft_hull_cm": 195,
           "draft_loaded_cm": 210,
           "tariff_rub_per_ton": 22000,
+          "vessels_count": 7,
+          "loading_days": 2,
+          "notes_ru": "ASSUMPTION: ceil(11200 т фактического речного завоза / (800 т × 2 рейса)) = 7 составов; 2 сут на погрузку/выгрузку.",
           "provenance": "ASSUMPTION"
         },
         {
@@ -296,6 +490,9 @@
           "draft_loaded_cm": 120,
           "tariff_rub_per_ton": 34000,
           "max_seasonal_capacity_tons": 3500,
+          "vessels_count": 4,
+          "loading_days": 2,
+          "notes_ru": "ASSUMPTION: ceil(3500 т / (320 т × 3 рейса за сезон)) = 4 баржи; 2 сут на погрузку/выгрузку.",
           "provenance": "ASSUMPTION"
         },
         {
@@ -305,6 +502,8 @@
           "draft_empty_cm": 0,
           "draft_loaded_cm": 0,
           "tariff_rub_per_ton": 52000,
+          "max_seasonal_capacity_tons": 6000,
+          "notes_ru": "ASSUMPTION: сезонная ёмкость зимника принята 6000 т.",
           "provenance": "ASSUMPTION"
         },
         {

@@ -2,6 +2,8 @@ __pycache__/
 *.py[cod]
 *$py.class
 .venv/
+.venv-fetch/
+fetch_open_meteo.log
 venv/
 .env
 .pytest_cache/
@@ -9,4 +11,20 @@ node_modules/
 dist/
 .DS_Store
 *.log
-data/raw_cache/
+data/raw_cache/*
+data/raw_cache/points/_raw/
+# v3 point series: CSV + manifest are committed (raw API responses in _raw/ are not)
+!data/raw_cache/points/
+data/raw_cache/points/*
+!data/raw_cache/points/*.csv
+!data/raw_cache/points/manifest.json
+# small external research datasets (T03): freeze-up, stations, SWOT
+!data/raw_cache/external/
+data/raw_cache/external/*
+!data/raw_cache/external/freeze_up/
+!data/raw_cache/external/stations/
+!data/raw_cache/external/swot/
+!data/raw_cache/lena_bulletins/
+data/raw_cache/lena_bulletins/*
+!data/raw_cache/lena_bulletins/*.csv
+data/raw_cache/lena_bulletins/pdf/

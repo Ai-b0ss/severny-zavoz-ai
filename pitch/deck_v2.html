@@ -386,19 +386,54 @@
     white-space: nowrap;
   }
 
-  /* ===== COVER (SLIDE 1) ===== */
+  /* ===== COVER (SLIDE 1 — FULL-BLEED 3D T1 HERO ART) ===== */
+  .slide.hero-3d {
+    background: #0B0D11;
+    color: #FFFFFF;
+  }
+  .slide.hero-3d::before { display: none; }
+  .hero-bg-img {
+    position: absolute !important;
+    top: 0;
+    left: 0;
+    width: 1920px;
+    height: 1080px;
+    object-fit: cover;
+    object-position: right center;
+    z-index: 0 !important;
+    opacity: 0.94;
+  }
+  .hero-bg-scrim {
+    position: absolute !important;
+    top: 0;
+    left: 0;
+    width: 1920px;
+    height: 1080px;
+    background: linear-gradient(90deg, #0B0D11 0%, rgba(11,13,17,0.95) 38%, rgba(11,13,17,0.45) 68%, rgba(11,13,17,0.12) 100%),
+                linear-gradient(180deg, rgba(11,13,17,0.55) 0%, transparent 25%, transparent 70%, rgba(11,13,17,0.92) 100%);
+    z-index: 1 !important;
+    pointer-events: none;
+  }
+  .slide.hero-3d > *:not(.hero-bg-img):not(.hero-bg-scrim) { position: relative; z-index: 2; }
   .cover-kpi-row {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    gap: 28px;
-    padding-top: 32px;
-    border-top: 1px solid var(--line-dark);
+    gap: 24px;
+    padding: 24px 28px;
+    background: rgba(11, 13, 17, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 16px;
+    backdrop-filter: blur(12px);
   }
   .cover-kpi {
     display: flex;
     flex-direction: column;
   }
-  .cover-kpi .stat-num { font-size: 40px; }
+  .cover-kpi .stat-num { font-size: 38px; }
+
+  /* Mini River Width Visual Bar (Slide 2) */
+  .px-bar-wrap { width: 150px; height: 7px; background: #E2E8F0; border-radius: 99px; overflow: hidden; margin-top: 6px; }
+  .px-bar { height: 100%; border-radius: 99px; background: linear-gradient(90deg, #00AAE6, #0062FF); }
 
   /* ===== PIPELINE (SLIDE 5 — DARK T1 KEYNOTE, COMPACT & BALANCED) ===== */
   .pipe-4 {
@@ -587,11 +622,14 @@
 <body>
 <div class="deck" id="deck">
 
-  <!-- ==================== SLIDE 1: T1 DARK HERO COVER ==================== -->
-  <section class="slide dark active">
+  <!-- ==================== SLIDE 1: T1 3D AGENCY HERO COVER ==================== -->
+  <section class="slide dark hero-3d active">
+    <img class="hero-bg-img" src="assets/t1_hero_arctic_3d.jpg" alt="" />
+    <div class="hero-bg-scrim"></div>
+
     <div class="t1-top dark">  <div class="t1-brand"><svg width="42" height="24" viewBox="0 0 42 24" fill="none" xmlns="http://www.w3.org/2000/svg" style="flex-shrink:0;"><rect x="0" y="3" width="16" height="3.2" fill="#FFFFFF"/><rect x="6.4" y="3" width="3.2" height="18" fill="#FFFFFF"/><path d="M21 7.2L26.2 3H29.6V21H26.1V7.4L22.5 10.2L21 7.2Z" fill="#00AAE6"/><rect x="34" y="9.8" width="8" height="2.4" rx="1" fill="#00AAE6"/><rect x="36.8" y="7" width="2.4" height="8" rx="1" fill="#00AAE6"/></svg><span>Северный завоз AI</span></div>  <div class="t1-section">Авиахакатон 2026 · Кейс ГК Т1 · 411-ФЗ</div>  <div class="t1-page">01 / 12</div></div>
 
-    <div class="body" style="justify-content:center; gap:36px;">
+    <div class="body" style="justify-content:center; gap:32px; max-width:1060px;">
       <div style="display:flex; gap:12px; flex-wrap:wrap;">
         <span class="badge b-cyan">Команда #3 «АйТам» · МИСИС</span>
         <span class="badge b-dark">Советчик рядом с ФГИС (без записи)</span>
@@ -599,14 +637,15 @@
       </div>
 
       <div>
-        <h1>Северный завоз <span style="color:var(--t1-cyan);">AI</span></h1>
-        <p class="lead" style="margin-top:24px;">
+        <h1 style="font-size:92px;">Северный<br/>завоз <span style="color:var(--t1-cyan);">AI</span></h1>
+        <p class="lead" style="margin-top:24px; max-width:860px;">
           Предупреждаем о мелководье за <strong>14–21 день</strong> по гидрологии и спутникам <strong>Sentinel-2</strong> —
-          и за <strong>4 мс</strong> перестраиваем план флота, чтобы не гонять аварийные Ан-26 и не сажать суда на мель.
+          и за <strong>4 мс</strong> перестраиваем план флота без посадок на мель и аварийных Ан-26.
         </p>
       </div>
 
-      <div style="display:flex; gap:16px; align-items:center; color:rgba(255,255,255,0.60); font-size:17px;">
+      <div style="display:flex; gap:14px; align-items:center; color:#CBD5E1; font-size:17px;">
+        <span style="display:inline-block; width:10px; height:10px; border-radius:50%; background:var(--t1-cyan);"></span>
         <span>3 арктических бассейна на одном ядре: <strong style="color:#FFFFFF;">Якутия · Эвенкия · Колыма</strong></span>
       </div>
     </div>
@@ -677,7 +716,7 @@
               <td><strong>Яна</strong><span class="td-sub">РС(Я) · ЛОРП</span></td>
               <td class="nowrap"><strong>~730 км</strong></td>
               <td class="nowrap">325–400 м</td>
-              <td class="nowrap"><strong>32–40 пикс.</strong> (10 м)<span class="td-sub">16–20 пикс. MNDWI</span></td>
+              <td class="nowrap"><strong>32–40 пикс.</strong> (10 м)<div class="px-bar-wrap"><div class="px-bar" style="width:28%;"></div></div></td>
               <td>Июнь – окт.<span class="td-sub">лёд 03.10.2026</span></td>
               <td>Бар Яны (300 см), <strong>Диринг-Аян</strong> (160 см). Осадка 290/≤190 см · ESA Sentinel-2B / S1</td>
             </tr>
@@ -685,7 +724,7 @@
               <td><strong>Индигирка</strong><span class="td-sub">РС(Я) · ЛОРП</span></td>
               <td class="nowrap"><strong>~1 134 км</strong></td>
               <td class="nowrap">350–500 м</td>
-              <td class="nowrap"><strong>35–50 пикс.</strong> (10 м)<span class="td-sub">17–25 пикс. MNDWI</span></td>
+              <td class="nowrap"><strong>35–50 пикс.</strong> (10 м)<div class="px-bar-wrap"><div class="px-bar" style="width:36%;"></div></div></td>
               <td>Июнь – окт.<span class="td-sub">лёд 03.10.2026</span></td>
               <td>Бар (200 см), <strong>Сыпной Яр</strong> (195 см, ст. 77 КВВТ). Осадка 290/≤190 см · ESA S2 / S1</td>
             </tr>
@@ -693,7 +732,7 @@
               <td><strong>Н. Тунгуска</strong><span class="td-sub">Эвенкия · ЕРП</span></td>
               <td class="nowrap"><strong>1 155 км</strong></td>
               <td class="nowrap"><strong>398→295 м</strong></td>
-              <td class="nowrap"><strong>40→30 пикс.</strong> (10 м)<span class="td-sub">20→15 пикс. MNDWI</span></td>
+              <td class="nowrap"><strong>40→30 пикс.</strong> (10 м)<div class="px-bar-wrap"><div class="px-bar" style="width:27%; background:#00AAE6;"></div></div></td>
               <td>Май – окт.<span class="td-sub">стоп 26.07.2026</span></td>
               <td>Большой, Учамский, Вивинский пороги (105–135 см), осадка 210/≤120 · <strong>STAC 47WNM (факт)</strong></td>
             </tr>
@@ -701,7 +740,7 @@
               <td><strong>Колыма</strong><span class="td-sub">РС(Я) · 3-й регион</span></td>
               <td class="nowrap"><strong>~861 км</strong></td>
               <td class="nowrap">400–1 500 м</td>
-              <td class="nowrap"><strong>40–150 пикс.</strong> (10 м)<span class="td-sub">20–75 пикс. MNDWI</span></td>
+              <td class="nowrap"><strong>40–150 пикс.</strong> (10 м)<div class="px-bar-wrap"><div class="px-bar" style="width:95%;"></div></div></td>
               <td>Май – окт.<span class="td-sub">3,5–4,5 мес.</span></td>
               <td>Ожогинский, Байшевский, Мангазейка (уголь Зырянка–Черский). Осадка 260–290 · ESA S2/S1</td>
             </tr>
@@ -721,21 +760,53 @@
     <div class="body">
       <h2>Росатом ведёт СМП до устьевых портов — мы управляем речной «последней милей»</h2>
 
-      <div style="display:grid; grid-template-columns: 1fr 96px 1.2fr; align-items:stretch;">
-        <div class="panel">
-          <div class="stat-label">Внешний вход · не дублируем</div>
-          <h3 style="font-size:26px;">ГК «Росатом» / «Атомфлот»</h3>
-          <p>Магистральный каботаж по СМП и ледокольная проводка до морских и устьевых портов (Тикси, Дудинка, Зелёный Мыс, бары Яны и Индигирки).</p>
-        </div>
-        <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center;">
-          <div style="font-size:36px; font-weight:800; color:var(--t1-cyan);">→</div>
-          <div class="mono" style="font-size:12.5px; font-weight:700; color:var(--muted); margin-top:4px;">Устьевой<br/>бар</div>
-        </div>
-        <div class="panel cyan-tint" style="border:1.5px solid rgba(0,170,230,0.40);">
-          <div class="stat-label" style="color:var(--t1-cyan-deep);">Зона «Северный завоз AI»</div>
-          <h3 style="font-size:26px;">ПАО «ЛОРП» и АО «ЕРП»</h3>
-          <p><strong>Речная «последняя миля»</strong> через мелководные перекаты до посёлков: расстановка флота, паузка, лихтеровка и перенос 2-й категории на зимник.</p>
-        </div>
+      <!-- Custom Vector SVG Arctic Supply Chain Infographic (Clean Top Route Track + Text Below, ZERO Overlap) -->
+      <div style="background:var(--t1-ice); border-radius:20px; padding:22px 28px;">
+        <svg viewBox="0 0 1712 225" width="100%" height="225" xmlns="http://www.w3.org/2000/svg" style="display:block;">
+          <!-- External Zone: Rosatom NSR -->
+          <rect x="4" y="6" width="654" height="213" rx="16" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+          <rect x="28" y="20" width="272" height="26" rx="6" fill="#E2E8F0"/>
+          <text x="164" y="38" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12.5" font-weight="800" fill="#334155">ВНЕШНИЙ ВХОД · НЕ ДУБЛИРУЕМ</text>
+
+          <!-- Highlighted Zone: OUR SYSTEM -->
+          <rect x="758" y="6" width="950" height="213" rx="16" fill="#E8F7FD" stroke="#00AAE6" stroke-width="2.5"/>
+          <rect x="782" y="20" width="340" height="26" rx="6" fill="#00AAE6"/>
+          <text x="952" y="38" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12.5" font-weight="800" fill="#0B0D11">ЗОНА РАБОТЫ «СЕВЕРНЫЙ ЗАВОЗ AI»</text>
+
+          <!-- Top Clean Route Track (y=80, completely above text!) -->
+          <line x1="80" y1="80" x2="684" y2="80" stroke="#94A3B8" stroke-width="3.5" stroke-dasharray="9 7"/>
+          <line x1="732" y1="80" x2="800" y2="80" stroke="#00AAE6" stroke-width="4"/>
+          <polygon points="802,80 788,72 788,88" fill="#00AAE6"/>
+          <line x1="846" y1="80" x2="1364" y2="80" stroke="#00AAE6" stroke-width="4.5"/>
+          <polygon points="1368,80 1353,71 1353,89" fill="#00AAE6"/>
+
+          <!-- Node 1: Rosatom Icebreaker -->
+          <circle cx="56" cy="80" r="22" fill="#0B0D11"/>
+          <path d="M45 84 L50 73 L63 73 L68 84 Z" fill="#00AAE6"/>
+          <text x="34" y="132" font-family="Inter, sans-serif" font-size="22" font-weight="800" fill="#0B0D11">ГК «Росатом» / «Атомфлот»</text>
+          <text x="34" y="160" font-family="Inter, sans-serif" font-size="16" fill="#475569">СМП, ледоколы и морской каботаж (ст. 10 411-ФЗ)</text>
+          <text x="34" y="188" font-family="JetBrains Mono, monospace" font-size="14" font-weight="700" fill="#64748B">Тикси · Дудинка · Зелёный Мыс</text>
+
+          <!-- Junction: Estuary Bar -->
+          <circle cx="708" cy="80" r="22" fill="#FFFFFF" stroke="#00AAE6" stroke-width="3.5"/>
+          <text x="708" y="85" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12.5" font-weight="800" fill="#0082B8">БАР</text>
+          <text x="708" y="128" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12.5" font-weight="700" fill="#0082B8">Стык</text>
+          <text x="708" y="146" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12.5" font-weight="700" fill="#0082B8">JSON</text>
+
+          <!-- Node 2: River Carriers LORP/ERP -->
+          <circle cx="824" cy="80" r="22" fill="#00AAE6"/>
+          <rect x="812" y="74" width="24" height="12" rx="3" fill="#0B0D11"/>
+          <text x="802" y="132" font-family="Inter, sans-serif" font-size="22" font-weight="800" fill="#0B0D11">ПАО «ЛОРП» и АО «ЕРП»</text>
+          <text x="802" y="160" font-family="Inter, sans-serif" font-size="16" fill="#1E293B">Речная «последняя миля»: перекаты, паузка, лихтеровка</text>
+          <text x="802" y="188" font-family="JetBrains Mono, monospace" font-size="14" font-weight="700" fill="#0082B8">Диринг-Аян · Сыпной Яр · Большой Порог</text>
+
+          <!-- Node 3: Arctic Settlements -->
+          <circle cx="1394" cy="80" r="22" fill="#059669"/>
+          <path d="M1384 81 L1394 70 L1404 81 V90 H1384 Z" fill="#FFFFFF"/>
+          <text x="1372" y="132" font-family="Inter, sans-serif" font-size="22" font-weight="800" fill="#0B0D11">Посёлки 411-ФЗ</text>
+          <text x="1372" y="160" font-family="Inter, sans-serif" font-size="16" fill="#047857" font-weight="700">89–96% 1-й кат. до льда</text>
+          <text x="1372" y="188" font-family="JetBrains Mono, monospace" font-size="14" font-weight="700" fill="#475569">0 посадок на мель</text>
+        </svg>
       </div>
 
       <div>
@@ -929,10 +1000,25 @@
 
       <div class="grid-2-40" style="flex:1; align-items:stretch;">
         <div style="display:flex; flex-direction:column; justify-content:space-between; gap:20px;">
-          <div class="panel cyan-tint">
-            <div class="stat-label" style="color:var(--t1-cyan-deep);">Калиброванная вероятность P ∈ [0, 1]</div>
-            <div class="stat-num md cyan-deep">80% = 80% факта</div>
-            <p style="font-size:17px; margin-top:8px;">Если модель показывает риск 80%, срыв происходит в 8 из 10 случаев (ECE <strong>0,031</strong>, Brier <strong>0,075</strong>).</p>
+          <div class="panel cyan-tint" style="display:grid; grid-template-columns: 1fr 196px; gap:18px; align-items:center; padding:22px 26px;">
+            <div>
+              <div class="stat-label" style="color:var(--t1-cyan-deep);">Калиброванная вероятность</div>
+              <div class="stat-num md cyan-deep" style="font-size:34px;">80% = 80% факта</div>
+              <p style="font-size:16px; margin-top:8px;">Если модель даёт риск 80%, срыв происходит в 8 из 10 случаев (ECE <strong>0,031</strong>, Brier <strong>0,075</strong>).</p>
+            </div>
+            <!-- Inline SVG Reliability / Calibration Diagram -->
+            <svg viewBox="0 0 200 170" width="196" height="166" xmlns="http://www.w3.org/2000/svg" style="background:#FFFFFF; border-radius:12px; border:1px solid #BAE6FD;">
+              <line x1="34" y1="138" x2="182" y2="138" stroke="#94A3B8" stroke-width="1.5"/>
+              <line x1="34" y1="18" x2="34" y2="138" stroke="#94A3B8" stroke-width="1.5"/>
+              <!-- Perfect diagonal -->
+              <line x1="34" y1="138" x2="178" y2="22" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="5 4"/>
+              <!-- Model calibrated curve (ECE=0.031) -->
+              <polyline points="34,138 64,116 96,87 128,62 154,43 178,24" fill="none" stroke="#00AAE6" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+              <circle cx="154" cy="43" r="5.5" fill="#0062FF" stroke="#FFFFFF" stroke-width="2"/>
+              <text x="148" y="34" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" fill="#0062FF">80%≈80%</text>
+              <text x="108" y="158" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#64748B">Прогноз P</text>
+              <text x="14" y="80" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#64748B" transform="rotate(-90 14 80)">Факт</text>
+            </svg>
           </div>
 
           <div>
@@ -1160,15 +1246,26 @@
                 </tr>
               </tbody>
             </table>
-            <div class="tco-bar">
-              <div class="tco-seg" style="width:45%; background:#0B0D11;">45% Разраб.</div>
-              <div class="tco-seg" style="width:18%; background:#00AAE6; color:#0B0D11;">18% CPU</div>
-              <div class="tco-seg" style="width:17%; background:#0062FF;">17% Данн.</div>
-              <div class="tco-seg" style="width:20%; background:#10B981;">20% SLA</div>
+            <div style="display:grid; grid-template-columns:168px 1fr; gap:20px; align-items:center; margin-top:18px; padding-top:16px; border-top:1px solid var(--line);">
+              <!-- Inline SVG TCO Donut Chart (C = 2*pi*54 = 339.3) -->
+              <svg viewBox="0 0 140 140" width="156" height="156" xmlns="http://www.w3.org/2000/svg">
+                <circle cx="70" cy="70" r="54" fill="none" stroke="#E2E8F0" stroke-width="18"/>
+                <!-- 45% Разработка = 152.7 -->
+                <circle cx="70" cy="70" r="54" fill="none" stroke="#0B0D11" stroke-width="18" stroke-dasharray="152.7 339.3" stroke-dashoffset="0" transform="rotate(-90 70 70)"/>
+                <!-- 18% CPU = 61.1 -->
+                <circle cx="70" cy="70" r="54" fill="none" stroke="#00AAE6" stroke-width="18" stroke-dasharray="61.1 339.3" stroke-dashoffset="-152.7" transform="rotate(-90 70 70)"/>
+                <!-- 17% Данные = 57.7 -->
+                <circle cx="70" cy="70" r="54" fill="none" stroke="#0062FF" stroke-width="18" stroke-dasharray="57.7 339.3" stroke-dashoffset="-213.8" transform="rotate(-90 70 70)"/>
+                <!-- 20% SLA = 67.8 -->
+                <circle cx="70" cy="70" r="54" fill="none" stroke="#10B981" stroke-width="18" stroke-dasharray="67.8 339.3" stroke-dashoffset="-271.5" transform="rotate(-90 70 70)"/>
+                <text x="70" y="67" text-anchor="middle" font-family="Inter, sans-serif" font-size="22" font-weight="800" fill="#0B0D11">10,0</text>
+                <text x="70" y="86" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11.5" font-weight="700" fill="#64748B">млн ₽</text>
+              </svg>
+              <div style="display:flex; flex-direction:column; gap:8px; font-size:15px; color:var(--ink-2);">
+                <div><strong>Фиксированный бюджет Этапа 1</strong> — всего ~3% от программы оптимизации ЛОРП (337 млн ₽/год).</div>
+                <div style="color:var(--muted);"><strong>Этап 2 (187-ФЗ КИИ + GPU-узел):</strong> 25–40 млн ₽ совместно перевозчики и регионы.</div>
+              </div>
             </div>
-          </div>
-          <div style="font-size:15px; color:var(--muted); padding-top:16px; border-top:1px solid var(--line);">
-            <strong>Этап 2 (187-ФЗ КИИ + GPU-узел):</strong> 25–40 млн ₽ совместно перевозчики и регионы.
           </div>
         </div>
 
@@ -1393,15 +1490,16 @@
     </div>
   </section>
 
-  <!-- ==================== SLIDE 12: T1 DARK CLOSING + QR SLOT ==================== -->
+  <!-- ==================== SLIDE 12: T1 DARK CLOSING + 3D PRISM + T1 MARKET + QR ==================== -->
   <section class="slide dark">
+    <img src="assets/t1_closing_prism_3d.jpg" alt="" style="position:absolute; right:490px; bottom:-40px; width:460px; height:460px; object-fit:contain; opacity:0.26; pointer-events:none; z-index:0;" />
     <div class="t1-top dark">  <div class="t1-brand"><svg width="42" height="24" viewBox="0 0 42 24" fill="none" xmlns="http://www.w3.org/2000/svg" style="flex-shrink:0;"><rect x="0" y="3" width="16" height="3.2" fill="#FFFFFF"/><rect x="6.4" y="3" width="3.2" height="18" fill="#FFFFFF"/><path d="M21 7.2L26.2 3H29.6V21H26.1V7.4L22.5 10.2L21 7.2Z" fill="#00AAE6"/><rect x="34" y="9.8" width="8" height="2.4" rx="1" fill="#00AAE6"/><rect x="36.8" y="7" width="2.4" height="8" rx="1" fill="#00AAE6"/></svg><span>Северный завоз AI</span></div>  <div class="t1-section">Итог («Точка Б») и живое демо</div>  <div class="t1-page">12 / 12</div></div>
 
     <div class="body">
       <h2>Готовы к Пилоту 2027 в ПАО «ЛОРП» — покажем систему вживую</h2>
 
       <div class="grid-2-65" style="flex:1; align-items:stretch;">
-        <div style="display:flex; flex-direction:column; justify-content:space-between; gap:24px;">
+        <div style="display:flex; flex-direction:column; justify-content:space-between; gap:20px;">
           <div class="grid-3">
             <div class="panel dark" style="padding:22px 24px;">
               <div class="stat-label">Кошелёк 1 · ЛОРП</div>
@@ -1414,30 +1512,30 @@
               <div class="stat-sub">Якутия +333–478 · Эвенкия +93–139</div>
             </div>
             <div class="panel dark" style="padding:22px 24px;">
-              <div class="stat-label">Инженерный стандарт</div>
-              <div class="stat-num md white">0 мелей · 0 CDN</div>
-              <div class="stat-sub">HiGHS ~3,7 мс · AUC 0,944</div>
+              <div class="stat-label">Рынок для ГК Т1 (411-ФЗ)</div>
+              <div class="stat-num md white">0,5–0,75 млрд</div>
+              <div class="stat-sub">19 субъектов × 25–40 млн ₽ + SLA КИИ</div>
             </div>
           </div>
 
-          <div class="panel dark" style="padding:26px 30px;">
-            <h3 style="margin-bottom:14px;">3 причины запустить Пилот 2027 с командой #3 «АйТам»</h3>
-            <ul>
-              <li><strong>Окупается внутри P&amp;L ЛОРП</strong> без рубля из бюджета и экономит сотни миллионов на Ан-26.</li>
-              <li><strong>Ноль галлюцинаций и 100% офлайн:</strong> считает HiGHS MILP, ДЗЗ на CPU, готовность к 187-ФЗ КИИ.</li>
-              <li><strong>Масштабируется в 1 клик:</strong> сейчас покажем живой стресс-тест, What-If и 3-й регион Колыма.</li>
+          <div class="panel dark" style="padding:28px 32px; background:rgba(20, 25, 35, 0.86); backdrop-filter:blur(8px);">
+            <h3 style="margin-bottom:16px; font-size:24px;">3 причины запустить Пилот 2027 с командой #3 «АйТам»</h3>
+            <ul style="gap:16px;">
+              <li style="font-size:19.5px;"><strong>Окупается внутри P&amp;L ЛОРП</strong> без рубля из бюджета и экономит сотни миллионов на Ан-26.</li>
+              <li style="font-size:19.5px;"><strong>Ноль галлюцинаций и 100% офлайн:</strong> считает HiGHS MILP, ДЗЗ на CPU, готовность к 187-ФЗ КИИ.</li>
+              <li style="font-size:19.5px;"><strong>Готовый отраслевой модуль для портфеля ГК Т1:</strong> тиражируется на 19 регионов северного завоза без правки кода (прямо сейчас покажем 3-й регион Колыма).</li>
             </ul>
           </div>
 
           <div style="display:grid; grid-template-columns:repeat(4,1fr); gap:16px; padding-top:16px; border-top:1px solid var(--line-dark);">
-            <div><strong style="color:#FFFFFF; font-size:16px;">Игорь · Тимлид</strong><div class="stat-sub" style="margin-top:4px;">Архитектура, ИБ, MILP</div></div>
-            <div><strong style="color:#FFFFFF; font-size:16px;">Артём · ML / OR</strong><div class="stat-sub" style="margin-top:4px;">Прогноз H/P, солвер</div></div>
-            <div><strong style="color:#FFFFFF; font-size:16px;">Семён · Фронтенд</strong><div class="stat-sub" style="margin-top:4px;">React 19, карта, демо</div></div>
-            <div><strong style="color:#FFFFFF; font-size:16px;">Ярослав · ДЗЗ / Бизнес</strong><div class="stat-sub" style="margin-top:4px;">Sentinel-2/S1, TCO/ROI</div></div>
+            <div><strong style="color:#FFFFFF; font-size:16.5px;">Игорь · Тимлид</strong><div class="stat-sub" style="margin-top:4px;">Архитектура, ИБ, MILP</div></div>
+            <div><strong style="color:#FFFFFF; font-size:16.5px;">Артём · ML / OR</strong><div class="stat-sub" style="margin-top:4px;">Прогноз H/P, солвер</div></div>
+            <div><strong style="color:#FFFFFF; font-size:16.5px;">Семён · Фронтенд</strong><div class="stat-sub" style="margin-top:4px;">React 19, карта, демо</div></div>
+            <div><strong style="color:#FFFFFF; font-size:16.5px;">Ярослав · ДЗЗ / Бизнес</strong><div class="stat-sub" style="margin-top:4px;">Sentinel-2/S1, TCO/ROI</div></div>
           </div>
         </div>
 
-        <div class="qr-panel">
+        <div class="qr-panel" style="background:rgba(20, 25, 35, 0.90); backdrop-filter:blur(8px);">
           <div>
             <div class="mono" style="font-size:13.5px; color:var(--t1-cyan); font-weight:700; text-transform:uppercase; letter-spacing:1.2px;">Интерактивный прототип</div>
             <div style="font-size:26px; font-weight:800; color:#FFFFFF; margin-top:6px;">Откройте на телефоне</div>

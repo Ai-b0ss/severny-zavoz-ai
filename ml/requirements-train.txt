@@ -1,0 +1,12 @@
+numpy
+scipy
+scikit-learn
+lightgbm
+xgboost
+catboost
+optuna
+pandas
+pypdf
+jupyter
+matplotlib
+joblib

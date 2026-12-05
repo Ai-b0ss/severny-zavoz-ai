@@ -10,6 +10,7 @@ import {
   fmtNum,
   inRange,
   nodeStateAt,
+  PERIOD_SPANS,
   parseIso,
   riskFromLevel,
   toIso,
@@ -17,6 +18,7 @@ import {
 } from "../../ops/model";
 import { depthAt } from "../../utils/horizon";
 import { PassabilityMatrix } from "../PassabilityMatrix";
+import { ForecastV3Details } from "../ForecastV3Details";
 import { BorderBeam } from "../fx/Effects";
 import { RiskBadge } from "../geo/GeoOverlay";
 import { ForecastChart, Legend, SwatchBox, SwatchLine, type ForecastChartData } from "./Charts";
@@ -47,18 +49,17 @@ export function ForecastTab() {
   const chart = useMemo<ForecastChartData | null>(() => {
     if (!node || !sc) return null;
     const mid = (from: string, to: string) => (parseIso(from) + parseIso(to)) / 2;
-    const fact = sc.segments
-      .filter((s) => s.kind === "observed")
-      .map((s) => {
-        const p = node.timeline.find((t) => t.period === s.period);
-        return p ? { x: mid(s.date_from, s.date_to), y: p.depth_cm } : null;
-      })
-      .filter((p): p is { x: number; y: number } => p != null);
+    const fact = node.timeline
+      .filter((t) => PERIOD_SPANS[t.period] && Number.isFinite(t.depth_cm))
+      .map((t) => ({ x: mid(PERIOD_SPANS[t.period][0], PERIOD_SPANS[t.period][1]), y: t.depth_cm }));
     const p50: { x: number; y: number }[] = [];
     const band: { x: number; lo: number; hi: number }[] = [];
     if (asOf) {
+      const days = node.days ?? [];
       for (let d = 0; d <= (sc.horizon_days ?? 14); d++) {
-        const v = depthAt(node, d);
+        // Real ML v3 daily quantiles where the API has them; the period interpolation only as fallback
+        const real = days.find((x) => x.h === d);
+        const v = real ? { p50: real.depth_p50_cm, p05: real.depth_p05_cm } : depthAt(node, d);
         const x = parseIso(asOf) + d * DAY;
         p50.push({ x, y: v.p50 });
         band.push({ x, lo: v.p05, hi: v.p50 });
@@ -195,11 +196,15 @@ export function ForecastTab() {
               {retrainNote && (
                 <div className="info-note" role="status" data-testid="retrain-status">
                   Переобучение недоступно из интерфейса: в офлайн-прототипе нет эндпоинта обучения. Модель обучается отдельным пайплайном
-                  <code> ml/train_forecast.py</code> (walk-forward 2015–2024 → валидация 2025 → тест 2026) и подхватывается сервисом по новому SHA-256 бандла.
+                  <code> make train</code> (<code>python -m ml.train</code>, walk-forward с тестом на 2026) и подхватывается сервисом по новому SHA-256 бандла.
                 </div>
               )}
             </Card>
           </div>
+
+          <Card title="Детали ML v3" sub="Суточные квантили p01–p50 на 14 сут, прогноз ледостава и маршрут к узлу" testId="forecast-v3-details">
+            <ForecastV3Details forecast={b.forecast} node={node} />
+          </Card>
         </>
       )}
     </div>

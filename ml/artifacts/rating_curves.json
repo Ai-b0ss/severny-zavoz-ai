@@ -1,0 +1,281 @@
+{
+  "evenkia_bolshoy_porog": {
+    "b": 0.4,
+    "h_ref_cm": 240.0,
+    "q_ref_m3s": 4465.84,
+    "q_ref_window": "05-01..10-31",
+    "provenance": "ASSUMPTION",
+    "n": 0,
+    "fit_window": null,
+    "prior": {
+      "b": 0.4,
+      "h_ref_cm": 240.0,
+      "q_ref_m3s": 4465.84,
+      "q_ref_window": "05-01..10-31",
+      "provenance": "ASSUMPTION"
+    },
+    "available_from": null,
+    "point_id": "evenkia_bolshoy_porog",
+    "river": "Нижняя Тунгуска",
+    "bulletin_section": null,
+    "b_selection": {
+      "selected": "prior",
+      "scores": {},
+      "n": 0,
+      "b_fit_full_june_july": null,
+      "reason": "no_exact_calibration_pairs"
+    }
+  },
+  "evenkia_ilimpiya_reach": {
+    "b": 0.4,
+    "h_ref_cm": 195.0,
+    "q_ref_m3s": 856.04,
+    "q_ref_window": "05-01..10-31",
+    "provenance": "ASSUMPTION",
+    "n": 0,
+    "fit_window": null,
+    "prior": {
+      "b": 0.4,
+      "h_ref_cm": 195.0,
+      "q_ref_m3s": 856.04,
+      "q_ref_window": "05-01..10-31",
+      "provenance": "ASSUMPTION"
+    },
+    "available_from": null,
+    "point_id": "evenkia_ilimpiya_reach",
+    "river": "Нижняя Тунгуска",
+    "bulletin_section": null,
+    "b_selection": {
+      "selected": "prior",
+      "scores": {},
+      "n": 0,
+      "b_fit_full_june_july": null,
+      "reason": "no_exact_calibration_pairs"
+    }
+  },
+  "evenkia_tura_reach": {
+    "b": 0.4,
+    "h_ref_cm": 240.0,
+    "q_ref_m3s": 2209.5550000000003,
+    "q_ref_window": "05-01..10-31",
+    "provenance": "ASSUMPTION",
+    "n": 0,
+    "fit_window": null,
+    "prior": {
+      "b": 0.4,
+      "h_ref_cm": 240.0,
+      "q_ref_m3s": 2209.5550000000003,
+      "q_ref_window": "05-01..10-31",
+      "provenance": "ASSUMPTION"
+    },
+    "available_from": null,
+    "point_id": "evenkia_tura_reach",
+    "river": "Нижняя Тунгуска",
+    "bulletin_section": null,
+    "b_selection": {
+      "selected": "prior",
+      "scores": {},
+      "n": 0,
+      "b_fit_full_june_july": null,
+      "reason": "no_exact_calibration_pairs"
+    }
+  },
+  "indigirka_bar_cut": {
+    "b": 0.4,
+    "h_ref_cm": 285.0,
+    "q_ref_m3s": 3279.95,
+    "q_ref_window": "05-01..10-31",
+    "provenance": "ASSUMPTION",
+    "n": 0,
+    "fit_window": null,
+    "prior": {
+      "b": 0.4,
+      "h_ref_cm": 285.0,
+      "q_ref_m3s": 3279.95,
+      "q_ref_window": "05-01..10-31",
+      "provenance": "ASSUMPTION"
+    },
+    "available_from": null,
+    "point_id": "indigirka_bar",
+    "river": "Индигирка",
+    "bulletin_section": "в/п Немков – Восточно-Сибирское море",
+    "b_selection": {
+      "selected": "prior",
+      "scores": {},
+      "n": 0,
+      "b_fit_full_june_july": null,
+      "reason": "no_exact_calibration_pairs"
+    }
+  },
+  "indigirka_belaya_gora_chokurdakh": {
+    "b": 0.4,
+    "h_ref_cm": 285.0,
+    "q_ref_m3s": 3075.1,
+    "q_ref_window": "05-01..10-31",
+    "provenance": "ASSUMPTION",
+    "n": 0,
+    "fit_window": null,
+    "prior": {
+      "b": 0.4,
+      "h_ref_cm": 285.0,
+      "q_ref_m3s": 3075.1,
+      "q_ref_window": "05-01..10-31",
+      "provenance": "ASSUMPTION"
+    },
+    "available_from": null,
+    "point_id": "indigirka_sypnoy",
+    "river": "Индигирка",
+    "bulletin_section": "Белая Гора – Чокурдах",
+    "b_selection": {
+      "selected": "prior",
+      "scores": {},
+      "n": 0,
+      "b_fit_full_june_july": null,
+      "reason": "no_exact_calibration_pairs"
+    }
+  },
+  "indigirka_chokurdakh_nemkov": {
+    "b": 0.4,
+    "h_ref_cm": 285.0,
+    "q_ref_m3s": 3231.215,
+    "q_ref_window": "05-01..10-31",
+    "provenance": "ASSUMPTION",
+    "n": 0,
+    "fit_window": null,
+    "prior": {
+      "b": 0.4,
+      "h_ref_cm": 285.0,
+      "q_ref_m3s": 3231.215,
+      "q_ref_window": "05-01..10-31",
+      "provenance": "ASSUMPTION"
+    },
+    "available_from": null,
+    "point_id": "indigirka_nemkov",
+    "river": "Индигирка",
+    "bulletin_section": "Чокурдах – в/п Немков",
+    "b_selection": {
+      "selected": "prior",
+      "scores": {},
+      "n": 0,
+      "b_fit_full_june_july": null,
+      "reason": "no_exact_calibration_pairs"
+    }
+  },
+  "yana_bar_cut": {
+    "b": 0.0,
+    "h_ref_cm": 226.68476754735497,
+    "q_ref_m3s": 4172.5650000000005,
+    "n": 12,
+    "fit_window": "2026-06-01..2026-07-31",
+    "provenance": "ASSUMPTION",
+    "prior": {
+      "b": 0.4,
+      "h_ref_cm": 295.0,
+      "q_ref_m3s": 1985.1,
+      "q_ref_window": "05-01..10-31",
+      "provenance": "ASSUMPTION"
+    },
+    "available_from": "2026-08-01",
+    "point_id": "yana_bar",
+    "river": "Яна",
+    "bulletin_section": "Уэдей – залив Янский",
+    "b_selection": {
+      "selected": "anchor",
+      "scores": {
+        "anchor": 3.2054545454545456,
+        "prior": 5.675252325093656,
+        "rolling_fit": 5.550961865119345
+      },
+      "n": 66,
+      "b_fit_full_june_july": 0.3804310509804971,
+      "reason": "minimum_rolling_origin_pinball_june_july"
+    }
+  },
+  "yana_nizhneyansk_uedey": {
+    "b": 0.4,
+    "h_ref_cm": 295.0,
+    "q_ref_m3s": 1985.1,
+    "q_ref_window": "05-01..10-31",
+    "provenance": "ASSUMPTION",
+    "n": 0,
+    "fit_window": null,
+    "prior": {
+      "b": 0.4,
+      "h_ref_cm": 295.0,
+      "q_ref_m3s": 1985.1,
+      "q_ref_window": "05-01..10-31",
+      "provenance": "ASSUMPTION"
+    },
+    "available_from": null,
+    "point_id": "yana_uedey",
+    "river": "Яна",
+    "bulletin_section": "Нижнеянск – Уэдей",
+    "b_selection": {
+      "selected": "prior",
+      "scores": {},
+      "n": 0,
+      "b_fit_full_june_july": null,
+      "reason": "no_exact_calibration_pairs"
+    }
+  },
+  "yana_severny_nizhneyansk": {
+    "b": 0.4,
+    "h_ref_cm": 283.6995623892222,
+    "q_ref_m3s": 2998.16,
+    "n": 15,
+    "fit_window": "2026-06-01..2026-07-31",
+    "provenance": "ASSUMPTION",
+    "prior": {
+      "b": 0.4,
+      "h_ref_cm": 295.0,
+      "q_ref_m3s": 1980.53,
+      "q_ref_window": "05-01..10-31",
+      "provenance": "ASSUMPTION"
+    },
+    "available_from": "2026-08-01",
+    "point_id": "yana_samondon",
+    "river": "Яна",
+    "bulletin_section": "Северный – Нижнеянск",
+    "b_selection": {
+      "selected": "prior",
+      "scores": {
+        "anchor": 11.890169491525421,
+        "prior": 4.853507619085347,
+        "rolling_fit": 4.900445703805937
+      },
+      "n": 59,
+      "b_fit_full_june_july": 0.29601825595253406,
+      "reason": "minimum_rolling_origin_pinball_june_july"
+    }
+  },
+  "yana_ust_kuyga_severny": {
+    "b": 0.2596983585849569,
+    "h_ref_cm": 261.57525105578463,
+    "q_ref_m3s": 3321.95,
+    "n": 14,
+    "fit_window": "2026-06-01..2026-07-31",
+    "provenance": "ASSUMPTION",
+    "prior": {
+      "b": 0.4,
+      "h_ref_cm": 295.0,
+      "q_ref_m3s": 1948.84,
+      "q_ref_window": "05-01..10-31",
+      "provenance": "ASSUMPTION"
+    },
+    "available_from": "2026-08-01",
+    "point_id": "yana_kuyginsky",
+    "river": "Яна",
+    "bulletin_section": "Усть-Куйга – Северный",
+    "b_selection": {
+      "selected": "rolling_fit",
+      "scores": {
+        "anchor": 9.403582089552238,
+        "prior": 4.608728918984328,
+        "rolling_fit": 4.458008901291426
+      },
+      "n": 67,
+      "b_fit_full_june_july": 0.2596983585849569,
+      "reason": "minimum_rolling_origin_pinball_june_july"
+    }
+  }
+}

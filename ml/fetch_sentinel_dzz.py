@@ -4,7 +4,7 @@ Key scientific safeguards:
   - Uses MNDWI = (B03 [10m] - B11 [20m->10m]) / (B03 + B11) for turbid Arctic rivers (±20m accuracy).
   - Isolates ONLY the main connected river channel via connected-component labeling (removes tundra/floodplain lakes).
   - Measures channel width along FIXED perpendicular cross-section transects drawn directly on every PNG.
-  - Cross-validates satellite river area against independent GloFAS river_discharge from data/raw_cache/.
+  - Cross-validates satellite river area against independent GloFAS river_discharge from data/inputs/.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ from scipy.ndimage import label
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = ROOT / "docs" / "assets" / "dzz"
-RAW_CACHE_DIR = ROOT / "data" / "raw_cache"
+RAW_CACHE_DIR = ROOT / "data" / "inputs"
 
 TURA_CENTER = (64.2833, 100.2167)  # Нижняя Тунгуска у п. Тура
 TURA_HALF_M = 3000.0  # 6 km x 6 km (600 x 600 px at 10 m)

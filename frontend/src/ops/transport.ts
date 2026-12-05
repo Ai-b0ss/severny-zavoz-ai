@@ -4,6 +4,7 @@ import type { TransportKind } from "../components/TransportLoadIcon";
 /** Fleet type of the region dataset that carries a measure. */
 export const MEASURE_FLEET_TYPE: Partial<Record<MeasureType, string>> = {
   ACCELERATE_RIVER: "RIVER_STANDARD",
+  PARTIAL_LOAD: "RIVER_STANDARD",
   REALLOCATE_VESSEL: "RIVER_STANDARD",
   LIGHTERAGE: "LIGHTERAGE_BARGE",
   WINTER_ROAD: "WINTER_ROAD",
@@ -88,6 +89,7 @@ export function groupByTransport(
 
 export const MEASURE_RU: Record<string, string> = {
   ACCELERATE_RIVER: "Ускоренный рейс",
+  PARTIAL_LOAD: "Частичная загрузка",
   REALLOCATE_VESSEL: "Перераспределение судна",
   LIGHTERAGE: "Перевалка на баржи",
   WINTER_ROAD: "Автозимник",

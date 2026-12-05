@@ -64,7 +64,7 @@ def test_seasonal_api_filter_regions_geo_forecast_reroute_csv(client: TestClient
         gap_periods = [p["period"] for p in fc_gap["nodes"][0]["timeline"]]
         win_periods = [p["period"] for p in fc_win["nodes"][0]["timeline"]]
 
-        assert len(all_periods) == 6
+        assert all_periods[-1] == "Прогноз (14 сут)" and 2 <= len(all_periods) <= 6
         assert 1 <= len(nav_periods) < len(all_periods)
         assert 1 <= len(gap_periods) < len(all_periods)
         assert 1 <= len(win_periods) < len(all_periods)

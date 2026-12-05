@@ -995,6 +995,25 @@ def assimilate_dzz_observations(
                     max(0.0, float(node["forecast_min_discharge_m3s"]) * q_scale), 1
                 )
 
+            # Synchronize ML v3 daily trajectory entries (node["days"]) when present
+            node_days = node.get("days")
+            if isinstance(node_days, list) and node_days:
+                shift_cm = float(upd["depth_adjustment_cm"])
+                c_scale = float(upd["conformal_scale_factor"])
+                for day_pt in node_days:
+                    if not isinstance(day_pt, dict) or "depth_p50_cm" not in day_pt:
+                        continue
+                    d50_old = float(day_pt["depth_p50_cm"])
+                    d50_new = max(0.0, d50_old + shift_cm)
+                    day_pt["depth_p50_cm"] = round(d50_new, 1)
+                    prev_q = d50_new
+                    for qk in ("depth_p10_cm", "depth_p05_cm", "depth_p02_cm", "depth_p01_cm"):
+                        if qk in day_pt and day_pt[qk] is not None:
+                            spread = max(0.0, d50_old - float(day_pt[qk])) * c_scale
+                            q_val = max(0.0, min(prev_q, d50_new - spread))
+                            day_pt[qk] = round(q_val, 1)
+                            prev_q = q_val
+
             # Keep timeline 14d forecast point synchronized with assimilated quantiles
             timeline = node.get("timeline")
             if isinstance(timeline, list) and timeline:
@@ -1234,15 +1253,17 @@ def _compute_metric_delta(with_m: dict[str, float], without_m: dict[str, float])
 def run_dzz_ablation_benchmark() -> dict[str, Any]:
     """Run an honest, reproducible 14-day ablation study: WITHOUT DZZ vs WITH DZZ assimilation.
 
-    Evaluates the production walk-forward ML model on the archived Evenkia 2026
-    open-water holdout (Jun 1 - Sep 30, 2026; ``evenkia_tura_2015_2026.csv``) using
-    real on-disk Sentinel-2 L2A MNDWI and Sentinel-1 SAR RTC scenes strictly
+    Evaluates the production ML v3 forecast model (``build_region_forecast``) on the
+    archived Evenkia 2026 open-water holdout (Jun 1 - Sep 30, 2026; 122 daily checkpoints)
+    using real on-disk Sentinel-2 L2A MNDWI and Sentinel-1 SAR RTC scenes strictly
     enforcing ``acquisition_date <= as_of_date`` at every evaluation timestamp.
     """
     t0 = time.perf_counter()
 
-    # Lazy import avoids circular dependency with ml/forecast_model.py
-    from ml.forecast_model import load_forecast_bundle
+    # Lazy imports avoid circular dependency with ml/forecast_model.py
+    from ml.forecast_model import build_region_forecast
+    from ml.rating import open_water_q_reference
+    from ml.series import load_point_series
 
     regions_by_id = _load_regions_by_id()
     archived_regions = [
@@ -1258,53 +1279,45 @@ def run_dzz_ablation_benchmark() -> dict[str, Any]:
     live_regions = [rid for rid in regions_by_id if not _region_default_is_archived(rid)]
     live_region_id = live_regions[0] if live_regions else region_id
 
-    bundle = load_forecast_bundle()
     archived_nodes = [
         n for n in (region_cfg.get("nodes") or []) if _is_archived_or_unmonitored(n.get("hydropost_status"))
     ]
     primary_node = archived_nodes[0] if archived_nodes else (region_cfg.get("nodes") or [{}])[0]
-    station_id, _, _ = resolve_station_for_node(primary_node, bundle["station_coords"])
-    if station_id is None:
-        raise RuntimeError(f"Could not resolve cached station for archived region '{region_id}'")
+    primary_node_id = str(primary_node.get("id") or "evenkia_tura")
+    normal_depth_cm = float(primary_node.get("normal_depth_cm") or _region_default_normal_depth_cm(region_id))
 
-    csv_path = RAW_CACHE_DIR / f"{station_id}_2015_2026.csv"
-    if not csv_path.is_file():
-        raise FileNotFoundError(f"Cached station series not found: {csv_path}")
-
-    series = load_station_series(csv_path)
-    clim = bundle["station_climatologies"][station_id]
-    exponent = float(bundle.get("rating_curve_exponent", RATING_CURVE_EXPONENT))
-    conformal_cfg = bundle.get("conformal_calibration") or {}
-    shift_p05 = float(conformal_cfg.get("q10_shift_p05_log_q", 0.3753))
-    shift_p02 = float(conformal_cfg.get("q10_shift_p02_log_q", 0.842809))
-    normal_depth_cm = _region_default_normal_depth_cm(region_id)
-
-    lq_p50 = float(clim["log_q_p50_train"])
-    q_p50 = float(clim["q_p50_train"])
-    fut_min_q = compute_future_min_discharge(series.q, horizon_days=ASSIMILATION_HORIZON_DAYS)
+    # Determine the limiting ML v3 point series for realized 14-day minimum GloFAS depth (strictly pre-2026 q_ref)
+    route_segs = primary_node.get("route") or []
+    point_id = str(route_segs[0]["point_id"]) if route_segs and route_segs[0].get("point_id") else None
+    if point_id is not None:
+        ps = load_point_series(point_id)
+        q_ref = float(open_water_q_reference(ps, cutoff_year=2026))
+        fut_min_q = compute_future_min_discharge(
+            np.where(np.isfinite(ps.q), np.maximum(0.0, ps.q), 0.0),
+            horizon_days=ASSIMILATION_HORIZON_DAYS,
+        )
+        dates_py = [date.fromisoformat(str(d)) for d in ps.dates]
+        station_id = primary_node_id
+    else:
+        csv_path = RAW_CACHE_DIR / f"{primary_node_id}_2015_2026.csv"
+        if not csv_path.is_file():
+            raise FileNotFoundError(f"Cached station series not found: {csv_path}")
+        series = load_station_series(csv_path)
+        train_ow = (series.years <= 2025) & (series.months >= 5) & (series.months <= 10) & (series.q >= 1.0)
+        q_ref = float(np.median(series.q[train_ow]))
+        fut_min_q = compute_future_min_discharge(series.q, horizon_days=ASSIMILATION_HORIZON_DAYS)
+        dates_py = series.dates
+        station_id = series.station_id
 
     eval_indices: list[int] = []
     eval_dates: list[date] = []
-    X_rows: list[list[float]] = []
-
-    for idx, dt in enumerate(series.dates):
+    for idx, dt in enumerate(dates_py):
         if dt.year != 2026 or dt.month not in (6, 7, 8, 9):
             continue
         if idx < 30 or np.isnan(fut_min_q[idx]):
             continue
         eval_indices.append(idx)
         eval_dates.append(dt)
-        X_rows.append(extract_feature_vector(series, idx, clim))
-
-    X_all = np.asarray(X_rows, dtype=np.float64)
-    sel_name = bundle["selected_reg_name"]
-    reg_models = bundle["reg_models"]
-    if sel_name == "ensemble_ridge_hist_gbr":
-        pred_rel_all = 0.5 * reg_models["ridge"].predict(X_all) + 0.5 * reg_models["hist_gbr"].predict(X_all)
-    else:
-        pred_rel_all = reg_models[sel_name].predict(X_all)
-    q10_rel_all = bundle["q10_model"].predict(X_all)
-    q90_rel_all = bundle["q90_model"].predict(X_all)
 
     y_true_list: list[float] = []
     base_pred_list: list[float] = []
@@ -1323,35 +1336,32 @@ def run_dzz_ablation_benchmark() -> dict[str, Any]:
         str(s["scene_id"]): s for s in load_sentinel_observations(region_id, as_of_date=None).get("scenes", [])
     }
 
-    for k_i, (idx, dt) in enumerate(zip(eval_indices, eval_dates)):
-        pred_rel = float(pred_rel_all[k_i])
-        q10_rel = float(q10_rel_all[k_i])
-        q90_rel = float(q90_rel_all[k_i])
-        lo_rel, hi_rel = min(q10_rel, q90_rel), max(q10_rel, q90_rel)
-
-        q_pred = max(0.0, math.expm1(pred_rel + lq_p50))
-        q_p10 = max(0.0, math.expm1(lo_rel + lq_p50))
-        q_p90 = max(0.0, math.expm1(hi_rel + lq_p50))
-        q_p05 = max(0.0, math.expm1(lo_rel - shift_p05 + lq_p50))
-        q_p02 = max(0.0, math.expm1(lo_rel - shift_p02 + lq_p50))
-
-        h_true = discharge_to_depth_cm(float(fut_min_q[idx]), normal_depth_cm, q_p50, exponent=exponent)
-        h_pred = discharge_to_depth_cm(q_pred, normal_depth_cm, q_p50, exponent=exponent)
-        h_p10 = min(h_pred, discharge_to_depth_cm(q_p10, normal_depth_cm, q_p50, exponent=exponent))
-        h_p90 = max(h_pred, discharge_to_depth_cm(q_p90, normal_depth_cm, q_p50, exponent=exponent))
-        h_p05 = min(h_p10, discharge_to_depth_cm(q_p05, normal_depth_cm, q_p50, exponent=exponent))
-        h_p02 = min(h_p05, discharge_to_depth_cm(q_p02, normal_depth_cm, q_p50, exponent=exponent))
+    for idx, dt in zip(eval_indices, eval_dates):
+        h_true = discharge_to_depth_cm(
+            float(fut_min_q[idx]),
+            normal_depth_cm,
+            q_ref,
+            exponent=RATING_CURVE_EXPONENT,
+        )
+        fc_v3 = build_region_forecast(region_cfg, water_drop_cm=0, as_of_date=dt.isoformat())
+        node_fc = next(
+            (n for n in fc_v3["nodes"] if n["node_id"] == primary_node_id),
+            fc_v3["nodes"][0],
+        )
+        h_pred = float(node_fc["forecast_min_depth_cm"])
+        h_p10 = min(h_pred, float(node_fc["forecast_depth_p10_cm"]))
+        h_p05 = min(h_p10, float(node_fc["forecast_depth_p05_cm"]))
+        h_p02 = min(h_p05, float(node_fc["forecast_depth_p02_cm"]))
 
         base_payload = {
             "node_id": station_id,
-            "hydropost_status": "ARCHIVED_USE_SENTINEL_AND_OPENMETEO",
+            "hydropost_status": str(node_fc.get("hydropost_status") or "ARCHIVED_USE_SENTINEL_AND_OPENMETEO"),
             "normal_depth_cm": normal_depth_cm,
             "as_of_date": dt.isoformat(),
             "expected_depth_cm": h_pred,
             "depth_p10_cm": h_p10,
             "depth_p05_cm": h_p05,
             "depth_p02_cm": h_p02,
-            "depth_p90_cm": h_p90,
         }
         assim = assimilate_dzz_observations(
             base_payload,

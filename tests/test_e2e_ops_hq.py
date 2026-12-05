@@ -333,7 +333,7 @@ def test_forecast_monitoring_retro_honesty(browser: Browser, server_url: str) ->
     page.locator('[data-testid="forecast-retrain"]').click()
     status = page.locator('[data-testid="retrain-status"]')
     status.wait_for(state="visible", timeout=5000)
-    assert "ml/train_forecast.py" in status.inner_text()
+    assert "ml.train" in status.inner_text()
 
     page.locator('[data-testid="nav-tab-monitoring"]').click()
     page.wait_for_selector('[data-testid="table-deliveries"]', timeout=15000)

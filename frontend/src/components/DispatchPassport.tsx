@@ -93,10 +93,14 @@ export function DispatchPassport({
           : DEFAULT_APPLICABILITY_BOUNDARIES_RU
   ).slice(0, 4);
 
-  // Live dynamic saving computed against current plan total cost (never stale default delta!)
+  // Live dynamic saving computed against status-quo 2026 (or as-was fallback)
+  const baseCompareCost =
+    compare?.status_quo_2026?.total_cost_mln_rub ??
+    compare?.as_was_2026.estimated_total_cost_mln_rub ??
+    null;
   const regionalSaving =
-    compare && summary
-      ? Number((compare.as_was_2026.estimated_total_cost_mln_rub - summary.total_cost_mln_rub).toFixed(1))
+    baseCompareCost != null && summary
+      ? Number((baseCompareCost - summary.total_cost_mln_rub).toFixed(1))
       : null;
 
   const sentinelAvailable =

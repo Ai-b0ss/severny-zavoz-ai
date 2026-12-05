@@ -1,14 +1,15 @@
 """Explainability engine: deterministic 4-scenario counterfactual ablation,
-HiGHS LP shadow prices / bottleneck marginal costs, and +/-20% tariff robustness.
+HiGHS LP shadow prices / bottleneck marginal costs (+1 cm finite difference),
+and +/-20% relative modal tariff robustness.
 
-100% region-agnostic: reads all parameters from the region dictionary and ML forecast.
+100% region-agnostic: reads all parameters from the region dictionary and forecast.
 """
 
 from __future__ import annotations
 
+import copy
 from typing import Any, Callable
 
-from ml.forecast_model import build_region_forecast
 from solver.models import (
     CounterfactualImpact,
     CounterfactualReport,
@@ -43,6 +44,79 @@ def _fleet_map_minimal(region: dict[str, Any]) -> dict[str, dict[str, Any]]:
             f"Region {region.get('region_id')} is missing required fleet types: {missing}"
         )
     return fleet
+
+
+def _shift_forecast_depths(
+    fc_src: dict[str, Any],
+    delta_cm: float,
+    target_node_id: str | None = None,
+    target_segment_id: str | None = None,
+) -> dict[str, Any]:
+    """Shift forecast depths by ``delta_cm`` (positive = deeper, negative = shallower).
+
+    Updates both route-level daily curves and legacy top-level node fields.
+    """
+    fc_copy = copy.deepcopy(fc_src)
+    for nd in fc_copy.get("nodes", []):
+        # Участок — физический объект: при target_segment_id сдвигаем его во всех узлах, где он на маршруте.
+        if target_segment_id is None and target_node_id is not None and str(nd.get("node_id")) != target_node_id:
+            continue
+        if target_segment_id is not None and not any(
+            str(seg.get("segment_id")) == target_segment_id for seg in nd.get("route", [])
+        ):
+            continue
+        for key in () if target_segment_id is not None else (
+            "forecast_min_depth_cm",
+            "forecast_depth_p10_cm",
+            "forecast_depth_p05_cm",
+            "forecast_depth_p02_cm",
+            "depth_p05_cm",
+            "depth_p02_cm",
+            "forecast_depth_p90_cm",
+        ):
+            if nd.get(key) is not None:
+                nd[key] = max(0, int(round(float(nd[key]) + delta_cm)))
+        if target_segment_id is None and nd.get("navigable_window_days") is not None:
+            nd["navigable_window_days"] = max(
+                0, int(nd["navigable_window_days"]) + int(round(delta_cm * 0.45))
+            )
+        for seg in nd.get("route", []):
+            if target_segment_id is not None and str(seg.get("segment_id")) != target_segment_id:
+                continue
+            for row in seg.get("days", []):
+                for k in ("depth_p50_cm", "depth_p10_cm", "depth_p05_cm", "depth_p02_cm", "depth_p01_cm"):
+                    if row.get(k) is not None:
+                        row[k] = round(max(0.0, float(row[k]) + delta_cm), 2)
+    return fc_copy
+
+
+def _find_bottleneck_segment(fc_base: dict[str, Any]) -> tuple[str | None, str | None, str]:
+    """Identify the shallowest limiting node & segment from route p05 curves."""
+    best_node_id: str | None = None
+    best_seg_id: str | None = None
+    best_label = "лимитирующий перекат"
+    best_depth = float("inf")
+
+    for nd in fc_base.get("nodes", []):
+        nid = str(nd.get("node_id", ""))
+        route = nd.get("route") or []
+        if route:
+            for seg in route:
+                depths = [float(r.get("depth_p10_cm", r["depth_p05_cm"])) for r in seg.get("days", [])]
+                seg_min = min(depths) if depths else float("inf")
+                if seg_min < best_depth:
+                    best_depth = seg_min
+                    best_node_id = nid
+                    best_seg_id = str(seg.get("segment_id"))
+                    best_label = str(seg.get("name_ru") or nd.get("limiting_shoal") or best_label)
+        else:
+            d = float(nd.get("forecast_depth_p05_cm", nd.get("forecast_min_depth_cm", 999)))
+            if d < best_depth:
+                best_depth = d
+                best_node_id = nid
+                best_seg_id = None
+                best_label = str(nd.get("limiting_shoal") or best_label)
+    return best_node_id, best_seg_id, best_label
 
 
 def extract_lp_dual_items(lp_duals: dict[str, Any] | None) -> list[ShadowPriceItem]:
@@ -81,7 +155,7 @@ def extract_lp_dual_items(lp_duals: dict[str, Any] | None) -> list[ShadowPriceIt
             )
         )
 
-    # 2. Regional standard vessel-days dual (report if active/binding)
+    # 2. Regional standard vessel-days dual (report if active/binding, R4 #6)
     std_cap = lp_duals.get("standard_fleet_vessel_days")
     if std_cap is not None and bool(std_cap.get("is_binding")):
         sp = round(max(0.0, float(std_cap["shadow_price_rub"])), 1)
@@ -91,19 +165,21 @@ def extract_lp_dual_items(lp_duals: dict[str, Any] | None) -> list[ShadowPriceIt
                 constraint_id="standard_fleet_vessel_days",
                 category="fleet_capacity",
                 node_id=None,
-                label_ru="Лимит судо-суток стандартного флота",
+                label_ru="Ценность +1 судна стандартного флота на горизонт решения",
                 shadow_price_rub_per_unit=sp,
-                unit="₽/судо-сут",
+                unit="₽/судно за горизонт",
                 is_binding=True,
                 slack_value=slack,
                 explanation_ru=(
-                    f"Стандартная речная группировка ограничена по судо-суткам: "
-                    f"+1 судо-сутка экономит {_fmt_num(sp)} ₽."
+                    f"Стандартный речной флот загружен полностью в {int(std_cap.get('active_days', 0))} "
+                    f"сут горизонта: ещё одно судно на весь горизонт экономит {_fmt_num(sp)} ₽ "
+                    f"(в самый напряжённый день — {_fmt_num(round(float(std_cap.get('max_day_shadow_price_rub', 0.0)), 1))} ₽ "
+                    f"за +1 судно на сутки)."
                 ),
             )
         )
 
-    # 3. Early-warning expedite window caps (per node, sorted by highest marginal value)
+    # 3. Early-warning expedite window caps (if provided)
     exp_duals = sorted(
         lp_duals.get("expedite_window_caps", []),
         key=lambda d: (-float(d["shadow_price_rub"]), str(d["node_id"])),
@@ -125,8 +201,8 @@ def extract_lp_dual_items(lp_duals: dict[str, Any] | None) -> list[ShadowPriceIt
                 is_binding=binding,
                 slack_value=slack,
                 explanation_ru=(
-                    f"Ограничение окна ранней отгрузки до спада воды активно на узле «{entry['node_name']}»: "
-                    f"+1 т ускоренного вывоза снижает суммарные затраты на {_fmt_num(sp)} ₽/т."
+                    f"Ограничение окна ранней отгрузки активно на узле «{entry['node_name']}»: "
+                    f"+1 т ускоренного вывоза снижает затраты на {_fmt_num(sp)} ₽/т."
                 ),
             )
         )
@@ -152,16 +228,18 @@ def extract_lp_dual_items(lp_duals: dict[str, Any] | None) -> list[ShadowPriceIt
                 slack_value=round(max(0.0, float(top_dg["slack"])), 1),
                 explanation_ru=(
                     f"Обязательная защита скоропорта/медикаментов 1-й категории в «мёртвый зазор» "
-                    f"имеет предельную цену {_fmt_num(sp)} ₽/т (разница между авиамостом и зимником)."
+                    f"имеет предельную цену {_fmt_num(sp)} ₽/т (разница между предельным водным/авиа-маршрутом и зимником)."
                     if binding
-                    else "Ограничение «мёртвого зазора» не активно: вся 1-я категория закрыта водным транспортом."
+                    else "Ограничение «мёртвого зазора» не активно: вся скоропортящаяся доля 1-й категории закрыта речным/лихтерным флотом."
                 ),
             )
         )
 
-    # 5. Per-node marginal fulfillment cost of +1 ton of Cat 1 demand
+    # 5. Per-node marginal fulfillment cost of +1 ton of Cat 1 demand (R4 #7)
     for entry in lp_duals.get("node_cat1_marginals", []):
         mc = round(max(0.0, float(entry["shadow_price_rub"])), 1)
+        if mc <= 0.0:
+            continue
         items.append(
             ShadowPriceItem(
                 constraint_id=f"node_cat1_marginal_{entry['node_id']}",
@@ -174,7 +252,7 @@ def extract_lp_dual_items(lp_duals: dict[str, Any] | None) -> list[ShadowPriceIt
                 slack_value=0.0,
                 explanation_ru=(
                     f"Доставка дополнительной тонны груза 1-й категории в узел «{entry['node_name']}» "
-                    f"обходится системе в {_fmt_num(mc)} ₽/т по предельному маршруту MILP."
+                    f"обходится системе в {_fmt_num(mc)} ₽/т по предельному маршруту HiGHS LP."
                 ),
             )
         )
@@ -190,77 +268,45 @@ def build_shadow_prices(
     lp_duals: dict[str, Any] | None = None,
     solve_core_fn: PlanSolverFn | None = None,
 ) -> list[ShadowPriceItem]:
-    """Assemble exact HiGHS LP dual shadow prices + MILP shoal-depth marginal sensitivity."""
+    """Assemble exact HiGHS LP dual shadow prices + deterministic shoal-depth +1 cm sensitivity."""
     solver_fn = _resolve_plan_solver(solve_core_fn)
     items: list[ShadowPriceItem] = extract_lp_dual_items(lp_duals)
 
-    # 6. Limiting shoal depth bottleneck marginal sensitivity (MILP finite difference +/-10 cm)
-    def _shift_forecast_depths(fc_src: dict[str, Any], delta_drop_cm: int) -> dict[str, Any]:
-        fc_copy = dict(fc_src)
-        shifted_nodes = []
-        for nd in fc_src.get("nodes", []):
-            nc = dict(nd)
-            for key in (
-                "forecast_min_depth_cm",
-                "forecast_depth_p10_cm",
-                "forecast_depth_p05_cm",
-                "forecast_depth_p02_cm",
-                "depth_p05_cm",
-                "depth_p02_cm",
-                "forecast_depth_p90_cm",
-            ):
-                if nc.get(key) is not None:
-                    nc[key] = max(0, int(nc[key]) - delta_drop_cm)
-            if nc.get("navigable_window_days") is not None:
-                nc["navigable_window_days"] = max(0, int(nc["navigable_window_days"]) - int(round(delta_drop_cm * 0.45)))
-            shifted_nodes.append(nc)
-        fc_copy["nodes"] = shifted_nodes
-        return fc_copy
+    # 6. Limiting shoal depth bottleneck marginal sensitivity (R4 #3):
+    # конечная разность +1 см на узком участке (во всех узлах, где он на маршруте). Если +1 см попадает
+    # на плато, тот же участок проверяется шагом ±10 см; метрика остаётся «на участке», знак не обрезается.
+    tight_node_id, tight_seg_id, tight_shoal = _find_bottleneck_segment(fc_base)
+    base_cost = base_plan.summary.total_cost_mln_rub
+    fc_plus1 = _shift_forecast_depths(fc_base, +1.0, target_node_id=tight_node_id, target_segment_id=tight_seg_id)
+    plan_plus1 = solver_fn(region, req, fc_plus1, False)
+    diff_plus1_mln = base_cost - plan_plus1.summary.total_cost_mln_rub
+    flights_diff = base_plan.summary.aviation_flights_count - plan_plus1.summary.aviation_flights_count
 
-    step_cm = 10
-    if req.water_drop_cm + step_cm <= 120:
-        wd_probe = req.water_drop_cm + step_cm
-        fc_probe = _shift_forecast_depths(fc_base, step_cm)
-        plan_probe = solver_fn(
-            region,
-            req.model_copy(update={"water_drop_cm": wd_probe}),
-            fc_probe,
-            False,
+    if abs(diff_plus1_mln) > 1e-6:
+        rub_per_cm = round(diff_plus1_mln * 1_000_000.0, 0)
+        expl_shoal = (
+            f"Конечная разность +1 см на узком участке «{tight_shoal}» меняет стоимость плана на "
+            f"{_fmt_num(-diff_plus1_mln, 2)} млн ₽ ({_fmt_num(rub_per_cm)} ₽/см экономии, Δ авиарейсов: {-flights_diff})."
         )
-        cost_diff_mln = max(
-            0.0, plan_probe.summary.total_cost_mln_rub - base_plan.summary.total_cost_mln_rub
-        )
-        flights_diff = max(
-            0, plan_probe.summary.aviation_flights_count - base_plan.summary.aviation_flights_count
-        )
-        direction_note = f"дополнительной просадки −{step_cm} см (с −{req.water_drop_cm} до −{wd_probe} см)"
     else:
-        wd_probe = max(0, req.water_drop_cm - step_cm)
-        fc_probe = _shift_forecast_depths(fc_base, -step_cm)
-        plan_probe = solver_fn(
-            region,
-            req.model_copy(update={"water_drop_cm": wd_probe}),
-            fc_probe,
-            False,
+        step_cm = 10
+        fc_up = _shift_forecast_depths(fc_base, +float(step_cm), target_node_id=tight_node_id, target_segment_id=tight_seg_id)
+        fc_dn = _shift_forecast_depths(fc_base, -float(step_cm), target_node_id=tight_node_id, target_segment_id=tight_seg_id)
+        plan_up = solver_fn(region, req, fc_up, False).summary
+        plan_dn = solver_fn(region, req, fc_dn, False).summary
+        gain_up = base_cost - plan_up.total_cost_mln_rub
+        loss_dn = plan_dn.total_cost_mln_rub - base_cost
+        # Центральная разность по ±10 см на том же участке: ₽ экономии на +1 см.
+        rub_per_cm = round(((gain_up + loss_dn) / 2.0) * 1_000_000.0 / float(step_cm), 0)
+        expl_shoal = (
+            f"При шаге +1 см на «{tight_shoal}» план на локальном плато. На том же участке: "
+            f"+{step_cm} см меняет стоимость на {_fmt_num(-gain_up, 1)} млн ₽ "
+            f"(Δ авиарейсов {plan_up.aviation_flights_count - base_plan.summary.aviation_flights_count}), "
+            f"−{step_cm} см — на {_fmt_num(loss_dn, 1)} млн ₽ "
+            f"(Δ авиарейсов {plan_dn.aviation_flights_count - base_plan.summary.aviation_flights_count}); "
+            f"в среднем {_fmt_num(rub_per_cm)} ₽ на 1 см."
         )
-        cost_diff_mln = max(
-            0.0, base_plan.summary.total_cost_mln_rub - plan_probe.summary.total_cost_mln_rub
-        )
-        flights_diff = max(
-            0, base_plan.summary.aviation_flights_count - plan_probe.summary.aviation_flights_count
-        )
-        direction_note = f"углубления переката на +{step_cm} см (с −{req.water_drop_cm} до −{wd_probe} см)"
 
-    rub_per_cm = round((cost_diff_mln * 1_000_000.0) / float(step_cm), 0)
-    # Identify the tightest shoal node from forecast depth deficit
-    fc_nodes = fc_base.get("nodes", [])
-    tightest = max(
-        fc_nodes,
-        key=lambda n: (int(n.get("depth_deficit_cm", 0)), -int(n.get("forecast_min_depth_cm", 999))),
-        default=None,
-    )
-    tight_node_id = str(tightest["node_id"]) if tightest else None
-    tight_shoal = str(tightest.get("limiting_shoal", "лимитирующий перекат")) if tightest else "лимитирующий перекат"
     items.append(
         ShadowPriceItem(
             constraint_id="shoal_draft_bottleneck",
@@ -269,12 +315,9 @@ def build_shadow_prices(
             label_ru=f"Цена 1 см глубины на «{tight_shoal}»",
             shadow_price_rub_per_unit=rub_per_cm,
             unit="₽/см",
-            is_binding=rub_per_cm > 0.0,
+            is_binding=abs(rub_per_cm) > 0.0,
             slack_value=0.0,
-            explanation_ru=(
-                f"При {direction_note} стоимость плана меняется на {_fmt_num(cost_diff_mln, 1)} млн ₽ "
-                f"и {flights_diff} авиарейс. ({_fmt_num(rub_per_cm)} ₽ за 1 см глубины на лимитирующем перекате)."
-            ),
+            explanation_ru=expl_shoal,
         )
     )
 
@@ -289,10 +332,9 @@ def compute_robustness(
     solve_core_fn: PlanSolverFn | None = None,
     shift_pct: float = 20.0,
 ) -> RobustnessSummary:
-    """Stress-test MILP optimal allocation under relative +/-shift_pct modal tariff shocks.
+    """Stress-test LP optimal allocation under relative +/-shift_pct modal tariff shocks.
 
-    Unlike vacuous uniform scalar scaling (which can never change a linear argmin),
-    perturbs competing transport modes in opposite directions and re-solves HiGHS MILP:
+    Perturbs competing transport modes in opposite directions and re-solves HiGHS LP:
       1. lighterage +shift / winter_road -shift
       2. lighterage -shift / winter_road +shift
       3. aviation -shift / river +shift
@@ -316,6 +358,8 @@ def compute_robustness(
                 fc["cost_per_flight_rub"] = round(float(fc["cost_per_flight_rub"]) * mult, 2)
             new_fleet.append(fc)
         reg_copy["fleet"] = new_fleet
+        # Шок тарифов действует только на решения после даты решения (R4 #2).
+        reg_copy["_already_cost_fleet"] = region.get("_already_cost_fleet") or region.get("fleet", [])
         return reg_copy
 
     shock_specs: list[tuple[str, str, dict[str, float]]] = [
@@ -341,17 +385,22 @@ def compute_robustness(
         ),
     ]
 
-    def _sig(p: ReroutePlan) -> tuple[float, float, float, float, int]:
-        sm = p.summary
-        return (
-            sm.accelerated_river_tons,
-            sm.lighterage_tons,
-            sm.winter_road_tons,
-            sm.aviation_tons,
-            sm.aviation_flights_count,
-        )
+    def _sig_changed(p1: ReroutePlan, p2: ReroutePlan) -> bool:
+        s1, s2 = p1.summary, p2.summary
+        if s1.aviation_flights_count != s2.aviation_flights_count:
+            return True
+        for a, b in (
+            (s1.accelerated_river_tons, s2.accelerated_river_tons),
+            (s1.lighterage_tons, s2.lighterage_tons),
+            (s1.winter_road_tons, s2.winter_road_tons),
+            (s1.deferred_tons, s2.deferred_tons),
+            (s1.aviation_tons, s2.aviation_tons),
+            (s1.unmet_tons, s2.unmet_tons),
+        ):
+            if abs(a - b) > 0.5:
+                return True
+        return False
 
-    base_sig = _sig(base_plan)
     base_cost = float(base_plan.summary.total_cost_mln_rub)
     shock_costs: list[float] = [base_cost]
     changed_scenarios: list[str] = []
@@ -360,7 +409,7 @@ def compute_robustness(
     for shock_id, label_ru, mults in shock_specs:
         shock_plan = solver_fn(_perturbed_region(mults), req, fc_base, False)
         shock_costs.append(float(shock_plan.summary.total_cost_mln_rub))
-        if _sig(shock_plan) != base_sig:
+        if _sig_changed(base_plan, shock_plan):
             changed_scenarios.append(shock_id)
             changed_labels_ru.append(label_ru)
 
@@ -369,7 +418,7 @@ def compute_robustness(
     invariant = len(changed_scenarios) == 0
     status = "ROBUST" if invariant else "SENSITIVE"
     summary_ru = (
-        f"План MILP структурно устойчив ко всем {len(shock_specs)} относительным ±{int(shift_pct)}% "
+        f"План HiGHS LP структурно устойчив ко всем {len(shock_specs)} относительным ±{int(shift_pct)}% "
         f"шокам тарифов (лихтеровка↔зимник, авиа↔река): распределение тоннажа инвариантно, "
         f"коридор стоимости {_fmt_num(cost_min, 1)}–{_fmt_num(cost_max, 1)} млн ₽."
         if invariant
@@ -401,20 +450,19 @@ def compute_counterfactuals(
     base_plan: ReroutePlan | None = None,
     solve_core_fn: PlanSolverFn | None = None,
 ) -> CounterfactualReport:
-    """Canonical unified counterfactual engine (single source of truth for API & solver).
+    """Canonical unified 4-scenario counterfactual engine (single source of truth for API & solver).
 
-    Evaluates four physically valid MILP ablations against `base_plan`:
-      1. `no_lighterage`      — effect of shallow-draft lighterage
-      2. `no_expedite`        — effect of early warning vs reactive horizon (same scenario)
-      3. `no_winter_deferral` — effect of winter road deferral with strict cargo conservation
-      4. `no_storm`           — cost added by regional hydro-meteorological disruption + water drop
+    Evaluates four physically valid LP ablations against ``base_plan``:
+      1. ``no_lighterage``      — effect of shallow-draft lighterage
+      2. ``no_expedite``        — effect of early warning vs reactive horizon (same scenario)
+      3. ``no_winter_deferral`` — effect of winter road deferral with strict cargo conservation
+      4. ``no_storm``           — cost added by regional hydro-meteorological disruption + water drop
     """
+    from solver.optimizer import _decision_date, _ensure_route_forecast
+
     solver_fn = _resolve_plan_solver(solve_core_fn)
-    fc_base = (
-        forecast
-        if forecast is not None
-        else build_region_forecast(region, water_drop_cm=req.water_drop_cm)
-    )
+    decision = _decision_date(region, req)
+    fc_base = _ensure_route_forecast(region, req, forecast, decision)
     plan = (
         base_plan
         if base_plan is not None
@@ -423,8 +471,8 @@ def compute_counterfactuals(
     base_s = plan.summary
     fleet = _fleet_map_minimal(region)
     lgt_draft = int(fleet["LIGHTERAGE_BARGE"]["draft_loaded_cm"])
-    ukc_cm = int(region.get("navigation_constraints", {}).get("under_keel_clearance_cm", 15))
-    hist = region.get("historical_2026", {})
+    ukc_cm = int((region.get("navigation_constraints") or {}).get("under_keel_clearance_cm", 15))
+    hist = region.get("historical_2026") or {}
     disruption_type = hist.get("disruption_type", "storm_shoaling")
 
     # 1. No lighterage
@@ -435,21 +483,22 @@ def compute_counterfactuals(
             fc_base,
             False,
         ).summary
-        lgt_cost_delta = round(max(0.0, cf_no_lgt.total_cost_mln_rub - base_s.total_cost_mln_rub), 1)
-        lgt_fl_delta = max(0, cf_no_lgt.aviation_flights_count - base_s.aviation_flights_count)
-        lgt_av_tons = round(max(0.0, cf_no_lgt.aviation_tons - base_s.aviation_tons), 1)
-        lgt_unmet_delta = round(max(0.0, cf_no_lgt.unmet_tons - base_s.unmet_tons), 1)
+        lgt_cost_delta = round(cf_no_lgt.total_cost_mln_rub - base_s.total_cost_mln_rub, 1)
+        lgt_fl_delta = cf_no_lgt.aviation_flights_count - base_s.aviation_flights_count
+        lgt_av_tons = round(cf_no_lgt.aviation_tons - base_s.aviation_tons, 1)
+        lgt_unmet_delta = round(cf_no_lgt.unmet_tons - base_s.unmet_tons, 1)
         if base_s.lighterage_tons > 0:
+            delta_sign = "+" if lgt_cost_delta >= 0 else "−"
             lgt_expl = (
-                f"Без лихтеровки ({_fmt_num(base_s.lighterage_tons)} т) стоимость плана MILP возрастает "
+                f"Без лихтеровки ({_fmt_num(base_s.lighterage_tons)} т) стоимость плана меняется "
                 f"с {_fmt_num(base_s.total_cost_mln_rub, 1)} до {_fmt_num(cf_no_lgt.total_cost_mln_rub, 1)} млн ₽ "
-                f"(+{_fmt_num(lgt_cost_delta, 1)} млн ₽), а число авиарейсов меняется "
+                f"({delta_sign}{_fmt_num(abs(lgt_cost_delta), 1)} млн ₽), а число авиарейсов меняется "
                 f"с {base_s.aviation_flights_count} до {cf_no_lgt.aviation_flights_count}."
             )
         else:
             lgt_expl = (
-                f"При текущей глубине воды лихтеровка не задействована "
-                f"(требуется глубина ≥ {lgt_draft} см с учётом запаса под килём {ukc_cm} см)."
+                f"При текущей глубине p05 лихтеровка не задействована "
+                f"(требуется глубина ≥ {lgt_draft} см при полной загрузке с учётом УКЦ {ukc_cm} см)."
             )
         lgt_cf_cost = cf_no_lgt.total_cost_mln_rub
     else:
@@ -459,7 +508,7 @@ def compute_counterfactuals(
             fc_base,
             False,
         ).summary
-        potential = round(max(0.0, base_s.total_cost_mln_rub - alt_with_lgt.total_cost_mln_rub), 1)
+        potential = round(base_s.total_cost_mln_rub - alt_with_lgt.total_cost_mln_rub, 1)
         lgt_cost_delta = 0.0
         lgt_fl_delta = 0
         lgt_av_tons = 0.0
@@ -469,28 +518,37 @@ def compute_counterfactuals(
             f"Лихтеровка отключена в текущем запросе (включение опции может снизить затраты на "
             f"{_fmt_num(potential, 1)} млн ₽)."
             if potential > 0
-            else "Лихтеровка отключена в текущем запросе и при данной глубине недоступна."
+            else "Лихтеровка отключена в текущем запросе и при данной глубине не даёт экономии."
         )
 
-    # 2. No early expedite (hold scenario constant; compare vs reactive floor <= early_warning_days)
+    # 2. No early expedite (compare vs reactive warning horizon <= early_warning_days)
     reactive_days = 5 if req.early_warning_days > 5 else 3
     if req.early_warning_days > reactive_days:
-        cf_no_exp = solver_fn(
-            region,
-            req.model_copy(update={"early_warning_days": reactive_days}),
-            fc_base,
-            False,
-        ).summary
-        exp_cost_delta = round(max(0.0, cf_no_exp.total_cost_mln_rub - base_s.total_cost_mln_rub), 1)
-        exp_fl_delta = max(0, cf_no_exp.aviation_flights_count - base_s.aviation_flights_count)
-        exp_av_tons = round(max(0.0, cf_no_exp.aviation_tons - base_s.aviation_tons), 1)
-        exp_unmet_delta = round(max(0.0, cf_no_exp.unmet_tons - base_s.unmet_tons), 1)
+        req_reactive = req.model_copy(update={"early_warning_days": reactive_days, "as_of_date": None})
+        # R4 #9: реактивный план выпускает прогноз на свою дату решения (forecast=None), а не переиспользует fc_base.
+        cf_no_exp = solver_fn(region, req_reactive, None, False).summary
+        exp_cost_delta = round(cf_no_exp.total_cost_mln_rub - base_s.total_cost_mln_rub, 1)
+        exp_fl_delta = cf_no_exp.aviation_flights_count - base_s.aviation_flights_count
+        exp_av_tons = round(cf_no_exp.aviation_tons - base_s.aviation_tons, 1)
+        exp_unmet_delta = round(cf_no_exp.unmet_tons - base_s.unmet_tons, 1)
         exp_cf_cost = cf_no_exp.total_cost_mln_rub
-        exp_expl = (
-            f"Ускоренная отгрузка 1-й категории за {req.early_warning_days} сут "
-            f"(против реакции за {reactive_days} сут) экономит {_fmt_num(exp_cost_delta, 1)} млн ₽ "
-            f"и предотвращает {exp_fl_delta} авиарейсов."
-        )
+        if exp_cost_delta >= 0:
+            fl_phrase = (
+                f"и предотвращает {exp_fl_delta} авиарейсов"
+                if exp_fl_delta >= 0
+                else f"при изменении числа авиарейсов на {abs(exp_fl_delta)} вверх"
+            )
+            exp_expl = (
+                f"Раннее предупреждение за {req.early_warning_days} сут "
+                f"(против реакции за {reactive_days} сут) экономит {_fmt_num(exp_cost_delta, 1)} млн ₽ "
+                f"{fl_phrase}."
+            )
+        else:
+            exp_expl = (
+                f"Раннее решение за {req.early_warning_days} сут "
+                f"(против реакции за {reactive_days} сут) дороже на {_fmt_num(abs(exp_cost_delta), 1)} млн ₽ "
+                f"(число авиарейсов: {base_s.aviation_flights_count} против {cf_no_exp.aviation_flights_count})."
+            )
     else:
         exp_cost_delta = 0.0
         exp_fl_delta = 0
@@ -502,7 +560,7 @@ def compute_counterfactuals(
             "резерва времени для ускорения речных рейсов нет."
         )
 
-    # 3. No winter road deferral (strict cargo conservation with explicit unmet demand penalty -> never negative!)
+    # 3. No winter road deferral (strict cargo conservation with explicit unmet demand penalty -> never negative)
     if req.allow_winter_road:
         cf_no_win = solver_fn(
             region,
@@ -510,16 +568,22 @@ def compute_counterfactuals(
             fc_base,
             False,
         ).summary
-        win_cost_delta = round(max(0.0, cf_no_win.total_cost_mln_rub - base_s.total_cost_mln_rub), 1)
-        win_fl_delta = max(0, cf_no_win.aviation_flights_count - base_s.aviation_flights_count)
-        win_av_tons = round(max(0.0, cf_no_win.aviation_tons - base_s.aviation_tons), 1)
-        win_unmet_delta = round(max(0.0, cf_no_win.unmet_tons - base_s.unmet_tons), 1)
+        win_cost_delta = round(cf_no_win.total_cost_mln_rub - base_s.total_cost_mln_rub, 1)
+        win_fl_delta = cf_no_win.aviation_flights_count - base_s.aviation_flights_count
+        win_av_tons = round(cf_no_win.aviation_tons - base_s.aviation_tons, 1)
+        win_unmet_delta = round(cf_no_win.unmet_tons - base_s.unmet_tons, 1)
         win_cf_cost = cf_no_win.total_cost_mln_rub
-        win_expl = (
-            f"Автозимник предотвращает +{win_fl_delta} авиарейсов на 1-ю кат. и закрывает "
-            f"{_fmt_num(win_unmet_delta)} т грузов 2-й кат., которые иначе остаются недовезёнными "
-            f"(чистая экономия с учётом ущерба недопоставки: {_fmt_num(win_cost_delta, 1)} млн ₽)."
-        )
+        if win_cost_delta >= 0:
+            win_expl = (
+                f"Автозимник предотвращает {win_fl_delta:+d} авиарейсов и закрывает "
+                f"{_fmt_num(max(0.0, win_unmet_delta))} т грузов, которые иначе остаются недовезёнными "
+                f"(чистая экономия с учётом ущерба недопоставки: {_fmt_num(win_cost_delta, 1)} млн ₽)."
+            )
+        else:
+            win_expl = (
+                f"Автозимник увеличивает расчётную стоимость на {_fmt_num(abs(win_cost_delta), 1)} млн ₽ "
+                f"(изменение авиарейсов: {win_fl_delta:+d})."
+            )
     else:
         alt_with_win = solver_fn(
             region,
@@ -527,29 +591,28 @@ def compute_counterfactuals(
             fc_base,
             False,
         ).summary
-        potential_win = round(max(0.0, base_s.total_cost_mln_rub - alt_with_win.total_cost_mln_rub), 1)
+        potential_win = round(base_s.total_cost_mln_rub - alt_with_win.total_cost_mln_rub, 1)
         win_cost_delta = 0.0
         win_fl_delta = 0
         win_av_tons = 0.0
         win_unmet_delta = 0.0
         win_cf_cost = base_s.total_cost_mln_rub
         win_expl = (
-            f"Перенос на автозимник отключён (недовоз 2-й кат.: {_fmt_num(base_s.unmet_tons)} т); "
+            f"Перенос на автозимник отключён (недовоз: {_fmt_num(base_s.unmet_tons)} т); "
             f"включение автозимника снизит полные потери на {_fmt_num(potential_win, 1)} млн ₽."
+            if potential_win > 0
+            else f"Перенос на автозимник отключён (недовоз: {_fmt_num(base_s.unmet_tons)} т)."
         )
 
     # 4. Disruption & water drop cost (compare current plan against calm navigation)
-    fc_calm = fc_base if req.water_drop_cm == 0 else build_region_forecast(region, water_drop_cm=0)
-    cf_calm = solver_fn(
-        region,
-        req.model_copy(update={"storm_disruption": False, "water_drop_cm": 0}),
-        fc_calm,
-        False,
-    ).summary
-    shock_cost = round(max(0.0, base_s.total_cost_mln_rub - cf_calm.total_cost_mln_rub), 1)
-    shock_flights = max(0, base_s.aviation_flights_count - cf_calm.aviation_flights_count)
-    shock_av_tons = round(max(0.0, base_s.aviation_tons - cf_calm.aviation_tons), 1)
-    shock_unmet = round(max(0.0, base_s.unmet_tons - cf_calm.unmet_tons), 1)
+    req_calm = req.model_copy(update={"storm_disruption": False, "water_drop_cm": 0})
+    fc_calm_src = None if req.water_drop_cm > 0 else fc_base
+    fc_calm = _ensure_route_forecast(region, req_calm, fc_calm_src, decision)
+    cf_calm = solver_fn(region, req_calm, fc_calm, False).summary
+    shock_cost = round(base_s.total_cost_mln_rub - cf_calm.total_cost_mln_rub, 1)
+    shock_flights = base_s.aviation_flights_count - cf_calm.aviation_flights_count
+    shock_av_tons = round(base_s.aviation_tons - cf_calm.aviation_tons, 1)
+    shock_unmet = round(base_s.unmet_tons - cf_calm.unmet_tons, 1)
 
     if disruption_type == "summer_low_water":
         shock_title = "Цена летнего обмеления и просадки воды"
@@ -664,14 +727,9 @@ def compute_shadow_prices(
     req: RerouteRequest,
     forecast: dict[str, Any] | None = None,
 ) -> list[ShadowPriceItem]:
-    """Compute exact HiGHS LP shadow prices + MILP shoal-depth bottleneck sensitivity."""
+    """Compute exact HiGHS LP shadow prices + shoal-depth bottleneck sensitivity."""
     solver_fn = _resolve_plan_solver(None)
-    fc = (
-        forecast
-        if forecast is not None
-        else build_region_forecast(region, water_drop_cm=req.water_drop_cm)
-    )
-    plan = solver_fn(region, req, fc, True)
+    plan = solver_fn(region, req, forecast, True)
     return list(plan.shadow_prices)
 
 

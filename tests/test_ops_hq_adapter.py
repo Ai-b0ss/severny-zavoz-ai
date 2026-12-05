@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -37,22 +37,23 @@ def test_regions_expose_fleet_capacity_straight_from_dataset(client: TestClient)
 
 
 @pytest.mark.parametrize("region_id", ["yakutia_2026", "evenkia_2026"])
-def test_forecast_scrubber_covers_only_real_data(client: TestClient, region_id: str) -> None:
+def test_forecast_scrubber_gives_the_geo_timeline_a_daily_issue(client: TestClient, region_id: str) -> None:
+    """The Geo timeline colours rifts from the ML v3 issue of each day (lead Д+1): every day of the
+    window must carry one issue, for every forecast node, with a next-day quantile row."""
     sc = client.get(f"/api/regions/{region_id}/forecast-scrubber").json()
     fc = client.get(f"/api/regions/{region_id}/forecast").json()
-    assert sc["as_of_date"] == fc["as_of_date"]
-    assert sc["horizon_days"] == fc["metrics"]["horizon_days"] == 14
-    kinds = [s["kind"] for s in sc["segments"]]
-    assert kinds.count("forecast") == 1 and kinds[-1] == "forecast"
-    fc_seg = sc["segments"][-1]
-    as_of = date.fromisoformat(fc["as_of_date"])
-    assert fc_seg["date_from"] == as_of.isoformat()
-    assert (date.fromisoformat(fc_seg["date_to"]) - as_of).days == 14
-    assert sc["date_from"] == "2026-06-01"
-    assert sc["date_to"] == max(s["date_to"] for s in sc["segments"])
-    observed = [s["period"] for s in sc["segments"] if s["kind"] == "observed"]
-    timeline = [p["period"] for p in fc["nodes"][0]["timeline"] if p["period"] != "Прогноз (14 сут)"]
-    assert observed == timeline
+    start, end = date.fromisoformat(sc["date_from"]), date.fromisoformat(sc["date_to"])
+    issued = [d["as_of_date"] for d in sc["dates"]]
+    assert issued == [(start + timedelta(days=i)).isoformat() for i in range((end - start).days + 1)]
+    node_ids = {n["node_id"] for n in fc["nodes"]}
+    as_of = fc["as_of_date"]
+    assert sc["date_from"] <= as_of <= sc["date_to"]
+    for snap in sc["dates"]:
+        assert set(snap["nodes"]) == node_ids
+        for issue in snap["nodes"].values():
+            first = issue["days"][0]
+            assert first["h"] == 1
+            assert first["depth_p05_cm"] <= first["depth_p50_cm"]
 
 
 def test_forecast_scrubber_unknown_region_is_404(client: TestClient) -> None:

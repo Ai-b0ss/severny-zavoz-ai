@@ -29,7 +29,7 @@ const GOALS: Array<{ id: Goal; label: string; strategy: string; hint: string }> 
 type MeasureKey = "reallocate" | "load" | "lighterage" | "aviation" | "winter";
 const MEASURES: Array<{ id: MeasureKey; label: string; hint: string }> = [
   { id: "reallocate", label: "Перераспределение судов", hint: "REALLOCATE_VESSEL" },
-  { id: "load", label: "Изменение загрузки", hint: "ACCELERATE_RIVER — ускоренные рейсы до спада воды" },
+  { id: "load", label: "Изменение загрузки", hint: "PARTIAL_LOAD — частичная загрузка судна под осадку на перекате" },
   { id: "lighterage", label: "Перевалка на баржи", hint: "LIGHTERAGE — лихтеровка / паузка" },
   { id: "aviation", label: "Авиадоставка", hint: "AVIATION_LAST_RESORT" },
   { id: "winter", label: "Зимники", hint: "WINTER_ROAD" },
@@ -79,7 +79,7 @@ export function OptimizationTab() {
     const out: string[] = [];
     for (const id of nodeIds) {
       if (!allowed.reallocate) out.push(`${id}:REALLOCATE_VESSEL`);
-      if (!allowed.load) out.push(`${id}:ACCELERATE_RIVER`);
+      if (!allowed.load) out.push(`${id}:PARTIAL_LOAD`);
       if (!allowed.aviation) out.push(`${id}:AVIATION_LAST_RESORT`);
     }
     return out;

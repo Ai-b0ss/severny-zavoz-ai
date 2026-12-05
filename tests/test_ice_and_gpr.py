@@ -278,7 +278,7 @@ def test_build_region_forecast_probabilistic_ice_and_backward_compat(monkeypatch
         assert fc["winter_road_open_date"]
         assert isinstance(fc["dead_gap_days"], int) and fc["dead_gap_days"] > 0
         assert fc["predicted_freeze_up_date"]
-        assert fc["predicted_winter_road_open_date"]
+        assert fc["freeze_up_forecast"]["p10"] <= fc["freeze_up_forecast"]["p50"] <= fc["freeze_up_forecast"]["p90"]
         assert fc["ice_forecast_provenance"] == "MODEL"
 
         # New additive probabilistic ice closure keys populated and valid
@@ -327,12 +327,13 @@ def test_build_region_forecast_probabilistic_ice_and_backward_compat(monkeypatch
     assert fc_dzz["dzz_assimilation"]["applied"] is True
     assert "dzz_assimilation" not in fc_default
 
-    # Unseen synthetic basin without local cached CSV still works cleanly with fallback ice curve
+    # Unseen synthetic basin without local cached CSV / v3 route points still works cleanly with fallback ice curve
     unseen = copy.deepcopy(evk)
     unseen["region_id"] = "chukotka_synthetic_2026"
     for node in unseen["nodes"]:
         node["lat"] = 66.5
         node["lon"] = 175.0
+        node.pop("route", None)
     fc_unseen = build_region_forecast(unseen, water_drop_cm=0)
     _assert_all_finite_json(fc_unseen)
     ForecastResponse.model_validate(fc_unseen)

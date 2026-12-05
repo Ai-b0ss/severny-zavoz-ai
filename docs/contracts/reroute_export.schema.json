@@ -337,11 +337,13 @@
                 "type": "string",
                 "enum": [
                   "ACCELERATE_RIVER",
+                  "PARTIAL_LOAD",
                   "LIGHTERAGE",
                   "REALLOCATE_VESSEL",
                   "WINTER_ROAD",
                   "AVIATION_LAST_RESORT",
-                  "UNMET_DEMAND"
+                  "UNMET_DEMAND",
+                  "DEFERRED"
                 ]
               },
               "measure_label_ru": {

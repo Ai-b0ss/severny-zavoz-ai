@@ -373,8 +373,7 @@ def handle_mcp_jsonrpc(
                         _assert_finite_tree(v, f"{path}[{i}]")
 
             _assert_finite_tree(args)
-            scen_raw = str(args.get("scenario") or "baseline").strip().lower()
-            scenario = "optimistic" if scen_raw == "optimistic" else "baseline"
+            scenario = "baseline"
 
             if tool_name == "run_stress_test":
                 st = execute_stress_test_tool(

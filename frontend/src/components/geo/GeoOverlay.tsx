@@ -192,8 +192,8 @@ const pctOf = (iso: string) => (diffDays(YEAR_START, iso) / (DAYS_IN_YEAR - 1)) 
 
 function segmentLabel(seg: ScrubberSegment | null, asOf: string | null, date: string): string {
   if (!seg) return "";
-  if (seg.kind === "forecast" && asOf) return `Прогноз Д+${diffDays(asOf, date)} от ${fmtDateShort(asOf)}`;
-  return `Наблюдения · ${seg.period}`;
+  if (seg.kind === "forecast" && asOf) return `Горизонт плана Д+${diffDays(asOf, date)} от ${fmtDateShort(asOf)} · выпуск ML v3 от ${fmtDateShort(date)}`;
+  return `Выпуск ML v3 от ${fmtDateShort(date)} · Д+1`;
 }
 
 export function GeoTimeline({
@@ -323,7 +323,7 @@ export function GeoTimeline({
           {domains.length > 1 ? " (объединение бассейнов)" : ""}
         </span>
         <span className="tl-key">
-          <i className="tl-key-obs" /> наблюдения <i className="tl-key-fc" /> прогноз 14 сут
+          <i className="tl-key-obs" /> ежедневные выпуски ML <i className="tl-key-fc" /> горизонт плана 14 сут
         </span>
       </div>
     </section>

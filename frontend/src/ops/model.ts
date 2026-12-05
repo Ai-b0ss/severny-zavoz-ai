@@ -12,7 +12,6 @@ import type {
   ReroutePlan,
   RiskLevel,
 } from "../api/client";
-import { depthAt } from "../utils/horizon";
 
 /* ------------------------------------------------------------------ risk */
 
@@ -126,72 +125,139 @@ export interface ScrubberSegment {
   period: string;
   date_from: string;
   date_to: string;
-  kind: "observed" | "forecast";
+  /** daily: ML v3 forecast re-issued every day; forecast: the 14-day horizon the plan was solved on. */
+  kind: "daily" | "forecast";
   provenance: string;
 }
 
+/** Raw /forecast-scrubber payload: one ML v3 forecast issue per calendar day. */
+export interface ScrubberDay {
+  date: string;
+  h: number;
+  depth_p50_cm: number;
+  depth_p10_cm: number;
+  depth_p05_cm: number;
+  p_below_std_draft: number;
+  p_below_lgt_draft: number;
+}
+export interface ScrubberNodeIssue {
+  disruption_probability: number;
+  navigable_window_days: number;
+  forecast_min_depth_cm: number;
+  depth_provenance: string;
+  days: ScrubberDay[];
+}
+export interface ScrubberSnapshot {
+  as_of_date: string;
+  overall_disruption_probability: number;
+  overall_risk_level: string;
+  nodes: Record<string, ScrubberNodeIssue>;
+}
+export interface ScrubberPayload {
+  region_id: string;
+  date_from: string;
+  date_to: string;
+  model_version?: string | null;
+  dates: ScrubberSnapshot[];
+  provenance?: string;
+}
+
+/** What the UI works with: the data window plus the decision date of the current plan. */
 export interface ForecastScrubber {
   region_id: string;
-  year: number;
   as_of_date: string | null;
   horizon_days: number;
   date_from: string | null;
   date_to: string | null;
+  model_version: string | null;
   segments: ScrubberSegment[];
-  note_ru: string;
+  snapshots: Record<string, ScrubberSnapshot>;
   provenance: string;
 }
 
 export const inRange = (date: string, from: string | null, to: string | null) =>
   Boolean(from && to && date >= from && date <= to);
 
-/** The segment a date falls on; the forecast window wins where it overlaps an observed period. */
+export function buildScrubberView(
+  raw: ScrubberPayload | null | undefined,
+  forecast: RegionForecast | null | undefined
+): ForecastScrubber | undefined {
+  if (!raw && !forecast) return undefined;
+  const horizon = 14;
+  const asOf = forecast?.as_of_date ?? null;
+  const snapshots: Record<string, ScrubberSnapshot> = {};
+  for (const d of raw?.dates ?? []) snapshots[d.as_of_date] = d;
+  const segments: ScrubberSegment[] = [];
+  if (raw?.date_from && raw?.date_to) {
+    segments.push({ period: "Ежедневные выпуски ML", date_from: raw.date_from, date_to: raw.date_to, kind: "daily", provenance: raw.provenance ?? "MODEL" });
+  }
+  if (asOf) {
+    segments.push({ period: "Горизонт плана", date_from: asOf, date_to: addDays(asOf, horizon), kind: "forecast", provenance: "MODEL" });
+  }
+  return {
+    region_id: raw?.region_id ?? forecast?.region_id ?? "",
+    as_of_date: asOf,
+    horizon_days: horizon,
+    date_from: raw?.date_from ?? null,
+    date_to: raw?.date_to ?? null,
+    model_version: raw?.model_version ?? null,
+    segments,
+    snapshots,
+    provenance: raw?.provenance ?? "MODEL",
+  };
+}
+
+/** The segment a date falls on; the plan horizon wins where it overlaps the daily issues. */
 export function segmentAt(sc: ForecastScrubber | null | undefined, date: string): ScrubberSegment | null {
   if (!sc) return null;
-  const fc = sc.segments.find((s) => s.kind === "forecast" && inRange(date, s.date_from, s.date_to));
-  if (fc) return fc;
-  return sc.segments.find((s) => s.kind === "observed" && inRange(date, s.date_from, s.date_to)) ?? null;
+  const daily = sc.segments.find((s) => s.kind === "daily" && inRange(date, s.date_from, s.date_to)) ?? null;
+  if (!daily) return null;
+  return sc.segments.find((s) => s.kind === "forecast" && inRange(date, s.date_from, s.date_to)) ?? daily;
 }
 
 export interface NodeDateState {
   status: RiskStatus;
-  /** Depth used for the status (p50 on the forecast horizon, period median otherwise). */
+  /** p50 depth of the ML v3 issue of that date, next-day lead (Д+1). */
   depthCm: number | null;
   p05Cm: number | null;
-  basis: "observed" | "forecast" | null;
-  period: string | null;
+  basis: "daily" | null;
+  /** Date the forecast was issued on. */
+  issuedOn: string | null;
   horizonDay: number | null;
 }
 
-const NODATA: NodeDateState = { status: "unknown", depthCm: null, p05Cm: null, basis: null, period: null, horizonDay: null };
+const NODATA: NodeDateState = { status: "unknown", depthCm: null, p05Cm: null, basis: null, issuedOn: null, horizonDay: null };
 
 /**
- * Status of a rift on a date: critical when even a lighter cannot pass, high when a loaded river
- * vessel cannot, warn when only the p05 tail of the forecast falls short, ok otherwise.
+ * Status of a rift on a date, from the ML v3 forecast issued that day (Д+1): critical when even a
+ * lighter cannot pass at p50, high when a loaded river vessel cannot, warn when only the p05 tail
+ * falls short, ok otherwise. No issue for the date means no status.
  */
 export function nodeStateAt(node: ForecastNode, sc: ForecastScrubber | null | undefined, date: string): NodeDateState {
-  const seg = segmentAt(sc, date);
-  if (!seg || !sc) return NODATA;
-  if (seg.kind === "forecast" && sc.as_of_date) {
-    const day = diffDays(sc.as_of_date, date);
-    const band = depthAt(node, day);
-    const status: RiskStatus =
-      band.p50 < node.lighterage_draft_cm
-        ? "critical"
-        : band.p50 < node.required_loaded_draft_cm
-          ? "high"
-          : band.p05 < node.required_loaded_draft_cm
-            ? "warn"
-            : "ok";
-    return { status, depthCm: band.p50, p05Cm: band.p05, basis: "forecast", period: seg.period, horizonDay: day };
-  }
-  const point = node.timeline.find((t) => t.period === seg.period);
-  if (!point || !Number.isFinite(point.depth_cm)) return NODATA;
-  const depth = Math.round(point.depth_cm);
+  const issue = sc?.snapshots[date]?.nodes[node.node_id];
+  const day = issue?.days.find((d) => d.h === 1) ?? issue?.days[0];
+  if (!day || !Number.isFinite(day.depth_p50_cm)) return NODATA;
+  const p50 = Math.round(day.depth_p50_cm);
+  const p05 = Math.round(day.depth_p05_cm);
   const status: RiskStatus =
-    depth < node.lighterage_draft_cm ? "critical" : depth < node.required_loaded_draft_cm ? "high" : "ok";
-  return { status, depthCm: depth, p05Cm: null, basis: "observed", period: seg.period, horizonDay: null };
+    p50 < node.lighterage_draft_cm
+      ? "critical"
+      : p50 < node.required_loaded_draft_cm
+        ? "high"
+        : p05 < node.required_loaded_draft_cm
+          ? "warn"
+          : "ok";
+  return { status, depthCm: p50, p05Cm: p05, basis: "daily", issuedOn: date, horizonDay: day.h };
 }
+
+/** Calendar span of each observed season period of the forecast timeline. */
+export const PERIOD_SPANS: Record<string, [string, string]> = {
+  Июн: ["2026-06-01", "2026-06-30"],
+  Июл: ["2026-07-01", "2026-07-31"],
+  "Авг (1-15)": ["2026-08-01", "2026-08-15"],
+  "Авг (16-31)": ["2026-08-16", "2026-08-31"],
+  "Сен (1-15)": ["2026-09-01", "2026-09-15"],
+};
 
 /** Map controls (season period index + horizon day) for a date; `noData` outside the window. */
 export function mapParamsAt(
@@ -206,8 +272,8 @@ export function mapParamsAt(
   if (seg.kind === "forecast" && sc?.as_of_date) {
     return { seasonIndex: last, horizonDay: Math.max(0, Math.min(14, diffDays(sc.as_of_date, date))), noData: false };
   }
-  const idx = periods.indexOf(seg.period);
-  return idx >= 0 ? { seasonIndex: idx, horizonDay: 0, noData: false } : { seasonIndex: last, horizonDay: 0, noData: true };
+  const idx = periods.findIndex((p) => PERIOD_SPANS[p] && inRange(date, PERIOD_SPANS[p][0], PERIOD_SPANS[p][1]));
+  return { seasonIndex: idx >= 0 ? idx : last, horizonDay: 0, noData: false };
 }
 
 /* ------------------------------------------------------------------ alerts */

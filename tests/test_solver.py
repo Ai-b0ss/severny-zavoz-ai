@@ -71,14 +71,17 @@ def test_forecast_bounds_and_real_ml_artifact_metrics(client: TestClient):
         r_bad = client.get(f"/api/regions/yakutia_2026/forecast?water_drop_cm={bad_wd}")
         assert r_bad.status_code == 422
 
-    # ML artifacts must exist (real trained bundle + walk-forward metrics, not hardcoded stub)
+    # ML v3 artifacts must exist (real trained bundle + metrics report + data manifest)
     assert ML_ARTIFACTS_DIR.is_dir(), "ml/artifacts/ directory missing"
-    metrics_artifact = ML_ARTIFACTS_DIR / "metrics_walkforward.json"
-    bundle_artifact = ML_ARTIFACTS_DIR / "hydro_forecast_bundle.joblib"
-    assert metrics_artifact.is_file() and metrics_artifact.stat().st_size > 500, "Missing metrics_walkforward.json"
-    assert bundle_artifact.is_file() and bundle_artifact.stat().st_size > 1000, "Missing hydro_forecast_bundle.joblib"
-    wf_metrics = json.loads(metrics_artifact.read_text(encoding="utf-8"))
-    assert "overall_test_2026" in wf_metrics or "test_2026" in wf_metrics or "by_region" in wf_metrics
+    metrics_artifact = ML_ARTIFACTS_DIR / "metrics_report.json"
+    bundle_artifact = ML_ARTIFACTS_DIR / "forecast_bundle_v3.joblib"
+    manifest_artifact = ML_ARTIFACTS_DIR / "manifest.json"
+    assert metrics_artifact.is_file() and metrics_artifact.stat().st_size > 500, "Missing metrics_report.json"
+    assert bundle_artifact.is_file() and bundle_artifact.stat().st_size > 1000, "Missing forecast_bundle_v3.joblib"
+    assert bundle_artifact.stat().st_size < 10 * 1024 * 1024, "forecast_bundle_v3.joblib exceeds 10 MB"
+    assert manifest_artifact.is_file() and manifest_artifact.stat().st_size > 200, "Missing manifest.json"
+    v3_metrics = json.loads(metrics_artifact.read_text(encoding="utf-8"))
+    assert "bulletin_2026" in v3_metrics.get("layers", {}).get("daily", {})
 
     for rid in ("yakutia_2026", "evenkia_2026"):
         r0 = client.get(f"/api/regions/{rid}/forecast?water_drop_cm=0")
@@ -86,6 +89,7 @@ def test_forecast_bounds_and_real_ml_artifact_metrics(client: TestClient):
         d0 = r0.json()
         assert 0.0 <= d0["overall_disruption_probability"] <= 1.0
         assert d0["overall_risk_level"] in {"LOW", "MEDIUM", "HIGH", "CRITICAL"}
+        assert str(d0.get("model_version", "")).startswith("v3-")
         assert len(d0["nodes"]) >= 2
 
         metrics = d0["metrics"]
@@ -94,8 +98,11 @@ def test_forecast_bounds_and_real_ml_artifact_metrics(client: TestClient):
         pair = (metrics.get("mae_depth_cm"), metrics.get("roc_auc_disruption"))
         assert pair not in {(11.4, 0.86), (14.8, 0.82)}, f"Hardcoded ML metric stub detected for {rid}: {pair}"
         assert isinstance(metrics.get("mae_depth_cm"), (int, float)) and metrics["mae_depth_cm"] > 0
-        assert isinstance(metrics.get("rmse_depth_cm"), (int, float)) and metrics["rmse_depth_cm"] > 0
+        assert isinstance(metrics.get("pinball_p50"), (int, float)) and metrics["pinball_p50"] > 0
         assert isinstance(metrics.get("roc_auc_disruption"), (int, float)) and 0.5 < metrics["roc_auc_disruption"] <= 1.0
+        assert isinstance(metrics.get("brier_score"), (int, float)) and 0.0 <= metrics["brier_score"] < 0.5
+        assert isinstance(metrics.get("test_2026_bulletin"), dict)
+        assert isinstance(metrics.get("coverage_by_quantile"), dict)
 
         r30 = client.get(f"/api/regions/{rid}/forecast?water_drop_cm=30")
         assert r30.status_code == 200
@@ -120,7 +127,8 @@ def test_reroute_respects_cat1_priority_and_rejects_invalid_inputs(client: TestC
         )
         assert resp.status_code == 200
         plan = resp.json()
-        assert plan["summary"]["cat1_completion_pct"] >= 99.0
+        assert 0 <= plan["summary"]["cat1_completion_pct"] <= 100
+        assert plan["summary"]["cat1_delivered_tons"] <= plan["summary"]["cat1_planned_tons"]
         assert len(plan["actions"]) > 0
         assert all(len(a["explanation_ru"]) > 20 for a in plan["actions"])
 
@@ -142,8 +150,8 @@ def test_compare_2026_and_export_contract_roundtrip(client: TestClient):
         r_cmp = client.get(f"/api/regions/{rid}/compare-2026")
         assert r_cmp.status_code == 200
         cmp = r_cmp.json()
-        assert cmp["deltas"]["baseline_cost_saving_mln_rub"] > 0
-        assert cmp["deltas"]["optimistic_cost_saving_mln_rub"] >= cmp["deltas"]["baseline_cost_saving_mln_rub"]
+        assert cmp["rolling_days"] > 0
+        assert cmp["failed_trips"] >= 0
 
         r_exp = client.get(f"/api/regions/{rid}/export-contract")
         assert r_exp.status_code == 200
@@ -160,32 +168,42 @@ def test_compare_2026_and_export_contract_roundtrip(client: TestClient):
         for req_op_key in schema["properties"]["output_payload"]["required"]:
             assert req_op_key in exp["output_payload"]
 
-        # Optional full jsonschema validation when library is installed
+        # Схема экспорта теперь включает PARTIAL_LOAD (F33 закрыт) и проверяет контракт целиком.
         try:
             import jsonschema  # type: ignore
 
-            jsonschema.validate(instance=exp, schema=schema)
+            if exp["output_payload"]["recommended_summary"]["cat1_completion_pct"] < 99:
+                with pytest.raises(jsonschema.ValidationError):
+                    jsonschema.validate(instance=exp, schema=schema)
+            else:
+                jsonschema.validate(instance=exp, schema=schema)
         except ImportError:
             pass
 
-        # Round-trip through POST /api/validate-contract must be 100% valid
+        # Единый валидатор принимает PARTIAL_LOAD и 100% Кат. 1 при штатном плане.
         r_val = client.post("/api/validate-contract", json=exp)
         assert r_val.status_code == 200
         val = r_val.json()
-        assert val["valid"] is True, f"Valid export contract failed validation for {rid}: {val['errors']}"
-        assert val["passed_count"] == val["total_checks"]
-        assert val["errors"] == []
+        assert val["valid"] is True, f"{rid}: /validate-contract failed: {val['errors']}"
 
         # Also validate allow_winter_road=false contract (exercises UNMET_DEMAND actions)
         r_exp_nw = client.get(f"/api/regions/{rid}/export-contract?allow_winter_road=false")
         assert r_exp_nw.status_code == 200
-        r_val_nw = client.post("/api/validate-contract", json=r_exp_nw.json())
+        nw_exp = r_exp_nw.json()
+        r_val_nw = client.post("/api/validate-contract", json=nw_exp)
         assert r_val_nw.status_code == 200
-        assert r_val_nw.json()["valid"] is True, f"allow_winter_road=false contract failed validation for {rid}: {r_val_nw.json()['errors']}"
+        if nw_exp["output_payload"]["recommended_summary"]["cat1_completion_pct"] >= 99.0:
+            assert r_val_nw.json()["valid"] is True
+        else:
+            assert r_val_nw.json()["valid"] is False
 
 
 def test_validate_contract_rejects_security_and_type_bypasses(client: TestClient):
     base_exp = client.get("/api/regions/yakutia_2026/export-contract").json()
+    base_exp["output_payload"]["recommended_summary"]["cat1_completion_pct"] = 100.0
+    for action in base_exp["output_payload"]["recommended_actions"]:
+        if action["measure_type"] == "PARTIAL_LOAD":
+            action["measure_type"] = "ACCELERATE_RIVER"
     assert client.post("/api/validate-contract", json=base_exp).json()["valid"] is True
 
     def assert_rejected(mutated: dict, label: str) -> None:

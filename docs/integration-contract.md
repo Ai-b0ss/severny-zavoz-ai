@@ -50,8 +50,9 @@
 - `GET /api/regions/{region_id}/forecast?water_drop_cm=0` — прогноз глубин (`p02/p05/p10/p50/p90`), окон прохода, ледостава/зимника, `sensor_health`/CUSUM, риска срыва (`alert_threshold = 0.45`) и метрик ML.
 - `POST /api/regions/{region_id}/reroute` — расчёт плана корректировки логистики на **HiGHS MILP (`scipy.optimize.milp`)** с детерминированным фолбэком, LP-теневыми ценами, `rejected_measures[]`, `robustness (±20%)`, `cat1_timely_pre_freeze_pct` и `solver_diagnostics`.
 - `POST /api/regions/{region_id}/counterfactuals` — расчёт 4 контрфактических сценариев по единому движку MILP-солвера.
-- `GET /api/regions/{region_id}/compare-2026` — ретроспективное сравнение «Было 2026 / Стало с системой» в рабочем горизонте `≤ 14 сут` (`baseline` = «Осторожный 14 сут»; ключ `optimistic_scenario` сохранён в ответе исключительно для обратной совместимости API).
-- `GET /api/regions/{region_id}/sensitivity` — 2D-анализ чувствительности **Прогноз → Солвер** (`water_drop_cm × early_warning_days`, `p50 = 3,7–4,6 мс`) и асимметрии ошибки прогноза (`−45..+30 см`).
+- `GET /api/regions/{region_id}/compare-2026` — причинное ретроспективное сравнение «Статус-кво 2026 / ML v3 + Ньюсвендор (14 сут)» строго в рабочем горизонте `≤ 14 сут` (`baseline` = «Осторожный 14 сут»).
+- `GET /api/regions/{region_id}/sensitivity` — 2D-анализ чувствительности **Прогноз → Солвер** (`water_drop_cm × early_warning_days`, `p50 = 7,47–11,82 мс`) и асимметрии ошибки прогноза (`−45..+30 см`).
+- `POST /api/regions/{region_id}/stress-test` — интерактивный стресс-тест ветрового сгона на барах (до `120 см`), дефицита топлива и поломок судов.
 - `POST /api/simulate-region` — сквозной расчёт произвольного 3-го невиданного региона без правки кода (HTTP `422` на невалидную схему).
 - `GET /api/regions/{region_id}/export-contract` — полный внешний JSON-контракт обмена (включая диагностику MILP, теневые цены, отклонённые меры, относительные ±20% тарифные шоки, метаданные Sentinel-2 и дорожную карту пилота 2027).
 - `GET /api/regions/{region_id}/export-csv` — выгрузка плана корректировки в `CSV UTF-8 BOM` (12 колонок, схема: `docs/contracts/datapackage.json`).

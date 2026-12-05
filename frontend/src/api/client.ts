@@ -4,10 +4,12 @@ export type SeasonFilter = "all" | "navigation" | "dead_gap" | "winter";
 export type MeasureType =
   | "ACCELERATE_RIVER"
   | "LIGHTERAGE"
+  | "PARTIAL_LOAD"
   | "REALLOCATE_VESSEL"
   | "WINTER_ROAD"
   | "AVIATION_LAST_RESORT"
-  | "UNMET_DEMAND";
+  | "UNMET_DEMAND"
+  | "DEFERRED";
 
 export interface HealthResponse {
   status: "ok" | "degraded";
@@ -83,6 +85,42 @@ export interface SensorHealthInfo {
   summary_ru?: string;
 }
 
+export interface ForecastDay {
+  date: string;
+  h: number;
+  depth_p50_cm: number;
+  depth_p10_cm: number;
+  depth_p05_cm: number;
+  depth_p02_cm: number;
+  depth_p01_cm: number;
+  p_below_std_draft: number;
+  p_below_lgt_draft: number;
+  passable_std_at_p05: boolean;
+  passable_lgt_at_p05: boolean;
+}
+
+export interface QuantileValues<T> {
+  p10: T;
+  p50: T;
+  p90: T;
+}
+
+export interface ForecastRouteSegment {
+  segment_id: string;
+  name_ru: string;
+  kind: string;
+  transit_offset_days: number;
+  bulletin_section?: string | null;
+  anchor?: {
+    date: string;
+    depth_cm: number;
+    source: "FACT_2026" | "ASSUMPTION";
+    method?: string;
+    age_days?: number | null;
+  } | null;
+  days?: ForecastDay[];
+}
+
 export interface ForecastNode {
   node_id: string;
   node_name: string;
@@ -115,6 +153,8 @@ export interface ForecastNode {
   timeline: TimelinePoint[];
   sensor_health?: SensorHealthInfo | null;
   provenance: Provenance;
+  days?: ForecastDay[];
+  route?: ForecastRouteSegment[];
 }
 
 export interface ValidationSplitMetrics {
@@ -173,6 +213,10 @@ export interface RegionForecast {
   region_id: string;
   region_name: string;
   as_of_date?: string | null;
+  issued_at?: string | null;
+  model_version?: string | null;
+  scenario?: { water_drop_cm: number; provenance: Provenance } | null;
+  freeze_up_forecast?: (QuantileValues<string> & { proxy?: string; provenance: Provenance }) | null;
   freeze_up_date: string;
   winter_road_open_date: string;
   dead_gap_days: number;
@@ -210,6 +254,7 @@ export interface RegionForecast {
   fact_dates_provenance?: Provenance | null;
   overall_disruption_probability: number;
   overall_risk_level: RiskLevel;
+  provenance?: Provenance;
   nodes: ForecastNode[];
   season_filter?: SeasonFilter;
   season_meta?: {
@@ -223,6 +268,7 @@ export interface RegionForecast {
 }
 
 export interface RerouteRequest {
+  as_of_date?: string | null;
   water_drop_cm: number;
   early_warning_days: number;
   storm_disruption: boolean;
@@ -232,6 +278,10 @@ export interface RerouteRequest {
   excluded_actions?: string[];
   node_caps?: Record<string, Record<string, number>>;
   pareto_mode?: boolean;
+  wind_speed_ms?: number;
+  wind_direction_deg?: number;
+  fuel_shortage_pct?: number;
+  vessel_breakdown_count?: number;
 }
 
 export interface RerouteAction {
@@ -252,6 +302,22 @@ export interface RerouteAction {
   voyages_count?: number;
   explanation_ru: string;
   provenance: Provenance;
+  departure_date?: string | null;
+  arrival_date?: string | null;
+  load_fraction?: number | null;
+  passage_checks?: PassageCheck[];
+  return_passage_checks?: PassageCheck[];
+}
+
+export interface PassageCheck {
+  segment_id: string;
+  date: string;
+  depth_p05_cm: number;
+  depth_cm?: number;
+  gate_quantile?: string;
+  risk_quantile?: number | null;
+  required_cm: number;
+  binding?: boolean;
 }
 
 export interface ShadowPriceItem {
@@ -297,6 +363,7 @@ export interface NodeRiskProfile {
   depth_p05_cm: number;
   depth_p02_cm: number;
   storm_surge_cm: number;
+  wind_setdown_cm?: number;
   effective_trough_p05_cm: number;
   effective_trough_p02_cm: number;
   accel_return_depth_cm: number;
@@ -368,14 +435,17 @@ export interface RerouteSummary {
   delivered_tons: number;
   completion_pct: number;
   unmet_tons?: number;
+  deferred_tons?: number;
   unmet_cat2_tons?: number;
   cat1_planned_tons: number;
   cat1_delivered_tons: number;
+  cat1_deferred_tons?: number;
   cat1_completion_pct: number;
   cat1_timely_pre_freeze_tons?: number;
   cat1_timely_pre_freeze_pct?: number;
   transport_cost_mln_rub?: number;
   unmet_penalty_mln_rub?: number;
+  risk_penalty_mln_rub?: number;
   total_cost_mln_rub: number;
   accelerated_river_tons?: number;
   reallocated_vessel_tons?: number;
@@ -404,10 +474,15 @@ export interface ReroutePlan {
   rejected_measures?: RejectedMeasure[];
   risk_profile?: NodeRiskProfile[];
   robustness?: RobustnessSummary | null;
+  explain_basis?: string | null;
+  explain_as_of_date?: string | null;
+  explain_base_cost_mln_rub?: number | null;
   solver_diagnostics?: SolverDiagnostics | null;
   plan_sha256?: string | null;
   pareto_portfolio?: ParetoStrategy[];
   actions: RerouteAction[];
+  already_delivered_tons?: Record<string, number> | number | null;
+  remaining_demand_tons?: Record<string, number> | number | null;
 }
 
 export interface CounterfactualLever {
@@ -441,6 +516,11 @@ export interface CounterfactualResponse {
 export interface Compare2026Response {
   region_id: string;
   region_name: string;
+  primary_horizon_days?: number;
+  rolling_risk_quantile?: number | null;
+  rolling_days?: number | null;
+  failed_trips?: number | null;
+  actual_depth_source?: string | null;
   sentinel_available?: boolean;
   scenario_labels_ru?: Record<string, string>;
   baseline_scenario_label_ru?: string;
@@ -463,22 +543,58 @@ export interface Compare2026Response {
     provenance_notes: string;
   };
   baseline_scenario: ReroutePlan;
-  optimistic_scenario: ReroutePlan;
+  optimistic_scenario?: ReroutePlan;
   deltas: {
     baseline_cost_saving_mln_rub: number;
-    optimistic_cost_saving_mln_rub: number;
+    optimistic_cost_saving_mln_rub?: number;
     baseline_aviation_cost_saving_mln_rub?: number | null;
     optimistic_aviation_cost_saving_mln_rub?: number | null;
     baseline_avia_flights_avoided: number;
-    optimistic_avia_flights_avoided: number;
+    optimistic_avia_flights_avoided?: number;
     cat1_completion_baseline_pct: number;
     cat1_timely_baseline_pct?: number;
-    cat1_completion_optimistic_pct: number;
+    cat1_completion_optimistic_pct?: number;
     cat1_timely_optimistic_pct?: number | null;
     demurrage_saving_baseline_mln_rub?: number;
     demurrage_saving_optimistic_mln_rub?: number | null;
+    cost_comparison_basis_ru?: string | null;
+    status_quo_total_cost_mln_rub?: number | null;
+    carrier_k1_saving_baseline_mln_rub?: number | null;
+    carrier_k1_saving_optimistic_mln_rub?: number | null;
+    budget_k2_saving_baseline_mln_rub?: number | null;
+    budget_k2_saving_optimistic_mln_rub?: number | null;
+    baseline_avia_flights_avoided_vs_status_quo?: number | null;
+    optimistic_avia_flights_avoided_vs_status_quo?: number | null;
     provenance: Provenance;
   };
+  status_quo_2026?: StatusQuo2026 | null;
+  scenario_runs?: Record<string, SeasonRunSummary>;
+}
+
+export interface SeasonRunSummary {
+  switch_date?: string | null;
+  total_cost_mln_rub: number;
+  freight_cost_mln_rub: number;
+  demurrage_cost_mln_rub: number;
+  unmet_penalty_mln_rub: number;
+  river_tons: number;
+  lighterage_tons: number;
+  winter_road_tons: number;
+  aviation_tons: number;
+  aviation_flights: number;
+  unmet_tons: number;
+  failed_trips_loaded: number;
+  failed_trips_empty_return: number;
+  idle_vessel_days: number;
+  actual_depth_source_counts?: Record<string, number>;
+  cat1_timely_pre_freeze_pct: number;
+  risk_quantile?: number | null;
+}
+
+export interface StatusQuo2026 extends SeasonRunSummary {
+  label_ru: string;
+  calibration_vs_fact_ru: string;
+  provenance: Provenance;
 }
 
 export interface SensitivityGridCell {
@@ -647,6 +763,10 @@ export interface StressTestRequest {
   depth_shift_cm: number;
   freeze_shift_days: number;
   aviation_tariff_pct: number;
+  wind_speed_ms?: number;
+  wind_direction_deg?: number;
+  fuel_shortage_pct?: number;
+  vessel_breakdown_count?: number;
   scenario?: "baseline" | "optimistic";
 }
 
@@ -661,6 +781,7 @@ export interface StressTestKpiSnapshot {
   aviation_tons: number;
   aviation_flights: number;
   deficit_tons: number;
+  deferred_tons?: number;
   cat1_completion_pct: number;
   cat1_timely_pre_freeze_pct: number;
   navigable_days: number;
@@ -682,6 +803,7 @@ export interface StressDraftCrossSectionItem {
   depth_p05_cm: number;
   depth_p02_cm: number;
   storm_surge_cm: number;
+  wind_setdown_cm?: number;
   effective_trough_p05_cm: number;
   effective_trough_p02_cm: number;
   std_loaded_req_cm: number;
@@ -732,6 +854,8 @@ export interface StressTestResponse {
   baseline_cost_rub: number;
   baseline_cost_mln_rub: number;
   as_was_2026_cost_rub: number;
+  comparison_base_cost_rub?: number;
+  comparison_base?: "status_quo_2026" | "as_was_2026";
   delta_cost_rub: number;
   delta_cost_mln_rub: number;
   delta_cost_pct: number;
@@ -743,8 +867,12 @@ export interface StressTestResponse {
   winter_road_tons: number;
   lighterage_tons: number;
   deficit_tons: number;
+  deferred_tons?: number;
   navigable_days: number;
   groundings_count: number;
+  max_wind_setdown_cm?: number;
+  water_fleet_capacity_factor?: number;
+  motorized_fuel_capacity_factor?: number;
   baseline: StressTestKpiSnapshot;
   stressed: StressTestKpiSnapshot;
   draft_cross_section: StressDraftCrossSectionItem[];
@@ -1265,16 +1393,23 @@ export const api = {
     getJson<{ type: string; features?: Array<{ properties?: Record<string, unknown>; geometry?: { type: string; coordinates: unknown } }> }>(
       `/api/regions/${encodeURIComponent(rid)}/geo?season=${season}`
     ),
-  forecast: (rid: string, waterDropCm: number, season: SeasonFilter = "all") =>
+  forecast: (rid: string, waterDropCm: number, season: SeasonFilter = "all", asOfDate?: string | null) =>
     getJson<RegionForecast>(
-      `/api/regions/${rid}/forecast?water_drop_cm=${waterDropCm}&season=${season}`
+      `/api/regions/${rid}/forecast?water_drop_cm=${waterDropCm}&season=${season}${asOfDate ? `&as_of_date=${encodeURIComponent(asOfDate)}` : ""}`
     ),
+  forecastScrubber: async (rid: string): Promise<unknown | null> => {
+    try {
+      const response = await fetch(`/api/regions/${encodeURIComponent(rid)}/forecast-scrubber`);
+      if (!response.ok) return null;
+      return response.json() as Promise<unknown>;
+    } catch {
+      return null;
+    }
+  },
   reroute: (rid: string, req: RerouteRequest, season: SeasonFilter = "all") =>
     postJson<ReroutePlan>(`/api/regions/${rid}/reroute?season=${season}`, req),
   counterfactuals: (rid: string, req: RerouteRequest) =>
     postJson<CounterfactualResponse>(`/api/regions/${rid}/counterfactuals`, req),
-  forecastScrubber: (rid: string) =>
-    getJson<import("../ops/model").ForecastScrubber>(`/api/regions/${encodeURIComponent(rid)}/forecast-scrubber`),
   compare2026: (rid: string) =>
     getJson<Compare2026Response>(`/api/regions/${rid}/compare-2026`),
   stressTest: (req: StressTestRequest, signal?: AbortSignal) =>

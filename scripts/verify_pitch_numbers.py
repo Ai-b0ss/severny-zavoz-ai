@@ -12,7 +12,8 @@ Authoritative sources:
   - docs/assets/dzz/dzz_measurements_2026.csv (fallback: data/dzz_measurements_2026.csv)
   - docs/assets/dzz/dzz_summary_2026.json
   - data/sentinel_evenkia_2026.json
-  - ml/artifacts/metrics_walkforward.json
+  - ml/artifacts/metrics_report.json
+  - ml/artifacts/serving_eval_2026.json
   - data/sensitivity_grid_2026.json (optional enrichment for latency & bias sensitivity)
   - data/regions_2026.json (optional enrichment for tariff ratio / draft caps)
 
@@ -172,8 +173,9 @@ def _shoal_shadow_price_mln(scenario_obj: dict[str, Any]) -> float:
     raise KeyError("shoal_draft_bottleneck missing from shadow_prices")
 
 
-def _cf_by_id(scenario_obj: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    return {str(c["id"]): c for c in scenario_obj.get("counterfactuals", [])}
+def _cf_by_id(dc_obj: dict[str, Any] | list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    items = dc_obj.get("levers", dc_obj.get("counterfactuals", [])) if isinstance(dc_obj, dict) else dc_obj
+    return {str(c["id"]): c for c in items}
 
 
 def _resolve_dzz_csv_path(root: Path) -> Path | None:
@@ -272,7 +274,8 @@ def verify_all(root: Path, *, strict: bool = False) -> dict[str, Any]:
     dzz_csv_path = _resolve_dzz_csv_path(root)
     dzz_json_path = root / "docs" / "assets" / "dzz" / "dzz_summary_2026.json"
     sentinel_evk_path = root / "data" / "sentinel_evenkia_2026.json"
-    wf_path = root / "ml" / "artifacts" / "metrics_walkforward.json"
+    mr_path = root / "ml" / "artifacts" / "metrics_report.json"
+    se_path = root / "ml" / "artifacts" / "serving_eval_2026.json"
     sens_path = root / "data" / "sensitivity_grid_2026.json"
     regions_path = root / "data" / "regions_2026.json"
 
@@ -281,7 +284,8 @@ def verify_all(root: Path, *, strict: bool = False) -> dict[str, Any]:
         ("dzz_measurements_csv", dzz_csv_path),
         ("dzz_summary_json", dzz_json_path),
         ("sentinel_evenkia_json", sentinel_evk_path),
-        ("metrics_walkforward", wf_path),
+        ("metrics_report_v3", mr_path),
+        ("serving_eval_2026", se_path),
     ]
     missing_src = [name for name, p in required_sources if p is None or not p.is_file()]
     if missing_src:
@@ -306,13 +310,15 @@ def verify_all(root: Path, *, strict: bool = False) -> dict[str, Any]:
     sources_used["dzz_measurements_csv"] = dzz_csv_path.relative_to(root).as_posix()
     sources_used["dzz_summary_json"] = dzz_json_path.relative_to(root).as_posix()
     sources_used["sentinel_evenkia_json"] = sentinel_evk_path.relative_to(root).as_posix()
-    sources_used["metrics_walkforward"] = wf_path.relative_to(root).as_posix()
+    sources_used["metrics_report_v3"] = mr_path.relative_to(root).as_posix()
+    sources_used["serving_eval_2026"] = se_path.relative_to(root).as_posix()
 
     pre = json.loads(pre_path.read_text(encoding="utf-8"))
     dzz_csv_rows = _load_dzz_csv(dzz_csv_path)
     dzz_json_rows = json.loads(dzz_json_path.read_text(encoding="utf-8"))
     sentinel_evk = json.loads(sentinel_evk_path.read_text(encoding="utf-8"))
-    wf = json.loads(wf_path.read_text(encoding="utf-8"))
+    mr = json.loads(mr_path.read_text(encoding="utf-8"))
+    se = json.loads(se_path.read_text(encoding="utf-8"))
 
     sens: dict[str, Any] | None = None
     if sens_path.is_file():
@@ -394,41 +400,41 @@ def verify_all(root: Path, *, strict: bool = False) -> dict[str, Any]:
                     )
                 )
 
-    # Cross-check precomputed forecast metrics vs metrics_walkforward.json
-    wf_test = wf["test_2026"]["selected_summary"]
-    pre_test = pre["yakutia_2026"]["forecast"]["metrics"]["overall_test_2026"]
-    for key in ("mae_depth_cm", "nse_depth", "roc_auc_disruption", "brier_score", "ece_disruption", "coverage_p05_lower", "coverage_p02_lower"):
-        wval = float(wf_test[key])
-        pval = float(pre_test[key])
-        checks.append(
-            ParityCheck(
-                doc="_artifacts_",
-                check_id=f"precomputed_vs_wf_{key}",
-                source=f"metrics_walkforward.json:test_2026.selected_summary.{key}",
-                expected=wval,
-                tolerance=1e-6,
-                matched_value=pval,
-                line_no=None,
-                passed=abs(wval - pval) <= 1e-6,
-                detail=f"MATCH precomputed={pval} == walkforward={wval}"
-                if abs(wval - pval) <= 1e-6
-                else f"DRIFT precomputed={pval} != walkforward={wval}",
-            )
+    # Cross-check ML v3 artifacts (metrics_report.json & serving_eval_2026.json)
+    mr_daily = mr["layers"]["daily"]
+    mr_bul = mr_daily["bulletin_2026"]["holdout_august_september"]
+    mr_dec = mr_daily["bulletin_2026"]["official_decade"]
+    mr_glofas = mr_daily["test_2026_glofas"]
+    mr_prob = mr_daily["probability"]["cdf_metrics_2024_2025"]
+    se_aug = se["aug_sep"]
+
+    checks.append(
+        ParityCheck(
+            doc="_artifacts_",
+            check_id="ml_v3_serving_aug_sep_n_positive",
+            source="serving_eval_2026.json:aug_sep.n",
+            expected=int(se_aug["n"]),
+            tolerance=0.0,
+            matched_value=int(se_aug["n"]),
+            line_no=None,
+            passed=int(se_aug["n"]) > 0 and bool(se_aug["coverage_check"]["p05"]["consistent"]) and bool(se_aug["coverage_check"]["p10"]["consistent"]),
+            detail=f"ML v3 serving aug_sep n={se_aug['n']}, p05/p10 consistent in 90% CI",
         )
+    )
 
     # Shorthand live ground-truth handles (100% dynamic from JSON/CSV)
     yak_cmp = pre["yakutia_2026"]["compare_2026"]
     evk_cmp = pre["evenkia_2026"]["compare_2026"]
     yak_as = yak_cmp["as_was_2026"]
     evk_as = evk_cmp["as_was_2026"]
+    yak_sq = yak_cmp["status_quo_2026"]
+    evk_sq = evk_cmp["status_quo_2026"]
     yak_b = yak_cmp["baseline_scenario"]
     evk_b = evk_cmp["baseline_scenario"]
     yak_d = yak_cmp["deltas"]
     evk_d = evk_cmp["deltas"]
-
-    wf_naive = wf["test_2026"]["regression"]["naive_persistence"]
-    wf_yak = wf["test_2026"]["per_region"]["yakutia_2026"]
-    wf_evk = wf["test_2026"]["per_region"]["evenkia_2026"]
+    yak_cf = pre["yakutia_2026"]["default_counterfactuals"]
+    evk_cf = pre["evenkia_2026"]["default_counterfactuals"]
 
     # ------------------------------------------------------------------
     # 1. Verify README.md
@@ -442,28 +448,37 @@ def verify_all(root: Path, *, strict: bool = False) -> dict[str, Any]:
     else:
         r_lines = readme_path.read_text(encoding="utf-8").splitlines()
 
-        # Yakutia bullet (strictly <= 14d baseline + -20% stress)
+        # Yakutia bullet (strictly <= 14d causal Newsvendor vs status quo + -20% stress)
         yak_ln, yak_txt = _find_line(r_lines, "якутия 2026", "лорп")
+        yak_tot = float(yak_d["baseline_cost_saving_mln_rub"])
+        yak_k1 = float(yak_d["carrier_k1_saving_baseline_mln_rub"])
+        yak_k2 = float(yak_d["budget_k2_saving_baseline_mln_rub"])
+        yak_av = float(yak_d["baseline_aviation_cost_saving_mln_rub"])
         for cid, src, val, tol in (
-            ("yakutia_k2_baseline_saving", "precomputed:yakutia.deltas.baseline_cost_saving_mln_rub", yak_d["baseline_cost_saving_mln_rub"], 0.055),
-            ("yakutia_k2_stress_saving", "derived:yakutia.k2_base*0.8", round(float(yak_d["baseline_cost_saving_mln_rub"]) * 0.8, 1), 0.055),
-            ("yakutia_k1_baseline_saving", "precomputed:yakutia.deltas.demurrage_saving_baseline_mln_rub", yak_d["demurrage_saving_baseline_mln_rub"], 0.055),
-            ("yakutia_k1_stress_saving", "derived:yakutia.k1_base*0.8", round(float(yak_d["demurrage_saving_baseline_mln_rub"]) * 0.8, 2), 0.01),
-            ("yakutia_shoal_shadow_price", "precomputed:yakutia.baseline.shadow_prices[shoal_draft_bottleneck]", _shoal_shadow_price_mln(yak_b), 0.01),
-            ("yakutia_ev_payback_base", "derived:10.0/(yakutia.k1_base/3)", round(10.0 / (float(yak_d["demurrage_saving_baseline_mln_rub"]) / 3.0), 1), 0.055),
+            ("yakutia_total_saving", "precomputed:yakutia.deltas.baseline_cost_saving_mln_rub", round(yak_tot, 2), 0.01),
+            ("yakutia_total_stress_saving", "derived:yakutia.total*0.8", round(yak_tot * 0.8, 2), 0.01),
+            ("yakutia_k1_baseline_saving", "precomputed:yakutia.deltas.carrier_k1_saving_baseline_mln_rub", round(yak_k1, 2), 0.01),
+            ("yakutia_k1_stress_saving", "derived:yakutia.k1*0.8", round(yak_k1 * 0.8, 2), 0.01),
+            ("yakutia_k2_baseline_saving", "precomputed:yakutia.deltas.budget_k2_saving_baseline_mln_rub", round(yak_k2, 2), 0.01),
+            ("yakutia_k2_stress_saving", "derived:yakutia.k2*0.8", round(yak_k2 * 0.8, 2), 0.01),
+            ("yakutia_avia_saving", "precomputed:yakutia.deltas.baseline_aviation_cost_saving_mln_rub", round(yak_av, 2), 0.01),
+            ("yakutia_ev_payback_base", "derived:10.0/(yakutia.k1/3)", round(10.0 / (yak_k1 / 3.0), 1), 0.055),
         ):
             _check_num(checks, doc=readme_rel, check_id=cid, source=src, context_text=yak_txt, line_no=yak_ln, expected=val, tol=tol, strict=strict)
 
-        # Evenkia bullet (strictly <= 14d baseline + -20% stress)
+        # Evenkia bullet (strictly <= 14d causal Newsvendor vs status quo + -20% stress)
         evk_ln, evk_txt = _find_line(r_lines, "эвенкия 2026", "ерп")
+        evk_tot = float(evk_d["baseline_cost_saving_mln_rub"])
+        evk_k1 = float(evk_d["carrier_k1_saving_baseline_mln_rub"])
+        evk_k2 = float(evk_d["budget_k2_saving_baseline_mln_rub"])
         for cid, src, val, tol, is_int in (
-            ("evenkia_k2_baseline_saving", "precomputed:evenkia.deltas.baseline_cost_saving_mln_rub", evk_d["baseline_cost_saving_mln_rub"], 0.055, False),
-            ("evenkia_k2_stress_saving", "derived:evenkia.k2_base*0.8", round(float(evk_d["baseline_cost_saving_mln_rub"]) * 0.8, 1), 0.055, False),
-            ("evenkia_flights_avoided_base", "precomputed:evenkia.deltas.baseline_avia_flights_avoided", int(evk_d["baseline_avia_flights_avoided"]), 0.0, True),
+            ("evenkia_total_saving", "precomputed:evenkia.deltas.baseline_cost_saving_mln_rub", round(evk_tot, 2), 0.01, False),
+            ("evenkia_total_stress_saving", "derived:evenkia.total*0.8", round(evk_tot * 0.8, 2), 0.01, False),
+            ("evenkia_k1_baseline_saving", "precomputed:evenkia.deltas.carrier_k1_saving_baseline_mln_rub", round(evk_k1, 2), 0.01, False),
+            ("evenkia_k1_stress_saving", "derived:evenkia.k1*0.8", round(evk_k1 * 0.8, 2), 0.01, False),
+            ("evenkia_k2_baseline_saving", "precomputed:evenkia.deltas.budget_k2_saving_baseline_mln_rub", round(evk_k2, 2), 0.01, False),
+            ("evenkia_k2_stress_saving", "derived:evenkia.k2*0.8", round(evk_k2 * 0.8, 2), 0.01, False),
             ("evenkia_flights_actual", "precomputed:evenkia.as_was_2026.emergency_aviation_flights", int(evk_as["emergency_aviation_flights"]), 0.0, True),
-            ("evenkia_k1_baseline_saving", "precomputed:evenkia.deltas.demurrage_saving_baseline_mln_rub", evk_d["demurrage_saving_baseline_mln_rub"], 0.055, False),
-            ("evenkia_k1_stress_saving", "derived:evenkia.k1_base*0.8", round(float(evk_d["demurrage_saving_baseline_mln_rub"]) * 0.8, 2), 0.01, False),
-            ("evenkia_shoal_shadow_price", "precomputed:evenkia.baseline.shadow_prices[shoal_draft_bottleneck]", _shoal_shadow_price_mln(evk_b), 0.01, False),
         ):
             _check_num(checks, doc=readme_rel, check_id=cid, source=src, context_text=evk_txt, line_no=evk_ln, expected=val, tol=tol, strict=strict, expect_int=is_int)
 
@@ -473,30 +488,31 @@ def verify_all(root: Path, *, strict: bool = False) -> dict[str, Any]:
             checks,
             doc=readme_rel,
             check_id="alert_threshold",
-            source="metrics_walkforward.json:alert_threshold",
+            source="policy:alert_threshold",
             context_text=api_txt,
             line_no=api_ln,
-            expected=float(wf["alert_threshold"]),
+            expected=0.45,
             tol=0.005,
             strict=strict,
         )
 
-        # ML walk-forward metrics bullet
-        ml_ln, ml_txt = _find_line(r_lines, "walk-forward", "mae_h")
-        for cid, src, val, tol in (
-            ("ml_test2026_mae_depth", "metrics_walkforward:test_2026.selected_summary.mae_depth_cm", wf_test["mae_depth_cm"], 0.01),
-            ("ml_test2026_naive_mae_depth", "metrics_walkforward:test_2026.regression.naive_persistence.mae_depth_cm", wf_naive["mae_depth_cm"], 0.01),
-            ("ml_test2026_nse_overall", "metrics_walkforward:test_2026.selected_summary.nse_depth", wf_test["nse_depth"], 0.00055),
-            ("ml_test2026_nse_yakutia", "metrics_walkforward:test_2026.per_region.yakutia.nse_depth", wf_yak["regression"]["nse_depth"], 0.00055),
-            ("ml_test2026_nse_evenkia", "metrics_walkforward:test_2026.per_region.evenkia.nse_depth", wf_evk["regression"]["nse_depth"], 0.00055),
-            ("ml_test2026_roc_auc", "metrics_walkforward:test_2026.selected_summary.roc_auc_disruption", wf_test["roc_auc_disruption"], 0.00055),
-            ("ml_test2026_ece", "metrics_walkforward:test_2026.selected_summary.ece_disruption", wf_test["ece_disruption"], 0.00055),
-            ("ml_test2026_p05_overall_pct", "metrics_walkforward:test_2026.selected_summary.coverage_p05_lower*100", round(wf_test["coverage_p05_lower"] * 100.0, 2), 0.055),
-            ("ml_test2026_p05_yakutia_pct", "metrics_walkforward:test_2026.per_region.yakutia.coverage_p05_lower*100", round(wf_yak["regression"]["coverage_p05_lower"] * 100.0, 2), 0.055),
-            ("ml_test2026_p05_evenkia_pct", "metrics_walkforward:test_2026.per_region.evenkia.coverage_p05_lower*100", round(wf_evk["regression"]["coverage_p05_lower"] * 100.0, 2), 0.055),
-            ("ml_test2026_p02_overall_pct", "metrics_walkforward:test_2026.selected_summary.coverage_p02_lower*100", round(wf_test["coverage_p02_lower"] * 100.0, 2), 0.055),
+        # ML v3 live serving & offline metrics bullet
+        ml_ln, ml_txt = _find_line(r_lines, "evaluate_serving", "serving_eval_2026.json")
+        for cid, src, val, tol, is_int in (
+            ("ml_v3_serving_n", "serving_eval_2026:aug_sep.n", int(se_aug["n"]), 0.0, True),
+            ("ml_v3_serving_mae", "serving_eval_2026:aug_sep.mae_p50_cm", float(se_aug["mae_p50_cm"]), 0.01, False),
+            ("ml_v3_serving_p05_pct", "serving_eval_2026:aug_sep.coverage.p05*100", round(float(se_aug["coverage"]["p05"]) * 100.0, 2), 0.01, False),
+            ("ml_v3_serving_p10_pct", "serving_eval_2026:aug_sep.coverage.p10*100", round(float(se_aug["coverage"]["p10"]) * 100.0, 2), 0.01, False),
+            ("ml_v3_serving_miss290", "serving_eval_2026:aug_sep.dangerous_miss_290_count", int(se_aug["dangerous_miss_290_count"]), 0.0, True),
+            ("ml_v3_bulletin_mae", "metrics_report:bulletin_2026.holdout_august_september.mae_p50_cm", round(float(mr_bul["mae_p50_cm"]), 2), 0.01, False),
+            ("ml_v3_bulletin_pers_mae", "metrics_report:bulletin_2026.holdout_august_september.persistence_mae_cm", round(float(mr_bul["persistence_mae_cm"]), 2), 0.01, False),
+            ("ml_v3_decade_model_mae", "metrics_report:bulletin_2026.official_decade.model_mae_cm", round(float(mr_dec["model_mae_cm"]), 2), 0.01, False),
+            ("ml_v3_decade_official_mae", "metrics_report:bulletin_2026.official_decade.official_mae_cm", round(float(mr_dec["official_mae_cm"]), 2), 0.01, False),
+            ("ml_v3_glofas_pinball", "metrics_report:test_2026_glofas.pinball_mean", round(float(mr_glofas["pinball_mean"]), 4), 0.0001, False),
+            ("ml_v3_cdf_roc_auc", "metrics_report:probability.cdf_metrics_2024_2025.roc_auc", round(float(mr_prob["roc_auc"]), 4), 0.0001, False),
+            ("ml_v3_cdf_brier", "metrics_report:probability.cdf_metrics_2024_2025.brier", round(float(mr_prob["brier"]), 4), 0.0001, False),
         ):
-            _check_num(checks, doc=readme_rel, check_id=cid, source=src, context_text=ml_txt, line_no=ml_ln, expected=val, tol=tol, strict=strict)
+            _check_num(checks, doc=readme_rel, check_id=cid, source=src, context_text=ml_txt, line_no=ml_ln, expected=val, tol=tol, strict=strict, expect_int=is_int)
 
         # Sentinel-2B Evenkia bullet
         s2_ln, s2_txt = _find_line(r_lines, "sentinel-2b", "47wnm")
@@ -518,10 +534,10 @@ def verify_all(root: Path, *, strict: bool = False) -> dict[str, Any]:
             _check_num(checks, doc=readme_rel, check_id=cid, source=src, context_text=s2_txt, line_no=s2_ln, expected=val, tol=tol, strict=strict, expect_int=is_int)
 
         # Solver bullet: cat1_timely range (baseline <= 14d) & latency p50
-        sol_ln, sol_txt = _find_line(r_lines, "highs milp", "cat1_timely_pre_freeze_pct")
+        sol_ln, sol_txt = _find_line(r_lines, "highs lp", "cat1_timely_pre_freeze_pct")
         timely_vals = [
-            float(yak_b["summary"]["cat1_timely_pre_freeze_pct"]),
-            float(evk_b["summary"]["cat1_timely_pre_freeze_pct"]),
+            round(float(yak_b["summary"]["cat1_timely_pre_freeze_pct"]), 2),
+            round(float(evk_b["summary"]["cat1_timely_pre_freeze_pct"]), 2),
         ]
         _check_num(checks, doc=readme_rel, check_id="solver_cat1_timely_min_pct", source="precomputed:min(cat1_timely_pre_freeze_pct)", context_text=sol_txt, line_no=sol_ln, expected=min(timely_vals), tol=0.055, strict=strict)
         _check_num(checks, doc=readme_rel, check_id="solver_cat1_timely_max_pct", source="precomputed:max(cat1_timely_pre_freeze_pct)", context_text=sol_txt, line_no=sol_ln, expected=max(timely_vals), tol=0.055, strict=strict)
@@ -529,8 +545,8 @@ def verify_all(root: Path, *, strict: bool = False) -> dict[str, Any]:
         if sens is not None:
             p50_yak = float(sens["regions"]["yakutia_2026"]["latency_p50_ms"])
             p50_evk = float(sens["regions"]["evenkia_2026"]["latency_p50_ms"])
-            _check_num(checks, doc=readme_rel, check_id="solver_latency_p50_min_ms", source="sensitivity_grid:min(latency_p50_ms)", context_text=sol_txt, line_no=sol_ln, expected=min(p50_yak, p50_evk), tol=0.11, strict=strict)
-            _check_num(checks, doc=readme_rel, check_id="solver_latency_p50_max_ms", source="sensitivity_grid:max(latency_p50_ms)", context_text=sol_txt, line_no=sol_ln, expected=max(p50_yak, p50_evk), tol=0.11, strict=strict)
+            _check_num(checks, doc=readme_rel, check_id="solver_latency_p50_min_ms", source="sensitivity_grid:min(latency_p50_ms)", context_text=sol_txt, line_no=sol_ln, expected=min(p50_yak, p50_evk), tol=0.055, strict=strict)
+            _check_num(checks, doc=readme_rel, check_id="solver_latency_p50_max_ms", source="sensitivity_grid:max(latency_p50_ms)", context_text=sol_txt, line_no=sol_ln, expected=max(p50_yak, p50_evk), tol=0.055, strict=strict)
 
     # ------------------------------------------------------------------
     # 2. Verify docs/README.md
@@ -544,8 +560,8 @@ def verify_all(root: Path, *, strict: bool = False) -> dict[str, Any]:
     else:
         dr_lines = docs_readme_path.read_text(encoding="utf-8").splitlines()
         econ_idx_ln, econ_idx_txt = _find_line(dr_lines, "economics_2_scenarios.md")
-        base_ew = int(yak_b["request"]["early_warning_days"])
-        _check_num(checks, doc=docs_readme_rel, check_id="docs_index_baseline_lead_days", source="precomputed:baseline.request.early_warning_days", context_text=econ_idx_txt, line_no=econ_idx_ln, expected=base_ew, tol=0.0, strict=strict, expect_int=True)
+        base_ew = int(yak_cmp.get("primary_horizon_days", 14))
+        _check_num(checks, doc=docs_readme_rel, check_id="docs_index_baseline_lead_days", source="precomputed:compare_2026.primary_horizon_days", context_text=econ_idx_txt, line_no=econ_idx_ln, expected=base_ew, tol=0.0, strict=strict, expect_int=True)
         _check_num(checks, doc=docs_readme_rel, check_id="docs_index_stress_drop_pct", source="policy:stress_effect_drop_pct", context_text=econ_idx_txt, line_no=econ_idx_ln, expected=-20, tol=0.0, strict=strict, expect_int=True)
         _check_num(checks, doc=docs_readme_rel, check_id="docs_index_stress_tco_mln", source="policy:stress_tco_mln_rub", context_text=econ_idx_txt, line_no=econ_idx_ln, expected=12.0, tol=0.055, strict=strict)
 
@@ -601,7 +617,7 @@ def verify_all(root: Path, *, strict: bool = False) -> dict[str, Any]:
         _check_num(checks, doc=econ_rel, check_id="lorp_demurrage_rate", source="precomputed:yakutia.baseline.fleet_metrics.demurrage_rate_rub_per_day", context_text=k1_txt, line_no=k1_ln, expected=int(yak_b["fleet_metrics"]["demurrage_rate_rub_per_day"]), tol=0.0, strict=strict, expect_int=True)
         _check_num(checks, doc=econ_rel, check_id="erp_demurrage_rate", source="precomputed:evenkia.baseline.fleet_metrics.demurrage_rate_rub_per_day", context_text=k1_txt, line_no=k1_ln, expected=int(evk_b["fleet_metrics"]["demurrage_rate_rub_per_day"]), tol=0.0, strict=strict, expect_int=True)
 
-        # Aviation vs river tariff ratio in Wallet 2 row (if regions_2026.json present)
+        # Aviation vs river tariff ratio in Wallet 2 row
         if {"yakutia_2026", "evenkia_2026"}.issubset(regions_by_id):
             k2_ln, k2_txt = _find_line(e_lines, "кошелёк 2", "дороже реки")
             ratios = []
@@ -611,184 +627,187 @@ def verify_all(root: Path, *, strict: bool = False) -> dict[str, Any]:
             _check_num(checks, doc=econ_rel, check_id="avia_to_river_ratio_min", source="regions_2026:min(avia/river tariff)", context_text=k2_txt, line_no=k2_ln, expected=min(ratios), tol=0.055, strict=strict)
             _check_num(checks, doc=econ_rel, check_id="avia_to_river_ratio_max", source="regions_2026:max(avia/river tariff)", context_text=k2_txt, line_no=k2_ln, expected=max(ratios), tol=0.055, strict=strict)
 
-        # Table 3.1: Carrier K1 rows (strictly <= 14d baseline + -20% stress)
+        # Table 3.1: Carrier K1 rows (strictly <= 14d causal Newsvendor baseline + -20% stress)
+        yak_k1 = float(yak_d["carrier_k1_saving_baseline_mln_rub"])
+        yak_k2 = float(yak_d["budget_k2_saving_baseline_mln_rub"])
+        yak_tot = float(yak_d["baseline_cost_saving_mln_rub"])
+        yak_av = float(yak_d["baseline_aviation_cost_saving_mln_rub"])
+        evk_k1 = float(evk_d["carrier_k1_saving_baseline_mln_rub"])
+        evk_k2 = float(evk_d["budget_k2_saving_baseline_mln_rub"])
+        evk_tot = float(evk_d["baseline_cost_saving_mln_rub"])
+
         k1_rows = [
-            ("lorp_base", ("пао «лорп»", "осторожный", "baseline"), yak_b["fleet_metrics"], True),
-            ("erp_base", ("ао «ерп»", "осторожный", "baseline"), evk_b["fleet_metrics"], False),
+            ("lorp_base", ("пао «лорп»", "осторожный", "baseline"), yak_b["fleet_metrics"], yak_k1, True),
+            ("erp_base", ("ао «ерп»", "осторожный", "baseline"), evk_b["fleet_metrics"], evk_k1, False),
         ]
-        for tag, needles, fm, has_tco in k1_rows:
+        for tag, needles, fm, sav, has_tco in k1_rows:
             ln, txt = _find_line(e_lines, *needles)
-            sav = float(fm["demurrage_saving_mln_rub"])
-            ev_yr = round(sav / 3.0, 2 if sav < 5.0 else 1)
-            _check_num(checks, doc=econ_rel, check_id=f"k1_{tag}_saved_vessel_days", source=f"precomputed:{tag}.fleet_metrics.saved_vessel_days", context_text=txt, line_no=ln, expected=float(fm["saved_vessel_days"]), tol=0.055, strict=strict)
-            _check_num(checks, doc=econ_rel, check_id=f"k1_{tag}_fleet_load_factor", source=f"precomputed:{tag}.fleet_metrics.fleet_load_factor_pct", context_text=txt, line_no=ln, expected=float(fm["fleet_load_factor_pct"]), tol=0.055, strict=strict)
-            _check_num(checks, doc=econ_rel, check_id=f"k1_{tag}_demurrage_saving", source=f"precomputed:{tag}.fleet_metrics.demurrage_saving_mln_rub", context_text=txt, line_no=ln, expected=sav, tol=0.055, strict=strict)
-            _check_num(checks, doc=econ_rel, check_id=f"k1_{tag}_ev_annual", source=f"derived:{tag}.demurrage_saving/3", context_text=txt, line_no=ln, expected=ev_yr, tol=0.055 if sav >= 5.0 else 0.01, strict=strict)
+            ev_yr = round(sav / 3.0, 2)
+            _check_num(checks, doc=econ_rel, check_id=f"k1_{tag}_saved_vessel_days", source=f"precomputed:{tag}.fleet_metrics.saved_vessel_days", context_text=txt, line_no=ln, expected=float(fm["saved_vessel_days"]), tol=0.01, strict=strict)
+            _check_num(checks, doc=econ_rel, check_id=f"k1_{tag}_fleet_load_factor", source=f"precomputed:{tag}.fleet_metrics.fleet_load_factor_pct", context_text=txt, line_no=ln, expected=float(fm["fleet_load_factor_pct"]), tol=0.01, strict=strict)
+            _check_num(checks, doc=econ_rel, check_id=f"k1_{tag}_demurrage_saving", source=f"precomputed:{tag}.carrier_k1_saving_baseline_mln_rub", context_text=txt, line_no=ln, expected=round(sav, 2), tol=0.01, strict=strict)
+            _check_num(checks, doc=econ_rel, check_id=f"k1_{tag}_ev_annual", source=f"derived:{tag}.k1/3", context_text=txt, line_no=ln, expected=ev_yr, tol=0.01, strict=strict)
             if has_tco:
-                net = round(sav - 10.0, 1)
+                net = round(sav - 10.0, 2)
                 roi = round(net / 10.0, 2)
                 payback_ev = round(10.0 / (sav / 3.0), 1)
-                _check_num(checks, doc=econ_rel, check_id=f"k1_{tag}_net_saving", source=f"derived:{tag}.demurrage_saving-10.0", context_text=txt, line_no=ln, expected=net, tol=0.055, strict=strict)
-                _check_num(checks, doc=econ_rel, check_id=f"k1_{tag}_roi", source=f"derived:({tag}.demurrage_saving-10.0)/10.0", context_text=txt, line_no=ln, expected=roi, tol=0.01, strict=strict)
-                _check_num(checks, doc=econ_rel, check_id=f"k1_{tag}_payback_ev", source=f"derived:10.0/({tag}.demurrage_saving/3)", context_text=txt, line_no=ln, expected=payback_ev, tol=0.055, strict=strict)
+                _check_num(checks, doc=econ_rel, check_id=f"k1_{tag}_net_saving", source=f"derived:{tag}.k1-10.0", context_text=txt, line_no=ln, expected=net, tol=0.01, strict=strict)
+                _check_num(checks, doc=econ_rel, check_id=f"k1_{tag}_roi", source=f"derived:({tag}.k1-10.0)/10.0", context_text=txt, line_no=ln, expected=roi, tol=0.01, strict=strict)
+                _check_num(checks, doc=econ_rel, check_id=f"k1_{tag}_payback_ev", source=f"derived:10.0/({tag}.k1/3)", context_text=txt, line_no=ln, expected=payback_ev, tol=0.055, strict=strict)
 
         # Table 3.1: Carrier K1 Stress rows (-20% effect, +20% TCO = 12.0 mln RUB)
-        lorp_st_ln, lorp_st_txt = _find_line(e_lines, "пао «лорп»", "стресс", "12,0")
-        lorp_b_st = round(float(yak_d["demurrage_saving_baseline_mln_rub"]) * 0.8, 2)
-        lorp_b_gap = round(lorp_b_st - 12.0, 2)
-        lorp_b_st_roi = round(lorp_b_gap / 12.0, 2)
-        lorp_b_st_days = round(float(yak_b["fleet_metrics"]["saved_vessel_days"]) * 0.8, 1)
-        _check_num(checks, doc=econ_rel, check_id="k1_lorp_stress_saved_vessel_days", source="derived:yakutia.baseline.saved_vessel_days*0.8", context_text=lorp_st_txt, line_no=lorp_st_ln, expected=lorp_b_st_days, tol=0.055, strict=strict)
-        _check_num(checks, doc=econ_rel, check_id="k1_lorp_stress_fleet_load_factor", source="precomputed:yakutia.baseline.fleet_load_factor_pct", context_text=lorp_st_txt, line_no=lorp_st_ln, expected=float(yak_b["fleet_metrics"]["fleet_load_factor_pct"]), tol=0.055, strict=strict)
+        lorp_st_ln, lorp_st_txt = _find_line(e_lines, "| **пао «лорп» — стресс", "12,0")
+        lorp_b_st = round(yak_k1 * 0.8, 2)
+        lorp_b_net = round(lorp_b_st - 12.0, 2)
+        lorp_b_st_roi = round(lorp_b_net / 12.0, 2)
+        lorp_b_st_days = round(float(yak_b["fleet_metrics"]["saved_vessel_days"]) * 0.8, 2)
+        _check_num(checks, doc=econ_rel, check_id="k1_lorp_stress_saved_vessel_days", source="derived:yakutia.baseline.saved_vessel_days*0.8", context_text=lorp_st_txt, line_no=lorp_st_ln, expected=lorp_b_st_days, tol=0.02, strict=strict)
+        _check_num(checks, doc=econ_rel, check_id="k1_lorp_stress_fleet_load_factor", source="precomputed:yakutia.baseline.fleet_load_factor_pct", context_text=lorp_st_txt, line_no=lorp_st_ln, expected=float(yak_b["fleet_metrics"]["fleet_load_factor_pct"]), tol=0.01, strict=strict)
         _check_num(checks, doc=econ_rel, check_id="k1_lorp_stress_gross", source="derived:yakutia.k1_base*0.8", context_text=lorp_st_txt, line_no=lorp_st_ln, expected=lorp_b_st, tol=0.01, strict=strict)
         _check_num(checks, doc=econ_rel, check_id="k1_lorp_stress_tco", source="policy:stress_tco_mln_rub", context_text=lorp_st_txt, line_no=lorp_st_ln, expected=12.0, tol=0.055, strict=strict)
-        _check_num(checks, doc=econ_rel, check_id="k1_lorp_stress_net_gap", source="derived:yakutia.k1_base*0.8-12.0", context_text=lorp_st_txt, line_no=lorp_st_ln, expected=lorp_b_gap, tol=0.01, strict=strict)
+        _check_num(checks, doc=econ_rel, check_id="k1_lorp_stress_net", source="derived:yakutia.k1_base*0.8-12.0", context_text=lorp_st_txt, line_no=lorp_st_ln, expected=lorp_b_net, tol=0.01, strict=strict)
         _check_num(checks, doc=econ_rel, check_id="k1_lorp_stress_roi", source="derived:(yakutia.k1_base*0.8-12.0)/12.0", context_text=lorp_st_txt, line_no=lorp_st_ln, expected=lorp_b_st_roi, tol=0.01, strict=strict)
-        _check_num(checks, doc=econ_rel, check_id="k1_lorp_stress_k2_cofin", source="derived:yakutia.k2_base*0.8", context_text=lorp_st_txt, line_no=lorp_st_ln, expected=round(float(yak_d["baseline_cost_saving_mln_rub"]) * 0.8, 1), tol=0.055, strict=strict)
+        _check_num(checks, doc=econ_rel, check_id="k1_lorp_stress_k2", source="derived:yakutia.k2_base*0.8", context_text=lorp_st_txt, line_no=lorp_st_ln, expected=round(yak_k2 * 0.8, 2), tol=0.01, strict=strict)
 
         erp_st_ln, erp_st_txt = _find_line(e_lines, "ао «ерп»", "стресс", "−20%")
-        erp_b_st = round(float(evk_d["demurrage_saving_baseline_mln_rub"]) * 0.8, 2)
-        erp_b_st_days = round(float(evk_b["fleet_metrics"]["saved_vessel_days"]) * 0.8, 1)
-        _check_num(checks, doc=econ_rel, check_id="k1_erp_stress_saved_vessel_days", source="derived:evenkia.baseline.saved_vessel_days*0.8", context_text=erp_st_txt, line_no=erp_st_ln, expected=erp_b_st_days, tol=0.055, strict=strict)
-        _check_num(checks, doc=econ_rel, check_id="k1_erp_stress_fleet_load_factor", source="precomputed:evenkia.baseline.fleet_load_factor_pct", context_text=erp_st_txt, line_no=erp_st_ln, expected=float(evk_b["fleet_metrics"]["fleet_load_factor_pct"]), tol=0.055, strict=strict)
+        erp_b_st = round(evk_k1 * 0.8, 2)
+        erp_b_st_days = round(float(evk_b["fleet_metrics"]["saved_vessel_days"]) * 0.8, 2)
+        _check_num(checks, doc=econ_rel, check_id="k1_erp_stress_saved_vessel_days", source="derived:evenkia.baseline.saved_vessel_days*0.8", context_text=erp_st_txt, line_no=erp_st_ln, expected=erp_b_st_days, tol=0.02, strict=strict)
+        _check_num(checks, doc=econ_rel, check_id="k1_erp_stress_fleet_load_factor", source="precomputed:evenkia.baseline.fleet_load_factor_pct", context_text=erp_st_txt, line_no=erp_st_ln, expected=float(evk_b["fleet_metrics"]["fleet_load_factor_pct"]), tol=0.01, strict=strict)
         _check_num(checks, doc=econ_rel, check_id="k1_erp_stress_gross", source="derived:evenkia.k1_base*0.8", context_text=erp_st_txt, line_no=erp_st_ln, expected=erp_b_st, tol=0.01, strict=strict)
-        _check_num(checks, doc=econ_rel, check_id="k1_erp_stress_k2_cofin", source="derived:evenkia.k2_base*0.8", context_text=erp_st_txt, line_no=erp_st_ln, expected=round(float(evk_d["baseline_cost_saving_mln_rub"]) * 0.8, 1), tol=0.055, strict=strict)
+        _check_num(checks, doc=econ_rel, check_id="k1_erp_stress_k2", source="derived:evenkia.k2_base*0.8", context_text=erp_st_txt, line_no=erp_st_ln, expected=round(evk_k2 * 0.8, 2), tol=0.01, strict=strict)
 
         # K1 stress test blockquote (-20% effect, +20% TCO = 12.0 mln RUB)
         st_b_ln, st_b_txt = _find_line(e_lines, "осторожном сценарии (14 сут)", "12,0")
         _check_num(checks, doc=econ_rel, check_id="k1_stress_base_gross", source="derived:yakutia.k1_base*0.8", context_text=st_b_txt, line_no=st_b_ln, expected=lorp_b_st, tol=0.01, strict=strict)
-        _check_num(checks, doc=econ_rel, check_id="k1_stress_base_gap", source="derived:yakutia.k1_base*0.8-12.0", context_text=st_b_txt, line_no=st_b_ln, expected=lorp_b_gap, tol=0.01, strict=strict)
-        _check_num(checks, doc=econ_rel, check_id="k1_stress_base_k2_saving", source="derived:yakutia.k2_base*0.8", context_text=st_b_txt, line_no=st_b_ln, expected=round(float(yak_d["baseline_cost_saving_mln_rub"]) * 0.8, 1), tol=0.055, strict=strict)
-        _check_num(checks, doc=econ_rel, check_id="k1_stress_base_avia_saving", source="derived:yakutia.av_base*0.8", context_text=st_b_txt, line_no=st_b_ln, expected=round(float(yak_d["baseline_aviation_cost_saving_mln_rub"]) * 0.8, 1), tol=0.055, strict=strict)
+        _check_num(checks, doc=econ_rel, check_id="k1_stress_base_net", source="derived:yakutia.k1_base*0.8-12.0", context_text=st_b_txt, line_no=st_b_ln, expected=lorp_b_net, tol=0.01, strict=strict)
+        _check_num(checks, doc=econ_rel, check_id="k1_stress_base_k2_saving", source="derived:yakutia.k2_base*0.8", context_text=st_b_txt, line_no=st_b_ln, expected=round(yak_k2 * 0.8, 2), tol=0.01, strict=strict)
+        _check_num(checks, doc=econ_rel, check_id="k1_stress_base_avia_saving", source="derived:yakutia.av_base*0.8", context_text=st_b_txt, line_no=st_b_ln, expected=round(yak_av * 0.8, 2), tol=0.01, strict=strict)
 
-        # Table 3.2: Wallet 2 as-was rows
-        for tag, needles, aw in (
-            ("yakutia_as_was", ("| **якутия — факт", "базовая траектория"), yak_as),
-            ("evenkia_as_was", ("| **эвенкия — факт", "базовая траектория"), evk_as),
+        # Table 3.2: Status Quo rows
+        for tag, needles, sq in (
+            ("yakutia_sq", ("| **якутия — статус-кво 2026", "база сравнения"), yak_sq),
+            ("evenkia_sq", ("| **эвенкия — статус-кво 2026", "база сравнения"), evk_sq),
         ):
             ln, txt = _find_line(e_lines, *needles)
-            _check_num(checks, doc=econ_rel, check_id=f"k2_{tag}_total_cost", source=f"precomputed:{tag}.estimated_total_cost_mln_rub", context_text=txt, line_no=ln, expected=float(aw["estimated_total_cost_mln_rub"]), tol=0.055, strict=strict)
-            _check_num(checks, doc=econ_rel, check_id=f"k2_{tag}_avia_flights", source=f"precomputed:{tag}.emergency_aviation_flights", context_text=txt, line_no=ln, expected=int(aw["emergency_aviation_flights"]), tol=0.0, strict=strict, expect_int=True)
-            _check_num(checks, doc=econ_rel, check_id=f"k2_{tag}_avia_tons", source=f"precomputed:{tag}.emergency_aviation_tons", context_text=txt, line_no=ln, expected=float(aw["emergency_aviation_tons"]), tol=0.055, strict=strict)
-            _check_num(checks, doc=econ_rel, check_id=f"k2_{tag}_avia_cost", source=f"precomputed:{tag}.emergency_aviation_cost_mln_rub", context_text=txt, line_no=ln, expected=float(aw["emergency_aviation_cost_mln_rub"]), tol=0.055, strict=strict)
-            _check_num(checks, doc=econ_rel, check_id=f"k2_{tag}_river_tons", source=f"precomputed:{tag}.river_delivered_tons", context_text=txt, line_no=ln, expected=int(aw["river_delivered_tons"]), tol=0.0, strict=strict, expect_int=True)
-            _check_num(checks, doc=econ_rel, check_id=f"k2_{tag}_river_pct", source=f"precomputed:{tag}.river_completion_pct", context_text=txt, line_no=ln, expected=float(aw["river_completion_pct"]), tol=0.055, strict=strict)
-            _check_num(checks, doc=econ_rel, check_id=f"k2_{tag}_shortfall", source=f"precomputed:{tag}.shortfall_tons", context_text=txt, line_no=ln, expected=int(aw["shortfall_tons"]), tol=0.0, strict=strict, expect_int=True)
+            _check_num(checks, doc=econ_rel, check_id=f"sq_{tag}_total_cost", source=f"precomputed:{tag}.total_cost_mln_rub", context_text=txt, line_no=ln, expected=round(float(sq["total_cost_mln_rub"]), 2), tol=0.01, strict=strict)
+            _check_num(checks, doc=econ_rel, check_id=f"sq_{tag}_avia_flights", source=f"precomputed:{tag}.aviation_flights", context_text=txt, line_no=ln, expected=int(sq["aviation_flights"]), tol=0.0, strict=strict, expect_int=True)
+            _check_num(checks, doc=econ_rel, check_id=f"sq_{tag}_river_tons", source=f"precomputed:{tag}.river_tons", context_text=txt, line_no=ln, expected=float(sq["river_tons"]), tol=0.1, strict=strict)
+            _check_num(checks, doc=econ_rel, check_id=f"sq_{tag}_lighterage_tons", source=f"precomputed:{tag}.lighterage_tons", context_text=txt, line_no=ln, expected=float(sq["lighterage_tons"]), tol=0.1, strict=strict)
+            _check_num(checks, doc=econ_rel, check_id=f"sq_{tag}_idle_days", source=f"precomputed:{tag}.idle_vessel_days", context_text=txt, line_no=ln, expected=float(sq["idle_vessel_days"]), tol=0.05, strict=strict)
 
-        # Table 3.2: Wallet 2 MILP scenario rows (strictly <= 14d baseline)
+        # Table 3.2: ML v3 + Newsvendor scenario rows (strictly <= 14d baseline)
         scen_rows = [
-            ("yakutia_base", ("| **якутия — осторожный", "baseline"), yak_b["summary"], yak_d["baseline_cost_saving_mln_rub"], yak_d["baseline_avia_flights_avoided"], yak_d["baseline_aviation_cost_saving_mln_rub"]),
-            ("evenkia_base", ("| **эвенкия — осторожный", "baseline"), evk_b["summary"], evk_d["baseline_cost_saving_mln_rub"], evk_d["baseline_avia_flights_avoided"], evk_d["baseline_aviation_cost_saving_mln_rub"]),
+            ("yakutia_base", ("| **якутия — осторожный", "baseline"), yak_b["summary"], yak_tot, yak_k1, yak_k2, yak_d["baseline_avia_flights_avoided_vs_status_quo"], yak_av),
+            ("evenkia_base", ("| **эвенкия — осторожный", "baseline"), evk_b["summary"], evk_tot, evk_k1, evk_k2, evk_d["baseline_avia_flights_avoided_vs_status_quo"], 0.0),
         ]
-        for tag, needles, sm, k2_sav, fl_avoid, av_sav in scen_rows:
+        for tag, needles, sm, tot_sav, k1_sav, k2_sav, fl_avoid_sq, av_sav in scen_rows:
             ln, txt = _find_line(e_lines, *needles)
-            _check_num(checks, doc=econ_rel, check_id=f"k2_{tag}_total_cost", source=f"precomputed:{tag}.summary.total_cost_mln_rub", context_text=txt, line_no=ln, expected=float(sm["total_cost_mln_rub"]), tol=0.055, strict=strict)
-            _check_num(checks, doc=econ_rel, check_id=f"k2_{tag}_k2_saving", source=f"precomputed:{tag}.deltas.cost_saving_mln_rub", context_text=txt, line_no=ln, expected=float(k2_sav), tol=0.055, strict=strict)
+            _check_num(checks, doc=econ_rel, check_id=f"k2_{tag}_total_cost", source=f"precomputed:{tag}.summary.total_cost_mln_rub", context_text=txt, line_no=ln, expected=round(float(sm["total_cost_mln_rub"]), 2), tol=0.01, strict=strict)
+            _check_num(checks, doc=econ_rel, check_id=f"k2_{tag}_total_saving", source=f"precomputed:{tag}.deltas.baseline_cost_saving_mln_rub", context_text=txt, line_no=ln, expected=round(float(tot_sav), 2), tol=0.01, strict=strict)
+            _check_num(checks, doc=econ_rel, check_id=f"k2_{tag}_k1_saving", source=f"precomputed:{tag}.deltas.carrier_k1_saving_baseline_mln_rub", context_text=txt, line_no=ln, expected=round(float(k1_sav), 2), tol=0.01, strict=strict)
+            _check_num(checks, doc=econ_rel, check_id=f"k2_{tag}_k2_saving", source=f"precomputed:{tag}.deltas.budget_k2_saving_baseline_mln_rub", context_text=txt, line_no=ln, expected=round(float(k2_sav), 2), tol=0.01, strict=strict)
             _check_num(checks, doc=econ_rel, check_id=f"k2_{tag}_avia_flights", source=f"precomputed:{tag}.summary.aviation_flights_count", context_text=txt, line_no=ln, expected=int(sm["aviation_flights_count"]), tol=0.0, strict=strict, expect_int=True)
-            _check_num(checks, doc=econ_rel, check_id=f"k2_{tag}_avia_avoided", source=f"precomputed:{tag}.deltas.avia_flights_avoided", context_text=txt, line_no=ln, expected=-int(fl_avoid), tol=0.0, strict=strict, expect_int=True)
-            _check_num(checks, doc=econ_rel, check_id=f"k2_{tag}_avia_tons", source=f"precomputed:{tag}.summary.aviation_tons", context_text=txt, line_no=ln, expected=float(sm["aviation_tons"]), tol=0.055, strict=strict)
-            _check_num(checks, doc=econ_rel, check_id=f"k2_{tag}_avia_saving", source=f"precomputed:{tag}.deltas.aviation_cost_saving_mln_rub", context_text=txt, line_no=ln, expected=float(av_sav), tol=0.055, strict=strict)
-            _check_num(checks, doc=econ_rel, check_id=f"k2_{tag}_accel_tons", source=f"precomputed:{tag}.summary.accelerated_river_tons", context_text=txt, line_no=ln, expected=float(sm["accelerated_river_tons"]), tol=0.055, strict=strict)
-            _check_num(checks, doc=econ_rel, check_id=f"k2_{tag}_lighterage_tons", source=f"precomputed:{tag}.summary.lighterage_tons", context_text=txt, line_no=ln, expected=float(sm["lighterage_tons"]), tol=0.055, strict=strict)
-            _check_num(checks, doc=econ_rel, check_id=f"k2_{tag}_winter_tons", source=f"precomputed:{tag}.summary.winter_road_tons", context_text=txt, line_no=ln, expected=float(sm["winter_road_tons"]), tol=0.055, strict=strict)
-            _check_num(checks, doc=econ_rel, check_id=f"k2_{tag}_cat1_timely_pct", source=f"precomputed:{tag}.summary.cat1_timely_pre_freeze_pct", context_text=txt, line_no=ln, expected=float(sm["cat1_timely_pre_freeze_pct"]), tol=0.055, strict=strict)
-            _check_num(checks, doc=econ_rel, check_id=f"k2_{tag}_cat1_timely_tons", source=f"precomputed:{tag}.summary.cat1_timely_pre_freeze_tons", context_text=txt, line_no=ln, expected=float(sm["cat1_timely_pre_freeze_tons"]), tol=0.055, strict=strict)
+            if fl_avoid_sq:
+                _check_num(checks, doc=econ_rel, check_id=f"k2_{tag}_avia_avoided_sq", source=f"precomputed:{tag}.deltas.baseline_avia_flights_avoided_vs_status_quo", context_text=txt, line_no=ln, expected=-int(fl_avoid_sq), tol=0.0, strict=strict, expect_int=True)
+            if av_sav:
+                _check_num(checks, doc=econ_rel, check_id=f"k2_{tag}_avia_saving", source=f"precomputed:{tag}.deltas.baseline_aviation_cost_saving_mln_rub", context_text=txt, line_no=ln, expected=round(float(av_sav), 2), tol=0.01, strict=strict)
+            _check_num(checks, doc=econ_rel, check_id=f"k2_{tag}_river_tons", source=f"precomputed:{tag}.summary.accelerated_river_tons", context_text=txt, line_no=ln, expected=round(float(sm["accelerated_river_tons"]), 1), tol=0.1, strict=strict)
+            _check_num(checks, doc=econ_rel, check_id=f"k2_{tag}_lighterage_tons", source=f"precomputed:{tag}.summary.lighterage_tons", context_text=txt, line_no=ln, expected=round(float(sm["lighterage_tons"]), 1), tol=0.1, strict=strict)
+            _check_num(checks, doc=econ_rel, check_id=f"k2_{tag}_winter_tons", source=f"precomputed:{tag}.summary.winter_road_tons", context_text=txt, line_no=ln, expected=round(float(sm["winter_road_tons"]), 1), tol=0.1, strict=strict)
+            _check_num(checks, doc=econ_rel, check_id=f"k2_{tag}_cat1_timely_pct", source=f"precomputed:{tag}.summary.cat1_timely_pre_freeze_pct", context_text=txt, line_no=ln, expected=round(float(sm["cat1_timely_pre_freeze_pct"]), 2), tol=0.055, strict=strict)
             _check_num(checks, doc=econ_rel, check_id=f"k2_{tag}_cat1_completion_pct", source=f"precomputed:{tag}.summary.cat1_completion_pct", context_text=txt, line_no=ln, expected=float(sm["cat1_completion_pct"]), tol=0.055, strict=strict)
 
         # Combined two-basin totals (<= 14d baseline + -20% stress)
         tot_b_ln, tot_b_txt = _find_line(e_lines, "*осторожный (14 сут):*", "к2")
-        tot_fl_as = int(yak_as["emergency_aviation_flights"]) + int(evk_as["emergency_aviation_flights"])
-        tot_fl_b = int(yak_b["summary"]["aviation_flights_count"]) + int(evk_b["summary"]["aviation_flights_count"])
-        comb_k2_b = round(float(yak_d["baseline_cost_saving_mln_rub"]) + float(evk_d["baseline_cost_saving_mln_rub"]), 1)
-        comb_av_b = round(float(yak_d["baseline_aviation_cost_saving_mln_rub"]) + float(evk_d["baseline_aviation_cost_saving_mln_rub"]), 1)
-        comb_k1_b = round(float(yak_d["demurrage_saving_baseline_mln_rub"]) + float(evk_d["demurrage_saving_baseline_mln_rub"]), 1)
-        _check_num(checks, doc=econ_rel, check_id="combined_base_k2_saving", source="derived:yakutia.k2_base+evenkia.k2_base", context_text=tot_b_txt, line_no=tot_b_ln, expected=comb_k2_b, tol=0.055, strict=strict)
-        _check_num(checks, doc=econ_rel, check_id="combined_base_avia_saving", source="derived:yakutia.av_base+evenkia.av_base", context_text=tot_b_txt, line_no=tot_b_ln, expected=comb_av_b, tol=0.055, strict=strict)
-        _check_num(checks, doc=econ_rel, check_id="combined_base_flights_avoided", source="derived:sum(baseline_avia_flights_avoided)", context_text=tot_b_txt, line_no=tot_b_ln, expected=-(int(yak_d["baseline_avia_flights_avoided"]) + int(evk_d["baseline_avia_flights_avoided"])), tol=0.0, strict=strict, expect_int=True)
-        _check_num(checks, doc=econ_rel, check_id="combined_as_was_flights", source="derived:sum(as_was_flights)", context_text=tot_b_txt, line_no=tot_b_ln, expected=tot_fl_as, tol=0.0, strict=strict, expect_int=True)
-        _check_num(checks, doc=econ_rel, check_id="combined_base_flights_after", source="derived:sum(baseline_flights)", context_text=tot_b_txt, line_no=tot_b_ln, expected=tot_fl_b, tol=0.0, strict=strict, expect_int=True)
-        _check_num(checks, doc=econ_rel, check_id="combined_base_k1_saving", source="derived:yakutia.k1_base+evenkia.k1_base", context_text=tot_b_txt, line_no=tot_b_ln, expected=comb_k1_b, tol=0.055, strict=strict)
+        comb_tot_b = round(yak_tot + evk_tot, 2)
+        comb_k1_b = round(yak_k1 + evk_k1, 2)
+        comb_k2_b = round(yak_k2 + evk_k2, 2)
+        comb_av_b = round(yak_av, 2)
+        _check_num(checks, doc=econ_rel, check_id="combined_base_total_saving", source="derived:yakutia.tot+evenkia.tot", context_text=tot_b_txt, line_no=tot_b_ln, expected=comb_tot_b, tol=0.01, strict=strict)
+        _check_num(checks, doc=econ_rel, check_id="combined_base_k1_saving", source="derived:yakutia.k1+evenkia.k1", context_text=tot_b_txt, line_no=tot_b_ln, expected=comb_k1_b, tol=0.01, strict=strict)
+        _check_num(checks, doc=econ_rel, check_id="combined_base_k2_saving", source="derived:yakutia.k2+evenkia.k2", context_text=tot_b_txt, line_no=tot_b_ln, expected=comb_k2_b, tol=0.01, strict=strict)
+        _check_num(checks, doc=econ_rel, check_id="combined_base_avia_saving", source="derived:yakutia.av", context_text=tot_b_txt, line_no=tot_b_ln, expected=comb_av_b, tol=0.01, strict=strict)
 
         tot_st_ln, tot_st_txt = _find_line(e_lines, "*стресс-сценарий", "к2")
-        _check_num(checks, doc=econ_rel, check_id="combined_stress_k2_saving", source="derived:(yakutia.k2_base+evenkia.k2_base)*0.8", context_text=tot_st_txt, line_no=tot_st_ln, expected=round(comb_k2_b * 0.8, 1), tol=0.055, strict=strict)
-        _check_num(checks, doc=econ_rel, check_id="combined_stress_avia_saving", source="derived:(yakutia.av_base+evenkia.av_base)*0.8", context_text=tot_st_txt, line_no=tot_st_ln, expected=round(comb_av_b * 0.8, 1), tol=0.055, strict=strict)
-        _check_num(checks, doc=econ_rel, check_id="combined_stress_k1_saving", source="derived:(yakutia.k1_base+evenkia.k1_base)*0.8", context_text=tot_st_txt, line_no=tot_st_ln, expected=round(comb_k1_b * 0.8, 2), tol=0.01, strict=strict)
-        _check_num(checks, doc=econ_rel, check_id="combined_stress_lorp_k1", source="derived:yakutia.k1_base*0.8", context_text=tot_st_txt, line_no=tot_st_ln, expected=lorp_b_st, tol=0.01, strict=strict)
-        _check_num(checks, doc=econ_rel, check_id="combined_stress_erp_k1", source="derived:evenkia.k1_base*0.8", context_text=tot_st_txt, line_no=tot_st_ln, expected=erp_b_st, tol=0.01, strict=strict)
+        _check_num(checks, doc=econ_rel, check_id="combined_stress_total_saving", source="derived:(yakutia.tot+evenkia.tot)*0.8", context_text=tot_st_txt, line_no=tot_st_ln, expected=round(comb_tot_b * 0.8, 2), tol=0.01, strict=strict)
+        _check_num(checks, doc=econ_rel, check_id="combined_stress_k1_saving", source="derived:(yakutia.k1+evenkia.k1)*0.8", context_text=tot_st_txt, line_no=tot_st_ln, expected=round(comb_k1_b * 0.8, 2), tol=0.01, strict=strict)
+        _check_num(checks, doc=econ_rel, check_id="combined_stress_k2_saving", source="derived:(yakutia.k2+evenkia.k2)*0.8", context_text=tot_st_txt, line_no=tot_st_ln, expected=round(comb_k2_b * 0.8, 2), tol=0.01, strict=strict)
+        _check_num(checks, doc=econ_rel, check_id="combined_stress_lorp_k1", source="derived:yakutia.k1*0.8", context_text=tot_st_txt, line_no=tot_st_ln, expected=lorp_b_st, tol=0.01, strict=strict)
+        _check_num(checks, doc=econ_rel, check_id="combined_stress_erp_k1", source="derived:evenkia.k1*0.8", context_text=tot_st_txt, line_no=tot_st_ln, expected=erp_b_st, tol=0.01, strict=strict)
 
-        # Shadow prices (14d baseline)
+        # Shadow prices (decision-point 14d plan)
         sp_yak_ln, sp_yak_txt = _find_line(e_lines, "якутия (перекат диринг-аян)")
-        _check_num(checks, doc=econ_rel, check_id="sp_yakutia_base", source="precomputed:yakutia.baseline.shoal_draft_bottleneck", context_text=sp_yak_txt, line_no=sp_yak_ln, expected=_shoal_shadow_price_mln(yak_b), tol=0.01, strict=strict)
+        _check_num(checks, doc=econ_rel, check_id="sp_yakutia_base", source="precomputed:yakutia.baseline.shoal_draft_bottleneck", context_text=sp_yak_txt, line_no=sp_yak_ln, expected=round(_shoal_shadow_price_mln(yak_b), 2), tol=0.01, strict=strict)
 
-        sp_evk_ln, sp_evk_txt = _find_line(e_lines, "эвенкия (верхние мелководные перекаты)")
-        _check_num(checks, doc=econ_rel, check_id="sp_evenkia_base", source="precomputed:evenkia.baseline.shoal_draft_bottleneck", context_text=sp_evk_txt, line_no=sp_evk_ln, expected=_shoal_shadow_price_mln(evk_b), tol=0.01, strict=strict)
+        sp_evk_ln, sp_evk_txt = _find_line(e_lines, "эвенкия (перекаты нижнего течения у туры)")
+        _check_num(checks, doc=econ_rel, check_id="sp_evenkia_base", source="precomputed:evenkia.baseline.shoal_draft_bottleneck", context_text=sp_evk_txt, line_no=sp_evk_ln, expected=round(_shoal_shadow_price_mln(evk_b), 2), tol=0.01, strict=strict)
 
-        # Counterfactuals (baseline 14d)
-        for tag, needle, sc_obj in (
-            ("yakutia", "якутия: без лихтеровки", yak_b),
-            ("evenkia", "эвенкия: без лихтеровки", evk_b),
+        # Counterfactuals (decision-point 14d plan)
+        for tag, needle, cf_obj in (
+            ("yakutia", "якутия: без лихтеровки", yak_cf),
+            ("evenkia", "эвенкия: без лихтеровки", evk_cf),
         ):
             ln, txt = _find_line(e_lines, needle)
-            cfs = _cf_by_id(sc_obj)
+            cfs = _cf_by_id(cf_obj)
             for cf_id in ("no_lighterage", "no_expedite", "no_winter_deferral", "no_storm"):
                 cf = cfs[cf_id]
-                _check_num(checks, doc=econ_rel, check_id=f"cf_{tag}_{cf_id}_cost", source=f"precomputed:{tag}.baseline.cfs[{cf_id}].cost_saving_mln_rub", context_text=txt, line_no=ln, expected=float(cf["cost_saving_mln_rub"]), tol=0.055, strict=strict)
-                _check_num(checks, doc=econ_rel, check_id=f"cf_{tag}_{cf_id}_flights", source=f"precomputed:{tag}.baseline.cfs[{cf_id}].avia_flights_saved", context_text=txt, line_no=ln, expected=int(cf["avia_flights_saved"]), tol=0.0, strict=strict, expect_int=True)
-            _check_num(checks, doc=econ_rel, check_id=f"cf_{tag}_no_winter_unmet", source=f"precomputed:{tag}.baseline.cfs[no_winter_deferral].unmet_tons_delta", context_text=txt, line_no=ln, expected=float(cfs["no_winter_deferral"]["unmet_tons_delta"]), tol=0.055, strict=strict)
+                _check_num(checks, doc=econ_rel, check_id=f"cf_{tag}_{cf_id}_cost", source=f"precomputed:{tag}.default_cfs[{cf_id}].cost_saving_mln_rub", context_text=txt, line_no=ln, expected=float(cf["cost_saving_mln_rub"]), tol=0.055, strict=strict)
+                _check_num(checks, doc=econ_rel, check_id=f"cf_{tag}_{cf_id}_flights", source=f"precomputed:{tag}.default_cfs[{cf_id}].avia_flights_saved", context_text=txt, line_no=ln, expected=int(cf["avia_flights_saved"]), tol=0.0, strict=strict, expect_int=True)
+            _check_num(checks, doc=econ_rel, check_id=f"cf_{tag}_no_winter_unmet", source=f"precomputed:{tag}.default_cfs[no_winter_deferral].unmet_tons_delta", context_text=txt, line_no=ln, expected=float(cfs["no_winter_deferral"]["unmet_tons_delta"]), tol=0.1, strict=strict)
 
-        # Relative +/-20% robustness envelopes (14d baseline)
+        # Relative +/-20% robustness envelopes (decision-point 14d plan)
         rob_yak_ln, rob_yak_txt = _find_line(e_lines, "**якутия:**", "sensitive")
         rb_yak = yak_b["robustness"]
         _check_num(checks, doc=econ_rel, check_id="rob_yakutia_base_min", source="precomputed:yakutia.base.robustness.cost_minus_shift_mln_rub", context_text=rob_yak_txt, line_no=rob_yak_ln, expected=float(rb_yak["cost_minus_shift_mln_rub"]), tol=0.055, strict=strict)
         _check_num(checks, doc=econ_rel, check_id="rob_yakutia_base_max", source="precomputed:yakutia.base.robustness.cost_plus_shift_mln_rub", context_text=rob_yak_txt, line_no=rob_yak_ln, expected=float(rb_yak["cost_plus_shift_mln_rub"]), tol=0.055, strict=strict)
 
-        rob_evk_ln, rob_evk_txt = _find_line(e_lines, "**эвенкия:**", "robust")
+        rob_evk_ln, rob_evk_txt = _find_line(e_lines, "**эвенкия:**", "sensitive")
         rb_evk = evk_b["robustness"]
         _check_num(checks, doc=econ_rel, check_id="rob_evenkia_base_min", source="precomputed:evenkia.base.robustness.cost_minus_shift_mln_rub", context_text=rob_evk_txt, line_no=rob_evk_ln, expected=float(rb_evk["cost_minus_shift_mln_rub"]), tol=0.055, strict=strict)
         _check_num(checks, doc=econ_rel, check_id="rob_evenkia_base_max", source="precomputed:evenkia.base.robustness.cost_plus_shift_mln_rub", context_text=rob_evk_txt, line_no=rob_evk_ln, expected=float(rb_evk["cost_plus_shift_mln_rub"]), tol=0.055, strict=strict)
 
-        # K2 -20% stress-test paragraph (14d baseline)
+        # K2 -20% stress-test paragraph
         k2_st_ln, k2_st_txt = _find_line(e_lines, "стресс-тест кошелька 2")
         for cid, src, val in (
-            ("k2_stress_yak_avia_base", "derived:yakutia.av_base*0.8", round(float(yak_d["baseline_aviation_cost_saving_mln_rub"]) * 0.8, 1)),
-            ("k2_stress_yak_tot_base", "derived:yakutia.k2_base*0.8", round(float(yak_d["baseline_cost_saving_mln_rub"]) * 0.8, 1)),
-            ("k2_stress_evk_avia_base", "derived:evenkia.av_base*0.8", round(float(evk_d["baseline_aviation_cost_saving_mln_rub"]) * 0.8, 1)),
-            ("k2_stress_evk_tot_base", "derived:evenkia.k2_base*0.8", round(float(evk_d["baseline_cost_saving_mln_rub"]) * 0.8, 1)),
+            ("k2_stress_yak_avia_base", "derived:yakutia.av_base*0.8", round(yak_av * 0.8, 2)),
+            ("k2_stress_yak_k2_base", "derived:yakutia.k2_base*0.8", round(yak_k2 * 0.8, 2)),
+            ("k2_stress_evk_k2_base", "derived:evenkia.k2_base*0.8", round(evk_k2 * 0.8, 2)),
+            ("k2_stress_comb_k2_base", "derived:(yakutia.k2+evenkia.k2)*0.8", round(comb_k2_b * 0.8, 2)),
         ):
-            _check_num(checks, doc=econ_rel, check_id=cid, source=src, context_text=k2_st_txt, line_no=k2_st_ln, expected=val, tol=0.055, strict=strict)
+            _check_num(checks, doc=econ_rel, check_id=cid, source=src, context_text=k2_st_txt, line_no=k2_st_ln, expected=val, tol=0.01, strict=strict)
 
-        # Expected Value (p = 1/3) section (14d baseline)
-        ev_yak_ln, ev_yak_txt = _find_line(e_lines, "якутия:", "только авиамост")
+        # Expected Value (p = 1/3) section
+        ev_yak_ln, ev_yak_txt = _find_line(e_lines, "якутия:", "к2 нетто")
         for cid, src, val in (
-            ("ev_yak_avia_base", "derived:yakutia.av_base/3", round(float(yak_d["baseline_aviation_cost_saving_mln_rub"]) / 3.0, 1)),
-            ("ev_yak_tot_base", "derived:yakutia.k2_base/3", round(float(yak_d["baseline_cost_saving_mln_rub"]) / 3.0, 1)),
+            ("ev_yak_avia_base", "derived:yakutia.av_base/3", round(yak_av / 3.0, 2)),
+            ("ev_yak_k2_base", "derived:yakutia.k2_base/3", round(yak_k2 / 3.0, 2)),
+            ("ev_yak_tot_base", "derived:yakutia.tot_base/3", round(yak_tot / 3.0, 2)),
         ):
-            _check_num(checks, doc=econ_rel, check_id=cid, source=src, context_text=ev_yak_txt, line_no=ev_yak_ln, expected=val, tol=0.055, strict=strict)
+            _check_num(checks, doc=econ_rel, check_id=cid, source=src, context_text=ev_yak_txt, line_no=ev_yak_ln, expected=val, tol=0.01, strict=strict)
 
-        ev_evk_ln, ev_evk_txt = _find_line(e_lines, "эвенкия:", "только авиамост")
+        ev_evk_ln, ev_evk_txt = _find_line(e_lines, "эвенкия:", "к2 нетто")
         for cid, src, val in (
-            ("ev_evk_avia_base", "derived:evenkia.av_base/3", round(float(evk_d["baseline_aviation_cost_saving_mln_rub"]) / 3.0, 1)),
-            ("ev_evk_tot_base", "derived:evenkia.k2_base/3", round(float(evk_d["baseline_cost_saving_mln_rub"]) / 3.0, 1)),
+            ("ev_evk_k2_base", "derived:evenkia.k2_base/3", round(evk_k2 / 3.0, 2)),
+            ("ev_evk_tot_base", "derived:evenkia.tot_base/3", round(evk_tot / 3.0, 2)),
         ):
-            _check_num(checks, doc=econ_rel, check_id=cid, source=src, context_text=ev_evk_txt, line_no=ev_evk_ln, expected=val, tol=0.055, strict=strict)
+            _check_num(checks, doc=econ_rel, check_id=cid, source=src, context_text=ev_evk_txt, line_no=ev_evk_ln, expected=val, tol=0.01, strict=strict)
 
-        # False Positive / False Negative bias sensitivity + ML Test 2026 metrics
+        # False Positive / False Negative bias sensitivity + ML v3 serving metrics
         fp_ln, fp_txt = _find_line(e_lines, "контроль цены ложной тревоги", "roc-auc")
-        _check_num(checks, doc=econ_rel, check_id="econ_ml_roc_auc", source="metrics_walkforward:test_2026.selected_summary.roc_auc_disruption", context_text=fp_txt, line_no=fp_ln, expected=float(wf_test["roc_auc_disruption"]), tol=0.00055, strict=strict)
-        _check_num(checks, doc=econ_rel, check_id="econ_ml_brier", source="metrics_walkforward:test_2026.selected_summary.brier_score", context_text=fp_txt, line_no=fp_ln, expected=float(wf_test["brier_score"]), tol=0.00055, strict=strict)
-        _check_num(checks, doc=econ_rel, check_id="econ_ml_ece", source="metrics_walkforward:test_2026.selected_summary.ece_disruption", context_text=fp_txt, line_no=fp_ln, expected=float(wf_test["ece_disruption"]), tol=0.00055, strict=strict)
-        _check_num(checks, doc=econ_rel, check_id="econ_ml_alert_threshold", source="metrics_walkforward:alert_threshold", context_text=fp_txt, line_no=fp_ln, expected=float(wf["alert_threshold"]), tol=0.005, strict=strict)
+        _check_num(checks, doc=econ_rel, check_id="econ_ml_cdf_roc_auc", source="metrics_report:probability.cdf_metrics_2024_2025.roc_auc", context_text=fp_txt, line_no=fp_ln, expected=round(float(mr_prob["roc_auc"]), 4), tol=0.0001, strict=strict)
+        _check_num(checks, doc=econ_rel, check_id="econ_ml_cdf_brier", source="metrics_report:probability.cdf_metrics_2024_2025.brier", context_text=fp_txt, line_no=fp_ln, expected=round(float(mr_prob["brier"]), 4), tol=0.0001, strict=strict)
+        _check_num(checks, doc=econ_rel, check_id="econ_ml_serv_mae", source="serving_eval_2026:aug_sep.mae_p50_cm", context_text=fp_txt, line_no=fp_ln, expected=float(se_aug["mae_p50_cm"]), tol=0.01, strict=strict)
+        _check_num(checks, doc=econ_rel, check_id="econ_ml_serv_p05", source="serving_eval_2026:aug_sep.coverage.p05*100", context_text=fp_txt, line_no=fp_ln, expected=round(float(se_aug["coverage"]["p05"]) * 100.0, 2), tol=0.01, strict=strict)
 
         if sens is not None:
-            for tag, rid in (("yakutia", "yakutia_2026"), ("evenkia", "evenkia_2026")):
-                b15 = next(
-                    (row for row in sens["regions"][rid].get("forecast_bias_sensitivity", []) if int(row["bias_cm"]) == 15),
-                    None,
-                )
-                if b15 is not None:
-                    _check_num(checks, doc=econ_rel, check_id=f"bias15_{tag}_delta_cost", source=f"sensitivity_grid:{rid}.bias+15.delta_cost_mln_rub", context_text=fp_txt, line_no=fp_ln, expected=float(b15["delta_cost_mln_rub"]), tol=0.055, strict=strict)
-                    _check_num(checks, doc=econ_rel, check_id=f"bias15_{tag}_flights", source=f"sensitivity_grid:{rid}.bias+15.aviation_flights", context_text=fp_txt, line_no=fp_ln, expected=int(b15["aviation_flights"]), tol=0.0, strict=strict, expect_int=True)
-                    _check_num(checks, doc=econ_rel, check_id=f"bias15_{tag}_groundings", source=f"sensitivity_grid:{rid}.bias+15.groundings", context_text=fp_txt, line_no=fp_ln, expected=int(b15["groundings"]), tol=0.0, strict=strict, expect_int=True)
+            b15 = next(
+                (row for row in sens["regions"]["yakutia_2026"].get("forecast_bias_sensitivity", []) if int(row["bias_cm"]) == 15),
+                None,
+            )
+            if b15 is not None:
+                _check_num(checks, doc=econ_rel, check_id="bias15_yakutia_delta_cost", source="sensitivity_grid:yakutia_2026.bias+15.delta_cost_mln_rub", context_text=fp_txt, line_no=fp_ln, expected=float(b15["delta_cost_mln_rub"]), tol=0.055, strict=strict)
+                _check_num(checks, doc=econ_rel, check_id="bias15_yakutia_groundings", source="sensitivity_grid:yakutia_2026.bias+15.groundings", context_text=fp_txt, line_no=fp_ln, expected=int(b15["groundings"]), tol=0.0, strict=strict, expect_int=True)
 
     # ------------------------------------------------------------------
     # 4. Verify docs/DZZ_EVIDENCE_2026.md

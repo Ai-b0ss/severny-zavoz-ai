@@ -1,0 +1,286 @@
+/* Palette tokens — neutral engineering surfaces, one brand accent, muted semantics.
+ *
+ *   accent      #0062FF  active actions, the optimiser plan
+ *   hydrology   #00AAE6  water, depths, gauges
+ *   norm        #0F6E43  passable / saving
+ *   attention   #D9870F  shallow-water risk
+ *   critical    #A52D25  blocked rift
+ *
+ * Legacy variable names used across the panels are kept and mapped onto this scale.
+ */
+
+/* ==================== LIGHT ==================== */
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --t1-accent: #0062ff;
+  --t1-hydro: #00aae6;
+  --sem-norm: #0f6e43;
+  --sem-attention: #d9870f;
+  --sem-critical: #a52d25;
+
+  --surface-paper: #f7f6f4;
+  --surface-raised: #ffffff;
+  --surface-hud: rgba(255, 255, 255, 0.88);
+  --surface-sunken: rgba(21, 21, 20, 0.045);
+  --surface-sunken-solid: #edebe8;
+  --surface-subtle: #f1f0ed;
+  --surface-hover: rgba(21, 21, 20, 0.05);
+  --surface-generic-hover: rgba(21, 21, 20, 0.09);
+  --surface-glass: var(--surface-hud);
+  --sheen: rgba(255, 255, 255, 0.7);
+
+  --surface-inverse: #151514;
+  --surface-inverse-card: #20201e;
+  --border-inverse: rgba(247, 246, 244, 0.14);
+
+  --border-subtle: rgba(21, 21, 20, 0.09);
+  --border-strong: rgba(21, 21, 20, 0.14);
+  --border-control: #8a8782;
+  --border-hover: #555451;
+  --hairline: rgba(21, 21, 20, 0.07);
+  --track: rgba(21, 21, 20, 0.16);
+
+  --text-primary: #151514;
+  --text-secondary: #555451;
+  --text-muted: #555451;
+  --text-hint: #6f6d69;
+
+  --accent-primary: #0062ff;
+  --accent-solid: #0062ff;
+  --accent-hover: #0052d6;
+  --accent-soft: rgba(0, 98, 255, 0.09);
+  --accent-soft-hover: rgba(0, 98, 255, 0.15);
+  --accent-border: rgba(0, 98, 255, 0.34);
+
+  --status-success: #0f6e43;
+  --status-success-solid: #0f6e43;
+  --status-success-soft: rgba(15, 110, 67, 0.1);
+  --status-success-border: rgba(15, 110, 67, 0.32);
+
+  --status-warning: #8f560a;
+  --status-warning-solid: #d9870f;
+  --status-warning-soft: rgba(217, 135, 15, 0.13);
+  --status-warning-border: rgba(217, 135, 15, 0.4);
+
+  --status-danger: #a52d25;
+  --status-danger-solid: #a52d25;
+  --status-danger-soft: rgba(165, 45, 37, 0.09);
+  --status-danger-border: rgba(165, 45, 37, 0.34);
+
+  --arctic-cyan: #006f99;
+  --arctic-cyan-solid: #00aae6;
+  --arctic-cyan-soft: rgba(0, 170, 230, 0.1);
+  --arctic-cyan-border: rgba(0, 140, 190, 0.34);
+
+  --status-winter: #3f5f8f;
+  --status-winter-soft: rgba(63, 95, 143, 0.1);
+
+  --status-sar: #9a4a12;
+  --status-sar-solid: #c8661c;
+  --status-sar-soft: rgba(200, 102, 28, 0.1);
+  --status-sar-border: rgba(154, 74, 18, 0.36);
+
+  --status-violet: var(--arctic-cyan);
+  --status-violet-solid: var(--arctic-cyan-solid);
+  --status-violet-soft: var(--arctic-cyan-soft);
+  --status-violet-border: var(--arctic-cyan-border);
+
+  --prov-fact-bg: rgba(15, 110, 67, 0.09);
+  --prov-fact-fg: #0f6e43;
+  --prov-fact-border: rgba(15, 110, 67, 0.3);
+  --prov-model-bg: rgba(0, 98, 255, 0.08);
+  --prov-model-fg: #0052d6;
+  --prov-model-border: rgba(0, 98, 255, 0.3);
+  --prov-assumption-bg: rgba(217, 135, 15, 0.12);
+  --prov-assumption-fg: #8f560a;
+  --prov-assumption-border: rgba(143, 86, 10, 0.34);
+  --prov-sar-bg: var(--status-sar-soft);
+  --prov-sar-fg: var(--status-sar);
+  --prov-sar-border: var(--status-sar-border);
+
+  --route-avia: #a52d25;
+  --route-rescued: #0f6e43;
+
+  /* Cartography — scheme basemap */
+  --map-ocean: #dfe6ea;
+  --map-land: #f7f6f4;
+  --map-coast: #aab6bd;
+  --map-border: #d6d3ce;
+  --map-river-ctx: #9cc3d6;
+  --map-river-active: #0099e6;
+  --map-river-glow: #00aae6;
+  --map-river-dim: #a7b5bd;
+  --map-river-attention: #d9870f;
+  --map-river-critical: #a52d25;
+  --map-smp: #3d7896;
+  --map-winter: #3f5f8f;
+  --map-sar: #c8661c;
+  --map-avia: #a52d25;
+  --map-rescued: #0f6e43;
+  --globe-sky: #e4e9ec;
+  --globe-horizon: #f3f4f4;
+  --globe-space: radial-gradient(ellipse at 48% 41%, #fbfbfa 0%, #ebeceb 65%, #f7f6f4 100%);
+  --globe-limb: rgba(0, 153, 230, 0.28);
+  --globe-beacon: #0062ff;
+
+  /* Cartography — over satellite imagery (identical in both themes) */
+  --map-hybrid-river: #0099e6;
+  --map-hybrid-river-bed: #7fcff2;
+  --map-hybrid-river-dim: #9fb4bf;
+  --map-hybrid-rescued: #0099e6;
+  --map-hybrid-smp: #8fb9cc;
+  --map-hybrid-winter: #c9d4e3;
+  --map-hybrid-avia: #e8a29b;
+  --map-hybrid-lighterage: #e9a23b;
+  --map-hybrid-label: #f7f6f4;
+  --map-hybrid-casing: #0b0b0a;
+  --map-hybrid-ground: #2b302c;
+
+  --scrollbar-track: transparent;
+  --scrollbar-thumb: #b9b6b0;
+  accent-color: var(--accent-solid);
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+/* ==================== DARK ==================== */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --surface-paper: #151514;
+  --surface-raised: #1c1c1b;
+  --surface-hud: rgba(24, 24, 23, 0.86);
+  --surface-sunken: rgba(247, 246, 244, 0.05);
+  --surface-sunken-solid: #121211;
+  --surface-subtle: #232321;
+  --surface-hover: rgba(247, 246, 244, 0.06);
+  --surface-generic-hover: rgba(247, 246, 244, 0.1);
+  --surface-glass: var(--surface-hud);
+  --sheen: rgba(255, 255, 255, 0.05);
+
+  --surface-inverse: #0e0e0d;
+  --surface-inverse-card: #1a1a19;
+  --border-inverse: rgba(247, 246, 244, 0.14);
+
+  --border-subtle: rgba(247, 246, 244, 0.08);
+  --border-strong: rgba(247, 246, 244, 0.12);
+  --border-control: #6e6b66;
+  --border-hover: #a6a29c;
+  --hairline: rgba(247, 246, 244, 0.07);
+  --track: rgba(247, 246, 244, 0.18);
+
+  --text-primary: #f7f6f4;
+  --text-secondary: #a6a29c;
+  --text-muted: #a6a29c;
+  --text-hint: #8e8a84;
+
+  --accent-primary: #5c9bff;
+  --accent-solid: #0062ff;
+  --accent-hover: #2a7bff;
+  --accent-soft: rgba(0, 98, 255, 0.18);
+  --accent-soft-hover: rgba(0, 98, 255, 0.26);
+  --accent-border: rgba(92, 155, 255, 0.42);
+
+  --status-success: #55b88a;
+  --status-success-solid: #1c8a58;
+  --status-success-soft: rgba(15, 110, 67, 0.22);
+  --status-success-border: rgba(85, 184, 138, 0.36);
+
+  --status-warning: #e9a23b;
+  --status-warning-solid: #d9870f;
+  --status-warning-soft: rgba(217, 135, 15, 0.18);
+  --status-warning-border: rgba(233, 162, 59, 0.38);
+
+  --status-danger: #e0675c;
+  --status-danger-solid: #a52d25;
+  --status-danger-soft: rgba(165, 45, 37, 0.24);
+  --status-danger-border: rgba(224, 103, 92, 0.4);
+
+  --arctic-cyan: #4cc3ee;
+  --arctic-cyan-solid: #00aae6;
+  --arctic-cyan-soft: rgba(0, 170, 230, 0.15);
+  --arctic-cyan-border: rgba(76, 195, 238, 0.38);
+
+  --status-winter: #93a9cc;
+  --status-winter-soft: rgba(147, 169, 204, 0.14);
+
+  --status-sar: #e39058;
+  --status-sar-solid: #c8661c;
+  --status-sar-soft: rgba(200, 102, 28, 0.18);
+  --status-sar-border: rgba(227, 144, 88, 0.4);
+
+  --status-violet: var(--arctic-cyan);
+  --status-violet-solid: var(--arctic-cyan-solid);
+  --status-violet-soft: var(--arctic-cyan-soft);
+  --status-violet-border: var(--arctic-cyan-border);
+
+  --prov-fact-bg: rgba(15, 110, 67, 0.22);
+  --prov-fact-fg: #55b88a;
+  --prov-fact-border: rgba(85, 184, 138, 0.36);
+  --prov-model-bg: rgba(0, 98, 255, 0.18);
+  --prov-model-fg: #7fb0ff;
+  --prov-model-border: rgba(92, 155, 255, 0.38);
+  --prov-assumption-bg: rgba(217, 135, 15, 0.18);
+  --prov-assumption-fg: #e9a23b;
+  --prov-assumption-border: rgba(233, 162, 59, 0.38);
+  --prov-sar-bg: var(--status-sar-soft);
+  --prov-sar-fg: var(--status-sar);
+  --prov-sar-border: var(--status-sar-border);
+
+  --route-avia: #e0675c;
+  --route-rescued: #55b88a;
+
+  --map-ocean: #121414;
+  --map-land: #1c1c1b;
+  --map-coast: #3a3f41;
+  --map-border: #2f2f2d;
+  --map-river-ctx: #2a4a5a;
+  --map-river-active: #0099e6;
+  --map-river-glow: #00aae6;
+  --map-river-dim: #3d4d55;
+  --map-smp: #6a9bb3;
+  --map-winter: #93a9cc;
+  --map-sar: #e39058;
+  --map-avia: #e0675c;
+  --map-rescued: #55b88a;
+  --globe-sky: #0c0d0d;
+  --globe-horizon: #1d2427;
+  --globe-space: radial-gradient(ellipse at 50% 45%, #1a1b1b 0%, #0d0d0c 70%);
+  --globe-limb: rgba(0, 153, 230, 0.32);
+  --globe-beacon: #5c9bff;
+  --map-hybrid-ground: #1a1e1b;
+
+  --scrollbar-thumb: #4a4844;
+  accent-color: var(--accent-solid);
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+@media (prefers-contrast: more) {
+  :root[data-theme="light"] {
+    --border-subtle: #6f6d69;
+    --border-strong: #555451;
+    --text-muted: #2c2b29;
+  }
+  :root[data-theme="dark"] {
+    --border-subtle: #8e8a84;
+    --border-strong: #a6a29c;
+    --text-muted: #d4d1cc;
+  }
+}
+
+@media (forced-colors: active) {
+  :root {
+    --surface-paper: Canvas;
+    --surface-raised: Canvas;
+    --surface-hud: Canvas;
+    --surface-subtle: Canvas;
+    --text-primary: CanvasText;
+    --text-secondary: CanvasText;
+    --text-muted: GrayText;
+    --border-subtle: ButtonBorder;
+    --border-strong: ButtonBorder;
+    --accent-primary: Highlight;
+    --accent-solid: Highlight;
+  }
+}

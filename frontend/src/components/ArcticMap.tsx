@@ -1,25 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import maplibregl, { type StyleSpecification } from "maplibre-gl";
-import {
-  Activity,
-  AlertTriangle,
-  ChevronDown,
-  ChevronUp,
-  Compass,
-  Globe2,
-  Layers,
-  Minus,
-  Moon,
-  Navigation,
-  PanelRightClose,
-  PanelRightOpen,
-  Plus,
-  PlusCircle,
-  Radio,
-  RotateCcw,
-  Sun,
-  X,
-} from "lucide-react";
+import { ChevronDown, ChevronUp, Compass, Globe2, HelpCircle, Minus, Moon, Plus, Radio, Sun, X } from "lucide-react";
 import {
   api,
   cleanNodeShort,
@@ -76,8 +57,11 @@ import {
 } from "../utils/basemap";
 import { PLACE_SOURCE, placeFeatures, placeLayers, placeSource, preparePlaceLabels } from "../utils/places";
 import {
+  FLEET_LAYER_IDS,
   FleetAnimator,
   VEHICLE_KINDS,
+  segmentAround,
+  setFleetHalo,
   composeFleet,
   corridorLegs,
   fleetLayers,
@@ -88,6 +72,7 @@ import {
   type Route,
   type VehicleKind,
 } from "../utils/vehicles";
+import { HORIZON_DAYS, depthAt, fmtDayMonth, horizonDate, riftStatus } from "../utils/horizon";
 import { GLOBE_OVERVIEW_EVENT } from "./QuickJumpModal";
 import { useSlidingIndicator } from "../utils/useSlidingIndicator";
 
@@ -136,7 +121,13 @@ const HAS_BASIN_TILES = typeof __SATBASINS__ !== "undefined" && __SATBASINS__;
 const ROUTE_ALPHA = 0.7;
 const routeWidth = (flowWidth: number) => Number(Math.max(0.9, Math.min(2.6, flowWidth * 0.42)).toFixed(2));
 
-/** River contour widths: slim line over a soft dark halo, per zoom and active basin. */
+/** Soft river bed under the centreline: widens with zoom so it follows the real channel. */
+function riverBedWidthExpr(region: string): maplibregl.ExpressionSpecification {
+  const at = (active: number, other: number) => ["case", ["==", ["get", "region_id"], region], active, other];
+  return ["interpolate", ["linear"], ["zoom"], 4, at(4.5, 2.5), 8, at(9, 4), 12, at(18, 6)] as unknown as maplibregl.ExpressionSpecification;
+}
+
+/** River centreline widths per zoom and active basin. */
 function riverWidthExpr(region: string, active: number, extra = 0, scale = 1): maplibregl.ExpressionSpecification {
   const at = (factor: number) => [
     "case",
@@ -145,6 +136,12 @@ function riverWidthExpr(region: string, active: number, extra = 0, scale = 1): m
     Number((1.4 * factor * scale + extra).toFixed(2)),
   ];
   return ["interpolate", ["linear"], ["zoom"], 4, at(0.7), 7, at(0.6), 11, at(0.74)] as unknown as maplibregl.ExpressionSpecification;
+}
+
+/** Depth shown for a rift: the season period, or the day picked on the 14-day horizon. */
+function nodeDepthCm(n: ForecastNode, seasonIndex: number, lastIdx: number, day: number, deltaCm: number): number {
+  const base = seasonIndex >= lastIdx ? depthAt(n, day).p50 : (n.timeline[seasonIndex]?.depth_cm ?? n.forecast_min_depth_cm);
+  return Math.max(0, Math.round(base + deltaCm));
 }
 
 function computeFlowStrokeWidth(
@@ -378,8 +375,13 @@ interface ArcticMapProps {
   onSeasonIndexChange: (idx: number) => void;
   theme: "light" | "dark";
   onToggleTheme: (e: React.MouseEvent<HTMLButtonElement>) => void;
-  dockOpen: boolean;
-  onToggleDock: () => void;
+  /** A transport model was clicked on the map. */
+  onSelectVehicle?: () => void;
+  /** Day of the 14-day forecast horizon (0 = last observation). */
+  horizonDay: number;
+  onHorizonDayChange: (day: number) => void;
+  /** Width the inspector covers on the right edge; the camera keeps the channel clear of it. */
+  overlayRight: number;
   allowLighterage: boolean;
   allowWinterRoad: boolean;
   onOpenDropIn: () => void;
@@ -482,6 +484,10 @@ function buildStyleFromTokens(basemap: BasemapMode): StyleSpecification {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },
       },
+      "river-status-geo": {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] },
+      },
     },
     layers: [
       { id: "ocean-bg", type: "background", paint: { "background-color": c.ocean } },
@@ -551,26 +557,38 @@ function buildStyleFromTokens(basemap: BasemapMode): StyleSpecification {
         filter: ["==", ["get", "kind"], "aviation"],
         paint: { "line-color": c.avia, "line-width": 1.1, "line-dasharray": [2, 4], "line-opacity": 0.6 },
       },
+      // Two-layer tactical river: a soft translucent bed under a crisp fairway centreline
       {
         id: "rivers-target-casing",
         type: "line",
         source: "rivers-target",
         layout: { "line-cap": "round", "line-join": "round" },
-        paint: { "line-color": c.casing, "line-width": 5.5, "line-blur": 2.2, "line-opacity": 0.55 },
+        paint: { "line-color": c.riverBed, "line-width": 6, "line-blur": 1.2, "line-opacity": 0.32 },
       },
       {
         id: "rivers-target-glow",
         type: "line",
         source: "rivers-target",
-        layout: { "line-cap": "round", "line-join": "round" },
-        paint: { "line-color": c.riverGlow, "line-width": 6, "line-blur": 4, "line-opacity": 0.28 },
+        layout: { "line-cap": "round", "line-join": "round", visibility: "none" },
+        paint: { "line-color": c.riverGlow, "line-width": 6, "line-blur": 4, "line-opacity": 0 },
       },
       {
         id: "rivers-target-core",
         type: "line",
         source: "rivers-target",
         layout: { "line-cap": "round", "line-join": "round" },
-        paint: { "line-color": c.riverActive, "line-width": 2, "line-opacity": 0.92 },
+        paint: { "line-color": c.riverActive, "line-width": 2.4, "line-opacity": 0.95 },
+      },
+      {
+        id: "river-status-line",
+        type: "line",
+        source: "river-status-geo",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: {
+          "line-color": ["match", ["get", "status"], "critical", c.riverCritical, c.riverAttention],
+          "line-width": ["interpolate", ["linear"], ["zoom"], 4, 2.6, 8, 3, 12, 3.4],
+          "line-opacity": 0.96,
+        },
       },
       {
         id: "rivers-lighterage-flow",
@@ -721,8 +739,10 @@ export function ArcticMap({
   onSeasonIndexChange,
   theme,
   onToggleTheme,
-  dockOpen,
-  onToggleDock,
+  onSelectVehicle,
+  horizonDay,
+  onHorizonDayChange,
+  overlayRight,
   allowLighterage,
   allowWinterRoad,
   onOpenDropIn,
@@ -743,6 +763,7 @@ export function ArcticMap({
   const [dynamicGeoFeatures, setDynamicGeoFeatures] = useState<FallbackGeoFeature[]>([]);
   const [fallbackZoomDelta, setFallbackZoomDelta] = useState(0);
   const [legendOpen, setLegendOpen] = useState(true);
+  const [legendPopover, setLegendPopover] = useState(false);
   const [is3D, setIs3D] = useState(true);
   const [hoverText, setHoverText] = useState<string | null>(null);
   const [mapLayer, setMapLayer] = useState<MapLayerMode>("milp_flows");
@@ -758,11 +779,15 @@ export function ArcticMap({
   const introPendingRef = useRef(introEnabled);
   const [projectionMode, setProjectionMode] = useState<"globe" | "mercator">(introEnabled ? "globe" : "mercator");
   const modeSwitchRef = useRef<HTMLDivElement | null>(null);
+  const hudDockRef = useRef<HTMLDivElement | null>(null);
+  const hudTlRef = useRef<HTMLDivElement | null>(null);
   const modeIndicatorRef = useSlidingIndicator(modeSwitchRef, mapMode, "data-mode", { padX: 0, fullHeight: true, radius: 6 });
   const [fallbackView, setFallbackView] = useState<"basin" | "globe">("basin");
   const [hoveredBeacon, setHoveredBeacon] = useState<{ rid: string; name: string; x: number; y: number } | null>(null);
   const onSelectRegionRef = useRef(onSelectRegion);
   onSelectRegionRef.current = onSelectRegion;
+  const onSelectVehicleRef = useRef(onSelectVehicle);
+  onSelectVehicleRef.current = onSelectVehicle;
   const currentRegionRef = useRef(currentRegion);
   currentRegionRef.current = currentRegion;
   const flyToRegionRef = useRef<() => void>(() => undefined);
@@ -875,6 +900,10 @@ export function ArcticMap({
       ],
     [forecast]
   );
+  const depthShiftLive = flowMetrics.isLiveOverride ? flowMetrics.depthShiftCm : 0;
+  const lastPeriodIdx = periods.length - 1;
+  /** The day slider drives the map only on the forecast period. */
+  const onHorizon = seasonIndex >= lastPeriodIdx;
 
   // Initialize MapLibre once (with proactive non-WebGL fallback + rAF hover telemetry)
   useEffect(() => {
@@ -924,7 +953,8 @@ export function ArcticMap({
         bearing: cam.bearing,
         attributionControl: false,
         minZoom: 1.4,
-        maxZoom: 11.5,
+        // Sentinel-2 is 10 m/px: past z12.5 at these latitudes the imagery only gets blurrier
+        maxZoom: 12.5,
         pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
       });
       mapRef.current = map;
@@ -939,6 +969,11 @@ export function ArcticMap({
         const target = map;
         fleetRef.current = new FleetAnimator(target);
         for (const layer of fleetLayers()) target.addLayer(layer, "basin-beacon-halo");
+        for (const lid of FLEET_LAYER_IDS) {
+          target.on("click", lid, () => onSelectVehicleRef.current?.());
+          target.on("mouseenter", lid, () => (target.getCanvas().style.cursor = "pointer"));
+          target.on("mouseleave", lid, () => (target.getCanvas().style.cursor = ""));
+        }
         void preparePlaceLabels(target).then(() => {
           if (mapRef.current !== target) return;
           for (const layer of placeLayers()) target.addLayer(layer, "fleet-surface");
@@ -1326,32 +1361,22 @@ export function ArcticMap({
     const c = mapColorsFor(basemap);
 
     const hasLiveFlows = flowMetrics.totalTons > 1;
-    const riverColor =
-      mapLayer === "disruption_risk"
-        ? "#d97706"
-        : mapMode === "plan"
-          ? c.rescued
-          : c.riverActive;
-    const riverWidthActive = hasLiveFlows
-      ? flowMetrics.riverWidth
-      : mapMode === "plan"
-        ? 4.0
-        : 3.4;
+    // The fairway stays 2–3 px whatever the tonnage; status colour comes from the rift overlay
+    const riverWidthActive = 3.2;
 
     map.setPaintProperty("rivers-target-core", "line-color", [
       "case",
       ["==", ["get", "region_id"], currentRegion],
-      riverColor,
+      c.riverActive,
       c.riverDim,
     ]);
     map.setPaintProperty("rivers-target-core", "line-width", riverWidthExpr(currentRegion, riverWidthActive));
-    map.setPaintProperty("rivers-target-casing", "line-width", riverWidthExpr(currentRegion, riverWidthActive, 3.6));
-    map.setPaintProperty("rivers-target-glow", "line-width", riverWidthExpr(currentRegion, riverWidthActive, 2, 1.5));
-    map.setPaintProperty("rivers-target-glow", "line-opacity", [
+    map.setPaintProperty("rivers-target-casing", "line-width", riverBedWidthExpr(currentRegion));
+    map.setPaintProperty("rivers-target-casing", "line-opacity", [
       "case",
       ["==", ["get", "region_id"], currentRegion],
-      mapLayer === "sar_shoals" ? 0.12 : mapMode === "plan" ? 0.38 : 0.26,
-      0.05,
+      mapLayer === "sar_shoals" ? 0.22 : 0.34,
+      0.14,
     ]);
 
     if (map.getLayer("rivers-lighterage-flow")) {
@@ -1571,6 +1596,41 @@ export function ArcticMap({
   useEffect(() => {
     if (loaded) fleetRef.current?.setScene(fleetLegs, fleetCounts, !prefersReducedMotion());
   }, [loaded, fleetLegs, fleetCounts]);
+
+  // Dragging the horizon day moves the fleet along its legs
+  useEffect(() => {
+    if (loaded) fleetRef.current?.setDay(onHorizon ? horizonDay : 0);
+  }, [loaded, horizonDay, onHorizon, fleetLegs, fleetCounts]);
+
+  // Dark halo over imagery or the dark theme, light halo over the light scheme
+  useEffect(() => {
+    const map = mapRef.current;
+    if (map && loaded) setFleetHalo(map, basemap === "hybrid" || theme === "dark" ? "dark" : "light");
+  }, [loaded, basemap, theme]);
+
+  // Fairway stretches around each rift tinted by its status on the selected day
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !loaded) return;
+    const src = map.getSource("river-status-geo") as maplibregl.GeoJSONSource | undefined;
+    if (!src) return;
+    const features: GeoJSON.Feature[] = [];
+    if (routeGeo && forecast?.region_id === currentRegion && mapLayer !== "sar_shoals") {
+      const own = routeGeo.rivers.filter((f) => f.properties?.region_id === currentRegion).flatMap((f) => linesOf(f).slice(0, 1));
+      const lines = own.length ? own : (dynamicGeoFeatures as RouteFeature[]).filter((f) => f.properties?.kind === "river").flatMap(linesOf);
+      for (const n of forecast.nodes) {
+        const status = riftStatus(n, nodeDepthCm(n, seasonIndex, lastPeriodIdx, horizonDay, depthShiftLive));
+        if (status === "norm") continue;
+        for (const line of lines) {
+          const seg = segmentAround(line, [n.lon, n.lat], status === "critical" ? 38 : 30);
+          if (!seg || seg.length < 2) continue;
+          features.push({ type: "Feature", properties: { status, node_id: n.node_id }, geometry: { type: "LineString", coordinates: seg } });
+          break;
+        }
+      }
+    }
+    src.setData({ type: "FeatureCollection", features });
+  }, [loaded, routeGeo, forecast, currentRegion, mapLayer, seasonIndex, lastPeriodIdx, horizonDay, depthShiftLive, dynamicGeoFeatures]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -1803,13 +1863,33 @@ export function ArcticMap({
     if (map && map.getZoom() < 3.8) flyToRegion();
   }, [mapLayer, loaded]);
 
-  // Resize MapLibre smoothly when dock width/state changes
+  // Islands stacked next to the dock (KPI pill) and under the top-left island (legend popover
+  // on phones) follow their real heights
+  useEffect(() => {
+    const dock = hudDockRef.current;
+    const tl = hudTlRef.current;
+    if (!dock || !tl || typeof ResizeObserver === "undefined") return;
+    const root = document.documentElement.style;
+    const ro = new ResizeObserver(() => {
+      root.setProperty("--hud-dock-h", `${Math.round(dock.offsetHeight)}px`);
+      root.setProperty("--hud-tl-h", `${Math.round(tl.offsetHeight)}px`);
+    });
+    ro.observe(dock);
+    ro.observe(tl);
+    return () => ro.disconnect();
+  }, []);
+
+  // The map always fills the viewport; the inspector only shifts the camera's visual centre
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
-    const t = setTimeout(() => map.resize(), 290);
-    return () => clearTimeout(t);
-  }, [dockOpen]);
+    if (!map || !loaded) return;
+    map.easeTo({
+      padding: { top: 0, bottom: 0, left: 0, right: overlayRight },
+      duration: prefersReducedMotion() ? 0 : 320,
+      easing: (t) => 1 - Math.pow(1 - t, 3),
+      essential: true,
+    });
+  }, [overlayRight, loaded]);
 
   // Render markers with live seasonal scrubber depth (+ live stress depth shift & risk badges)
   useEffect(() => {
@@ -1821,8 +1901,7 @@ export function ArcticMap({
     const depthDelta = flowMetrics.isLiveOverride ? flowMetrics.depthShiftCm : 0;
 
     forecast.nodes.forEach((n) => {
-      const baseDepth = n.timeline[seasonIndex]?.depth_cm ?? n.forecast_min_depth_cm;
-      const liveDepth = Math.max(0, Math.round(baseDepth + depthDelta));
+      const liveDepth = nodeDepthCm(n, seasonIndex, lastPeriodIdx, horizonDay, depthDelta);
       const liveRisk =
         liveDepth < n.lighterage_draft_cm
           ? "CRITICAL"
@@ -1842,8 +1921,8 @@ export function ArcticMap({
       el.innerHTML = `
         <span class="shoal-dot ${escapeHtml(liveRisk)}"></span>
         <span class="shoal-pill">
-          <span>${escapeHtml(cleanNodeShort(n.node_name))}</span>
-          <span class="shoal-depth ${escapeHtml(liveRisk)}">${
+          <span class="shoal-name">${escapeHtml(cleanNodeShort(n.node_name))}</span>
+          <span class="shoal-depth readout ${escapeHtml(liveRisk)}">${
             mapLayer === "disruption_risk"
               ? `P=${escapeHtml(probPct)}%`
               : `${escapeHtml(liveDepth)} см`
@@ -1857,7 +1936,7 @@ export function ArcticMap({
 
       const popup = new maplibregl.Popup({ offset: 18, closeOnClick: false }).setHTML(`
         <div style="min-width:225px">
-          <div style="font-weight:700;font-size:13px;margin-bottom:4px">${escapeHtml(n.node_name)}</div>
+          <div style="font-weight:600;font-size:13px;margin-bottom:4px">${escapeHtml(n.node_name)}</div>
           <div style="font-size:11px;opacity:0.78;margin-bottom:7px">${escapeHtml(hydroLabel)}</div>
           <div>Перекат: <strong>${escapeHtml(n.limiting_shoal)}</strong></div>
           <div>Глубина (${escapeHtml(periods[seasonIndex] ?? "прогноз")}): <strong style="font-family:var(--font-mono)">${escapeHtml(liveDepth)} см</strong>${depthDelta !== 0 ? ` <span style="opacity:0.8">(${depthDelta > 0 ? `+${depthDelta}` : depthDelta} см стресс)</span>` : ""}</div>
@@ -1883,16 +1962,7 @@ export function ArcticMap({
 
       markersRef.current.push(marker);
     });
-  }, [forecast, loaded, seasonIndex, selectedNodeId, periods, is3D, mapLayer, flowMetrics.isLiveOverride, flowMetrics.depthShiftCm]);
-
-  const handleResetView = () => {
-    if (webglUnavailable) {
-      setFallbackZoomDelta(0);
-      setFallbackView("basin");
-      return;
-    }
-    flyToRegion();
-  };
+  }, [forecast, loaded, seasonIndex, lastPeriodIdx, horizonDay, selectedNodeId, periods, is3D, mapLayer, flowMetrics.isLiveOverride, flowMetrics.depthShiftCm]);
 
   const handleGlobeOverview = () => {
     if (webglUnavailable) {
@@ -1970,12 +2040,21 @@ export function ArcticMap({
     return (kind === "winter_road" ? 0.9 : 0.7) * dim;
   };
 
-  const depthShiftLive = flowMetrics.isLiveOverride ? flowMetrics.depthShiftCm : 0;
   const sarCount = sarShoals?.features?.length ?? 0;
   const projectionAttr = webglUnavailable ? (fallbackView === "globe" ? "globe" : "mercator") : projectionMode;
   const showFallbackGlobe = webglUnavailable && fallbackView === "globe";
   const activeRegionName =
     regions.find((r) => r.region_id === currentRegion)?.short_name.split("(")[0].trim() ?? currentRegion;
+  const regionNodes = forecast?.region_id === currentRegion ? forecast.nodes : [];
+  const summaryNode =
+    regionNodes.find((n) => n.node_id === selectedNodeId) ??
+    [...regionNodes].sort((a, b) => b.disruption_probability - a.disruption_probability)[0] ??
+    null;
+  const summaryDepth = summaryNode ? nodeDepthCm(summaryNode, seasonIndex, lastPeriodIdx, horizonDay, depthShiftLive) : 0;
+  const summaryStatus = summaryNode ? riftStatus(summaryNode, summaryDepth) : "norm";
+  const summaryScale = summaryNode
+    ? Math.max(summaryNode.normal_depth_cm, summaryNode.required_loaded_draft_cm, summaryDepth) * 1.08
+    : 1;
 
   return (
     <div
@@ -2311,25 +2390,16 @@ export function ArcticMap({
         </div>
       )}
 
-      {/* Top-left floating bar: Brand + Region switcher + Map Mode + basemap + analytical layers */}
-      <div className="map-topbar">
-        <div className="glass-pill brand-chip">
-          <span className="brand-mark">
-            <Navigation size={15} strokeWidth={2.4} />
-          </span>
-          <div className="brand-text">
-            <span className="brand-name">Северный завоз</span>
-            <span className="brand-meta">411-ФЗ · Советчик диспетчера (Shadow Mode)</span>
-          </div>
-        </div>
-
-        <div className="segmented segmented-glass" role="group" aria-label="Выбор региона">
+      {/* Top-left island: basin switcher + analytical layer segment */}
+      <div ref={hudTlRef} className="hud-island hud-tl floatingSurface">
+        <div className="hud-seg" role="group" aria-label="Выбор региона">
           {regions.map((r) => (
             <button
               key={r.region_id}
               type="button"
               data-region={r.region_id}
-              className={`seg-btn ${currentRegion === r.region_id ? "active-accent" : ""}`}
+              className={`hud-seg-btn ${currentRegion === r.region_id ? "is-active" : ""}`}
+              aria-pressed={currentRegion === r.region_id}
               onClick={() => onSelectRegion(r.region_id)}
               title={r.name}
             >
@@ -2340,135 +2410,56 @@ export function ArcticMap({
           <button
             type="button"
             data-testid="open-dropin-region-btn"
-            className="seg-btn seg-btn-dropin"
+            className="hud-seg-btn hud-seg-icon"
             onClick={onOpenDropIn}
             title="Загрузить 3-й регион (Колыма / свой JSON) без правки кода"
             aria-label="Загрузить 3-й регион (Колыма / JSON)"
           >
-            <PlusCircle size={13} />
-            <span>Бассейн</span>
+            <Plus size={14} aria-hidden="true" />
           </button>
         </div>
-
-        <div ref={modeSwitchRef} className="segmented segmented-glass mode-switch" role="group" aria-label="Режим карты">
-          <span ref={modeIndicatorRef} className="seg-indicator" aria-hidden="true" />
-          <button
-            type="button"
-            data-mode="fact"
-            aria-pressed={mapMode === "fact"}
-            className={`seg-btn ${mapMode === "fact" ? "active" : ""}`}
-            onClick={() => onMapModeChange("fact")}
-          >
-            Факт 2026
-          </button>
-          <button
-            type="button"
-            data-mode="plan"
-            aria-pressed={mapMode === "plan"}
-            className={`seg-btn ${mapMode === "plan" ? "active" : ""}`}
-            onClick={() => onMapModeChange("plan")}
-          >
-            План 411-ФЗ
-          </button>
-          <button
-            type="button"
-            data-mode="diff"
-            aria-pressed={mapMode === "diff"}
-            className={`seg-btn ${mapMode === "diff" ? "active" : ""}`}
-            onClick={() => onMapModeChange("diff")}
-          >
-            Сравнение
-          </button>
+        <span className="hud-divider" aria-hidden="true" />
+        <div className="hud-seg map-layer-switcher" role="group" aria-label="Слой аналитики карты" data-testid="map-layer-switcher">
+          {(
+            [
+              ["milp_flows", "Потоки MILP", "Живые потоки HiGHS MILP: маршруты и флот по плану"],
+              ["disruption_risk", "Риск срыва", "Зоны риска срыва навигации P ≥ 0.45"],
+              ["sar_shoals", "Отмели ДЗЗ", "Всепогодные полигоны отмелей Sentinel-1 SAR (VV/VH)"],
+            ] as const
+          ).map(([id, label, hint]) => (
+            <button
+              key={id}
+              type="button"
+              data-layer={id}
+              data-testid={`layer-btn-${id}`}
+              aria-pressed={mapLayer === id}
+              className={`hud-seg-btn ${mapLayer === id ? "is-active" : ""}`}
+              onClick={() => setMapLayer(id)}
+              title={hint}
+            >
+              {label}
+            </button>
+          ))}
         </div>
-
-        {HAS_GLOBE_RASTER && !webglUnavailable && (
-          <div className="segmented segmented-glass basemap-switch" role="group" aria-label="Подложка карты" data-testid="basemap-switch">
-            {(
-              [
-                ["hybrid", "Гибрид", "Тактический гибрид: приглушённый спутник и акцент по целевым рекам"],
-                ["scheme", "Схема", "Векторная схема бассейна без спутника"],
-              ] as const
-            ).map(([mode, label, hint]) => (
-              <button
-                key={mode}
-                type="button"
-                data-basemap-option={mode}
-                data-testid={`basemap-btn-${mode}`}
-                aria-pressed={basemap === mode}
-                className={`seg-btn ${basemap === mode ? "active" : ""}`}
-                onClick={() => setBasemap(mode)}
-                title={hint}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        )}
-
-        {/* Compact 3-button analytical layer switcher */}
-        <div
-          className="segmented segmented-glass map-layer-switcher"
-          role="group"
-          aria-label="Слой аналитики карты"
-          data-testid="map-layer-switcher"
-        >
-          <button
-            type="button"
-            data-layer="milp_flows"
-            data-testid="layer-btn-milp_flows"
-            aria-pressed={mapLayer === "milp_flows"}
-            className={`seg-btn seg-btn-layer ${mapLayer === "milp_flows" ? "active" : ""}`}
-            onClick={() => setMapLayer("milp_flows")}
-            title="Живые потоки HiGHS MILP (ширина и анимация пропорциональны тоннажу)"
-          >
-            <Activity size={12} />
-            <span>Потоки MILP</span>
-          </button>
-          <button
-            type="button"
-            data-layer="disruption_risk"
-            data-testid="layer-btn-disruption_risk"
-            aria-pressed={mapLayer === "disruption_risk"}
-            className={`seg-btn seg-btn-layer ${mapLayer === "disruption_risk" ? "active" : ""}`}
-            onClick={() => setMapLayer("disruption_risk")}
-            title="Зоны риска срыва навигации P ≥ 0.45"
-          >
-            <AlertTriangle size={12} />
-            <span>Риск</span>
-          </button>
-          <button
-            type="button"
-            data-layer="sar_shoals"
-            data-testid="layer-btn-sar_shoals"
-            aria-pressed={mapLayer === "sar_shoals"}
-            className={`seg-btn seg-btn-layer ${mapLayer === "sar_shoals" ? "active" : ""}`}
-            onClick={() => setMapLayer("sar_shoals")}
-            title="Всепогодные полигоны отмелей Sentinel-1 SAR (VV/VH)"
-          >
-            <Radio size={12} />
-            <span>Отмели ДЗЗ</span>
-          </button>
-        </div>
-
-        {/* Active Live Stress / LATCH / Pareto Override Chip with Reset-to-Baseline */}
-        {flowMetrics.isLiveOverride && (
-          <div className="map-live-override-chip" data-testid="map-live-override-chip" role="status">
-            <span className="map-live-dot" />
-            <span className="map-live-label">{flowMetrics.labelRu}</span>
-            {onResetFlowOverride && (
-              <button
-                type="button"
-                className="map-live-reset-btn"
-                data-testid="map-reset-baseline-btn"
-                onClick={onResetFlowOverride}
-                title="Вернуть карту к базовому плану 411-ФЗ"
-              >
-                <X size={11} /> К базе
-              </button>
-            )}
-          </div>
-        )}
       </div>
+
+      {flowMetrics.isLiveOverride && (
+        <div className="map-live-override-chip floatingSurface" data-testid="map-live-override-chip" role="status">
+          <span className="map-live-dot" />
+          <span className="map-live-label">{flowMetrics.labelRu}</span>
+          {onResetFlowOverride && (
+            <button
+              type="button"
+              className="map-live-reset-btn"
+              data-testid="map-reset-baseline-btn"
+              onClick={onResetFlowOverride}
+              title="Вернуть карту к базовому плану 411-ФЗ"
+            >
+              <X size={11} /> К базе
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Sentinel-1 SAR Shoal Interactive Metadata Tooltip Card */}
       {mapLayer === "sar_shoals" && (hoveredSar || (sarShoals && sarShoals.features.length > 0)) && (
@@ -2517,20 +2508,8 @@ export function ArcticMap({
         </div>
       )}
 
-      {/* Top-right controls: Theme (View Transitions), Dock toggle, Zoom, 3D, Reset */}
-      <div className="map-controls-tr">
-        <button type="button" className="icon-btn" onClick={onToggleTheme} title="Сменить тему" aria-label="Сменить тему">
-          {theme === "light" ? <Moon size={16} aria-hidden="true" /> : <Sun size={16} aria-hidden="true" />}
-        </button>
-        <button
-          type="button"
-          className="icon-btn"
-          onClick={onToggleDock}
-          title={dockOpen ? "Свернуть панель" : "Открыть панель"}
-          aria-label={dockOpen ? "Свернуть панель" : "Открыть панель"}
-        >
-          {dockOpen ? <PanelRightClose size={16} aria-hidden="true" /> : <PanelRightOpen size={16} aria-hidden="true" />}
-        </button>
+      {/* Top-right control stack; slides left while the inspector is open */}
+      <div className="map-controls-tr hud-stack floatingSurface" role="toolbar" aria-label="Управление картой" aria-orientation="vertical">
         <button type="button" className="icon-btn" onClick={handleZoomIn} title="Приблизить" aria-label="Приблизить">
           <Plus size={16} aria-hidden="true" />
         </button>
@@ -2539,25 +2518,17 @@ export function ArcticMap({
         </button>
         <button
           type="button"
-          className="icon-btn icon-btn-secondary"
+          className={`icon-btn ${is3D ? "is-active" : ""}`}
           onClick={handleToggle3D}
           title="Наклон камеры 2D/3D"
           aria-label="Наклон камеры 2D/3D"
+          aria-pressed={is3D}
         >
           <Compass size={16} aria-hidden="true" />
         </button>
         <button
           type="button"
-          className="icon-btn icon-btn-secondary"
-          onClick={handleResetView}
-          title="Сбросить вид"
-          aria-label="Сбросить вид"
-        >
-          <RotateCcw size={15} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className={`icon-btn icon-btn-secondary ${projectionAttr === "globe" ? "is-active" : ""}`}
+          className={`icon-btn ${projectionAttr === "globe" ? "is-active" : ""}`}
           onClick={handleGlobeOverview}
           title="Глобус Арктики (обзор)"
           aria-label="Глобус Арктики (обзор)"
@@ -2566,29 +2537,41 @@ export function ArcticMap({
         >
           <Globe2 size={16} aria-hidden="true" />
         </button>
+        <button type="button" className="icon-btn" onClick={onToggleTheme} title="Сменить тему" aria-label="Сменить тему">
+          {theme === "light" ? <Moon size={16} aria-hidden="true" /> : <Sun size={16} aria-hidden="true" />}
+        </button>
+        <button
+          type="button"
+          className={`icon-btn ${legendPopover ? "is-active" : ""}`}
+          onClick={() => setLegendPopover((v) => !v)}
+          title="Легенда"
+          aria-label="Легенда карты"
+          aria-expanded={legendPopover}
+          aria-controls="map-legend-popover"
+          data-testid="map-legend-btn"
+        >
+          <HelpCircle size={16} aria-hidden="true" />
+        </button>
       </div>
 
-      {hoveredBeacon && projectionAttr === "globe" && (
-        <div
-          className="globe-beacon-card"
-          style={{ transform: `translate3d(${Math.round(hoveredBeacon.x + 14)}px, ${Math.round(hoveredBeacon.y - 18)}px, 0)` }}
-          aria-hidden="true"
-        >
-          <strong>{hoveredBeacon.name}</strong>
-          <span>{hoveredBeacon.rid === currentRegion ? "Активный бассейн · клик — спуститься" : "Клик — перейти в бассейн"}</span>
-        </div>
-      )}
-
-
-      {/* Bottom flex bar: collapsible legend + live flow telemetry + seasonal scrubber (never overlaps) */}
-      <div className="map-bottom-bar">
-        <div className="map-legend-wrap">
+      {legendPopover && (
+        <div id="map-legend-popover" className="legend-popover floatingSurface" role="dialog" aria-label="Легенда карты">
           <div className="legend-card">
-            <div className="legend-header" onClick={() => setLegendOpen((v) => !v)}>
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                <Layers size={13} /> Легенда
-              </span>
-              {legendOpen ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+            <div
+              className="legend-header"
+              role="button"
+              tabIndex={0}
+              aria-expanded={legendOpen}
+              onClick={() => setLegendOpen((v) => !v)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setLegendOpen((v) => !v);
+                }
+              }}
+            >
+              <span>Легенда</span>
+              {legendOpen ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
             </div>
             {legendOpen && (
               <div className="legend-items">
@@ -2598,14 +2581,18 @@ export function ArcticMap({
                   data-flow-tons={String(Math.round(flowMetrics.riverTons))}
                   data-flow-width={String(flowMetrics.riverWidth)}
                 >
-                  <span
-                    className={`swatch ${mapMode === "plan" ? "swatch-rescued" : "swatch-river"}`}
-                    style={{ height: `${Math.min(6, Math.max(2.5, flowMetrics.riverWidth))}px` }}
-                  />
+                  <span className="swatch swatch-river" />
                   <span>{mapMode === "plan" ? "Спасённый речной ход" : "Целевые речные русла"}</span>
                   {flowMetrics.totalTons > 1 && (
                     <span className="legend-tons mono">{fmtInt(Math.round(flowMetrics.riverTons))} т</span>
                   )}
+                </div>
+                <div className="legend-row">
+                  <span className="swatch swatch-status">
+                    <i className="st-attention" />
+                    <i className="st-critical" />
+                  </span>
+                  <span>Внимание / критический перекат</span>
                 </div>
                 <div
                   className="legend-row legend-flow-row"
@@ -2613,10 +2600,7 @@ export function ArcticMap({
                   data-flow-tons={String(Math.round(flowMetrics.lighterageTons))}
                   data-flow-width={String(flowMetrics.lighterageWidth)}
                 >
-                  <span
-                    className="swatch swatch-lighterage"
-                    style={{ borderTopWidth: `${Math.min(5, Math.max(2, flowMetrics.lighterageWidth || 2))}px` }}
-                  />
+                  <span className="swatch swatch-lighterage" />
                   <span>Лихтеровка (паузка)</span>
                   {flowMetrics.totalTons > 1 && (
                     <span className="legend-tons mono">{fmtInt(Math.round(flowMetrics.lighterageTons))} т</span>
@@ -2629,10 +2613,7 @@ export function ArcticMap({
                   data-flow-tons={String(Math.round(flowMetrics.winterRoadTons))}
                   data-flow-width={String(flowMetrics.winterWidth)}
                 >
-                  <span
-                    className="swatch swatch-winter"
-                    style={{ borderTopWidth: `${Math.min(5, Math.max(2, flowMetrics.winterWidth))}px` }}
-                  />
+                  <span className="swatch swatch-winter" />
                   <span>Автозимник</span>
                   {flowMetrics.totalTons > 1 && (
                     <span className="legend-tons mono">{fmtInt(Math.round(flowMetrics.winterRoadTons))} т</span>
@@ -2644,62 +2625,164 @@ export function ArcticMap({
                   data-flow-tons={String(Math.round(flowMetrics.aviationTons))}
                   data-flow-width={String(flowMetrics.aviationWidth)}
                 >
-                  <span
-                    className="swatch swatch-avia"
-                    style={{ borderTopWidth: `${Math.min(5, Math.max(2, flowMetrics.aviationWidth))}px` }}
-                  />
-                  <span>Авиамост Ан-26 / Ми-8</span>
+                  <span className="swatch swatch-avia" />
+                  <span>Авиамост Ан-26</span>
                   {flowMetrics.totalTons > 1 && (
                     <span className="legend-tons mono">{flowMetrics.aviationFlights} р.</span>
                   )}
                 </div>
-                {mapLayer === "sar_shoals" ? (
+                {mapLayer === "sar_shoals" && (
                   <div className="legend-row"><span className="swatch swatch-sar" /><span>Отмели Sentinel-1 SAR</span></div>
-                ) : (
-                  <div className="legend-row"><span className="swatch-dot" /><span>Лимитирующий перекат</span></div>
                 )}
               </div>
             )}
           </div>
+          {HAS_GLOBE_RASTER && !webglUnavailable && (
+            <div className="hud-seg legend-basemap basemap-switch" role="group" aria-label="Подложка карты" data-testid="basemap-switch">
+              {(
+                [
+                  ["hybrid", "Спутник", "Тактический гибрид: спутник Sentinel-2 и векторы рек"],
+                  ["scheme", "Схема", "Векторная схема бассейна без спутника"],
+                ] as const
+              ).map(([mode, label, hint]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  data-basemap-option={mode}
+                  data-testid={`basemap-btn-${mode}`}
+                  aria-pressed={basemap === mode}
+                  className={`hud-seg-btn ${basemap === mode ? "is-active" : ""}`}
+                  onClick={() => setBasemap(mode)}
+                  title={hint}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
+      )}
 
-        {projectionAttr === "globe" && (
-          <div className="globe-hud" aria-live="polite">
-            <span className="globe-hud-label">Глобус Арктики</span>
-            <span className="globe-hud-sep" aria-hidden="true" />
-            <span>
-              Бассейн: <strong>{activeRegionName}</strong>
-            </span>
-            <span className="globe-hud-hint">выберите маяк или прокрутите колесо</span>
-          </div>
-        )}
-        <div className="season-scrubber">
-          <div className="scrubber-meta">
-            <select
-              className="scrubber-select"
-              value={seasonFilter}
-              onChange={(e) => onSeasonFilterChange(e.target.value as SeasonFilter)}
-              aria-label="Сезонный фильтр"
+      {hoveredBeacon && projectionAttr === "globe" && (
+        <div
+          className="globe-beacon-card floatingSurface"
+          style={{ transform: `translate3d(${Math.round(hoveredBeacon.x + 14)}px, ${Math.round(hoveredBeacon.y - 18)}px, 0)` }}
+          aria-hidden="true"
+        >
+          <strong>{hoveredBeacon.name}</strong>
+          <span>{hoveredBeacon.rid === currentRegion ? "Активный бассейн · клик — спуститься" : "Клик — перейти в бассейн"}</span>
+        </div>
+      )}
+
+      {/* Bottom-centre dock: plan toggle, selected river readout, season + 14-day horizon */}
+      <div ref={hudDockRef} className="hud-dock floatingSurface" role="region" aria-label="Режим плана и прогнозный горизонт">
+        <div className="hud-dock-row">
+          <div ref={modeSwitchRef} className="hud-toggle mode-switch" role="group" aria-label="Режим карты">
+            <span ref={modeIndicatorRef} className="seg-indicator" aria-hidden="true" />
+            <button
+              type="button"
+              data-mode="fact"
+              aria-pressed={mapMode === "fact"}
+              className={`hud-toggle-btn ${mapMode === "fact" ? "active" : ""}`}
+              onClick={() => onMapModeChange("fact")}
             >
-              <option value="all">Весь сезон</option>
-              <option value="navigation">Навигация</option>
-              <option value="dead_gap">Мёртвый зазор</option>
-              <option value="winter">Автозимник</option>
-            </select>
-            <span className="scrubber-period">{periods[seasonIndex] ?? "Прогноз (14 сут)"}</span>
+              Факт 2026
+            </button>
+            <button
+              type="button"
+              data-mode="plan"
+              aria-pressed={mapMode === "plan"}
+              className={`hud-toggle-btn ${mapMode === "plan" ? "active" : ""}`}
+              onClick={() => onMapModeChange("plan")}
+            >
+              План Штурмана
+            </button>
           </div>
+          {projectionAttr === "globe" ? (
+            <span className="river-readout is-static" aria-live="polite">
+              <span className="river-name">Бассейн</span>
+              <strong className="river-basin">{activeRegionName}</strong>
+            </span>
+          ) : summaryNode ? (
+            <button
+              type="button"
+              className="river-readout"
+              onClick={() => onSelectNode(summaryNode)}
+              title={`${summaryNode.limiting_shoal}: глубина ${summaryDepth} см, проходная осадка в грузу ${summaryNode.required_loaded_draft_cm} см`}
+              data-status={summaryStatus}
+              data-testid="river-readout"
+            >
+              <span className="river-name">{summaryNode.river}</span>
+              <span className={`river-depth readout st-${summaryStatus}`}>{summaryDepth} см</span>
+              <svg className="gauge" viewBox="0 0 100 7" preserveAspectRatio="none" aria-hidden="true">
+                <rect className="gauge-track" x="0" y="2" width="100" height="3" rx="1.5" />
+                <rect
+                  className={`gauge-fill st-${summaryStatus}`}
+                  x="0"
+                  y="2"
+                  width={Math.max(0, Math.min(100, (summaryDepth / summaryScale) * 100))}
+                  height="3"
+                  rx="1.5"
+                />
+                <line
+                  className="gauge-mark"
+                  x1={(summaryNode.required_loaded_draft_cm / summaryScale) * 100}
+                  x2={(summaryNode.required_loaded_draft_cm / summaryScale) * 100}
+                  y1="0"
+                  y2="7"
+                />
+              </svg>
+              <span className="river-thr readout">{summaryNode.required_loaded_draft_cm}</span>
+            </button>
+          ) : null}
+        </div>
+        <div className="hud-dock-row season-scrubber">
+          <select
+            className="scrubber-select"
+            value={seasonFilter}
+            onChange={(e) => onSeasonFilterChange(e.target.value as SeasonFilter)}
+            aria-label="Сезонный фильтр"
+          >
+            <option value="all">Весь сезон</option>
+            <option value="navigation">Навигация</option>
+            <option value="dead_gap">Мёртвый зазор</option>
+            <option value="winter">Автозимник</option>
+          </select>
           <div className="scrubber-steps" role="group" aria-label="Временной скраббер сезона">
             {periods.map((p, idx) => (
               <button
                 key={p}
                 type="button"
-                className={`scrubber-step ${seasonIndex === idx ? "active" : ""} ${p.includes("шторм") || p.includes("Прогноз") ? "storm" : ""}`}
+                className={`scrubber-step ${seasonIndex === idx ? "active" : ""}`}
+                aria-pressed={seasonIndex === idx}
                 onClick={() => onSeasonIndexChange(idx)}
               >
                 {formatPeriodShort(p)}
               </button>
             ))}
           </div>
+          <span className="scrubber-period sr-only">{periods[seasonIndex] ?? "Прогноз (14 сут)"}</span>
+          <label className={`horizon ${onHorizon ? "" : "is-off"}`} title="14-суточный прогнозный горизонт">
+            <input
+              type="range"
+              className="horizon-range"
+              min={0}
+              max={HORIZON_DAYS}
+              step={1}
+              value={horizonDay}
+              onChange={(e) => {
+                if (!onHorizon) onSeasonIndexChange(lastPeriodIdx);
+                onHorizonDayChange(Number(e.target.value));
+              }}
+              aria-label="День прогнозного горизонта"
+              aria-valuetext={`День ${horizonDay} из ${HORIZON_DAYS}, ${fmtDayMonth(horizonDate(forecast?.as_of_date, horizonDay))}`}
+              data-testid="horizon-day-slider"
+              style={{ ["--fill" as string]: `${(horizonDay / HORIZON_DAYS) * 100}%` }}
+            />
+            <span className="horizon-label readout">
+              Д+{horizonDay} · {fmtDayMonth(horizonDate(forecast?.as_of_date, horizonDay))}
+            </span>
+          </label>
         </div>
       </div>
 
@@ -2708,12 +2791,6 @@ export function ArcticMap({
           {basemap === "hybrid" ? `${MAP_CREDITS_SATELLITE} · ` : ""}
           {MAP_CREDITS_RIVERS}
         </div>
-      )}
-
-      {!dockOpen && (
-        <button type="button" className="dock-launcher" onClick={onToggleDock}>
-          <PanelRightOpen size={15} /> Открыть аналитику
-        </button>
       )}
     </div>
   );

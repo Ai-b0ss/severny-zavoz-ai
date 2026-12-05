@@ -536,13 +536,16 @@ def test_milp_reroute_decision_proof_and_hitl(app_session: _AppSession):
         "HITL disposition stayed ACCEPTED after water_drop_cm=35 changed action parameters!"
     )
 
-    # 3. Verify DispatchPassport reflects live wd=35 dynamic negative saving directly in [data-testid="passport-live-saving"]
+    # 3. Verify DispatchPassport reflects live wd=35 saving drop against status_quo_2026 in [data-testid="passport-live-saving"]
     page.locator('button[data-tab="contract"]').click()
     saving_wd35_el = page.locator('[data-testid="passport-live-saving"]').first
     saving_wd35_el.wait_for(state="visible", timeout=10000)
     saving_wd35_text = saving_wd35_el.inner_text().strip()
-    assert re.search(r"[−-]\s*\d", saving_wd35_text), (
-        f"Expected negative live saving in [data-testid='passport-live-saving'] at wd=35, got {saving_wd35_text!r}"
+    m_wd35 = re.search(r"([+−-])\s*(\d+(?:[.,]\d+)?)", saving_wd35_text.replace("\u00a0", " "))
+    assert m_wd35, f"Expected numeric live saving in [data-testid='passport-live-saving'] at wd=35, got {saving_wd35_text!r}"
+    saving_wd35_val = float(m_wd35.group(2).replace(",", ".")) * (-1.0 if m_wd35.group(1) in {"-", "−"} else 1.0)
+    assert saving_wd35_val == pytest.approx(21.4, abs=1.0), (
+        f"Expected status-quo live saving ~+21.4 mln RUB at wd=35, got {saving_wd35_text!r} ({saving_wd35_val})"
     )
 
     # Return to 411-ФЗ tab, toggle lighterage off -> await real /reroute 200 + settled KPIs
@@ -568,6 +571,12 @@ def test_milp_reroute_decision_proof_and_hitl(app_session: _AppSession):
     saving_wd0_text = saving_wd0_el.inner_text().strip()
     assert saving_wd35_text != saving_wd0_text, (
         f"DispatchPassport [data-testid='passport-live-saving'] did not update between wd=35 and wd=0: {saving_wd35_text!r}"
+    )
+    m_wd0 = re.search(r"([+−-])\s*(\d+(?:[.,]\d+)?)", saving_wd0_text.replace("\u00a0", " "))
+    assert m_wd0, f"Expected numeric live saving in [data-testid='passport-live-saving'] at wd=0, got {saving_wd0_text!r}"
+    saving_wd0_val = float(m_wd0.group(2).replace(",", ".")) * (-1.0 if m_wd0.group(1) in {"-", "−"} else 1.0)
+    assert saving_wd35_val < saving_wd0_val, (
+        f"Expected live saving to drop at wd=35 vs wd=0, got {saving_wd35_val} vs {saving_wd0_val}"
     )
     assert re.search(r"\+\s*\d", saving_wd0_text), (
         f"Expected positive live saving in [data-testid='passport-live-saving'] at wd=0, got {saving_wd0_text!r}"

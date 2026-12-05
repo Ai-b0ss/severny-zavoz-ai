@@ -581,11 +581,11 @@ def test_cp2_latch_green_red_pareto_and_provenance_boundaries(cp2_session: _Cp2S
     assert green_c_resp.value.json()["fgis_write_back"] is False
     page.locator('[data-testid="latch-committed-badge"]').wait_for(state="visible", timeout=6000)
 
-    # Undo action index 2 rejection, then trigger LATCH RED Anti-Approval-Fatigue gate on action index 3 (WINTER_ROAD:1)
+    # Undo action index 2 rejection, then trigger LATCH RED Anti-Approval-Fatigue gate on action index 7 (yana_ust_kuyga:WINTER_ROAD:2, 18000 t)
     green_reject_btn.scroll_into_view_if_needed()
     green_reject_btn.click()
 
-    red_reject_btn = action_cards.nth(3).locator("button.hitl-btn.reject")
+    red_reject_btn = action_cards.nth(7).locator("button.hitl-btn.reject")
     red_reject_btn.scroll_into_view_if_needed()
     with page.expect_response(
         lambda r: "/api/regions/yakutia_2026/hitl/quote" in r.url and r.request.method == "POST" and r.status == 200,
@@ -626,7 +626,7 @@ def test_cp2_latch_green_red_pareto_and_provenance_boundaries(cp2_session: _Cp2S
     journal_text = page.locator('[data-testid="latch-disputed-journal"]').inner_text()
     assert "GREEN" in journal_text and "RED" in journal_text
 
-    # Toggle action index 3 back to PENDING for clean state
+    # Toggle action index 7 back to PENDING for clean state
     red_reject_btn.scroll_into_view_if_needed()
     red_reject_btn.click()
 

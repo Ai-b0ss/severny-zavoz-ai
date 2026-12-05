@@ -7,6 +7,7 @@ the navigation-window matrix and the 411-FZ decision passport. Runs fully offlin
 
 from __future__ import annotations
 
+import os
 import shutil
 import socket
 import subprocess
@@ -66,17 +67,59 @@ def hud_server_url() -> Iterator[str]:
             proc.kill()
 
 
+def _find_chrome_binary() -> str | None:
+    for name in (
+        "google-chrome",
+        "google-chrome-stable",
+        "chromium",
+        "chromium-browser",
+        "microsoft-edge",
+        "chrome",
+        "msedge",
+    ):
+        found = shutil.which(name)
+        if found:
+            return found
+
+    local_app = os.environ.get("LOCALAPPDATA", "")
+    prog_files = os.environ.get("PROGRAMFILES", r"C:\Program Files")
+    prog_files_x86 = os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)")
+
+    candidates = [
+        str(Path(prog_files) / "Google" / "Chrome" / "Application" / "chrome.exe"),
+        str(Path(prog_files_x86) / "Google" / "Chrome" / "Application" / "chrome.exe"),
+        str(Path(local_app) / "Google" / "Chrome" / "Application" / "chrome.exe") if local_app else "",
+        str(Path(prog_files_x86) / "Microsoft" / "Edge" / "Application" / "msedge.exe"),
+        str(Path(prog_files) / "Microsoft" / "Edge" / "Application" / "msedge.exe"),
+        "/usr/bin/google-chrome",
+        "/usr/bin/chromium",
+        "/usr/bin/chromium-browser",
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    ]
+    for candidate in candidates:
+        if candidate and Path(candidate).is_file():
+            return candidate
+
+    if local_app:
+        pw_root = Path(local_app) / "ms-playwright"
+        if pw_root.is_dir():
+            for exe in sorted(pw_root.glob("chromium-*/chrome-win*/chrome.exe"), reverse=True):
+                if exe.is_file():
+                    return str(exe)
+    return None
+
+
 @pytest.fixture(scope="module")
 def hud_browser() -> Iterator[Browser]:
+    chrome_bin = _find_chrome_binary()
     args = ["--use-gl=angle", "--use-angle=swiftshader", "--enable-webgl", "--ignore-gpu-blocklist", "--no-sandbox", "--disable-dev-shm-usage"]
     with sync_playwright() as p:
         try:
             browser = p.chromium.launch(headless=True, args=args)
         except Exception:
-            chrome = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
-            if not chrome:
+            if not chrome_bin:
                 raise
-            browser = p.chromium.launch(headless=True, args=args, executable_path=chrome)
+            browser = p.chromium.launch(headless=True, args=args, executable_path=chrome_bin)
         try:
             yield browser
         finally:
@@ -187,7 +230,7 @@ def test_passability_matrix_passport_and_horizon(hud_browser: Browser, hud_serve
     assert matrix.locator(".pm-row[data-profile]").count() == 4
     statuses = matrix.locator(".pm-cell").evaluate_all("els => els.map(e => e.dataset.status)")
     assert len(statuses) == 60 and set(statuses) <= {"ok", "risk", "stop"}
-    # The loaded river vessel cannot cross the Yana bar at the 14-day p50 (207 cm < 290 cm)
+    # Under ML v3, the highest-risk summary node on yakutia_2026 is indigirka_sypnoy (14d p50 = 140 cm < loaded draft)
     loaded_last = matrix.locator('.pm-row[data-profile="river_loaded"] .pm-cell').last.get_attribute("data-status")
     assert loaded_last == "stop"
 
@@ -209,7 +252,7 @@ def test_passability_matrix_passport_and_horizon(hud_browser: Browser, hud_serve
     page.wait_for_function("() => document.querySelector('.horizon-label')?.textContent?.startsWith('Д+14')", timeout=5000)
     assert matrix.locator(".pm-day.is-active").get_attribute("aria-label", timeout=3000).startswith("День 14")
     readout = page.locator('[data-testid="river-readout"]').inner_text()
-    assert "207" in readout, readout
+    assert "140" in readout, readout
 
     watch.assert_clean()
     page.context.close()

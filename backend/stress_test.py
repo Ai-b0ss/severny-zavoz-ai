@@ -13,6 +13,7 @@ import json
 import threading
 import time
 from datetime import date, timedelta
+from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -34,7 +35,10 @@ from solver.rolling import status_quo_outcome
 _CACHE_LOCK = threading.RLock()
 _FORECAST_CACHE: dict[str, dict[str, Any]] = {}
 _BASELINE_PLAN_CACHE: dict[tuple[str, str], ReroutePlan] = {}
+_STATUS_QUO_COST_CACHE: dict[tuple[str, str], float] = {}
+_PRECOMPUTED_BASELINE_BY_KEY: dict[tuple[str, str], tuple[dict[str, Any] | None, float | None]] | None = None
 _MAX_CACHE_ENTRIES = 64
+_DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
 
 class StressTestRequest(BaseModel):
@@ -206,6 +210,68 @@ def invalidate_stress_caches() -> None:
     with _CACHE_LOCK:
         _FORECAST_CACHE.clear()
         _BASELINE_PLAN_CACHE.clear()
+        _STATUS_QUO_COST_CACHE.clear()
+
+
+def _load_precomputed_baseline_map() -> dict[tuple[str, str], tuple[dict[str, Any] | None, float | None]]:
+    global _PRECOMPUTED_BASELINE_BY_KEY
+    with _CACHE_LOCK:
+        if _PRECOMPUTED_BASELINE_BY_KEY is not None:
+            return _PRECOMPUTED_BASELINE_BY_KEY
+        mapping: dict[tuple[str, str], tuple[dict[str, Any] | None, float | None]] = {}
+        try:
+            regions_path = _DATA_DIR / "regions_2026.json"
+            precomp_path = _DATA_DIR / "precomputed_2026.json"
+            if regions_path.is_file() and precomp_path.is_file():
+                regions_raw = json.loads(regions_path.read_text(encoding="utf-8"))
+                precomp_raw = json.loads(precomp_path.read_text(encoding="utf-8"))
+                regions_list = regions_raw.get("regions", []) if isinstance(regions_raw, dict) else regions_raw
+                for reg in regions_list:
+                    if not isinstance(reg, dict):
+                        continue
+                    rid = str(reg.get("region_id") or "")
+                    if not rid or rid not in precomp_raw:
+                        continue
+                    entry = precomp_raw[rid]
+                    fc_raw = entry.get("forecast")
+                    fc_valid = (
+                        fc_raw
+                        if isinstance(fc_raw, dict)
+                        and fc_raw.get("nodes")
+                        and all(isinstance(n, dict) and n.get("route") for n in fc_raw.get("nodes", []))
+                        else None
+                    )
+                    sq = entry.get("compare_2026", {}).get("status_quo_2026", {})
+                    sq_mln = sq.get("total_cost_mln_rub")
+                    sq_rub = float(sq_mln) * 1_000_000.0 if sq_mln is not None else None
+                    mapping[(rid, _region_fingerprint(reg))] = (fc_valid, sq_rub)
+        except Exception:
+            mapping = {}
+        _PRECOMPUTED_BASELINE_BY_KEY = mapping
+        return mapping
+
+
+def _get_cached_status_quo_cost_rub(region: dict[str, Any], fp: str) -> float:
+    rid = str(region.get("region_id") or "")
+    key = (rid, fp)
+    with _CACHE_LOCK:
+        cached = _STATUS_QUO_COST_CACHE.get(key)
+    if cached is not None:
+        return cached
+    precomp_entry = _load_precomputed_baseline_map().get(key)
+    precomp_cost = precomp_entry[1] if precomp_entry is not None else None
+    if precomp_cost is not None:
+        with _CACHE_LOCK:
+            if len(_STATUS_QUO_COST_CACHE) >= _MAX_CACHE_ENTRIES:
+                _STATUS_QUO_COST_CACHE.clear()
+            _STATUS_QUO_COST_CACHE[key] = precomp_cost
+        return precomp_cost
+    computed = float(status_quo_outcome(region).result.objective_rub)
+    with _CACHE_LOCK:
+        if len(_STATUS_QUO_COST_CACHE) >= _MAX_CACHE_ENTRIES:
+            _STATUS_QUO_COST_CACHE.clear()
+        _STATUS_QUO_COST_CACHE[key] = computed
+    return computed
 
 
 def _get_cached_baseline_forecast(
@@ -218,22 +284,28 @@ def _get_cached_baseline_forecast(
         cached = _FORECAST_CACHE.get(key)
     if cached is not None:
         return cached
+    rid = str(region.get("region_id") or "")
     base_ew = 14
     base_req = RerouteRequest(water_drop_cm=0, early_warning_days=base_ew, scenario=scenario)
     decision = _decision_date(region, base_req)
-    try:
-        ml_fc = build_region_forecast(region, water_drop_cm=0, as_of_date=decision.isoformat())
-    except ValueError:
-        ml_fc = build_region_forecast(region, water_drop_cm=0)
-    if all(isinstance(n, dict) and n.get("route") for n in ml_fc.get("nodes", [])) and ml_fc.get("nodes"):
-        fc = ml_fc
+    precomp_entry = _load_precomputed_baseline_map().get((rid, fp))
+    precomp_fc = precomp_entry[0] if precomp_entry is not None else None
+    if precomp_fc is not None and precomp_fc.get("as_of_date") == decision.isoformat():
+        fc = precomp_fc
     else:
-        fc = build_stub_forecast(region, water_drop_cm=0, as_of_date=decision.isoformat())
-        ml_by_id = {str(n["node_id"]): n for n in ml_fc.get("nodes", []) if isinstance(n, dict)}
-        for nd in fc.get("nodes", []):
-            ml_nd = ml_by_id.get(str(nd["node_id"]))
-            if ml_nd and "timeline" in ml_nd and "timeline" not in nd:
-                nd["timeline"] = ml_nd["timeline"]
+        try:
+            ml_fc = build_region_forecast(region, water_drop_cm=0, as_of_date=decision.isoformat())
+        except ValueError:
+            ml_fc = build_region_forecast(region, water_drop_cm=0)
+        if all(isinstance(n, dict) and n.get("route") for n in ml_fc.get("nodes", [])) and ml_fc.get("nodes"):
+            fc = ml_fc
+        else:
+            fc = build_stub_forecast(region, water_drop_cm=0, as_of_date=decision.isoformat())
+            ml_by_id = {str(n["node_id"]): n for n in ml_fc.get("nodes", []) if isinstance(n, dict)}
+            for nd in fc.get("nodes", []):
+                ml_nd = ml_by_id.get(str(nd["node_id"]))
+                if ml_nd and "timeline" in ml_nd and "timeline" not in nd:
+                    nd["timeline"] = ml_nd["timeline"]
     with _CACHE_LOCK:
         if len(_FORECAST_CACHE) >= _MAX_CACHE_ENTRIES:
             _FORECAST_CACHE.clear()
@@ -570,7 +642,7 @@ def run_stress_test(region: dict[str, Any], req: StressTestRequest) -> StressTes
     comparison_base: Literal["status_quo_2026", "as_was_2026"]
     if fc_base.get("provenance") == "MODEL":
         comparison_base = "status_quo_2026"
-        comparison_cost_rub = float(status_quo_outcome(region).result.objective_rub)
+        comparison_cost_rub = _get_cached_status_quo_cost_rub(region, fp)
     else:
         comparison_base = "as_was_2026"
         comparison_cost_rub = float(as_was_cost_rub)

@@ -493,6 +493,15 @@ export function App() {
     [activeTab, handleSelectTab]
   );
 
+  const isDefaultRequest =
+    request.water_drop_cm === DEFAULT_REQUEST.water_drop_cm &&
+    request.early_warning_days === DEFAULT_REQUEST.early_warning_days &&
+    request.storm_disruption === DEFAULT_REQUEST.storm_disruption &&
+    request.allow_lighterage === DEFAULT_REQUEST.allow_lighterage &&
+    request.allow_winter_road === DEFAULT_REQUEST.allow_winter_road &&
+    request.scenario === DEFAULT_REQUEST.scenario &&
+    seasonFilter === "all";
+
   const execStrip = useMemo(() => {
     const planSummary = rerouteQuery.data?.summary ?? null;
     const planDiag = rerouteQuery.data?.solver_diagnostics ?? null;
@@ -507,27 +516,51 @@ export function App() {
           : null;
     const groundings = planDiag?.groundings_count ?? planSummary?.groundings_count ?? 0;
 
-    const totalCost =
-      planSummary?.total_cost_mln_rub != null && Number.isFinite(planSummary.total_cost_mln_rub)
+    const hasStatusQuo = cmp?.status_quo_2026 != null;
+    const usePrecomputedBaseline =
+      isDefaultRequest &&
+      hasStatusQuo &&
+      cmp?.deltas?.baseline_cost_saving_mln_rub != null &&
+      Number.isFinite(cmp.deltas.baseline_cost_saving_mln_rub);
+
+    const totalCost = usePrecomputedBaseline
+      ? (cmp.baseline_scenario?.summary?.total_cost_mln_rub ??
+        cmp.scenario_runs?.baseline?.total_cost_mln_rub ??
+        planSummary?.total_cost_mln_rub ??
+        null)
+      : planSummary?.total_cost_mln_rub != null && Number.isFinite(planSummary.total_cost_mln_rub)
         ? planSummary.total_cost_mln_rub
         : null;
-    const factCost =
-      cmp?.as_was_2026?.estimated_total_cost_mln_rub != null &&
-      Number.isFinite(cmp.as_was_2026.estimated_total_cost_mln_rub)
-        ? cmp.as_was_2026.estimated_total_cost_mln_rub
-        : null;
-    const savingVs2026 =
-      totalCost != null && factCost != null ? Number((factCost - totalCost).toFixed(1)) : null;
 
-    const aviaFlights =
-      planSummary?.aviation_flights_count != null && Number.isFinite(planSummary.aviation_flights_count)
+    const baseCompareCost =
+      cmp?.status_quo_2026?.total_cost_mln_rub != null && Number.isFinite(cmp.status_quo_2026.total_cost_mln_rub)
+        ? cmp.status_quo_2026.total_cost_mln_rub
+        : cmp?.as_was_2026?.estimated_total_cost_mln_rub != null &&
+            Number.isFinite(cmp.as_was_2026.estimated_total_cost_mln_rub)
+          ? cmp.as_was_2026.estimated_total_cost_mln_rub
+          : null;
+
+    const savingVs2026 = usePrecomputedBaseline
+      ? Number(cmp.deltas.baseline_cost_saving_mln_rub.toFixed(1))
+      : totalCost != null && baseCompareCost != null
+        ? Number((baseCompareCost - totalCost).toFixed(1))
+        : null;
+
+    const aviaFlights = usePrecomputedBaseline
+      ? (cmp.baseline_scenario?.summary?.aviation_flights_count ??
+        cmp.scenario_runs?.baseline?.aviation_flights ??
+        planSummary?.aviation_flights_count ??
+        null)
+      : planSummary?.aviation_flights_count != null && Number.isFinite(planSummary.aviation_flights_count)
         ? planSummary.aviation_flights_count
         : null;
     const factFlights =
-      cmp?.as_was_2026?.emergency_aviation_flights != null &&
-      Number.isFinite(cmp.as_was_2026.emergency_aviation_flights)
-        ? cmp.as_was_2026.emergency_aviation_flights
-        : null;
+      cmp?.status_quo_2026?.aviation_flights != null && Number.isFinite(cmp.status_quo_2026.aviation_flights)
+        ? cmp.status_quo_2026.aviation_flights
+        : cmp?.as_was_2026?.emergency_aviation_flights != null &&
+            Number.isFinite(cmp.as_was_2026.emergency_aviation_flights)
+          ? cmp.as_was_2026.emergency_aviation_flights
+          : null;
 
     const riskPct =
       fc?.overall_disruption_probability != null && Number.isFinite(fc.overall_disruption_probability)
@@ -543,11 +576,12 @@ export function App() {
       savingVs2026,
       aviaFlights,
       factFlights,
+      hasStatusQuo,
       riskPct,
       riskLevel: fc?.overall_risk_level ?? null,
       deadGapDays,
     };
-  }, [rerouteQuery.data, forecastQuery.data, compareQuery.data]);
+  }, [rerouteQuery.data, forecastQuery.data, compareQuery.data, isDefaultRequest]);
 
   const windowsNode = useMemo(() => {
     const nodes = forecastQuery.data?.nodes ?? [];
@@ -708,7 +742,7 @@ export function App() {
               </span>
               <span className="exec-kpi-sub tabular-nums">
                 {execStrip.savingVs2026 != null
-                  ? `к 2026: ${fmtSigned(execStrip.savingVs2026)} млн`
+                  ? `${execStrip.hasStatusQuo ? "к SQ" : "к 2026"}: ${fmtSigned(execStrip.savingVs2026)} млн`
                   : "Расчёт HiGHS"}
               </span>
             </div>
@@ -724,7 +758,9 @@ export function App() {
                 {execStrip.aviaFlights != null ? `${execStrip.aviaFlights} р.` : "—"}
               </span>
               <span className="exec-kpi-sub tabular-nums">
-                {execStrip.factFlights != null ? `2026: ${execStrip.factFlights} р.` : "резерв Ан-26"}
+                {execStrip.factFlights != null
+                  ? `${execStrip.hasStatusQuo ? "SQ" : "2026"}: ${execStrip.factFlights} р.`
+                  : "резерв Ан-26"}
               </span>
             </div>
             <div className="exec-kpi-cell">

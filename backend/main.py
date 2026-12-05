@@ -1148,7 +1148,7 @@ def post_simulate_region(payload: SimulateRegionRequest) -> SimulateRegionRespon
                 "provenance": "MODEL",
             }
         )
-    except (AttributeError, KeyError, TypeError, ValueError, ValidationError) as exc:
+    except (AttributeError, KeyError, OverflowError, TypeError, ValueError, ValidationError) as exc:
         raise HTTPException(status_code=422, detail=f"Ошибка конфигурации региона: {exc}") from exc
 
 

@@ -92,7 +92,7 @@ export function DecisionProofPanel({ plan }: DecisionProofPanelProps) {
           </span>
         )}
         <span className={`integrity-chip ${groundings === 0 ? "ok" : "danger"} mono`}>
-          {groundings} посадок на мель
+          {groundings} посадок (p50 / p05 возвр.)
         </span>
         <span className="integrity-chip mono">Баланс Δ={fmt(massErr)} т</span>
         <span className={`integrity-chip ${mandateOk ? "ok" : "danger"}`}>

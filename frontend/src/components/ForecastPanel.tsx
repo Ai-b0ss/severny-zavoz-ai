@@ -408,16 +408,17 @@ export function ForecastPanel({
               <span className="val-item highlight">
                 {cusumDate && (
                   <>
-                    CUSUM: летний спад стока <strong>{fmtDayMonth(cusumDate)}</strong> (гидрологический детектор, не прогноз шторма {fmtDayMonth(forecast.storm_date)}
+                    CUSUM: сезонный индикатор спада стока <strong>{fmtDayMonth(cusumDate)}</strong> (
                     {cusumHistRate != null && (
                       <>
-                        ; 2015–2025:{" "}
+                        {fmt(cusumHistRate * 100)}% сезонов 2015–2025
                         {cusumTrigSeasons != null && cusumTotalSeasons != null
-                          ? `${cusumTrigSeasons}/${cusumTotalSeasons} сез. (${Math.round(cusumHistRate * 100)}%)`
-                          : `${Math.round(cusumHistRate * 100)}% сез.`}
+                          ? ` [${cusumTrigSeasons}/${cusumTotalSeasons}]`
+                          : ""}
+                        ,{" "}
                       </>
                     )}
-                    ) ·{" "}
+                    не прогноз шторма) ·{" "}
                   </>
                 )}
                 {forecast.first_alert_date && (

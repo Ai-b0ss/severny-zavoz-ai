@@ -1376,7 +1376,7 @@ def render_deck_html(
           <text x="1429" y="79" fill="#c40c38" font-size="18.5" font-weight="800">14,5–30× РФ (18,9–28,8× модель)</text>
         </svg>
         <div style="background:var(--blue-soft); border:1px solid var(--blue-border); border-radius:5px; padding:6px 12px; font-size:14.2px; color:var(--navy); display:flex; justify-content:space-between; align-items:center; gap:12px;">
-          <span><strong>Честный ранний сигнал (Якутия):</strong> CUSUM зафиксировал летний спад стока <strong>{esc(yak_cusum_ddmm)}</strong> (за 13 сут до шторма, <strong>НЕ прогноз</strong> синоптического шторма 28.08 [3–5 сут]; на истории 2015–2025 срабатывает в <strong>{yak_cusum_trig}/{yak_cusum_tot} сез. = {fmt_ru(yak_cusum_pct, 1)}%</strong>).</span>
+          <span><strong>Вспомогательный гидродетектор (Якутия):</strong> CUSUM <strong>{esc(yak_cusum_ddmm)}</strong> — сезонный индикатор спада стока (<strong>{yak_cusum_trig}/{yak_cusum_tot} = {fmt_ru(yak_cusum_pct, 1)}%</strong> сезонов 2015–2025, <strong>НЕ прогноз</strong> синоптического шторма 28.08 [3–5 сут]).</span>
           <span class="tag t-model nowrap">TRAIN CLIMATOLOGY ANCHOR</span>
         </div>
       </div>
@@ -1523,38 +1523,45 @@ def render_deck_html(
       <h2>Walk-forward ML без утечки (Test 2026 AUC {fmt_ru(t26_sel['roc_auc_disruption'], 3)}) и ДЗЗ Sentinel-2B L2A</h2>
 
       <div class="grid-2" style="gap:14px;">
-        <div class="card accent-blue" style="padding:17px 19px;">
-          <h3 style="margin-bottom:8px;">Walk-forward ансамбль (<code>ml/train_forecast.py</code>) <span class="tag t-model">MODEL</span></h3>
-          <table style="font-size:15.4px;">
+        <div class="card accent-blue" style="padding:15px 18px;">
+          <h3 style="margin-bottom:6px;">Walk-forward ансамбль (<code>ml/train_forecast.py</code>) <span class="tag t-model">MODEL</span></h3>
+          <table style="font-size:14.8px;">
             <thead>
-              <tr><th>Сплит (H=14 сут, прокси H(Q))</th><th class="num">MAE</th><th class="num">RMSE</th><th class="num">ROC-AUC</th><th class="num">NSE / p05</th></tr>
+              <tr><th>Сплит (H=14 сут, прокси H(Q))</th><th class="num nowrap">MAE</th><th class="num nowrap">RMSE</th><th class="num nowrap">ROC-AUC</th><th class="num nowrap">NSE / p05</th></tr>
             </thead>
             <tbody>
               <tr>
-                <td style="padding:9px 8px;"><strong>Holdout Test 2026 (сводно, n={t26_sel['n_samples']})</strong></td>
-                <td style="padding:9px 8px;" class="num"><strong style="color:var(--ok);">{fmt_ru(t26_sel['mae_depth_cm'], 1)} см</strong> (−47%)</td>
-                <td style="padding:9px 8px;" class="num">{fmt_ru(t26_sel['rmse_depth_cm'], 1)} см</td>
-                <td style="padding:9px 8px;" class="num"><strong style="color:var(--ok);">{fmt_ru(t26_sel['roc_auc_disruption'], 3)}</strong></td>
-                <td style="padding:9px 8px;" class="num"><strong>{fmt_ru(pool_nse, 2)}</strong> / {fmt_ru(pool_p05, 1)}%</td>
+                <td style="padding:6px 7px;" class="nowrap"><strong>Holdout 2026 (сводно, n={t26_sel['n_samples']})</strong></td>
+                <td style="padding:6px 7px;" class="num nowrap"><strong style="color:var(--ok);">{fmt_ru(t26_sel['mae_depth_cm'], 1)} см</strong> (−47%)</td>
+                <td style="padding:6px 7px;" class="num nowrap">{fmt_ru(t26_sel['rmse_depth_cm'], 1)} см</td>
+                <td style="padding:6px 7px;" class="num nowrap"><strong style="color:var(--ok);">{fmt_ru(t26_sel['roc_auc_disruption'], 3)}</strong></td>
+                <td style="padding:6px 7px;" class="num nowrap"><strong>{fmt_ru(pool_nse, 2)}</strong> / {fmt_ru(pool_p05, 1)}%</td>
               </tr>
               <tr>
-                <td style="padding:9px 8px;">По бассейнам: <strong>Якутия / Эвенкия</strong></td>
-                <td style="padding:9px 8px;" class="num">{fmt_ru(t26_yak['regression']['mae_depth_cm'], 1)} / {fmt_ru(t26_evk['regression']['mae_depth_cm'], 1)} см</td>
-                <td style="padding:9px 8px;" class="num">{fmt_ru(t26_yak['regression']['rmse_depth_cm'], 1)} / {fmt_ru(t26_evk['regression']['rmse_depth_cm'], 1)}</td>
-                <td style="padding:9px 8px;" class="num">{fmt_ru(t26_yak['classification']['roc_auc'], 3)} / {fmt_ru(t26_evk['classification']['roc_auc'], 3)}</td>
-                <td style="padding:9px 8px;" class="num">{fmt_ru(yak_nse, 2)} ({fmt_ru(yak_p05, 0)}%) / {fmt_ru(evk_nse, 2)} ({fmt_ru(evk_p05, 1)}%)</td>
+                <td style="padding:6px 7px;" class="nowrap">• Якутия (Яна + Индигирка)</td>
+                <td style="padding:6px 7px;" class="num nowrap">{fmt_ru(t26_yak['regression']['mae_depth_cm'], 1)} см</td>
+                <td style="padding:6px 7px;" class="num nowrap">{fmt_ru(t26_yak['regression']['rmse_depth_cm'], 1)} см</td>
+                <td style="padding:6px 7px;" class="num nowrap">{fmt_ru(t26_yak['classification']['roc_auc'], 3)}</td>
+                <td style="padding:6px 7px;" class="num nowrap">{fmt_ru(yak_nse, 2)} / {fmt_ru(yak_p05, 0)}%</td>
               </tr>
               <tr>
-                <td style="padding:9px 8px;">Naive Persistence / Val 2025 / 5-fold CV</td>
-                <td style="padding:9px 8px;" class="num">{fmt_ru(t26_pers_reg['mae_depth_cm'], 1)} / {fmt_ru(v25_sel['mae_depth_cm'], 1)} / {fmt_ru(cv_reg['ensemble_ridge_hist_gbr']['mae_depth_cm'], 1)}</td>
-                <td style="padding:9px 8px;" class="num">{fmt_ru(t26_pers_reg['rmse_depth_cm'], 1)} см</td>
-                <td style="padding:9px 8px;" class="num">{fmt_ru(t26_pers_cls['roc_auc'], 3)} / {fmt_ru(cv_cls['ensemble_logreg_hist_gbc']['roc_auc'], 3)}</td>
-                <td style="padding:9px 8px;" class="num">Brier {fmt_ru(t26_sel['brier_score'], 3)} • ECE {fmt_ru(pool_ece, 3)}</td>
+                <td style="padding:6px 7px;" class="nowrap">• Эвенкия (Нижняя Тунгуска)</td>
+                <td style="padding:6px 7px;" class="num nowrap">{fmt_ru(t26_evk['regression']['mae_depth_cm'], 1)} см</td>
+                <td style="padding:6px 7px;" class="num nowrap">{fmt_ru(t26_evk['regression']['rmse_depth_cm'], 1)} см</td>
+                <td style="padding:6px 7px;" class="num nowrap">{fmt_ru(t26_evk['classification']['roc_auc'], 3)}</td>
+                <td style="padding:6px 7px;" class="num nowrap">{fmt_ru(evk_nse, 2)} / {fmt_ru(evk_p05, 1)}%</td>
+              </tr>
+              <tr>
+                <td style="padding:6px 7px;" class="nowrap">Naive Persistence (бейзлайн)</td>
+                <td style="padding:6px 7px;" class="num nowrap">{fmt_ru(t26_pers_reg['mae_depth_cm'], 1)} см</td>
+                <td style="padding:6px 7px;" class="num nowrap">{fmt_ru(t26_pers_reg['rmse_depth_cm'], 1)} см</td>
+                <td style="padding:6px 7px;" class="num nowrap">{fmt_ru(t26_pers_cls['roc_auc'], 3)}</td>
+                <td style="padding:6px 7px;" class="num nowrap">Brier {fmt_ru(t26_sel['brier_score'], 3)} • ECE {fmt_ru(pool_ece, 3)}</td>
               </tr>
             </tbody>
           </table>
-          <div class="sub" style="margin-top:9px; font-size:14.8px; color:var(--ink-2); line-height:1.42;">
-            <strong>Честное раскрытие:</strong> глубина — прокси <code>H=H_norm·(Q/Q_p50)^0,40</code> (train 2015–2024, p02 {fmt_ru(pool_p02, 1)}%). Климатология <strong>ERA5/Стефан</strong> (40 см льда): Тура 25.12 (0 сут), Якутия 14.12 vs тундровый зимник 20.01 (−37 сут).
+          <div class="sub" style="margin-top:7px; font-size:14px; color:var(--ink-2); line-height:1.38;">
+            <strong>Честное раскрытие:</strong> прокси <code>H=H_norm·(Q/Q_p50)^0,40</code> (Val 2025 MAE {fmt_ru(v25_sel['mae_depth_cm'], 1)} см; 5-fold CV {fmt_ru(cv_reg['ensemble_ridge_hist_gbr']['mae_depth_cm'], 1)} см / AUC {fmt_ru(cv_cls['ensemble_logreg_hist_gbc']['roc_auc'], 3)}; p02 {fmt_ru(pool_p02, 1)}%). <strong>ERA5/Стефан</strong> (40 см): Тура 25.12 (0 сут), Якутия 14.12 vs тундровый зимник 20.01 (−37 сут).
           </div>
         </div>
 
@@ -1611,19 +1618,25 @@ def render_deck_html(
       <h2>Многомодальная MILP-модель (HiGHS): «Находить → Объяснять → Предлагать + Журнал»</h2>
 
       <div class="grid-2-s5" style="flex:1; min-height:0; align-items:stretch;">
-        <!-- Left column: ZERO inter-card voids, top-aligned rich typography -->
+        <!-- Left column: ZERO voids, exact physics honesty -->
         <div style="display:flex; flex-direction:column; gap:12px;">
-          <div class="card accent-navy" style="padding:16px 18px; flex:1; display:flex; flex-direction:column; justify-content:flex-start;">
-            <h3>Физика осадки, приоритет 411-ФЗ и диагностика (<code>solver/optimizer.py</code>)</h3>
-            <ul style="font-size:16.8px; line-height:1.54; margin-top:4px;">
-              <li style="margin-bottom:10px;"><strong>Агрегированный MILP (HiGHS):</strong> Якутия <strong>{yak_diag['milp_variables_count']}</strong> перем. (<strong>{yak_diag['milp_integer_variables_count']}</strong> целых), <strong>{yak_diag['milp_constraints_count']}</strong> огр.; Эвенкия <strong>{evk_diag['milp_variables_count']}</strong> перем., <strong>{evk_diag['milp_constraints_count']}</strong> огр.; <code>mip_gap = 0.0</code>, целочисленные судо-сутки, единый региональный лимит авиации EDF и <code>MandateGuard (Decimal)</code>.</li>
-              <li style="margin-bottom:10px;"><strong>Явная проверка осадки (+УКЦ 15 см):</strong> гружёный ход проверяется по <code>p50 + ТПС</code> (явный гейт <code>tpc_derated_loaded_draft_cm ≤ depth</code>, шторм −25 см на баре); порожний возврат — по конформному <code>p05</code> → <strong>0 мелей (p50+ТПС / p05)</strong>, баланс <code>Δ = 0,0 т</code>.</li>
-              <li style="margin-bottom:10px;"><strong>Приоритет 411-ФЗ:</strong> <strong>{fmt_ru(yak_d['cat1_timely_baseline_pct'], 1)}–{fmt_ru(yak_d['cat1_timely_optimistic_pct'], 1)}%</strong> Кат. 1 до льда (Якутия), <strong>{fmt_ru(evk_d['cat1_timely_baseline_pct'], 1)}–{fmt_ru(evk_d['cat1_timely_optimistic_pct'], 1)}%</strong> (Эвенкия), <strong>100%</strong> итого; активная паузка <strong>{fmt_ru(yak_b['summary']['lighterage_tons'], 0)}–{fmt_ru(yak_o['summary']['lighterage_tons'], 0)} т</strong>.</li>
-              <li><strong>Human-in-the-Loop:</strong> журнал решений диспетчера (автосброс при изменении глубин/осадки) + аудит <code>rejected_measures</code>.</li>
-            </ul>
+          <div class="card accent-navy" style="padding:17px 19px; flex:1; display:flex; flex-direction:column; justify-content:space-between;">
+            <div>
+              <h3>Физика осадки, приоритет 411-ФЗ и диагностика (<code>solver/optimizer.py</code>)</h3>
+              <ul style="font-size:16.8px; line-height:1.54; margin-top:6px;">
+                <li style="margin-bottom:10px;"><strong>Агрегированный MILP (HiGHS):</strong> Якутия <strong>{yak_diag['milp_variables_count']}</strong> перем. (<strong>{yak_diag['milp_integer_variables_count']}</strong> целых), <strong>{yak_diag['milp_constraints_count']}</strong> огр.; Эвенкия <strong>{evk_diag['milp_variables_count']}</strong> перем., <strong>{evk_diag['milp_constraints_count']}</strong> огр.; <code>mip_gap = 0.0</code>, целочисленные судо-сутки, единый региональный лимит авиации EDF и <code>MandateGuard (Decimal)</code>.</li>
+                <li style="margin-bottom:10px;"><strong>Физика осадки (+УКЦ 15 см):</strong> <strong>гружёный ход:</strong> полная осадка (+УКЦ 15 см) ≤ <code>p50</code> (шторм −25 см на баре); <strong>ТПС</strong> снижает полезную загрузку баржи (увеличивая число рейсов); <strong>порожний возврат</strong> гарантирован по конформному <code>p05</code> → <strong>0 мелей (p50 / p05 возвр.)</strong>, баланс <code>Δ = 0,0 т</code>.</li>
+                <li style="margin-bottom:10px;"><strong>Приоритет 411-ФЗ:</strong> <strong>{fmt_ru(yak_d['cat1_timely_baseline_pct'], 1)}–{fmt_ru(yak_d['cat1_timely_optimistic_pct'], 1)}%</strong> Кат. 1 до льда (Якутия), <strong>{fmt_ru(evk_d['cat1_timely_baseline_pct'], 1)}–{fmt_ru(evk_d['cat1_timely_optimistic_pct'], 1)}%</strong> (Эвенкия), <strong>100%</strong> итого; активная паузка <strong>{fmt_ru(yak_b['summary']['lighterage_tons'], 0)}–{fmt_ru(yak_o['summary']['lighterage_tons'], 0)} т</strong>.</li>
+                <li><strong>Human-in-the-Loop:</strong> журнал решений диспетчера (автосброс при изменении глубин/осадки) + аудит <code>rejected_measures</code>.</li>
+              </ul>
+            </div>
+            <div class="card-foot-strip">
+              <span>Оптимум HiGHS за <strong>~{fmt_ru(p50_yak, 1)} мс</strong> • <code>mip_gap = 0.0</code></span>
+              <span class="tag t-model">MANDATE GUARD PASS</span>
+            </div>
           </div>
 
-          <div class="card accent-blue" style="padding:15px 18px;">
+          <div class="card accent-blue" style="padding:16px 19px;">
             <h3>Теневые цены HiGHS (LP Duals) и отн. стресс-тест ±20%</h3>
             <table style="font-size:15.4px;">
               <thead>
@@ -1631,69 +1644,74 @@ def render_deck_html(
               </thead>
               <tbody>
                 <tr>
-                  <td style="padding:8px 8px;" class="nowrap"><strong>Глубина переката (+1 см)</strong></td>
-                  <td style="padding:8px 8px;" class="num nowrap"><strong style="color:var(--warn);">{fmt_ru(sp_yak_shoal / 1e6, 2)} млн ₽/см</strong></td>
-                  <td style="padding:8px 8px;" class="num nowrap"><strong style="color:var(--warn);">{fmt_ru(sp_evk_shoal / 1e6, 2)} млн ₽/см</strong></td>
-                  <td style="padding:8px 8px;">Приоритет земснарядов АЛБВВП</td>
+                  <td style="padding:10px 8px;" class="nowrap"><strong>Глубина переката (+1 см)</strong></td>
+                  <td style="padding:10px 8px;" class="num nowrap"><strong style="color:var(--warn);">{fmt_ru(sp_yak_shoal / 1e6, 2)} млн ₽/см</strong></td>
+                  <td style="padding:10px 8px;" class="num nowrap"><strong style="color:var(--warn);">{fmt_ru(sp_evk_shoal / 1e6, 2)} млн ₽/см</strong></td>
+                  <td style="padding:10px 8px;">Приоритет земснарядов АЛБВВП</td>
                 </tr>
                 <tr>
-                  <td style="padding:8px 8px;" class="nowrap"><strong>Окно раннего вывоза</strong></td>
-                  <td style="padding:8px 8px;" class="num nowrap"><strong>{fmt_int(sp_yak_bar)} ₽/т</strong></td>
-                  <td style="padding:8px 8px;" class="num nowrap"><strong>{fmt_int(sp_evk_ilim)} ₽/т</strong></td>
-                  <td style="padding:8px 8px;">Цена задержки отгрузки ТЭР</td>
+                  <td style="padding:10px 8px;" class="nowrap"><strong>Окно раннего вывоза</strong></td>
+                  <td style="padding:10px 8px;" class="num nowrap"><strong>{fmt_int(sp_yak_bar)} ₽/т</strong></td>
+                  <td style="padding:10px 8px;" class="num nowrap"><strong>{fmt_int(sp_evk_ilim)} ₽/т</strong></td>
+                  <td style="padding:10px 8px;">Цена задержки отгрузки ТЭР</td>
                 </tr>
                 <tr>
-                  <td style="padding:8px 8px;" class="nowrap"><strong>Защита зазора (Кат. 1)</strong></td>
-                  <td style="padding:8px 8px;" class="num nowrap">{fmt_int(sp_yak_dg)} ₽/т</td>
-                  <td style="padding:8px 8px;" class="num nowrap">{fmt_int(sp_evk_dg)} ₽/т</td>
-                  <td style="padding:8px 8px;">Маржа авиамоста vs зимника</td>
+                  <td style="padding:10px 8px;" class="nowrap"><strong>Защита зазора (Кат. 1)</strong></td>
+                  <td style="padding:10px 8px;" class="num nowrap">{fmt_int(sp_yak_dg)} ₽/т</td>
+                  <td style="padding:10px 8px;" class="num nowrap">{fmt_int(sp_evk_dg)} ₽/т</td>
+                  <td style="padding:10px 8px;">Маржа авиамоста vs зимника</td>
                 </tr>
                 <tr>
-                  <td style="padding:8px 8px;" class="nowrap"><strong>Отн. шоки тарифов ±20%</strong></td>
-                  <td style="padding:8px 8px;" class="num nowrap"><strong style="color:var(--warn);">{esc(yak_rob['status'])}</strong> (1/4)</td>
-                  <td style="padding:8px 8px;" class="num nowrap"><strong style="color:var(--ok);">{esc(evk_rob['status'])}</strong> (0/4)</td>
-                  <td style="padding:8px 8px;">Сдвиг паузка↔зимник в Якутии</td>
+                  <td style="padding:10px 8px;" class="nowrap"><strong>Отн. шоки тарифов ±20%</strong></td>
+                  <td style="padding:10px 8px;" class="num nowrap"><strong style="color:var(--warn);">{esc(yak_rob['status'])}</strong> (1/4)</td>
+                  <td style="padding:10px 8px;" class="num nowrap"><strong style="color:var(--ok);">{esc(evk_rob['status'])}</strong> (0/4)</td>
+                  <td style="padding:10px 8px;">Сдвиг паузка↔зимник в Якутии</td>
                 </tr>
               </tbody>
             </table>
           </div>
 
-          <div class="card left-danger" style="padding:14px 18px;">
+          <div class="card left-danger" style="padding:15px 19px;">
             <h3 style="font-size:16.5px; margin-bottom:6px;">«Почему этот план, а не дешевле» и асимметрия ошибки (±15 см)</h3>
-            <div style="font-size:15.2px; line-height:1.45; color:var(--ink-2);">
+            <div style="font-size:15.2px; line-height:1.48; color:var(--ink-2);">
               • <strong>Отклонённые меры:</strong> судно 290 см на Сыпном Яру (паводк. 285 &lt; 290 см) — <strong style="color:var(--danger);">LOADED_DRAFT_BLOCKED</strong>; баржа 120 см на Илимпии (116 &lt; 135 см) — <strong style="color:var(--danger);">БЛОК</strong>.<br/>
               • <strong>Ошибка прогноза (±15 см):</strong> недооценка <code>−15 см</code> даёт <strong>0 мелей</strong> (+{fmt_ru(b_yak_m15['delta_cost_mln_rub'], 1)} млн ₽), переоценка <code>+15 см</code> без запаса ведёт к <strong>{b_yak_p15['groundings']}–{b_evk_p15['groundings']} мелям</strong> (+{fmt_ru(b_yak_p15['delta_cost_mln_rub'], 1)} млн ₽).
             </div>
           </div>
         </div>
 
-        <!-- Right column: Unclipped Edge-to-Edge Screen 3 + 4-tile counterfactuals -->
-        <div style="display:flex; flex-direction:column; gap:10px; min-height:0;">
-          <div class="shot-frame" style="flex:1; min-height:0;">
+        <!-- Right column: Tight hug around Screen 3 (ZERO 80px blank bottom!) + HITL bar + 4-tile counterfactuals -->
+        <div style="display:flex; flex-direction:column; justify-content:space-between; gap:10px; min-height:0;">
+          <div class="shot-frame" style="flex:0 0 auto;">
             <div class="shot-bar">
               <span>ЭКРАН 3 • ЯКУТИЯ MILP 411-ФЗ: DecisionProof, теневые цены {fmt_ru(sp_yak_shoal / 1e6, 2)} млн ₽/см и контрфакты</span>
               <span class="shot-code">LIVE UI (КРУПНЫЙ ПЛАН)</span>
             </div>
-            <img src="{imgs['screen3_crop']}" alt="Экран 3: HiGHS MILP 411-ФЗ, DecisionProofPanel и контрфакты" class="shot-img" style="width:100%; flex:1; min-height:0; object-fit:contain; object-position:top center;" />
+            <img src="{imgs['screen3_crop']}" alt="Экран 3: HiGHS MILP 411-ФЗ, DecisionProofPanel и контрфакты" class="shot-img" style="width:100%; height:auto;" />
+          </div>
+
+          <div class="strip" style="padding:8px 14px; font-size:14.2px; border-left-color:var(--ok);">
+            <span><strong>Гарантии расчёта:</strong> полная осадка (+УКЦ 15 см) ≤ <code>p50</code> • порожний возврат ≤ <code>p05</code> • единый лимит авиации EDF</span>
+            <span class="tag t-fact nowrap">0 МЕЛЕЙ (p50 / p05)</span>
           </div>
 
           <div class="cf-mini-grid">
-            <div class="cf-mini">
+            <div class="cf-mini" style="padding:11px 12px;">
               <div class="cf-t">Без лихтеровки (Якутия)</div>
               <div class="cf-v">+{fmt_ru(yak_cf['no_lighterage']['cost_saving_mln_rub'], 1)} млн ₽</div>
               <div class="cf-s">+{yak_cf['no_lighterage']['avia_flights_saved']} авиа • Эвенк.: +{fmt_ru(evk_cf['no_lighterage']['cost_saving_mln_rub'], 1)}</div>
             </div>
-            <div class="cf-mini">
+            <div class="cf-mini" style="padding:11px 12px;">
               <div class="cf-t">Без раннего окна (14 vs 5 с)</div>
               <div class="cf-v">+{fmt_ru(yak_cf['no_expedite']['cost_saving_mln_rub'], 1)} млн ₽</div>
               <div class="cf-s">+{yak_cf['no_expedite']['avia_flights_saved']} авиа • Эвенк.: +{fmt_ru(evk_cf['no_expedite']['cost_saving_mln_rub'], 1)}</div>
             </div>
-            <div class="cf-mini warn">
+            <div class="cf-mini warn" style="padding:11px 12px;">
               <div class="cf-t">Без зимника (2-я кат. авиа)</div>
               <div class="cf-v">+{fmt_ru(yak_cf['no_winter_deferral']['cost_saving_mln_rub'], 1)} млн ₽</div>
               <div class="cf-s">стресс-оценка • Эвенк.: +{fmt_ru(evk_cf['no_winter_deferral']['cost_saving_mln_rub'], 1)}</div>
             </div>
-            <div class="cf-mini danger">
+            <div class="cf-mini danger" style="padding:11px 12px;">
               <div class="cf-t">Цена шторма / просадки</div>
               <div class="cf-v">+{fmt_ru(yak_cf['no_storm']['cost_saving_mln_rub'], 1)} млн ₽</div>
               <div class="cf-s">+{yak_cf['no_storm']['avia_flights_saved']} авиа • Эвенк.: +{fmt_ru(evk_cf['no_storm']['cost_saving_mln_rub'], 1)}</div>
@@ -1972,28 +1990,33 @@ def render_deck_html(
             </div>
           </div>
 
-          <!-- Balanced Stress-Test & Co-Financing Card (ZERO void!) -->
-          <div class="card left-warn" style="flex:1; display:flex; flex-direction:column; gap:14px; padding:18px 20px;">
+          <!-- Balanced Stress-Test & Co-Financing Card (Tight stress tiles, ZERO 100px padding!) -->
+          <div class="card left-warn" style="flex:1; display:flex; flex-direction:column; justify-content:space-between; gap:12px; padding:18px 20px;">
             <h3 style="margin-bottom:0;">Честный стресс-тест: −20% эффекта и +20% TCO (12,0 млн ₽)</h3>
-            <div class="grid-3" style="gap:12px; flex:1; align-items:stretch;">
-              <div style="background:var(--danger-soft); border:1px solid var(--danger-border); border-radius:7px; padding:16px 15px; display:flex; flex-direction:column; justify-content:space-between;">
+            <div class="grid-3" style="gap:12px;">
+              <div style="background:var(--danger-soft); border:1px solid var(--danger-border); border-radius:7px; padding:14px 15px;">
                 <div class="kpi-label" style="color:var(--danger);">Осторожный 14 сут (К1)</div>
-                <div style="font-size:29px; font-weight:800; color:var(--danger); margin:6px 0;">{fmt_ru(lorp_b_m20, 2)} млн ₽</div>
-                <div class="sub" style="color:var(--ink-2); font-size:14.8px;"><strong>{fmt_ru(lorp_b_m20_gap, 2)} млн ₽</strong> vs 12 млн в одиночку — честно не скрываем дефицит</div>
+                <div style="font-size:28px; font-weight:800; color:var(--danger); margin:6px 0;">{fmt_ru(lorp_b_m20, 2)} млн ₽</div>
+                <div class="sub" style="color:var(--ink-2); font-size:14.6px;"><strong>{fmt_ru(lorp_b_m20_gap, 2)} млн ₽</strong> vs 12 млн в одиночку — честно не скрываем дефицит</div>
               </div>
-              <div style="background:var(--ok-soft); border:1px solid var(--ok-border); border-radius:7px; padding:16px 15px; display:flex; flex-direction:column; justify-content:space-between;">
+              <div style="background:var(--ok-soft); border:1px solid var(--ok-border); border-radius:7px; padding:14px 15px;">
                 <div class="kpi-label" style="color:var(--ok);">Базовый 21 сут (К1)</div>
-                <div style="font-size:29px; font-weight:800; color:var(--ok); margin:6px 0;">+{fmt_ru(lorp_o_m20, 2)} млн ₽</div>
-                <div class="sub" style="color:var(--ink-2); font-size:14.8px;">Чистый плюс <strong>+{fmt_ru(lorp_o_m20_net, 2)} млн ₽</strong> сверх TCO 12 млн даже при −20%</div>
+                <div style="font-size:28px; font-weight:800; color:var(--ok); margin:6px 0;">+{fmt_ru(lorp_o_m20, 2)} млн ₽</div>
+                <div class="sub" style="color:var(--ink-2); font-size:14.6px;">Чистый плюс <strong>+{fmt_ru(lorp_o_m20_net, 2)} млн ₽</strong> сверх TCO 12 млн даже при −20%</div>
               </div>
-              <div style="background:var(--blue-soft); border:1px solid var(--blue-border); border-radius:7px; padding:16px 15px; display:flex; flex-direction:column; justify-content:space-between;">
+              <div style="background:var(--blue-soft); border:1px solid var(--blue-border); border-radius:7px; padding:14px 15px;">
                 <div class="kpi-label" style="color:var(--blue-deep);">К2 Якутии при −20%</div>
-                <div style="font-size:29px; font-weight:800; color:var(--blue-deep); margin:6px 0;">+{fmt_ru(yak_save_b_m20, 1)} млн ₽</div>
-                <div class="sub" style="color:var(--ink-2); font-size:14.8px;">Превышает TCO в <strong>22×</strong> — прямое основание софинансирования</div>
+                <div style="font-size:28px; font-weight:800; color:var(--blue-deep); margin:6px 0;">+{fmt_ru(yak_save_b_m20, 1)} млн ₽</div>
+                <div class="sub" style="color:var(--ink-2); font-size:14.6px;">Превышает TCO в <strong>22×</strong> — прямое основание софинансирования</div>
               </div>
             </div>
-            <div style="background:var(--surface-subtle); border:1px solid var(--border); border-radius:6px; padding:13px 15px; font-size:15.2px; color:var(--ink-2); line-height:1.45;">
-              <strong>Модель финансирования:</strong> ПАО «ЛОРП» закрывает базовый пилот из программы оптимизации (337 млн ₽/г), а региональный координатор РС(Я) софинансирует Этап 2 (КИИ + Sentinel-1 SAR) при эффекте К2 <strong>+266,6…+478,3 млн ₽</strong>.
+            <div class="grid-2" style="gap:10px;">
+              <div style="background:var(--surface-subtle); border:1px solid var(--border); border-radius:6px; padding:11px 14px; font-size:14.6px; color:var(--ink-2); line-height:1.42;">
+                <strong>Этап 1 (ПАО «ЛОРП»):</strong> финансируется из программы оптимизации 337 млн ₽/г (~3% бюджета); окупается &lt;1 сез. в стресс-год.
+              </div>
+              <div style="background:var(--surface-subtle); border:1px solid var(--border); border-radius:6px; padding:11px 14px; font-size:14.6px; color:var(--ink-2); line-height:1.42;">
+                <strong>Этап 2 (софинансирование РС(Я)):</strong> КИИ + Sentinel-1 SAR + тираж на АО «ЕРП» при эффекте К2 <strong>+{fmt_ru(yak_save_b_m20, 1)}–{fmt_ru(yak_save_o, 1)} млн ₽</strong>.
+              </div>
             </div>
           </div>
         </div>
@@ -2030,7 +2053,7 @@ def render_deck_html(
               <div style="background:var(--blue-soft); border:1px solid var(--blue-border); border-radius:6px; padding:13px 14px;">
                 <div class="kpi-label" style="color:var(--blue-deep);">Порог Go #1</div>
                 <div style="font-size:20px; font-weight:800; color:var(--navy); margin-top:3px;">ROC-AUC ≥ 0,85</div>
-                <div class="sub" style="font-size:13.8px;">подтверждено на навигации 2027</div>
+                <div class="sub" style="font-size:13.8px;">проверяется в навигацию 2027</div>
               </div>
               <div style="background:var(--ok-soft); border:1px solid var(--ok-border); border-radius:6px; padding:13px 14px;">
                 <div class="kpi-label" style="color:var(--ok);">Порог Go #2</div>

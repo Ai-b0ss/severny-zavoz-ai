@@ -45,7 +45,7 @@ from solver.models import (
     to_dict,
 )
 
-# Per-node variable offsets in the MILP (10 continuous + 4 integer = 14 vars/node)
+# Per-node variable offsets in the MILP (10 continuous + 5 integer = 15 vars/node)
 _V_ACC_STD = 0
 _V_ACC_SH = 1
 _V_REALLOC = 2
@@ -60,7 +60,8 @@ _V_F_AV = 10
 _V_V_LGT = 11
 _V_V_ACC = 12
 _V_V_STD = 13
-_VARS_PER_NODE_MILP = 14
+_V_V_REALLOC = 14
+_VARS_PER_NODE_MILP = 15
 _VARS_PER_NODE_LP = 10
 
 
@@ -346,7 +347,8 @@ def _prepare_node_contexts(
         lgt_eff_cap = max(50.0, float(lighterage["capacity_tons"]) * tpc_load_ratio)
 
         # Hard physical draft gates:
-        # - Outbound loaded passage gated at forecast p50 depth against both nominal & TPC-derated loaded draft.
+        # - Outbound loaded passage gated at forecast p50 depth against full loaded draft + UKC
+        #   (TPC derating lowers barge payload / increases voyage count rather than relaxing draft gate).
         # - Empty return passage gated at calibrated one-sided conformal p05 trough (minus bar storm surge).
         std_loaded_early_ok = normal_depth >= std_draft
         std_return_early_ok = accel_return_depth >= std_empty_req
@@ -358,7 +360,7 @@ def _prepare_node_contexts(
 
         realloc_ok = (eff_depth >= std_draft) and (lgt_return_depth >= std_empty_req)
 
-        lgt_loaded_ok = (eff_depth >= lgt_draft) and (eff_depth >= tpc_derated_loaded_draft_cm)
+        lgt_loaded_ok = eff_depth >= lgt_draft
         lgt_return_ok = lgt_return_depth >= lgt_empty_req
         lgt_ok = req.allow_lighterage and lgt_loaded_ok and lgt_return_ok
 
@@ -640,12 +642,14 @@ def _solve_milp_and_duals(
         c_vec[b + _V_V_LGT] = 0.001
         c_vec[b + _V_V_ACC] = 0.001
         c_vec[b + _V_V_STD] = 0.001
+        c_vec[b + _V_V_REALLOC] = 0.001
 
         # Integer flags for flights and vessel voyages
         integrality[b + _V_F_AV] = 1
         integrality[b + _V_V_LGT] = 1
         integrality[b + _V_V_ACC] = 1
         integrality[b + _V_V_STD] = 1
+        integrality[b + _V_V_REALLOC] = 1
 
         # Variable upper bounds encoding hard physical draft & policy switches.
         # Note: expedite window cap is enforced strictly via the explicit row
@@ -676,8 +680,13 @@ def _solve_milp_and_duals(
             else 0.0
         )
         ub[b + _V_V_STD] = (
+            float(math.ceil(acc_cap_tons / max(1.0, std_cap)) + 1)
+            if (ctx.std_accel_ok and acc_cap_tons > 0)
+            else 0.0
+        )
+        ub[b + _V_V_REALLOC] = (
             float(math.ceil(s1 / max(1.0, std_cap)) + 1)
-            if ((ctx.std_accel_ok or ctx.realloc_ok) and s1 > 0)
+            if (ctx.realloc_ok and s1 > 0)
             else 0.0
         )
 
@@ -750,10 +759,16 @@ def _solve_milp_and_duals(
             -np.inf,
             0.0,
         )
-        # 8b. Integer standard-fleet voyage linking (BOTH acc_std and realloc):
-        #     acc_std + realloc - C_std * v_std <= 0 -> every standard vessel dispatch charges whole voyages
+        # 8b. Integer standard-fleet expedited voyage linking: acc_std - C_std * v_std <= 0
         _add_row(
-            {b + _V_ACC_STD: 1.0, b + _V_REALLOC: 1.0, b + _V_V_STD: -std_cap},
+            {b + _V_ACC_STD: 1.0, b + _V_V_STD: -std_cap},
+            -np.inf,
+            0.0,
+        )
+        # 8c. Separate integer standard-fleet reallocation voyage linking: realloc - C_std * v_realloc <= 0
+        #     (matches emitted ACCELERATE_RIVER & REALLOCATE_VESSEL voyage counts even if both run on 1 node)
+        _add_row(
+            {b + _V_REALLOC: 1.0, b + _V_V_REALLOC: -std_cap},
             -np.inf,
             0.0,
         )
@@ -771,8 +786,10 @@ def _solve_milp_and_duals(
     std_global: dict[int, float] = {}
     for i, ctx in enumerate(contexts):
         b = i * _VARS_PER_NODE_MILP
-        if ctx.std_accel_ok or ctx.realloc_ok:
+        if ctx.std_accel_ok:
             std_global[b + _V_V_STD] = 2.0 * float(ctx.river_transit)
+        if ctx.realloc_ok:
+            std_global[b + _V_V_REALLOC] = 2.0 * float(ctx.river_transit)
     if std_global:
         _add_row(std_global, -np.inf, max_std_vessel_days)
 
@@ -806,6 +823,7 @@ def _solve_milp_and_duals(
                     "v_lgt": float(round(sol_x[b + _V_V_LGT])),
                     "v_acc": float(round(sol_x[b + _V_V_ACC])),
                     "v_std": float(round(sol_x[b + _V_V_STD])),
+                    "v_realloc": float(round(sol_x[b + _V_V_REALLOC])),
                 }
             )
         mip_gap = float(getattr(res, "mip_gap", 0.0) or 0.0)
@@ -1112,6 +1130,7 @@ def _deterministic_fallback_allocations(
                 "v_std": float(math.ceil(acc_std / max(1.0, std_cap)))
                 if acc_std > 0
                 else 0.0,
+                "v_realloc": 0.0,
             }
         )
     return out

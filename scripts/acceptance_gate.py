@@ -800,6 +800,19 @@ def _check_no_legacy_denials() -> tuple[bool, str]:
     return True, f"0 legacy denials across {len(files_to_scan)} docs/pitch files"
 
 
+def _extract_pytest_summary(stdout: str, stderr: str) -> tuple[int, str]:
+    stdout_lines = [ln.strip() for ln in stdout.splitlines() if ln.strip()]
+    passed_match = re.search(r"(\d+)\s+passed", stdout)
+    passed_cnt = int(passed_match.group(1)) if passed_match else 0
+    for ln in reversed(stdout_lines):
+        if re.search(r"\b\d+\s+passed\b", ln):
+            return passed_cnt, ln
+    if stdout_lines:
+        return passed_cnt, stdout_lines[-1]
+    err_lines = [ln.strip() for ln in stderr.splitlines() if ln.strip()]
+    return passed_cnt, (err_lines[-1] if err_lines else "NO_OUTPUT")
+
+
 def _run_pytest(*, ignore_e2e: bool = True) -> tuple[bool, str]:
     cmd = [
         sys.executable,
@@ -827,11 +840,9 @@ def _run_pytest(*, ignore_e2e: bool = True) -> tuple[bool, str]:
     except OSError as exc:
         return False, f"Failed to execute pytest: {exc}"
 
-    out_lines = [ln.strip() for ln in (proc.stdout + "\n" + proc.stderr).splitlines() if ln.strip()]
-    summary = out_lines[-1] if out_lines else "NO_OUTPUT"
-    passed_match = re.search(r"(\d+)\s+passed", proc.stdout)
-    passed_cnt = int(passed_match.group(1)) if passed_match else 0
+    passed_cnt, summary = _extract_pytest_summary(proc.stdout, proc.stderr)
     if proc.returncode != 0 or passed_cnt == 0:
+        out_lines = [ln.strip() for ln in (proc.stdout + "\n" + proc.stderr).splitlines() if ln.strip()]
         tail = " | ".join(out_lines[-3:])[:240]
         return False, f"rc={proc.returncode}, passed={passed_cnt}: {tail}"
     return True, summary
@@ -865,11 +876,9 @@ def _run_e2e_pytest() -> tuple[bool, str]:
     except OSError as exc:
         return False, f"Failed to execute Playwright E2E pytest: {exc}"
 
-    out_lines = [ln.strip() for ln in (proc.stdout + "\n" + proc.stderr).splitlines() if ln.strip()]
-    summary = out_lines[-1] if out_lines else "NO_OUTPUT"
-    passed_match = re.search(r"(\d+)\s+passed", proc.stdout)
-    passed_cnt = int(passed_match.group(1)) if passed_match else 0
+    passed_cnt, summary = _extract_pytest_summary(proc.stdout, proc.stderr)
     if proc.returncode != 0 or passed_cnt == 0:
+        out_lines = [ln.strip() for ln in (proc.stdout + "\n" + proc.stderr).splitlines() if ln.strip()]
         tail = " | ".join(out_lines[-3:])[:240]
         return False, f"rc={proc.returncode}, passed={passed_cnt}: {tail}"
     return True, summary

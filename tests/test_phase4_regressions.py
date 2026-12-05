@@ -400,7 +400,7 @@ def test_validate_contract_rejects_omitted_or_null_diagnostics_and_groundings():
 
 
 def test_simulate_region_malformed_storm_date_list_returns_422():
-    """P2-C2-res regression: POST /api/simulate-region rejects historical_2026.storm_date=[] with HTTP 422 (never 500)."""
+    """P2-C2-res & OverflowError regression: POST /api/simulate-region rejects malformed/overflow values with HTTP 422."""
     base = copy.deepcopy(_load_regions_by_id()["evenkia_2026"])
     base["region_id"] = "malformed_storm_date_region"
 
@@ -412,6 +412,21 @@ def test_simulate_region_malformed_storm_date_list_returns_422():
             assert resp.status_code == 422, (
                 f"Expected HTTP 422 for historical_2026.{field}={bad_val!r}, got {resp.status_code}: {resp.text}"
             )
+
+        # OverflowError (10**400) must also return clean HTTP 422 (never HTTP 500)
+        mut_yr = copy.deepcopy(base)
+        mut_yr["year"] = 10**400
+        resp_yr = client.post("/api/simulate-region", json={"region": mut_yr})
+        assert resp_yr.status_code == 422, (
+            f"Expected HTTP 422 for year=10**400, got {resp_yr.status_code}: {resp_yr.text}"
+        )
+
+        mut_dem = copy.deepcopy(base)
+        mut_dem["nodes"][0]["demand_cat1_tons"] = 10**400
+        resp_dem = client.post("/api/simulate-region", json={"region": mut_dem})
+        assert resp_dem.status_code == 422, (
+            f"Expected HTTP 422 for demand_cat1_tons=10**400, got {resp_dem.status_code}: {resp_dem.text}"
+        )
 
 
 def test_stefan_ice_calendar_handles_missing_freeze_up_date_without_typeerror():

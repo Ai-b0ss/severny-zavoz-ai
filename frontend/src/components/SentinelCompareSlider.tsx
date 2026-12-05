@@ -46,6 +46,17 @@ function extractPanelDataUrl(
   return canvas.toDataURL("image/png");
 }
 
+const fmtFixed2 = (n: number) =>
+  new Intl.NumberFormat("ru-RU", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(n);
+
+function localizeRuDecimals(text: string): string {
+  // Convert decimal dots (e.g. 24.8%, 23.52, 6.10) to Russian commas while preserving DD.MM.YYYY dates
+  return text.replace(/(?<!\d\.)(\d+)\.(\d+)(?!\.\d)/g, "$1,$2");
+}
+
 function fmtShortDate(iso: string): string {
   const parts = iso.split("-");
   if (parts.length !== 3) return iso;
@@ -283,7 +294,7 @@ export function SentinelCompareSlider({ sentinel }: SentinelCompareSliderProps) 
               </span>
               <span>
                 <i className="dot-mini" style={{ background: "#fb4844" }} /> Обнажённые отмели:{" "}
-                <strong className="mono">{exposedShoals != null ? `${fmt2(exposedShoals)} км²` : "—"}</strong>
+                <strong className="mono">{exposedShoals != null ? `${fmtFixed2(exposedShoals)} км²` : "—"}</strong>
               </span>
             </div>
           </div>
@@ -334,7 +345,7 @@ export function SentinelCompareSlider({ sentinel }: SentinelCompareSliderProps) 
         <div className="sentinel-delta-cell">
           <span className="sentinel-delta-label">Обнажённые отмели</span>
           <strong className="mono sentinel-delta-val danger">
-            {exposedShoals != null ? `${fmt2(exposedShoals)} км²` : "—"}
+            {exposedShoals != null ? `${fmtFixed2(exposedShoals)} км²` : "—"}
           </strong>
         </div>
         <div className="sentinel-delta-cell">
@@ -371,14 +382,16 @@ export function SentinelCompareSlider({ sentinel }: SentinelCompareSliderProps) 
         ))}
       </div>
 
-      {sentinel.delta.summary_ru && <div className="sentinel-summary">{sentinel.delta.summary_ru}</div>}
+      {sentinel.delta.summary_ru && (
+        <div className="sentinel-summary">{localizeRuDecimals(sentinel.delta.summary_ru)}</div>
+      )}
       {exposedShoals != null &&
         sentinel.high_water.water_area_km2 != null &&
         sentinel.low_water.water_area_km2 != null && (
           <div className="meta-line mono" data-testid="sentinel-shoals-footnote">
-            {fmt2(exposedShoals)} км² обнажённых отмелей (нетто-сжатие воды{" "}
-            {fmt2(Math.max(0, sentinel.high_water.water_area_km2 - sentinel.low_water.water_area_km2))} км² +{" "}
-            {fmt2(
+            {fmtFixed2(exposedShoals)} км² обнажённых отмелей (нетто-сжатие воды{" "}
+            {fmtFixed2(Math.max(0, sentinel.high_water.water_area_km2 - sentinel.low_water.water_area_km2))} км² +{" "}
+            {fmtFixed2(
               Math.max(
                 0,
                 exposedShoals - (sentinel.high_water.water_area_km2 - sentinel.low_water.water_area_km2)

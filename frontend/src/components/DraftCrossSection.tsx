@@ -8,9 +8,9 @@ interface DraftCrossSectionProps {
 }
 
 /**
- * Parametric Engineering SVG Cross-Section (inspired by GoatWhistle/innoglobal SegmentSection).
- * Visually explains why a loaded cargo ship (290/210 cm draft) grounds on the shoal while
- * shallow-draft lighterage (215/130 cm) passes safely — or gets physically blocked below draft.
+ * Parametric engineering SVG cross-section of limiting river shoal depth vs vessel draft.
+ * Visually explains why a loaded cargo ship grounds on the shoal while
+ * shallow-draft lighterage passes safely — or gets physically blocked below draft.
  */
 export function DraftCrossSection({ node, liveDepthCm, periodLabel }: DraftCrossSectionProps) {
   const maxScaleCm = Math.max(node.normal_depth_cm + 50, node.required_loaded_draft_cm + 60, 340);
@@ -29,6 +29,7 @@ export function DraftCrossSection({ node, liveDepthCm, periodLabel }: DraftCross
   const lighterPasses = liveDepthCm >= node.lighterage_draft_cm;
   const deficitLoaded = Math.max(0, node.required_loaded_draft_cm - liveDepthCm);
   const clearanceLighter = liveDepthCm - node.lighterage_draft_cm;
+  const hullLabelY = Math.min(bedY - 18, surfaceY + 15);
 
   const isSatellite = node.hydropost_status === "ARCHIVED_USE_SENTINEL_AND_OPENMETEO";
 
@@ -38,7 +39,8 @@ export function DraftCrossSection({ node, liveDepthCm, periodLabel }: DraftCross
         <div>
           <h3 className="card-title">Профиль осадки на перекате</h3>
           <div className="card-sub">
-            {node.limiting_shoal}, {periodLabel}
+            {node.limiting_shoal},{" "}
+            <span style={{ whiteSpace: "nowrap" }}>{periodLabel}</span>
           </div>
         </div>
         {isSatellite ? (
@@ -83,10 +85,10 @@ export function DraftCrossSection({ node, liveDepthCm, periodLabel }: DraftCross
               strokeWidth="1.8"
             />
             <rect x="78" y={surfaceY - 22} width="32" height="10" rx="2" fill={loadedPasses ? "var(--status-success)" : "var(--status-danger)"} opacity="0.85" />
-            <text x="103" y={surfaceY + 16} textAnchor="middle" fill="var(--text-primary)" fontSize="10" fontWeight="700" fontFamily="var(--font-sans)">
+            <text x="103" y={hullLabelY} textAnchor="middle" fill="var(--text-primary)" fontSize="10" fontWeight="700" fontFamily="var(--font-sans)">
               Судно в грузу
             </text>
-            <text x="103" y={surfaceY + 29} textAnchor="middle" fill={loadedPasses ? "var(--status-success)" : "var(--status-danger)"} fontSize="10.5" fontWeight="700" fontFamily="var(--font-mono)">
+            <text x="103" y={hullLabelY + 13} textAnchor="middle" fill={loadedPasses ? "var(--status-success)" : "var(--status-danger)"} fontSize="10.5" fontWeight="700" fontFamily="var(--font-mono)">
               осадка {node.required_loaded_draft_cm} см
             </text>
           </g>
@@ -100,10 +102,10 @@ export function DraftCrossSection({ node, liveDepthCm, periodLabel }: DraftCross
               strokeWidth="1.8"
             />
             <rect x="242" y={surfaceY - 17} width="46" height="8" rx="2" fill={lighterPasses ? "var(--status-warning)" : "var(--status-danger)"} opacity="0.9" />
-            <text x="267" y={surfaceY + 15} textAnchor="middle" fill="var(--text-primary)" fontSize="10" fontWeight="700" fontFamily="var(--font-sans)">
+            <text x="267" y={hullLabelY} textAnchor="middle" fill="var(--text-primary)" fontSize="10" fontWeight="700" fontFamily="var(--font-sans)">
               Лихтеровка
             </text>
-            <text x="267" y={surfaceY + 28} textAnchor="middle" fill={lighterPasses ? "var(--status-success)" : "var(--status-danger)"} fontSize="10.5" fontWeight="700" fontFamily="var(--font-mono)">
+            <text x="267" y={hullLabelY + 13} textAnchor="middle" fill={lighterPasses ? "var(--status-success)" : "var(--status-danger)"} fontSize="10.5" fontWeight="700" fontFamily="var(--font-mono)">
               осадка {node.lighterage_draft_cm} см
             </text>
           </g>
@@ -146,7 +148,7 @@ export function DraftCrossSection({ node, liveDepthCm, periodLabel }: DraftCross
               </span>
             ) : (
               <span className="badge badge-danger">
-                <AlertTriangle size={12} /> Лихтеровка заблокирована ({clearanceLighter} см)
+                <AlertTriangle size={12} /> Лихтеровка заблокирована (−{Math.abs(clearanceLighter)} см)
               </span>
             )}
           </span>

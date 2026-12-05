@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import {
   cleanNodeShort,
+  formatPeriodShort,
   type ForecastNode,
   type RegionForecast,
   type RegionItem,
@@ -29,6 +30,108 @@ const REGION_CAMERAS: Record<string, { center: [number, number]; zoom: number; p
   yakutia_2026: { center: [141.0, 69.75], zoom: 4.15, pitch: 22, bearing: -4 },
   evenkia_2026: { center: [101.6, 63.95], zoom: 5.15, pitch: 22, bearing: 4 },
 };
+
+interface FallbackGeoFeature {
+  properties?: Record<string, unknown>;
+  geometry?: {
+    type: string;
+    coordinates: unknown;
+  };
+}
+
+interface FallbackGeoData {
+  land: FallbackGeoFeature[];
+  riversCtx: FallbackGeoFeature[];
+  riversTarget: FallbackGeoFeature[];
+  corridors: FallbackGeoFeature[];
+}
+
+function isWebGLSupported(): boolean {
+  try {
+    const canvas = document.createElement("canvas");
+    const gl =
+      canvas.getContext("webgl2", { failIfMajorPerformanceCaveat: false }) ||
+      canvas.getContext("webgl", { failIfMajorPerformanceCaveat: false }) ||
+      canvas.getContext("experimental-webgl");
+    if (!gl) return false;
+    const lose = (gl as WebGLRenderingContext).getExtension?.("WEBGL_lose_context");
+    lose?.loseContext();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const DEG2RAD = Math.PI / 180;
+function mercY(lat: number): number {
+  const c = Math.max(-85, Math.min(85, lat));
+  return Math.log(Math.tan(Math.PI / 4 + (c * DEG2RAD) / 2));
+}
+
+function projectMercator(
+  lon: number,
+  lat: number,
+  center: [number, number],
+  zoom: number,
+  w: number,
+  h: number
+): [number, number] {
+  const worldSize = 512 * Math.pow(2, zoom);
+  const cx = ((center[0] + 180) / 360) * worldSize;
+  const cy = (0.5 - mercY(center[1]) / (2 * Math.PI)) * worldSize;
+  const x = w / 2 + (((lon + 180) / 360) * worldSize - cx);
+  const y = h / 2 + ((0.5 - mercY(lat) / (2 * Math.PI)) * worldSize - cy);
+  return [x, y];
+}
+
+function ringToSvgPath(
+  ring: number[][],
+  center: [number, number],
+  zoom: number,
+  w: number,
+  h: number,
+  close: boolean
+): string {
+  if (!Array.isArray(ring) || ring.length < 2) return "";
+  let d = "";
+  for (let i = 0; i < ring.length; i++) {
+    const pt = ring[i];
+    if (!Array.isArray(pt) || pt.length < 2) continue;
+    const [x, y] = projectMercator(pt[0], pt[1], center, zoom, w, h);
+    d += `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`;
+  }
+  return close && d ? `${d}Z` : d;
+}
+
+function featureToSvgPath(
+  feat: FallbackGeoFeature,
+  center: [number, number],
+  zoom: number,
+  w: number,
+  h: number
+): string {
+  const geom = feat.geometry;
+  if (!geom || !geom.coordinates) return "";
+  if (geom.type === "LineString") {
+    return ringToSvgPath(geom.coordinates as number[][], center, zoom, w, h, false);
+  }
+  if (geom.type === "MultiLineString") {
+    return (geom.coordinates as number[][][])
+      .map((line) => ringToSvgPath(line, center, zoom, w, h, false))
+      .join(" ");
+  }
+  if (geom.type === "Polygon") {
+    return (geom.coordinates as number[][][])
+      .map((ring) => ringToSvgPath(ring, center, zoom, w, h, true))
+      .join(" ");
+  }
+  if (geom.type === "MultiPolygon") {
+    return (geom.coordinates as number[][][][])
+      .flatMap((poly) => poly.map((ring) => ringToSvgPath(ring, center, zoom, w, h, true)))
+      .join(" ");
+  }
+  return "";
+}
 
 interface ArcticMapProps {
   regions: RegionItem[];
@@ -157,20 +260,27 @@ export function ArcticMap({
 }: ArcticMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
+  const loadedRef = useRef(false);
   const markersRef = useRef<maplibregl.Marker[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
+  const [fallbackGeo, setFallbackGeo] = useState<FallbackGeoData | null>(null);
+  const [fallbackZoomDelta, setFallbackZoomDelta] = useState(0);
   const [legendOpen, setLegendOpen] = useState(true);
   const [is3D, setIs3D] = useState(true);
 
   const periods = useMemo(
-    () => forecast?.nodes[0]?.timeline.map((t) => t.period) ?? ["Июн", "Июл", "Авг (нач.)", "Авг (шторм)", "Сен", "Окт (лёд)"],
+    () => forecast?.nodes[0]?.timeline.map((t) => t.period) ?? ["Июн", "Июл", "Авг (1-15)", "Авг (16-31)", "Сен (1-15)", "Прогноз (14 сут)"],
     [forecast]
   );
 
-  // Initialize MapLibre once (with graceful non-WebGL fallback)
+  // Initialize MapLibre once (with proactive non-WebGL fallback)
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
+    if (!isWebGLSupported()) {
+      setWebglUnavailable(true);
+      return;
+    }
     const cam = REGION_CAMERAS[currentRegion] ?? REGION_CAMERAS.yakutia_2026;
     let map: maplibregl.Map | null = null;
     try {
@@ -186,9 +296,18 @@ export function ArcticMap({
         maxZoom: 9.5,
       });
       mapRef.current = map;
-      map.on("load", () => setLoaded(true));
-      map.on("error", () => {
-        if (!mapRef.current) setWebglUnavailable(true);
+      map.on("load", () => {
+        loadedRef.current = true;
+        setLoaded(true);
+      });
+      map.on("webglcontextlost", () => {
+        setWebglUnavailable(true);
+      });
+      map.on("error", (ev) => {
+        const msg = String((ev as { error?: { message?: string } })?.error?.message ?? "").toLowerCase();
+        if (!loadedRef.current && (msg.includes("webgl") || msg.includes("context"))) {
+          setWebglUnavailable(true);
+        }
       });
     } catch {
       setWebglUnavailable(true);
@@ -198,9 +317,39 @@ export function ArcticMap({
       markersRef.current = [];
       map?.remove();
       mapRef.current = null;
+      loadedRef.current = false;
       setLoaded(false);
     };
   }, []);
+
+  // Load local offline GeoJSON layers only if WebGL fallback is activated
+  useEffect(() => {
+    if (!webglUnavailable || fallbackGeo) return;
+    let cancelled = false;
+    const loadJson = async (url: string): Promise<FallbackGeoFeature[]> => {
+      try {
+        const r = await fetch(url);
+        if (!r.ok) return [];
+        const data = (await r.json()) as { features?: FallbackGeoFeature[] };
+        return Array.isArray(data.features) ? data.features : [];
+      } catch {
+        return [];
+      }
+    };
+    void Promise.all([
+      loadJson("/map/arctic_land.geojson"),
+      loadJson("/map/rivers_context.geojson"),
+      loadJson("/map/rivers_target.geojson"),
+      loadJson("/map/corridors.geojson"),
+    ]).then(([land, riversCtx, riversTarget, corridors]) => {
+      if (!cancelled) {
+        setFallbackGeo({ land, riversCtx, riversTarget, corridors });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [webglUnavailable, fallbackGeo]);
 
   // Re-apply CSS-token colors dynamically on Light <-> Dark theme switch
   useEffect(() => {
@@ -218,7 +367,7 @@ export function ArcticMap({
     map.setPaintProperty("rivers-target-glow", "line-color", mapMode === "plan" ? c.rescued : c.riverGlow);
   }, [theme, loaded, mapMode]);
 
-  // Apply active region filters + Before/After/Diff mode styling + animated line reveal (GoatWhistle casechamp pattern)
+  // Apply active region filters, compare mode styling, and animated line reveal
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !loaded) return;
@@ -385,10 +534,30 @@ export function ArcticMap({
   }, [forecast, loaded, seasonIndex, selectedNodeId, periods, is3D]);
 
   const handleResetView = () => {
+    if (webglUnavailable) {
+      setFallbackZoomDelta(0);
+      return;
+    }
     const map = mapRef.current;
     if (!map) return;
     const cam = REGION_CAMERAS[currentRegion] ?? REGION_CAMERAS.yakutia_2026;
     map.flyTo({ center: cam.center, zoom: cam.zoom, pitch: is3D ? cam.pitch : 0, bearing: cam.bearing, speed: 1.15 });
+  };
+
+  const handleZoomIn = () => {
+    if (webglUnavailable) {
+      setFallbackZoomDelta((z) => Math.min(2.0, Number((z + 0.45).toFixed(2))));
+      return;
+    }
+    mapRef.current?.zoomIn({ duration: 220 });
+  };
+
+  const handleZoomOut = () => {
+    if (webglUnavailable) {
+      setFallbackZoomDelta((z) => Math.max(-1.2, Number((z - 0.45).toFixed(2))));
+      return;
+    }
+    mapRef.current?.zoomOut({ duration: 220 });
   };
 
   const handleToggle3D = () => {
@@ -397,25 +566,168 @@ export function ArcticMap({
     mapRef.current?.easeTo({ pitch: next ? 24 : 0, duration: 350 });
   };
 
+  const fbCam = REGION_CAMERAS[currentRegion] ?? REGION_CAMERAS.yakutia_2026;
+  const fbW = 960;
+  const fbH = 640;
+  const fbZoom = fbCam.zoom - 0.25 + fallbackZoomDelta;
+
+  const corridorOpacity = (kind: string): number => {
+    if (seasonFilter === "navigation") return kind === "smp" ? 0.92 : 0.16;
+    if (seasonFilter === "dead_gap") return kind === "aviation" ? 0.95 : 0.2;
+    if (seasonFilter === "winter") return kind === "winter_road" ? 0.96 : 0.18;
+    if (mapMode === "fact") return kind === "aviation" ? 0.95 : kind === "smp" ? 0.8 : 0.45;
+    if (mapMode === "plan") {
+      if (kind === "aviation") return allowLighterage ? 0.22 : 0.7;
+      if (kind === "winter_road") return allowWinterRoad ? 0.92 : 0.16;
+      return 0.8;
+    }
+    return kind === "winter_road" ? 0.9 : 0.7;
+  };
+
   return (
     <div className="map-stage">
       <div ref={containerRef} className="map-canvas" />
-      {webglUnavailable && forecast && (
-        <div className="map-fallback" role="region" aria-label="Схема речного бассейна (без WebGL)">
-          <svg viewBox="0 0 640 420" className="map-fallback-svg">
-            <rect x="0" y="0" width="640" height="420" fill="var(--map-land)" />
-            <path d="M 80 370 Q 220 260, 320 200 T 520 70" fill="none" stroke="var(--map-river-active)" strokeWidth="4" />
-            <path d="M 90 360 L 500 220" fill="none" stroke="var(--map-winter)" strokeWidth="2.2" strokeDasharray="5 4" />
-            <path d="M 110 350 L 420 120" fill="none" stroke="var(--map-avia)" strokeWidth="2" strokeDasharray="3 4" />
-            {forecast.nodes.map((n, idx) => {
-              const cx = 180 + idx * 140;
-              const cy = 290 - idx * 75;
+      {webglUnavailable && (
+        <div className="map-fallback" role="region" aria-label="Офлайн-карта арктического бассейна (SVG-режим)">
+          <svg viewBox={`0 0 ${fbW} ${fbH}`} preserveAspectRatio="xMidYMid slice" className="map-fallback-svg">
+            <rect x="0" y="0" width={fbW} height={fbH} fill="var(--map-ocean)" />
+            {fallbackGeo ? (
+              <>
+                {fallbackGeo.land.map((feat, i) => (
+                  <path
+                    key={`land-${i}`}
+                    d={featureToSvgPath(feat, fbCam.center, fbZoom, fbW, fbH)}
+                    fill="var(--map-land)"
+                    stroke="var(--map-coast)"
+                    strokeWidth="1.2"
+                  />
+                ))}
+                {fallbackGeo.riversCtx.map((feat, i) => (
+                  <path
+                    key={`rctx-${i}`}
+                    d={featureToSvgPath(feat, fbCam.center, fbZoom, fbW, fbH)}
+                    fill="none"
+                    stroke="var(--map-river-ctx)"
+                    strokeWidth="1.2"
+                    opacity="0.8"
+                  />
+                ))}
+                {fallbackGeo.corridors
+                  .filter((feat) => feat.properties?.region_id === currentRegion)
+                  .map((feat, i) => {
+                    const kind = String(feat.properties?.kind ?? "");
+                    const stroke =
+                      kind === "smp"
+                        ? "var(--map-smp)"
+                        : kind === "winter_road"
+                          ? "var(--map-winter)"
+                          : "var(--map-avia)";
+                    const dash = kind === "smp" ? "8 5" : kind === "winter_road" ? "4 4" : "3 5";
+                    return (
+                      <path
+                        key={`cor-${i}`}
+                        d={featureToSvgPath(feat, fbCam.center, fbZoom, fbW, fbH)}
+                        fill="none"
+                        stroke={stroke}
+                        strokeWidth="2.4"
+                        strokeDasharray={dash}
+                        opacity={corridorOpacity(kind)}
+                      />
+                    );
+                  })}
+                {fallbackGeo.riversTarget.map((feat, i) => {
+                  const isActive = feat.properties?.region_id === currentRegion;
+                  const dPath = featureToSvgPath(feat, fbCam.center, fbZoom, fbW, fbH);
+                  const activeStroke = mapMode === "plan" ? "var(--map-rescued)" : "var(--map-river-active)";
+                  return (
+                    <g key={`rtgt-${i}`}>
+                      {isActive && (
+                        <path
+                          d={dPath}
+                          fill="none"
+                          stroke={activeStroke}
+                          strokeWidth="8"
+                          opacity={seasonFilter === "winter" ? 0.14 : 0.24}
+                          strokeLinecap="round"
+                        />
+                      )}
+                      <path
+                        d={dPath}
+                        fill="none"
+                        stroke={isActive ? activeStroke : "var(--map-river-dim)"}
+                        strokeWidth={isActive ? 3.4 : 1.6}
+                        opacity={isActive ? (seasonFilter === "winter" ? 0.45 : 0.96) : 0.6}
+                        strokeLinecap="round"
+                      />
+                    </g>
+                  );
+                })}
+              </>
+            ) : (
+              <>
+                <rect x="0" y="0" width={fbW} height={fbH} fill="var(--map-land)" />
+                <path d="M 120 520 Q 340 380, 480 280 T 780 120" fill="none" stroke="var(--map-river-active)" strokeWidth="4" />
+                <path d="M 140 500 L 720 320" fill="none" stroke="var(--map-winter)" strokeWidth="2.4" strokeDasharray="5 4" />
+                <path d="M 160 490 L 640 190" fill="none" stroke="var(--map-avia)" strokeWidth="2.2" strokeDasharray="3 4" />
+              </>
+            )}
+
+            {forecast?.nodes.map((n) => {
+              const [cx, cy] = projectMercator(n.lon, n.lat, fbCam.center, fbZoom, fbW, fbH);
               const dNow = n.timeline[seasonIndex]?.depth_cm ?? n.forecast_min_depth_cm;
+              const liveRisk =
+                dNow < n.lighterage_draft_cm
+                  ? "CRITICAL"
+                  : dNow < n.required_loaded_draft_cm
+                    ? "HIGH"
+                    : "LOW";
+              const dotColor =
+                liveRisk === "CRITICAL"
+                  ? "var(--status-danger-solid)"
+                  : liveRisk === "HIGH"
+                    ? "var(--status-warning-solid)"
+                    : "var(--status-success-solid)";
+              const textColor =
+                liveRisk === "CRITICAL"
+                  ? "var(--status-danger)"
+                  : liveRisk === "HIGH"
+                    ? "var(--status-warning)"
+                    : "var(--status-success)";
+              const isSelected = selectedNodeId === n.node_id;
+              const shortName = cleanNodeShort(n.node_name);
+              const pillW = Math.max(108, Math.round(shortName.length * 6.4 + String(dNow).length * 7.5 + 42));
               return (
                 <g key={n.node_id} style={{ cursor: "pointer" }} onClick={() => onSelectNode(n)}>
-                  <circle cx={cx} cy={cy} r="7" fill="var(--status-danger-solid)" stroke="#fff" strokeWidth="2" />
-                  <text x={cx + 12} y={cy + 4} fill="var(--text-primary)" fontSize="12" fontWeight="600" fontFamily="var(--font-sans)">
-                    {cleanNodeShort(n.node_name)} ({dNow} см)
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={isSelected ? 9 : 7}
+                    fill={dotColor}
+                    stroke="#ffffff"
+                    strokeWidth="2.2"
+                  />
+                  <rect
+                    x={cx + 12}
+                    y={cy - 13}
+                    width={pillW}
+                    height="24"
+                    rx="6"
+                    fill="var(--surface-raised)"
+                    stroke={isSelected ? "var(--accent-primary)" : "var(--border-strong)"}
+                    strokeWidth={isSelected ? 1.8 : 1}
+                  />
+                  <text
+                    x={cx + 20}
+                    y={cy + 3}
+                    fill="var(--text-primary)"
+                    fontSize="11.5"
+                    fontWeight="600"
+                    fontFamily="var(--font-sans)"
+                  >
+                    {cleanNodeShort(n.node_name)}{" "}
+                    <tspan fill={textColor} fontFamily="var(--font-mono)">
+                      {dNow} см
+                    </tspan>
                   </text>
                 </g>
               );
@@ -484,10 +796,10 @@ export function ArcticMap({
         <button type="button" className="icon-btn" onClick={onToggleDock} title={dockOpen ? "Свернуть панель" : "Открыть панель"}>
           {dockOpen ? <PanelRightClose size={16} /> : <PanelRightOpen size={16} />}
         </button>
-        <button type="button" className="icon-btn" onClick={() => mapRef.current?.zoomIn({ duration: 220 })} title="Приблизить">
+        <button type="button" className="icon-btn" onClick={handleZoomIn} title="Приблизить">
           <Plus size={16} />
         </button>
-        <button type="button" className="icon-btn" onClick={() => mapRef.current?.zoomOut({ duration: 220 })} title="Отдалить">
+        <button type="button" className="icon-btn" onClick={handleZoomOut} title="Отдалить">
           <Minus size={16} />
         </button>
         <button type="button" className="icon-btn" onClick={handleToggle3D} title="Наклон камеры 2D/3D">
@@ -536,17 +848,17 @@ export function ArcticMap({
               <option value="dead_gap">Мёртвый зазор</option>
               <option value="winter">Автозимник</option>
             </select>
-            <span className="scrubber-period">{periods[seasonIndex] ?? "Авг (шторм)"}</span>
+            <span className="scrubber-period">{periods[seasonIndex] ?? "Прогноз (14 сут)"}</span>
           </div>
           <div className="scrubber-steps" role="group" aria-label="Временной скраббер сезона">
             {periods.map((p, idx) => (
               <button
                 key={p}
                 type="button"
-                className={`scrubber-step ${seasonIndex === idx ? "active" : ""} ${p.includes("шторм") ? "storm" : ""}`}
+                className={`scrubber-step ${seasonIndex === idx ? "active" : ""} ${p.includes("шторм") || p.includes("Прогноз") ? "storm" : ""}`}
                 onClick={() => onSeasonIndexChange(idx)}
               >
-                {p.replace(" (нач.)", "").replace(" (шторм)", " шторм").replace(" (лёд)", " лёд")}
+                {formatPeriodShort(p)}
               </button>
             ))}
           </div>

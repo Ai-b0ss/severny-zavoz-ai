@@ -682,6 +682,7 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": true,
                 "type": "object",
                 "title": "Payload"
               }
@@ -706,6 +707,73 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sentinel/evenkia_2026": {
+      "get": {
+        "summary": "Get Sentinel Evenkia 2026",
+        "operationId": "get_sentinel_evenkia_2026_api_sentinel_evenkia_2026_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SentinelEvenkiaResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Артефакт Sentinel-2 ДЗЗ не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Повреждён артефакт Sentinel-2 ДЗЗ",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sentinel/evenkia_2026/image": {
+      "get": {
+        "summary": "Get Sentinel Evenkia 2026 Image",
+        "operationId": "get_sentinel_evenkia_2026_image_api_sentinel_evenkia_2026_image_get",
+        "responses": {
+          "200": {
+            "description": "Сравнительный снимок Sentinel-2 (паводок vs межень, Нижняя Тунгуска)",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Изображение Sentinel-2 не найдено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -1229,6 +1297,13 @@
             "type": "array",
             "title": "Levers"
           },
+          "shadow_prices": {
+            "items": {
+              "$ref": "#/components/schemas/ShadowPriceItem"
+            },
+            "type": "array",
+            "title": "Shadow Prices"
+          },
           "provenance": {
             "type": "string",
             "enum": [
@@ -1518,6 +1593,7 @@
           "val_2025": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -1529,6 +1605,7 @@
           "test_2026": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -1540,6 +1617,7 @@
           "overall_val_2025": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -1551,6 +1629,7 @@
           "overall_test_2026": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -1562,6 +1641,7 @@
           "walk_forward_cv_2021_2025": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -2023,6 +2103,7 @@
           "season_meta": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -2180,6 +2261,132 @@
         ],
         "title": "InputContractSpec"
       },
+      "NodeRiskProfile": {
+        "properties": {
+          "node_id": {
+            "type": "string",
+            "title": "Node Id"
+          },
+          "node_name": {
+            "type": "string",
+            "title": "Node Name"
+          },
+          "normal_depth_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Normal Depth Cm"
+          },
+          "depth_p50_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Depth P50 Cm"
+          },
+          "depth_p10_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Depth P10 Cm"
+          },
+          "depth_p05_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Depth P05 Cm"
+          },
+          "depth_p02_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Depth P02 Cm"
+          },
+          "storm_surge_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Storm Surge Cm",
+            "default": 0
+          },
+          "effective_trough_p05_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Effective Trough P05 Cm"
+          },
+          "effective_trough_p02_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Effective Trough P02 Cm"
+          },
+          "accel_return_depth_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Accel Return Depth Cm"
+          },
+          "lgt_return_depth_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Lgt Return Depth Cm"
+          },
+          "std_loaded_req_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Std Loaded Req Cm"
+          },
+          "std_empty_req_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Std Empty Req Cm"
+          },
+          "lgt_loaded_req_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Lgt Loaded Req Cm"
+          },
+          "lgt_empty_req_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Lgt Empty Req Cm"
+          },
+          "tpc_load_ratio": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Tpc Load Ratio"
+          },
+          "dead_gap_protected_cat1_pct": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Dead Gap Protected Cat1 Pct"
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance",
+            "default": "MODEL"
+          }
+        },
+        "type": "object",
+        "required": [
+          "node_id",
+          "node_name",
+          "normal_depth_cm",
+          "depth_p50_cm",
+          "depth_p10_cm",
+          "depth_p05_cm",
+          "depth_p02_cm",
+          "effective_trough_p05_cm",
+          "effective_trough_p02_cm",
+          "accel_return_depth_cm",
+          "lgt_return_depth_cm",
+          "std_loaded_req_cm",
+          "std_empty_req_cm",
+          "lgt_loaded_req_cm",
+          "lgt_empty_req_cm",
+          "tpc_load_ratio",
+          "dead_gap_protected_cat1_pct"
+        ],
+        "title": "NodeRiskProfile"
+      },
       "RegionCenter": {
         "properties": {
           "lat": {
@@ -2266,6 +2473,7 @@
           "season_meta": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -2290,6 +2498,76 @@
           "season_filter"
         ],
         "title": "RegionListItem"
+      },
+      "RejectedMeasure": {
+        "properties": {
+          "node_id": {
+            "type": "string",
+            "title": "Node Id"
+          },
+          "node_name": {
+            "type": "string",
+            "title": "Node Name"
+          },
+          "measure_type": {
+            "type": "string",
+            "enum": [
+              "ACCELERATE_RIVER",
+              "LIGHTERAGE",
+              "REALLOCATE_VESSEL",
+              "WINTER_ROAD",
+              "AVIATION_LAST_RESORT",
+              "UNMET_DEMAND"
+            ],
+            "title": "Measure Type"
+          },
+          "reason_code": {
+            "type": "string",
+            "enum": [
+              "LOADED_DRAFT_BLOCKED",
+              "EMPTY_RETURN_DRAFT_BLOCKED",
+              "STORM_SURGE_BLOCKED",
+              "DISABLED_BY_REQUEST",
+              "CAPACITY_EXHAUSTED"
+            ],
+            "title": "Reason Code"
+          },
+          "available_depth_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Available Depth Cm",
+            "default": 0
+          },
+          "required_depth_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Required Depth Cm",
+            "default": 0
+          },
+          "reason_ru": {
+            "type": "string",
+            "title": "Reason Ru"
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance",
+            "default": "MODEL"
+          }
+        },
+        "type": "object",
+        "required": [
+          "node_id",
+          "node_name",
+          "measure_type",
+          "reason_code",
+          "reason_ru"
+        ],
+        "title": "RejectedMeasure"
       },
       "RerouteAction": {
         "properties": {
@@ -2363,6 +2641,24 @@
             "title": "Under Keel Clearance Cm",
             "default": 0
           },
+          "return_depth_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Return Depth Cm",
+            "default": 0
+          },
+          "required_empty_draft_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Required Empty Draft Cm",
+            "default": 0
+          },
+          "voyages_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Voyages Count",
+            "default": 0
+          },
           "explanation_ru": {
             "type": "string",
             "title": "Explanation Ru"
@@ -2412,6 +2708,25 @@
             "title": "Forecast Coupled",
             "default": true
           },
+          "solver_backend": {
+            "type": "string",
+            "enum": [
+              "scipy_highs_milp",
+              "deterministic_fallback"
+            ],
+            "title": "Solver Backend",
+            "default": "scipy_highs_milp"
+          },
+          "solver_status": {
+            "type": "string",
+            "enum": [
+              "OPTIMAL",
+              "FEASIBLE_FALLBACK",
+              "INFEASIBLE_REFUSAL"
+            ],
+            "title": "Solver Status",
+            "default": "OPTIMAL"
+          },
           "request": {
             "$ref": "#/components/schemas/RerouteRequest"
           },
@@ -2427,6 +2742,47 @@
             },
             "type": "array",
             "title": "Counterfactuals"
+          },
+          "shadow_prices": {
+            "items": {
+              "$ref": "#/components/schemas/ShadowPriceItem"
+            },
+            "type": "array",
+            "title": "Shadow Prices"
+          },
+          "rejected_measures": {
+            "items": {
+              "$ref": "#/components/schemas/RejectedMeasure"
+            },
+            "type": "array",
+            "title": "Rejected Measures"
+          },
+          "risk_profile": {
+            "items": {
+              "$ref": "#/components/schemas/NodeRiskProfile"
+            },
+            "type": "array",
+            "title": "Risk Profile"
+          },
+          "robustness": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RobustnessSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "solver_diagnostics": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SolverDiagnostics"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "actions": {
             "items": {
@@ -2573,6 +2929,12 @@
             "title": "Accelerated River Tons",
             "default": 0.0
           },
+          "reallocated_vessel_tons": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Reallocated Vessel Tons",
+            "default": 0.0
+          },
           "lighterage_tons": {
             "type": "number",
             "minimum": 0.0,
@@ -2592,6 +2954,12 @@
             "type": "integer",
             "minimum": 0.0,
             "title": "Aviation Flights Count"
+          },
+          "groundings_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Groundings Count",
+            "default": 0
           },
           "provenance": {
             "type": "string",
@@ -2619,6 +2987,66 @@
           "aviation_flights_count"
         ],
         "title": "RerouteSummary"
+      },
+      "RobustnessSummary": {
+        "properties": {
+          "tariff_shift_pct": {
+            "type": "number",
+            "title": "Tariff Shift Pct",
+            "default": 20.0
+          },
+          "cost_minus_shift_mln_rub": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Cost Minus Shift Mln Rub"
+          },
+          "cost_base_mln_rub": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Cost Base Mln Rub"
+          },
+          "cost_plus_shift_mln_rub": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Cost Plus Shift Mln Rub"
+          },
+          "allocation_invariant": {
+            "type": "boolean",
+            "title": "Allocation Invariant",
+            "default": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ROBUST",
+              "SENSITIVE"
+            ],
+            "title": "Status",
+            "default": "ROBUST"
+          },
+          "summary_ru": {
+            "type": "string",
+            "title": "Summary Ru",
+            "default": ""
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance",
+            "default": "MODEL"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cost_minus_shift_mln_rub",
+          "cost_base_mln_rub",
+          "cost_plus_shift_mln_rub"
+        ],
+        "title": "RobustnessSummary"
       },
       "SecurityBoundaries": {
         "properties": {
@@ -2652,6 +3080,149 @@
           "offline_capable"
         ],
         "title": "SecurityBoundaries"
+      },
+      "SentinelDelta": {
+        "properties": {
+          "water_area_change_pct": {
+            "type": "number",
+            "title": "Water Area Change Pct"
+          },
+          "width_change_pct": {
+            "type": "number",
+            "title": "Width Change Pct"
+          },
+          "days_between": {
+            "type": "integer",
+            "title": "Days Between"
+          },
+          "summary_ru": {
+            "type": "string",
+            "title": "Summary Ru"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "water_area_change_pct",
+          "width_change_pct",
+          "days_between",
+          "summary_ru"
+        ],
+        "title": "SentinelDelta"
+      },
+      "SentinelEvenkiaResponse": {
+        "properties": {
+          "region_id": {
+            "type": "string",
+            "title": "Region Id"
+          },
+          "location": {
+            "type": "string",
+            "title": "Location"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "bbox": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Bbox"
+          },
+          "asset_image": {
+            "type": "string",
+            "title": "Asset Image"
+          },
+          "repo_image_path": {
+            "type": "string",
+            "title": "Repo Image Path"
+          },
+          "high_water": {
+            "$ref": "#/components/schemas/SentinelSceneMetrics"
+          },
+          "low_water": {
+            "$ref": "#/components/schemas/SentinelSceneMetrics"
+          },
+          "delta": {
+            "$ref": "#/components/schemas/SentinelDelta"
+          },
+          "methodology": {
+            "type": "string",
+            "title": "Methodology"
+          },
+          "provenance": {
+            "type": "string",
+            "title": "Provenance"
+          },
+          "generated_at_utc": {
+            "type": "string",
+            "title": "Generated At Utc"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "region_id",
+          "location",
+          "source",
+          "bbox",
+          "asset_image",
+          "repo_image_path",
+          "high_water",
+          "low_water",
+          "delta",
+          "methodology",
+          "provenance",
+          "generated_at_utc"
+        ],
+        "title": "SentinelEvenkiaResponse"
+      },
+      "SentinelSceneMetrics": {
+        "properties": {
+          "stac_id": {
+            "type": "string",
+            "title": "Stac Id"
+          },
+          "date": {
+            "type": "string",
+            "title": "Date"
+          },
+          "cloud_cover_pct": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Cloud Cover Pct"
+          },
+          "water_pixel_ratio": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Water Pixel Ratio"
+          },
+          "water_width_proxy_m": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Water Width Proxy M"
+          },
+          "phase": {
+            "type": "string",
+            "title": "Phase"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "stac_id",
+          "date",
+          "cloud_cover_pct",
+          "water_pixel_ratio",
+          "water_width_proxy_m",
+          "phase"
+        ],
+        "title": "SentinelSceneMetrics"
       },
       "ShadowModeStage": {
         "properties": {
@@ -2695,6 +3266,176 @@
           "kpi"
         ],
         "title": "ShadowModeStage"
+      },
+      "ShadowPriceItem": {
+        "properties": {
+          "constraint_id": {
+            "type": "string",
+            "title": "Constraint Id"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "fleet_capacity",
+              "expedite_window",
+              "dead_gap_411fz",
+              "node_cat1_marginal",
+              "shoal_draft_bottleneck"
+            ],
+            "title": "Category"
+          },
+          "node_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Id"
+          },
+          "label_ru": {
+            "type": "string",
+            "title": "Label Ru"
+          },
+          "shadow_price_rub_per_unit": {
+            "type": "number",
+            "title": "Shadow Price Rub Per Unit"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit",
+            "default": "₽/т"
+          },
+          "is_binding": {
+            "type": "boolean",
+            "title": "Is Binding",
+            "default": false
+          },
+          "slack_value": {
+            "type": "number",
+            "title": "Slack Value",
+            "default": 0.0
+          },
+          "explanation_ru": {
+            "type": "string",
+            "title": "Explanation Ru"
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance",
+            "default": "MODEL"
+          }
+        },
+        "type": "object",
+        "required": [
+          "constraint_id",
+          "category",
+          "label_ru",
+          "shadow_price_rub_per_unit",
+          "explanation_ru"
+        ],
+        "title": "ShadowPriceItem"
+      },
+      "SolverDiagnostics": {
+        "properties": {
+          "backend": {
+            "type": "string",
+            "enum": [
+              "scipy_highs_milp",
+              "deterministic_fallback"
+            ],
+            "title": "Backend",
+            "default": "scipy_highs_milp"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPTIMAL",
+              "FEASIBLE_FALLBACK",
+              "INFEASIBLE_REFUSAL"
+            ],
+            "title": "Status",
+            "default": "OPTIMAL"
+          },
+          "milp_variables_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Milp Variables Count",
+            "default": 0
+          },
+          "milp_integer_variables_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Milp Integer Variables Count",
+            "default": 0
+          },
+          "milp_constraints_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Milp Constraints Count",
+            "default": 0
+          },
+          "mip_gap": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Mip Gap",
+            "default": 0.0
+          },
+          "groundings_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Groundings Count",
+            "default": 0
+          },
+          "empty_return_checks_passed": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Empty Return Checks Passed",
+            "default": 0
+          },
+          "dead_gap_cat1_protected": {
+            "type": "boolean",
+            "title": "Dead Gap Cat1 Protected",
+            "default": true
+          },
+          "mass_balance_error_tons": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Mass Balance Error Tons",
+            "default": 0.0
+          },
+          "mandate_guard_passed": {
+            "type": "boolean",
+            "title": "Mandate Guard Passed",
+            "default": true
+          },
+          "mandate_guard_breaches": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Mandate Guard Breaches"
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance",
+            "default": "MODEL"
+          }
+        },
+        "type": "object",
+        "title": "SolverDiagnostics"
       },
       "UpdateSchedule": {
         "properties": {
@@ -2742,6 +3483,13 @@
           "type": {
             "type": "string",
             "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
           }
         },
         "type": "object",

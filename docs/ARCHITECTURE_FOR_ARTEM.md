@@ -46,25 +46,25 @@
 
 ---
 
-## 3. Чемпионская архитектура ядра (из аудита 66 репо `docs/GOATWHISTLE_66_DEEP_AUDIT.md`)
+## 3. Целевая архитектура ядра ML + Solver
 
-Ниже — целевая архитектура, которая бьёт и голый бустинг, и простую эвристику. Все паттерны проверены в `docs/GOATWHISTLE_66_DEEP_AUDIT.md` (архив 66 репо), работают **100% офлайн на CPU без GPU и внешних API**.
+Ниже — целевая архитектура, которая бьёт и голый бустинг, и простую эвристику. Все компоненты работают **100% офлайн на CPU без GPU и внешних API**.
 
 ![Чемпионская архитектура ML + Solver и план апгрейда](assets/artem_solver_cascade.svg)
 
 ### Слой A — Гибридный прогноз + Data Health (`ml/`, 15 б.)
 
-1. **Физика + остатки вместо голого бустинга** *(доноры: `kaifarikman/data-analysis-labs:lab2`, `GoatWhistle/innoglobal`)*:
+1. **Физика + остатки вместо голого бустинга**:
    - **Базовый тренд (физика):** гидрологическая рейтинг-кривая $H(t) = a \cdot Q(t)^b + c$ (калибруется строго на train `2015–2024`) + сезонная декомпозиция (STL / Фурье-гармоники дня года) + сгонно-нагонная поправка от ветра `wind_max_7` на баре Яны.
    - **ML на остатках:** `Ridge` / `CatBoost` / `HistGradientBoosting` / лёгкий Time-Series ансамбль предсказывает **отклонение от физической кривой** — это радикально улучшает экстраполяцию экстремальных паводков и обмелений 2026 года и легко защищается перед экспертами.
    - **Строгая валидация без утечки:** 5 expanding-window фолдов (`2020..2024`), `val 2025`, `test 2026` (все лаги и rolling строго в прошлое!).
 2. **Односторонняя нижняя конформная граница (`p05` = 95% / `p02` = 98% вместо симметричного `p10–p90`) + сгон на баре**
    - **Асимметрия риска (поправка Артёма):** избыток воды безопасен, дефицит сажает судно на мель — поэтому для гейта осадки калибруем **одностороннюю нижнюю границу `p05` (95%) / `p02` (98%)**, а `p50` оставляем для ожидаемого плана.
    - **Суточный шаг vs сгон на баре (поправка Артёма):** на внутренних перекатах (Тура, Сыпной Яр, Диринг-Аян) приливов нет и суточный сток GloFAS корректен; на морском баре Яны (Нижнеянск) добавляем **суточный максимум и направление ветра** (ветровой сгон 50–150 см) + жёсткий **запас под килём (УКЦ 15–30 см)**.
-   - Базовый Split-Conformal / ACI (`p10 / p50 / p90`) *(доноры: `GoatWhistle/innoglobal:ml/src/pipetwin/{train,predict}.py`, `GoatWhistle/neftecode:infrastructure/ml/forecast.py`)*:
+   - Базовый Split-Conformal / ACI (`p10 / p50 / p90`):
    - Непараметрическая калибровка конформных полуширин на `val_2025` с физическим клиппингом (`depth >= 60 см` и монотонность `p10 <= p50 <= p90`).
-   - Метрики в `ml/artifacts/metrics_report.json`: MAE, RMSE, NSE, Pinball loss, эмпирическое покрытие `p10–p90`, ROC-AUC, Brier Score, ECE (`GoatWhistle/lct-fsp:backend/validation/metrics.py`).
-3. **Data-Quality Health Score + детектор залипания + CUSUM** *(доноры: `GoatWhistle/did:backend/src/domain/{sensor_health,change_detection}.py`, `GoatWhistle/scrapeverse`, `GoatWhistle/ostrovok:domain/services/{confidence,conflict_resolver}.py`)*:
+   - Метрики в `ml/artifacts/metrics_report.json`: MAE, RMSE, NSE, Pinball loss, эмпирическое покрытие `p10–p90`, ROC-AUC, Brier Score, ECE.
+3. **Data-Quality Health Score + детектор залипания + CUSUM**:
    - `SensorHealthMonitor` + `isFlatlined` автоматически помечают архивные 9 гидропостов Эвенкии (`DROPOUT / ARCHIVED`) и переключают узел по иерархии доверия `LIVE_HYDROPOST > SENTINEL_DZZ > OPEN_METEO > ARCHIVED`, отдавая `data_health_score` (0–100%).
    - Двусторонний **CUSUM** на `river_discharge` даёт ранний сигнал начала обмеления за 10–21 день до пробития осадки.
 
@@ -81,10 +81,10 @@
      4. **Лимит флота:** суммарные судо-сутки не превышают `88` судов (ЛОРП) / `18` судов (ЕРП); включается 5-я мера `REALLOCATE_VESSEL` (переброска судна с глубокого плеча).
      5. **Робастная связка с `p10/p50/p90`:** `baseline` оптимизируется под `p10/p50`, `optimistic` — под `p50/p90` (честный расчёт **Value of Early Warning**).
      6. **Fallback:** если MILP вдруг `infeasible` → безопасный fallback на детерминированное ядро + явный статус отказа.
-2. **Fail-Closed `MandateGuard` / `Gate` (`Decimal`) + `rejected_measures[]`** *(доноры: `GoatWhistle/harness:mandate/mcp-guard/src/mandate_guard/checks.py`, `GoatWhistle/neftecode:application/services/refusal.py`, `GoatWhistle/tender:backend/app/domain/rules.py`)*:
+2. **Fail-Closed `MandateGuard` / `Gate` (`Decimal`) + `rejected_measures[]`**:
    - Проверяет каждый план до выдачи на `Decimal`: осадка, 411-ФЗ, баланс масс, лимит бюджета/флота.
    - Возвращает явный `status` (`FEASIBLE / INFEASIBLE_REFUSAL`) и список `rejected_measures[]` / `breaches[]` — жюри видит доказательный журнал, почему конкретное судно не пустили на перекат.
-3. **Точный баланс `allocate_units` (`Decimal`) + `RobustnessCheck` (±20%)** *(доноры: `kaifarikman/Postupashki:attribution.py`, `GoatWhistle/neftecode:application/services/robustness.py`)*:
+3. **Точный баланс `allocate_units` (`Decimal`) + `RobustnessCheck` (±20%)**:
    - Метод наибольших остатков на `Decimal` убирает дрейф float-округлений (`delivered_tons == total_planned_tons`).
    - Встроенный стресс-тест устойчивости плана к ±20% тарифов, сдвигу зимника и дополнительному обмелению (`robust / fragile`).
 
@@ -123,7 +123,7 @@
 - **Монотонность:** рост `water_drop_cm` не удешевляет план; рост `early_warning_days` не ухудшает план.
 - **Стресс-тест:** `water_drop_cm = 120`, `allow_lighterage = False`, `allow_winter_road = False` → солвер не падает, `MandateGuard` фиксирует отказ/авиацию.
 - **Скорость:** `solve_reroute()` + counterfactuals `< 250 мс` на регион.
-- **AST-сторож `tests/test_architecture.py`** *(паттерн `GoatWhistle/aios` / `tender`)*: запрещает хардкод `yakutia_2026` / `evenkia_2026` внутри `ml/` и `solver/`.
+- **AST-сторож `tests/test_architecture.py`**: запрещает хардкод `yakutia_2026` / `evenkia_2026` внутри `ml/` и `solver/`.
 
 ---
 

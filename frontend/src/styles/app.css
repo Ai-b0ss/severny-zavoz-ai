@@ -778,6 +778,7 @@ body,
 }
 
 .badge-FACT_2026,
+.badge-FACT_SENTINEL2_STAC,
 .badge-MEDIUM,
 .badge-LOW,
 .badge-success {
@@ -859,6 +860,132 @@ body,
   padding: 4px 8px;
   font-size: 11.5px;
   border-radius: var(--radius-sm);
+}
+
+/* ==================== SENTINEL-2 DZZ EVIDENCE CARD ==================== */
+.sentinel-card .card-head {
+  margin-bottom: 10px;
+}
+
+.sentinel-img-wrap {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+
+.sentinel-img {
+  width: 100%;
+  height: auto;
+  display: block;
+  object-fit: contain;
+}
+
+.sentinel-img-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 92px;
+  padding: 14px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.sentinel-delta-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+
+.sentinel-delta-cell {
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sentinel-delta-cell + .sentinel-delta-cell {
+  border-left: 1px solid var(--hairline);
+}
+
+.sentinel-delta-label {
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--text-muted);
+}
+
+.sentinel-delta-val {
+  font-size: 14.5px;
+  line-height: 19px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.sentinel-delta-val.danger {
+  color: var(--status-danger);
+}
+
+.sentinel-delta-val.ok {
+  color: var(--status-success);
+}
+
+.sentinel-scenes-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.sentinel-scene-box {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.sentinel-phase {
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.sentinel-phase.high {
+  color: var(--accent-primary);
+}
+
+.sentinel-phase.low {
+  color: var(--status-warning);
+}
+
+.sentinel-scene-metrics {
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--text-secondary);
+}
+
+.sentinel-stac {
+  font-size: 10px;
+  line-height: 14px;
+  color: var(--text-muted);
+  word-break: break-all;
+  padding-top: 4px;
+  border-top: 1px solid var(--hairline);
+}
+
+.sentinel-summary {
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--text-primary);
+  margin-bottom: 4px;
 }
 
 /* ==================== ENGINEERING SVG CROSS-SECTION ==================== */

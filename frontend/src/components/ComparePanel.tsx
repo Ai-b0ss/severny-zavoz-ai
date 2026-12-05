@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Download } from "lucide-react";
-import { type Compare2026Response, fmt } from "../api/client";
+import { type Compare2026Response, fmt, fmtSigned, type Provenance } from "../api/client";
 
 interface ComparePanelProps {
   compare: Compare2026Response;
@@ -64,15 +64,29 @@ export function ComparePanel({ compare }: ComparePanelProps) {
   const factCost = f.estimated_total_cost_mln_rub;
   const baseCost = b.total_cost_mln_rub;
   const optCost = o.total_cost_mln_rub;
-  const baseSave = Math.max(0, Number((factCost - baseCost).toFixed(1)));
-  const stepOpt = Math.max(0, Number((baseCost - optCost).toFixed(1)));
+  const baseDelta = Number((factCost - baseCost).toFixed(1));
+  const stepOptDelta = Number((baseCost - optCost).toFixed(1));
 
   const wfCols = [
-    { label: "Оценка 2026", base: 0, val: factCost, color: "var(--status-danger)", delta: false },
-    { label: "Экономия 14с", base: baseCost, val: baseSave, color: "var(--status-success)", delta: true },
-    { label: "Базовый", base: 0, val: baseCost, color: "var(--accent-primary)", delta: false },
-    { label: "+ДЗЗ 21с", base: optCost, val: stepOpt, color: "var(--status-violet)", delta: true },
-    { label: "Оптимист.", base: 0, val: optCost, color: "var(--accent-primary)", delta: false },
+    { label: "Оценка 2026", base: 0, val: factCost, signedDelta: 0, color: "var(--status-danger)", delta: false },
+    {
+      label: "Экономия 14с",
+      base: Math.min(factCost, baseCost),
+      val: Math.abs(baseDelta),
+      signedDelta: -baseDelta,
+      color: baseDelta >= 0 ? "var(--status-success)" : "var(--status-danger)",
+      delta: true,
+    },
+    { label: "Базовый", base: 0, val: baseCost, signedDelta: 0, color: "var(--accent-primary)", delta: false },
+    {
+      label: "+ДЗЗ 21с",
+      base: Math.min(baseCost, optCost),
+      val: Math.abs(stepOptDelta),
+      signedDelta: -stepOptDelta,
+      color: stepOptDelta >= 0 ? "var(--status-violet)" : "var(--status-danger)",
+      delta: true,
+    },
+    { label: "Оптимист.", base: 0, val: optCost, signedDelta: 0, color: "var(--accent-primary)", delta: false },
   ];
 
   const W = 460;
@@ -81,7 +95,7 @@ export function ComparePanel({ compare }: ComparePanelProps) {
   const padR = 12;
   const padT = 24;
   const padB = 34;
-  const maxVal = Math.max(factCost, baseCost, 1) * 1.12;
+  const maxVal = Math.max(factCost, baseCost, optCost, 1) * 1.12;
   const yFor = (v: number) => padT + ((maxVal - v) / maxVal) * (H - padT - padB);
   const stepW = (W - padL - padR) / wfCols.length;
 
@@ -90,13 +104,19 @@ export function ComparePanel({ compare }: ComparePanelProps) {
       ? `${d.baseline_avia_flights_avoided}`
       : `${d.baseline_avia_flights_avoided}–${d.optimistic_avia_flights_avoided}`;
 
+  const fp = f.field_provenance ?? {};
+  const provOf = (key: string, fallback: Provenance): Provenance => fp[key] ?? fallback;
+  const aviaFactProv = provOf("emergency_aviation_flights", f.provenance);
+  const demurrageProv: Provenance = compare.baseline_scenario.fleet_metrics?.provenance ?? "MODEL";
+  const demurrageSaving = d.demurrage_saving_baseline_mln_rub ?? 0;
+
   const compareRows = [
     {
       metric: "Итоговая стоимость",
       fact: `${fmt(factCost)} млн ₽`,
       base: `${fmt(baseCost)} млн ₽`,
       opt: `${fmt(optCost)} млн ₽`,
-      prov: "MODEL" as const,
+      prov: provOf("estimated_total_cost_mln_rub", "MODEL"),
       differs: factCost !== baseCost || baseCost !== optCost,
       bestCol: optCost <= baseCost ? "opt" : "base",
     },
@@ -105,7 +125,7 @@ export function ComparePanel({ compare }: ComparePanelProps) {
       fact: `${f.river_completion_pct}% (река)`,
       base: `${b.cat1_completion_pct}%`,
       opt: `${o.cat1_completion_pct}%`,
-      prov: "FACT_2026" as const,
+      prov: provOf("river_completion_pct", f.provenance),
       differs: true,
       bestCol: "opt",
     },
@@ -114,7 +134,7 @@ export function ComparePanel({ compare }: ComparePanelProps) {
       fact: `${fmt(f.emergency_aviation_tons)} т (${f.emergency_aviation_flights} р.)`,
       base: `${fmt(b.aviation_tons)} т (${b.aviation_flights_count} р.)`,
       opt: `${fmt(o.aviation_tons)} т (${o.aviation_flights_count} р.)`,
-      prov: "MODEL" as const,
+      prov: aviaFactProv,
       differs: f.emergency_aviation_flights !== b.aviation_flights_count || b.aviation_flights_count !== o.aviation_flights_count,
       bestCol: o.aviation_flights_count <= b.aviation_flights_count ? "opt" : "base",
     },
@@ -123,7 +143,7 @@ export function ComparePanel({ compare }: ComparePanelProps) {
       fact: "0 т",
       base: `${fmt(b.lighterage_tons)} т`,
       opt: `${fmt(o.lighterage_tons)} т`,
-      prov: "ASSUMPTION" as const,
+      prov: b.provenance ?? ("MODEL" as const),
       differs: b.lighterage_tons > 0 || o.lighterage_tons > 0,
       bestCol: "opt",
     },
@@ -132,7 +152,7 @@ export function ComparePanel({ compare }: ComparePanelProps) {
       fact: `${fmt(f.planned_tons)} т`,
       base: `${fmt(b.total_planned_tons)} т`,
       opt: `${fmt(o.total_planned_tons)} т`,
-      prov: "FACT_2026" as const,
+      prov: provOf("planned_tons", f.provenance),
       differs: false,
       bestCol: "",
     },
@@ -143,23 +163,39 @@ export function ComparePanel({ compare }: ComparePanelProps) {
       <div className="kpi-grid">
         <div className="kpi-card">
           <div className="kpi-label">Экономия (Базовый)</div>
-          <div className="kpi-value ok">+{fmt(d.baseline_cost_saving_mln_rub)} млн ₽</div>
-          <div className="kpi-sub"><span className="badge badge-MODEL">MODEL</span> против 2026</div>
+          <div className={`kpi-value ${d.baseline_cost_saving_mln_rub >= 0 ? "ok" : "danger"}`}>
+            {fmtSigned(d.baseline_cost_saving_mln_rub)} млн ₽
+          </div>
+          <div className="kpi-sub">
+            <span className={`badge badge-${d.provenance}`}>{d.provenance}</span> против 2026
+          </div>
         </div>
         <div className="kpi-card">
           <div className="kpi-label">Экономия (+ДЗЗ 21 сут)</div>
-          <div className="kpi-value ok">+{fmt(d.optimistic_cost_saving_mln_rub)} млн ₽</div>
-          <div className="kpi-sub"><span className="badge badge-dzz">ДЗЗ</span> опережение</div>
+          <div className={`kpi-value ${d.optimistic_cost_saving_mln_rub >= 0 ? "ok" : "danger"}`}>
+            {fmtSigned(d.optimistic_cost_saving_mln_rub)} млн ₽
+          </div>
+          <div className="kpi-sub">
+            <span className="badge badge-dzz">ДЗЗ</span> опережение
+          </div>
         </div>
         <div className="kpi-card">
           <div className="kpi-label">Спасено авиарейсов</div>
           <div className="kpi-value">{flightsText}</div>
-          <div className="kpi-sub">Ан-26 / Ми-8</div>
+          <div className="kpi-sub">
+            <span>из {f.emergency_aviation_flights} р. 2026 ({fmt(f.emergency_aviation_tons)} т)</span>
+            <span className={`badge badge-${aviaFactProv}`}>{aviaFactProv}</span>
+          </div>
         </div>
         <div className="kpi-card">
           <div className="kpi-label">Демередж флота</div>
-          <div className="kpi-value ok">+{fmt(d.demurrage_saving_baseline_mln_rub ?? 0)} млн ₽</div>
-          <div className="kpi-sub">Эффект для ЛОРП / ЕРП</div>
+          <div className={`kpi-value ${demurrageSaving >= 0 ? "ok" : "danger"}`}>
+            {fmtSigned(demurrageSaving)} млн ₽
+          </div>
+          <div className="kpi-sub">
+            <span className={`badge badge-${demurrageProv}`}>{demurrageProv}</span>
+            <span>{compare.baseline_scenario.fleet_metrics?.carrier_name ?? "ЛОРП / ЕРП"}</span>
+          </div>
         </div>
       </div>
 
@@ -196,7 +232,7 @@ export function ComparePanel({ compare }: ComparePanelProps) {
             const top = yFor(col.base + col.val);
             const bot = yFor(col.base);
             const bh = Math.max(3, bot - top);
-            const labelVal = col.delta && col.val > 0 ? `−${fmt(col.val)}` : fmt(col.val);
+            const labelVal = col.delta ? fmtSigned(col.signedDelta) : fmt(col.val);
             return (
               <g key={col.label}>
                 <rect x={x} y={top} width={bw} height={bh} rx="4" fill={col.color} />
@@ -278,20 +314,20 @@ export function ComparePanel({ compare }: ComparePanelProps) {
           <tbody>
             <tr>
               <td>Консервативный (−20%)</td>
-              <td className="mono">+{fmt(d.baseline_cost_saving_mln_rub * 0.8)} млн ₽</td>
-              <td className="mono">+{fmt(d.optimistic_cost_saving_mln_rub * 0.8)} млн ₽</td>
+              <td className="mono">{fmtSigned(d.baseline_cost_saving_mln_rub * 0.8)} млн ₽</td>
+              <td className="mono">{fmtSigned(d.optimistic_cost_saving_mln_rub * 0.8)} млн ₽</td>
               <td><span className="badge badge-ASSUMPTION">ASSUMPTION</span></td>
             </tr>
             <tr>
               <td><strong>Базовые тарифы (0%)</strong></td>
-              <td className="mono best-cell">+{fmt(d.baseline_cost_saving_mln_rub)} млн ₽</td>
-              <td className="mono best-cell">+{fmt(d.optimistic_cost_saving_mln_rub)} млн ₽</td>
+              <td className="mono best-cell">{fmtSigned(d.baseline_cost_saving_mln_rub)} млн ₽</td>
+              <td className="mono best-cell">{fmtSigned(d.optimistic_cost_saving_mln_rub)} млн ₽</td>
               <td><span className="badge badge-MODEL">MODEL</span></td>
             </tr>
             <tr>
               <td>Стресс-рост (+20%)</td>
-              <td className="mono">+{fmt(d.baseline_cost_saving_mln_rub * 1.2)} млн ₽</td>
-              <td className="mono">+{fmt(d.optimistic_cost_saving_mln_rub * 1.2)} млн ₽</td>
+              <td className="mono">{fmtSigned(d.baseline_cost_saving_mln_rub * 1.2)} млн ₽</td>
+              <td className="mono">{fmtSigned(d.optimistic_cost_saving_mln_rub * 1.2)} млн ₽</td>
               <td><span className="badge badge-ASSUMPTION">ASSUMPTION</span></td>
             </tr>
           </tbody>

@@ -1,17 +1,16 @@
 """
-Автоматический скриншотер 4 экранов жюри.
-Снимает 4 экрана React 19 интерфейса в 1920x1080 -> pitch/screens/screen1..4.png
-и при флаге --inject вшивает их в pitch/deck_v2_with_screens.html как base64 (100% офлайн HTML).
+Автоматический скриншотер 4 экранов React 19 интерфейса в разрешении 1920x1080.
+Сохраняет 4 PNG в pitch/screens/ с проверкой отсутствия ошибок консоли и битых изображений.
 
 Поддерживает два движка:
-  1. Playwright (основной — использует Playwright Chromium или системный Chrome/Chromium).
-  2. Встроенный zero-dependency Chrome Headless CDP fallback (stdlib Python + системный Chrome),
+  1. Playwright (основной — использует Playwright Chromium или системный Chrome/Edge).
+  2. Встроенный Chrome Headless CDP fallback (stdlib Python + системный Chrome/Edge),
      если пакет playwright не установлен на машине.
 
 Примеры запуска:
     python scripts/capture_screens.py --auto-server
-    python scripts/capture_screens.py --url http://127.0.0.1:8011 --out-dir pitch/screens
-    python scripts/capture_screens.py --url http://127.0.0.1:8011 --region evenkia_2026 --inject
+    python scripts/capture_screens.py --url http://127.0.0.1:18089 --out-dir pitch/screens
+    python scripts/capture_screens.py --auto-server --preset tabs --region yakutia_2026
 """
 
 from __future__ import annotations
@@ -31,19 +30,112 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 SCREENS_DIR = ROOT / "pitch" / "screens"
-DECK_PATH = ROOT / "pitch" / "deck_v1.html"
+DECK_V1_PATH = ROOT / "pitch" / "deck_v1.html"
 
-TABS = [
-    ("forecast", "screen1_forecast.png", "[ЭКРАН 1 — Вставить скрин 1920×1080 к Сб вечер]"),
-    ("reroute", "screen2_reroute.png", "[ЭКРАН 2 — Вставить скрин 1920×1080 к Сб вечер]"),
-    ("compare", "screen3_compare.png", "[ЭКРАН 3 — Вставить скрин 1920×1080 к Сб вечер]"),
-    ("contract", "screen4_contract.png", "[ЭКРАН 4 — Вставить скрин 1920×1080 к Сб вечер]"),
+
+@dataclass(frozen=True)
+class ShotSpec:
+    shot_id: str
+    filename: str
+    region: str
+    tab: str
+    description: str
+    map_mode: str | None = None
+    scroll_selector: str | None = None
+    scroll_top: int = 0
+    wait_selector: str | None = None
+    legacy_marker: str = ""
+
+
+JURY_SHOTS: list[ShotSpec] = [
+    ShotSpec(
+        shot_id="overview_yakutia",
+        filename="screen1_overview_yakutia.png",
+        region="yakutia_2026",
+        tab="forecast",
+        map_mode="План 411-ФЗ",
+        scroll_top=0,
+        wait_selector=".kpi-grid",
+        description="Якутия: ГИС-карта, прогноз глубин и профиль осадки",
+        legacy_marker="[ЭКРАН 1 — Вставить скрин 1920×1080 к Сб вечер]",
+    ),
+    ShotSpec(
+        shot_id="evenkia_sentinel",
+        filename="screen2_evenkia_sentinel.png",
+        region="evenkia_2026",
+        tab="forecast",
+        map_mode="Факт 2026",
+        scroll_selector='[data-testid="sentinel-evenkia-card"]',
+        wait_selector='[data-testid="sentinel-evenkia-card"] img',
+        description="Эвенкия: карта Нижней Тунгуски и реальный ДЗЗ Sentinel-2",
+        legacy_marker="[ЭКРАН 2 — Вставить скрин 1920×1080 к Сб вечер]",
+    ),
+    ShotSpec(
+        shot_id="milp_reroute",
+        filename="screen3_milp_reroute.png",
+        region="yakutia_2026",
+        tab="reroute",
+        map_mode="План 411-ФЗ",
+        scroll_top=0,
+        wait_selector=".cf-cards",
+        description="MILP-солвер 411-ФЗ: лихтеровка, контрфакты и объяснимость",
+        legacy_marker="[ЭКРАН 3 — Вставить скрин 1920×1080 к Сб вечер]",
+    ),
+    ShotSpec(
+        shot_id="evenkia_compare",
+        filename="screen4_evenkia_compare.png",
+        region="evenkia_2026",
+        tab="compare",
+        map_mode="Сравнение",
+        scroll_top=0,
+        wait_selector="table.data-table",
+        description="Эвенкия: ретроспектива 57 авиарейсов и Waterfall экономии",
+        legacy_marker="[ЭКРАН 4 — Вставить скрин 1920×1080 к Сб вечер]",
+    ),
 ]
+
+
+def _build_tab_shots(region: str) -> list[ShotSpec]:
+    return [
+        ShotSpec(
+            shot_id="forecast",
+            filename="screen1_forecast.png",
+            region=region,
+            tab="forecast",
+            description="Экран 1: прогноз глубин и профиль осадки",
+            legacy_marker="[ЭКРАН 1 — Вставить скрин 1920×1080 к Сб вечер]",
+        ),
+        ShotSpec(
+            shot_id="reroute",
+            filename="screen2_reroute.png",
+            region=region,
+            tab="reroute",
+            description="Экран 2: корректировка 411-ФЗ и контрфакты",
+            legacy_marker="[ЭКРАН 2 — Вставить скрин 1920×1080 к Сб вечер]",
+        ),
+        ShotSpec(
+            shot_id="compare",
+            filename="screen3_compare.png",
+            region=region,
+            tab="compare",
+            description="Экран 3: ретроспектива 2026 и Waterfall",
+            legacy_marker="[ЭКРАН 3 — Вставить скрин 1920×1080 к Сб вечер]",
+        ),
+        ShotSpec(
+            shot_id="contract",
+            filename="screen4_contract.png",
+            region=region,
+            tab="contract",
+            description="Экран 4: открытый контракт обмена и валидатор",
+            legacy_marker="[ЭКРАН 4 — Вставить скрин 1920×1080 к Сб вечер]",
+        ),
+    ]
 
 
 def _find_chrome_binary() -> str | None:
@@ -53,18 +145,38 @@ def _find_chrome_binary() -> str | None:
         "chromium",
         "chromium-browser",
         "microsoft-edge",
+        "chrome",
+        "msedge",
     ):
         found = shutil.which(name)
         if found:
             return found
-    for candidate in (
+
+    local_app = os.environ.get("LOCALAPPDATA", "")
+    prog_files = os.environ.get("PROGRAMFILES", r"C:\Program Files")
+    prog_files_x86 = os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)")
+
+    candidates = [
+        str(Path(prog_files) / "Google" / "Chrome" / "Application" / "chrome.exe"),
+        str(Path(prog_files_x86) / "Google" / "Chrome" / "Application" / "chrome.exe"),
+        str(Path(local_app) / "Google" / "Chrome" / "Application" / "chrome.exe") if local_app else "",
+        str(Path(prog_files_x86) / "Microsoft" / "Edge" / "Application" / "msedge.exe"),
+        str(Path(prog_files) / "Microsoft" / "Edge" / "Application" / "msedge.exe"),
         "/usr/bin/google-chrome",
         "/usr/bin/chromium",
         "/usr/bin/chromium-browser",
         "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    ):
-        if Path(candidate).exists():
+    ]
+    for candidate in candidates:
+        if candidate and Path(candidate).is_file():
             return candidate
+
+    if local_app:
+        pw_root = Path(local_app) / "ms-playwright"
+        if pw_root.is_dir():
+            for exe in sorted(pw_root.glob("chromium-*/chrome-win*/chrome.exe"), reverse=True):
+                if exe.is_file():
+                    return str(exe)
     return None
 
 
@@ -76,7 +188,7 @@ def _pick_free_port() -> int:
 
 def _url_healthy(url: str) -> bool:
     try:
-        with urllib.request.urlopen(f"{url.rstrip('/')}/api/health", timeout=1.5) as r:
+        with urllib.request.urlopen(f"{url.rstrip('/')}/api/health", timeout=2.0) as r:
             return r.status == 200
     except Exception:
         return False
@@ -99,7 +211,7 @@ def _start_local_server(port: int) -> subprocess.Popen[bytes]:
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
-    deadline = time.monotonic() + 20.0
+    deadline = time.monotonic() + 25.0
     url = f"http://127.0.0.1:{port}"
     while time.monotonic() < deadline:
         if _url_healthy(url):
@@ -108,7 +220,7 @@ def _start_local_server(port: int) -> subprocess.Popen[bytes]:
             raise RuntimeError("Локальный uvicorn завершился до старта.")
         time.sleep(0.25)
     proc.terminate()
-    raise RuntimeError(f"Сервер на {url} не ответил за 20 с.")
+    raise RuntimeError(f"Сервер на {url} не ответил за 25 с.")
 
 
 def _capture_with_playwright(
@@ -116,14 +228,17 @@ def _capture_with_playwright(
     out_dir: Path,
     width: int,
     height: int,
-    region: str,
+    shots: list[ShotSpec],
     theme: str,
-) -> list[tuple[Path, str]]:
+    dock_width: int,
+) -> list[tuple[Path, ShotSpec]]:
     from playwright.sync_api import sync_playwright
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    results: list[tuple[Path, str]] = []
+    results: list[tuple[Path, ShotSpec]] = []
     chrome_bin = _find_chrome_binary()
+    console_errors: list[str] = []
+    page_errors: list[str] = []
 
     with sync_playwright() as p:
         launch_kwargs: dict[str, Any] = {
@@ -133,6 +248,7 @@ def _capture_with_playwright(
                 "--use-angle=swiftshader",
                 "--enable-webgl",
                 "--ignore-gpu-blocklist",
+                "--no-sandbox",
             ],
         }
         try:
@@ -143,7 +259,39 @@ def _capture_with_playwright(
             launch_kwargs["executable_path"] = chrome_bin
             browser = p.chromium.launch(**launch_kwargs)
 
-        page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1)
+        context = browser.new_context(
+            viewport={"width": width, "height": height},
+            device_scale_factor=1,
+        )
+        context.add_init_script(
+            f"""
+            try {{
+                localStorage.setItem('sz-theme', {json.dumps(theme)});
+                localStorage.setItem('sz-dock-width', {json.dumps(str(dock_width))});
+            }} catch {{}}
+            """
+        )
+        page = context.new_page()
+        bad_responses: list[str] = []
+        page.on(
+            "response",
+            lambda r: bad_responses.append(f"{r.status} {r.url}")
+            if r.status >= 400 and not r.url.rstrip("/").endswith("/favicon.ico")
+            else None,
+        )
+        page.on(
+            "console",
+            lambda msg: console_errors.append(f"{msg.type}: {msg.text}")
+            if msg.type == "error"
+            and "favicon.ico" not in msg.text
+            and not (
+                "status of 404" in msg.text
+                and not bad_responses
+            )
+            else None,
+        )
+        page.on("pageerror", lambda exc: page_errors.append(str(exc)))
+
         page.goto(url, wait_until="networkidle", timeout=30000)
         page.evaluate(
             """(th) => {
@@ -152,31 +300,93 @@ def _capture_with_playwright(
             }""",
             theme,
         )
-        page.wait_for_selector("canvas.maplibregl-canvas, .panel-dock", timeout=15000)
+        page.wait_for_selector("canvas.maplibregl-canvas, .map-fallback, .panel-dock", timeout=20000)
         page.evaluate("() => document.fonts ? document.fonts.ready : Promise.resolve()")
+        page.wait_for_timeout(1200)
 
-        if region != "yakutia_2026":
-            reg_btn = page.locator(f'button[data-region="{region}"]')
-            if reg_btn.count() > 0:
+        current_region = "yakutia_2026"
+        for spec in shots:
+            if spec.region != current_region:
+                reg_btn = page.locator(f'button[data-region="{spec.region}"]')
+                if reg_btn.count() == 0:
+                    raise RuntimeError(f"Кнопка региона {spec.region!r} не найдена в DOM")
                 reg_btn.first.click()
+                current_region = spec.region
+                page.wait_for_load_state("networkidle")
                 page.wait_for_timeout(1200)
-        else:
-            page.wait_for_timeout(1200)
 
-        for tab_id, fname, marker in TABS:
-            btn = page.locator(f'button[data-tab="{tab_id}"]')
-            if btn.count() > 0:
-                btn.first.click()
+            tab_btn = page.locator(f'button[data-tab="{spec.tab}"]')
+            if tab_btn.count() == 0:
+                raise RuntimeError(f"Кнопка вкладки {spec.tab!r} не найдена в DOM")
+            tab_btn.first.click()
+            page.wait_for_load_state("networkidle")
+
+            if spec.map_mode:
+                mode_btn = page.locator("div[aria-label='Режим карты'] button", has_text=spec.map_mode)
+                if mode_btn.count() > 0:
+                    mode_btn.first.click()
+
+            if spec.wait_selector:
+                try:
+                    page.wait_for_selector(spec.wait_selector, timeout=10000)
+                except Exception as exc:
+                    raise RuntimeError(
+                        f"Не дождались элемента {spec.wait_selector!r} для кадра {spec.shot_id}: {exc}"
+                    ) from exc
+
+            # Wait for all images inside the page to finish loading cleanly
+            broken_imgs = page.evaluate(
+                """async () => {
+                    const imgs = Array.from(document.querySelectorAll('img'));
+                    await Promise.all(imgs.map((img) => {
+                        if (img.complete) return Promise.resolve();
+                        return new Promise((res) => {
+                            img.addEventListener('load', res, { once: true });
+                            img.addEventListener('error', res, { once: true });
+                            setTimeout(res, 5000);
+                        });
+                    }));
+                    return imgs
+                        .filter((img) => !img.complete || img.naturalWidth === 0)
+                        .map((img) => img.getAttribute('src') || img.alt || 'unknown');
+                }"""
+            )
+            if broken_imgs:
+                raise RuntimeError(f"Обнаружены битые изображения на кадре {spec.shot_id}: {broken_imgs}")
+
+            if spec.scroll_selector:
                 page.evaluate(
-                    "() => { const el = document.querySelector('.dock-scroll'); if (el) el.scrollTop = 0; }"
+                    """(sel) => {
+                        const container = document.querySelector('.dock-scroll');
+                        const target = document.querySelector(sel);
+                        if (container && target) {
+                            const cRect = container.getBoundingClientRect();
+                            const tRect = target.getBoundingClientRect();
+                            container.scrollTop = Math.max(0, container.scrollTop + (tRect.top - cRect.top) - 10);
+                        }
+                    }""",
+                    spec.scroll_selector,
                 )
-                page.wait_for_timeout(900)
-            out_path = out_dir / fname
+            else:
+                page.evaluate(
+                    "(top) => { const el = document.querySelector('.dock-scroll'); if (el) el.scrollTop = top; }",
+                    spec.scroll_top,
+                )
+
+            page.wait_for_timeout(1000)
+            out_path = out_dir / spec.filename
             page.screenshot(path=str(out_path), full_page=False)
-            print(f"[OK][playwright] {out_path} ({width}x{height})")
-            results.append((out_path, marker))
+            print(f"[OK][playwright] {out_path} ({width}x{height}) — {spec.description}")
+            results.append((out_path, spec))
 
         browser.close()
+
+    if bad_responses:
+        raise RuntimeError(f"Обнаружены ошибочные HTTP-ответы: {bad_responses}")
+    if page_errors:
+        raise RuntimeError(f"Обнаружены неперехваченные ошибки страницы: {page_errors}")
+    if console_errors:
+        raise RuntimeError(f"Обнаружены console.error в браузере: {console_errors}")
     return results
 
 
@@ -284,13 +494,14 @@ def _capture_with_chrome_cdp(
     out_dir: Path,
     width: int,
     height: int,
-    region: str,
+    shots: list[ShotSpec],
     theme: str,
-) -> list[tuple[Path, str]]:
+    dock_width: int,
+) -> list[tuple[Path, ShotSpec]]:
     chrome_bin = _find_chrome_binary()
     if not chrome_bin:
         raise RuntimeError(
-            "Не найдены ни playwright, ни системный Chrome/Chromium. "
+            "Не найдены ни playwright, ни системный Chrome/Chromium/Edge. "
             "Установите: pip install playwright && playwright install chromium"
         )
 
@@ -317,7 +528,7 @@ def _capture_with_chrome_cdp(
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
-    results: list[tuple[Path, str]] = []
+    results: list[tuple[Path, ShotSpec]] = []
     cdp: _MiniCDP | None = None
     try:
         ws_url = ""
@@ -344,14 +555,13 @@ def _capture_with_chrome_cdp(
         )
         cdp.call("Page.navigate", {"url": url})
 
-        # Wait for map canvas, KPI grid and web fonts
         ready_deadline = time.monotonic() + 20.0
         while time.monotonic() < ready_deadline:
             res = cdp.call(
                 "Runtime.evaluate",
                 {
                     "expression": (
-                        "Boolean(document.querySelector('canvas.maplibregl-canvas') "
+                        "Boolean((document.querySelector('canvas.maplibregl-canvas') || document.querySelector('.map-fallback')) "
                         "&& document.querySelector('button[data-tab=\"forecast\"]') "
                         "&& document.querySelector('.kpi-grid'))"
                     ),
@@ -368,7 +578,12 @@ def _capture_with_chrome_cdp(
                 "expression": f"""
                 (async () => {{
                     document.documentElement.setAttribute('data-theme', {json.dumps(theme)});
-                    try {{ localStorage.setItem('sz-theme', {json.dumps(theme)}); }} catch {{}}
+                    try {{
+                        localStorage.setItem('sz-theme', {json.dumps(theme)});
+                        localStorage.setItem('sz-dock-width', {json.dumps(str(dock_width))});
+                    }} catch {{}}
+                    const sh = document.querySelector('.shell');
+                    if (sh) sh.style.setProperty('--dock-width', '{dock_width}px');
                     if (document.fonts) await document.fonts.ready;
                     return true;
                 }})()
@@ -377,27 +592,28 @@ def _capture_with_chrome_cdp(
                 "returnByValue": True,
             },
         )
+        time.sleep(1.2)
 
-        if region != "yakutia_2026":
-            cdp.call(
-                "Runtime.evaluate",
-                {
-                    "expression": f"document.querySelector('button[data-region={json.dumps(region)}]')?.click()",
-                    "returnByValue": True,
-                },
-            )
-        time.sleep(1.5)
+        current_region = "yakutia_2026"
+        for spec in shots:
+            if spec.region != current_region:
+                cdp.call(
+                    "Runtime.evaluate",
+                    {
+                        "expression": f"document.querySelector('button[data-region={json.dumps(spec.region)}]')?.click()",
+                        "returnByValue": True,
+                    },
+                )
+                current_region = spec.region
+                time.sleep(1.5)
 
-        for tab_id, fname, marker in TABS:
             cdp.call(
                 "Runtime.evaluate",
                 {
                     "expression": f"""
                     (() => {{
-                        const btn = document.querySelector('button[data-tab={json.dumps(tab_id)}]');
+                        const btn = document.querySelector('button[data-tab={json.dumps(spec.tab)}]');
                         if (btn) btn.click();
-                        const sc = document.querySelector('.dock-scroll');
-                        if (sc) sc.scrollTop = 0;
                         return Boolean(btn);
                     }})()
                     """,
@@ -405,11 +621,38 @@ def _capture_with_chrome_cdp(
                 },
             )
             time.sleep(1.0)
+            if spec.scroll_selector:
+                cdp.call(
+                    "Runtime.evaluate",
+                    {
+                        "expression": f"""
+                        (() => {{
+                            const c = document.querySelector('.dock-scroll');
+                            const t = document.querySelector({json.dumps(spec.scroll_selector)});
+                            if (c && t) {{
+                                const cr = c.getBoundingClientRect();
+                                const tr = t.getBoundingClientRect();
+                                c.scrollTop = Math.max(0, c.scrollTop + (tr.top - cr.top) - 10);
+                            }}
+                        }})()
+                        """,
+                        "returnByValue": True,
+                    },
+                )
+            else:
+                cdp.call(
+                    "Runtime.evaluate",
+                    {
+                        "expression": f"(() => {{ const c = document.querySelector('.dock-scroll'); if (c) c.scrollTop = {spec.scroll_top}; }})()",
+                        "returnByValue": True,
+                    },
+                )
+            time.sleep(0.9)
             shot = cdp.call("Page.captureScreenshot", {"format": "png", "fromSurface": True})
-            out_path = out_dir / fname
+            out_path = out_dir / spec.filename
             out_path.write_bytes(base64.b64decode(shot["data"]))
-            print(f"[OK][chrome-cdp] {out_path} ({width}x{height})")
-            results.append((out_path, marker))
+            print(f"[OK][chrome-cdp] {out_path} ({width}x{height}) — {spec.description}")
+            results.append((out_path, spec))
     finally:
         if cdp is not None:
             cdp.close()
@@ -431,24 +674,30 @@ def capture(
     region: str = "yakutia_2026",
     theme: str = "light",
     engine: str = "auto",
-) -> list[tuple[Path, str]]:
+    preset: str = "jury",
+    dock_width: int = 620,
+) -> list[tuple[Path, ShotSpec]]:
+    shots = JURY_SHOTS if preset == "jury" else _build_tab_shots(region)
     if engine == "playwright":
-        return _capture_with_playwright(url, out_dir, width, height, region, theme)
+        return _capture_with_playwright(url, out_dir, width, height, shots, theme, dock_width)
     if engine == "cdp":
-        return _capture_with_chrome_cdp(url, out_dir, width, height, region, theme)
+        return _capture_with_chrome_cdp(url, out_dir, width, height, shots, theme, dock_width)
 
     try:
         import playwright  # noqa: F401
 
-        return _capture_with_playwright(url, out_dir, width, height, region, theme)
-    except Exception:
-        return _capture_with_chrome_cdp(url, out_dir, width, height, region, theme)
+        return _capture_with_playwright(url, out_dir, width, height, shots, theme, dock_width)
+    except Exception as exc:
+        print(f"[WARN] Playwright fallback to Chrome CDP ({exc})")
+        return _capture_with_chrome_cdp(url, out_dir, width, height, shots, theme, dock_width)
 
 
-def inject_into_deck(items: list[tuple[Path, str]]) -> None:
-    html = DECK_PATH.read_text(encoding="utf-8")
-    for img_path, marker in items:
-        if not img_path.exists():
+def inject_into_deck(items: list[tuple[Path, ShotSpec]]) -> None:
+    if not DECK_V1_PATH.is_file():
+        return
+    html = DECK_V1_PATH.read_text(encoding="utf-8")
+    for img_path, spec in items:
+        if not img_path.exists() or not spec.legacy_marker:
             continue
         b64 = base64.b64encode(img_path.read_bytes()).decode("ascii")
         img_tag = (
@@ -456,26 +705,28 @@ def inject_into_deck(items: list[tuple[Path, str]]) -> None:
             f'style="width:100%;border-radius:8px;border:1px solid #d0d7de;" alt="{img_path.stem}" />'
         )
         pattern = re.compile(
-            r'<div class="screen-slot">\s*<strong>' + re.escape(marker) + r"</strong>.*?</div>",
+            r'<div class="screen-slot">\s*<strong>' + re.escape(spec.legacy_marker) + r"</strong>.*?</div>",
             re.DOTALL,
         )
         html = pattern.sub(img_tag, html, count=1)
     out_deck = ROOT / "pitch" / "deck_v2_with_screens.html"
     out_deck.write_text(html, encoding="utf-8", newline="\n")
-    print(f"[OK] Собрана самодостаточная презентация: {out_deck.relative_to(ROOT)}")
+    print(f"[OK] Собрана презентация со скриншотами: {out_deck.relative_to(ROOT)}")
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Авто-скриншотер 4 экранов Северный завоз AI (1920x1080)")
-    ap.add_argument("--url", default="http://127.0.0.1:8011", help="URL работающего FastAPI приложения")
+    ap.add_argument("--url", default="http://127.0.0.1:18089", help="URL работающего FastAPI приложения")
     ap.add_argument("--auto-server", action="store_true", help="Поднять локальный uvicorn автоматически")
     ap.add_argument("--out-dir", type=Path, default=SCREENS_DIR, help="Папка вывода PNG (по умолчанию pitch/screens)")
     ap.add_argument("--width", type=int, default=1920)
     ap.add_argument("--height", type=int, default=1080)
+    ap.add_argument("--dock-width", type=int, default=620, help="Ширина правой панели аналитики (px)")
+    ap.add_argument("--preset", default="jury", choices=["jury", "tabs"], help="Набор кадров (jury — 4 главных экрана)")
     ap.add_argument("--region", default="yakutia_2026", choices=["yakutia_2026", "evenkia_2026"])
     ap.add_argument("--theme", default="light", choices=["light", "dark"])
     ap.add_argument("--engine", default="auto", choices=["auto", "playwright", "cdp"])
-    ap.add_argument("--inject", action="store_true", help="Вшить PNG как base64 в pitch/deck_v2_with_screens.html")
+    ap.add_argument("--inject", action="store_true", help="Вшить PNG в legacy deck_v2_with_screens.html")
     args = ap.parse_args()
 
     proc: subprocess.Popen[bytes] | None = None
@@ -494,6 +745,8 @@ def main() -> None:
             region=args.region,
             theme=args.theme,
             engine=args.engine,
+            preset=args.preset,
+            dock_width=args.dock_width,
         )
         if args.inject:
             inject_into_deck(items)

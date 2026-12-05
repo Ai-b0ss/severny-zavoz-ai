@@ -36,6 +36,9 @@ export interface ForecastNode {
   hydropost_status: string;
   normal_depth_cm: number;
   forecast_min_depth_cm: number;
+  forecast_depth_p10_cm?: number | null;
+  forecast_depth_p90_cm?: number | null;
+  depth_provenance?: Provenance | null;
   required_loaded_draft_cm: number;
   lighterage_draft_cm: number;
   depth_deficit_cm: number;
@@ -49,17 +52,24 @@ export interface ForecastNode {
 export interface RegionForecast {
   region_id: string;
   region_name: string;
+  as_of_date?: string | null;
   freeze_up_date: string;
   winter_road_open_date: string;
   dead_gap_days: number;
   overall_disruption_probability: number;
   overall_risk_level: RiskLevel;
   nodes: ForecastNode[];
+  season_filter?: SeasonFilter;
+  season_meta?: {
+    season: string;
+    label_ru: string;
+    corridor_kinds?: string[];
+  } | null;
   metrics: {
     model_type: string;
     horizon_days: number;
-    mae_depth_cm: number;
-    roc_auc_disruption: number;
+    mae_depth_cm: number | null;
+    roc_auc_disruption: number | null;
     data_sources: string[];
     provenance: Provenance;
   };
@@ -129,12 +139,18 @@ export interface ReroutePlan {
 
 export interface CounterfactualLever {
   id: string;
+  lever?: string;
   title_ru: string;
+  label_ru?: string;
   counterfactual_label_ru: string;
   cost_saving_mln_rub: number;
+  cost_delta_mln_rub?: number;
   avia_flights_saved: number;
+  aviation_flights_delta?: number;
   avia_tons_saved: number;
+  unmet_tons_delta?: number;
   counterfactual_cost_mln_rub: number;
+  direction?: "saving" | "disruption_cost";
   explanation_ru: string;
   provenance: Provenance;
 }
@@ -159,8 +175,12 @@ export interface Compare2026Response {
     shortfall_tons: number;
     emergency_aviation_tons: number;
     emergency_aviation_flights: number;
+    emergency_aviation_cost_mln_rub?: number | null;
     estimated_total_cost_mln_rub: number;
     extra_emergency_cost_mln_rub: number;
+    climate_dead_gap_days?: number | null;
+    logistics_cutoff_gap_days?: number | null;
+    field_provenance?: Record<string, Provenance>;
     provenance: Provenance;
     provenance_notes: string;
   };
@@ -169,13 +189,49 @@ export interface Compare2026Response {
   deltas: {
     baseline_cost_saving_mln_rub: number;
     optimistic_cost_saving_mln_rub: number;
+    baseline_aviation_cost_saving_mln_rub?: number | null;
+    optimistic_aviation_cost_saving_mln_rub?: number | null;
     baseline_avia_flights_avoided: number;
     optimistic_avia_flights_avoided: number;
     cat1_completion_baseline_pct: number;
+    cat1_timely_baseline_pct?: number;
     cat1_completion_optimistic_pct: number;
+    cat1_timely_optimistic_pct?: number | null;
     demurrage_saving_baseline_mln_rub?: number;
+    demurrage_saving_optimistic_mln_rub?: number | null;
     provenance: Provenance;
   };
+}
+
+export interface SentinelSceneMeta {
+  stac_id: string;
+  date: string;
+  cloud_cover_pct: number;
+  water_pixel_ratio: number;
+  water_width_proxy_m: number;
+  phase: string;
+}
+
+export interface SentinelDeltaMeta {
+  water_area_change_pct: number;
+  width_change_pct: number;
+  days_between: number;
+  summary_ru: string;
+}
+
+export interface SentinelEvenkiaResponse {
+  region_id: string;
+  location: string;
+  source: string;
+  bbox: number[];
+  asset_image: string;
+  repo_image_path?: string;
+  high_water: SentinelSceneMeta;
+  low_water: SentinelSceneMeta;
+  delta: SentinelDeltaMeta;
+  methodology: string;
+  provenance: string;
+  generated_at_utc?: string;
 }
 
 export interface ShadowStage {
@@ -248,6 +304,15 @@ export const api = {
     getJson<ExportContractResponse>(`/api/regions/${rid}/export-contract`),
   validateContract: (payload: unknown) =>
     postJson<ContractValidationResponse>("/api/validate-contract", payload),
+  sentinelEvenkia: async (): Promise<SentinelEvenkiaResponse | null> => {
+    try {
+      const r = await fetch("/api/sentinel/evenkia_2026");
+      if (!r.ok) return null;
+      return (await r.json()) as SentinelEvenkiaResponse;
+    } catch {
+      return null;
+    }
+  },
   exportCsvUrl: (rid: string, req: RerouteRequest, season: SeasonFilter = "all") => {
     const qs = new URLSearchParams({
       scenario: req.scenario,
@@ -264,6 +329,32 @@ export const api = {
 
 export const fmt = (n: number) =>
   new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 }).format(n);
+
+export const fmt2 = (n: number) =>
+  new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(n);
+
+export const fmtSigned = (n: number): string => {
+  const rounded = Math.round(n * 10) / 10;
+  if (rounded > 0) return `+${fmt(rounded)}`;
+  if (rounded < 0) return `−${fmt(Math.abs(rounded))}`;
+  return "0";
+};
+
+export const formatPeriodShort = (period: string): string =>
+  period
+    .replace(" (нач.)", "")
+    .replace(" (шторм)", " шторм")
+    .replace(" (лёд)", " лёд")
+    .replace(" (1-15)", " I")
+    .replace(" (16-31)", " II")
+    .replace("Прогноз (14 сут)", "Прогн. 14с");
+
+export const SEASON_LABEL_RU: Record<SeasonFilter, string> = {
+  all: "Весь сезон",
+  navigation: "Навигация",
+  dead_gap: "Мёртвый зазор",
+  winter: "Автозимник",
+};
 
 export const cleanNodeShort = (name: string) =>
   name

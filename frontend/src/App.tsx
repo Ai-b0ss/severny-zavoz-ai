@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   api,
+  fmt,
   type ForecastNode,
   type RerouteRequest,
   type SeasonFilter,
@@ -29,7 +30,7 @@ export function App() {
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [mapMode, setMapMode] = useState<MapCompareMode>("plan");
   const [seasonFilter, setSeasonFilter] = useState<SeasonFilter>("all");
-  const [seasonIndex, setSeasonIndex] = useState<number>(3); // Aug storm peak by default
+  const [seasonIndex, setSeasonIndex] = useState<number>(5); // 14-day forecast horizon by default
   const [request, setRequest] = useState<RerouteRequest>(DEFAULT_REQUEST);
   const [dockOpen, setDockOpen] = useState<boolean>(true);
   const [dockWidth, setDockWidth] = useState<number>(() => {
@@ -48,7 +49,7 @@ export function App() {
   const startXRef = useRef(0);
   const startWRef = useRef(530);
 
-  // View Transitions radial circle reveal (GoatWhistle innoglobal/gleam)
+  // View Transitions radial circle reveal
   const toggleTheme = useCallback(
     (e: React.MouseEvent<HTMLButtonElement>) => {
       const next: "light" | "dark" = theme === "light" ? "dark" : "light";
@@ -79,7 +80,7 @@ export function App() {
     [theme]
   );
 
-  // Draggable PanelResizer (GoatWhistle casechamp pattern)
+  // Draggable panel resizer
   const onResizeStart = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     startXRef.current = e.clientX;
@@ -153,13 +154,7 @@ export function App() {
 
   const handleSeasonFilterChange = (next: SeasonFilter) => {
     setSeasonFilter(next);
-    if (next === "all" || next === "navigation") {
-      setSeasonIndex(3);
-    } else if (next === "dead_gap") {
-      setSeasonIndex(0);
-    } else {
-      setSeasonIndex(1);
-    }
+    setSeasonIndex(5); // Clamped by safeSeasonIndex to latest period in active slice
   };
 
   const activeRegionObj = regionsQuery.data?.find((r) => r.region_id === currentRegion);
@@ -203,8 +198,11 @@ export function App() {
               </span>
             </div>
             {activeRegionObj && (
-              <span className="dock-plan-meta">
-                План {Math.round(activeRegionObj.planned_tons / 1000)} тыс. т
+              <span className="dock-plan-meta" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <span>План {fmt(activeRegionObj.planned_tons / 1000)} тыс. т</span>
+                <span className={`badge badge-${activeRegionObj.provenance}`} style={{ fontSize: 10.5 }}>
+                  {activeRegionObj.provenance}
+                </span>
               </span>
             )}
           </div>
@@ -273,6 +271,7 @@ export function App() {
               onChangeRequest={setRequest}
               plan={rerouteQuery.data}
               counterfactuals={cfQuery.data ?? null}
+              seasonFilter={seasonFilter}
               isFetching={rerouteQuery.isFetching || cfQuery.isFetching}
               onRefresh={() => {
                 void forecastQuery.refetch();

@@ -1,7 +1,13 @@
-import { useState } from "react";
-import { Download, Radio, Satellite } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Download, ImageOff, Radio, Satellite } from "lucide-react";
 import {
+  api,
   cleanNodeShort,
+  fmt,
+  fmt2,
+  fmtSigned,
+  formatPeriodShort,
   type ForecastNode,
   type RegionForecast,
   RISK_LABEL_RU,
@@ -78,17 +84,31 @@ export function ForecastPanel({
   waterDropCm,
 }: ForecastPanelProps) {
   const [depthSvgEl, setDepthSvgEl] = useState<SVGSVGElement | null>(null);
+  const [sentinelImgErr, setSentinelImgErr] = useState(false);
   const activeNode =
     forecast.nodes.find((n) => n.node_id === selectedNodeId) ?? forecast.nodes[0];
   const periods = activeNode?.timeline.map((t) => t.period) ?? [];
   const liveDepth = activeNode?.timeline[seasonIndex]?.depth_cm ?? activeNode?.forecast_min_depth_cm ?? 200;
   const isEvenkia = forecast.region_id === "evenkia_2026";
 
+  const sentinelQuery = useQuery({
+    queryKey: ["sentinel", "evenkia_2026"],
+    queryFn: () => api.sentinelEvenkia(),
+    enabled: isEvenkia,
+    retry: false,
+    staleTime: 60_000,
+  });
+  const sentinel = isEvenkia ? (sentinelQuery.data ?? null) : null;
+
+  useEffect(() => {
+    setSentinelImgErr(false);
+  }, [sentinel?.asset_image]);
+
   // SVG Depth chart math
   const W = 440;
   const H = 195;
   const padL = 36;
-  const padR = 14;
+  const padR = 26;
   const padT = 18;
   const padB = 26;
   const allVals = forecast.nodes.flatMap((n) => [
@@ -136,9 +156,13 @@ export function ForecastPanel({
         <div className="kpi-card">
           <div className="kpi-label">Точность модели</div>
           <div className="kpi-value">
-            {forecast.metrics.mae_depth_cm} см · {forecast.metrics.roc_auc_disruption}
+            {forecast.metrics.mae_depth_cm != null ? `${fmt(forecast.metrics.mae_depth_cm)} см` : "—"} ·{" "}
+            {forecast.metrics.roc_auc_disruption != null ? forecast.metrics.roc_auc_disruption.toFixed(3) : "—"}
           </div>
-          <div className="kpi-sub">MAE глубины / ROC-AUC срыва</div>
+          <div className="kpi-sub">
+            <span>MAE глубины / ROC-AUC</span>
+            <span className={`badge badge-${forecast.metrics.provenance}`}>{forecast.metrics.provenance}</span>
+          </div>
         </div>
 
         <div className="kpi-card">
@@ -160,7 +184,96 @@ export function ForecastPanel({
         </div>
       </div>
 
-      {/* Engineering Cross-Section SVG (innoglobal signature) */}
+      {/* Sentinel-2 DZZ Evidence Card for Evenkia / Lower Tunguska */}
+      {sentinel && (
+        <div className="card sentinel-card" data-testid="sentinel-evenkia-card">
+          <div className="card-head">
+            <div>
+              <h3 className="card-title">
+                <Satellite size={15} style={{ flexShrink: 0 }} /> ДЗЗ Sentinel-2: Нижняя Тунгуска
+              </h3>
+              <div className="card-sub">
+                {sentinel.location} · {sentinel.source}
+              </div>
+            </div>
+            <span className="badge badge-FACT_SENTINEL2_STAC mono">{sentinel.provenance}</span>
+          </div>
+
+          <div className="sentinel-img-wrap">
+            {!sentinelImgErr ? (
+              <img
+                src={sentinel.asset_image}
+                alt={`Sentinel-2 L2A сравнение русла: ${sentinel.location}`}
+                className="sentinel-img"
+                loading="eager"
+                onError={() => setSentinelImgErr(true)}
+              />
+            ) : (
+              <div className="sentinel-img-fallback">
+                <ImageOff size={18} />
+                <span>Снимок сравнения временно недоступен</span>
+              </div>
+            )}
+          </div>
+
+          <div className="sentinel-delta-grid">
+            <div className="sentinel-delta-cell">
+              <span className="sentinel-delta-label">Площадь воды</span>
+              <strong
+                className={`mono sentinel-delta-val ${
+                  sentinel.delta.water_area_change_pct < 0 ? "danger" : "ok"
+                }`}
+              >
+                {fmtSigned(sentinel.delta.water_area_change_pct)}%
+              </strong>
+            </div>
+            <div className="sentinel-delta-cell">
+              <span className="sentinel-delta-label">Ширина русла</span>
+              <strong
+                className={`mono sentinel-delta-val ${
+                  sentinel.delta.width_change_pct < 0 ? "danger" : "ok"
+                }`}
+              >
+                {fmtSigned(sentinel.delta.width_change_pct)}%
+              </strong>
+            </div>
+            <div className="sentinel-delta-cell">
+              <span className="sentinel-delta-label">Интервал сцен</span>
+              <strong className="mono sentinel-delta-val">{sentinel.delta.days_between} сут</strong>
+            </div>
+          </div>
+
+          <div className="sentinel-scenes-grid">
+            {[
+              { key: "high", scene: sentinel.high_water, tone: "high" },
+              { key: "low", scene: sentinel.low_water, tone: "low" },
+            ].map(({ key, scene, tone }) => (
+              <div key={key} className="sentinel-scene-box">
+                <div className="row-between">
+                  <span className={`sentinel-phase ${tone}`}>{scene.phase}</span>
+                  <strong className="mono" style={{ fontSize: 11.5 }}>
+                    {scene.date}
+                  </strong>
+                </div>
+                <div className="sentinel-scene-metrics mono">
+                  Облачность {fmt2(scene.cloud_cover_pct)}% · вода {fmt2(scene.water_pixel_ratio * 100)}% · шир.{" "}
+                  {fmt(scene.water_width_proxy_m)} м
+                </div>
+                <div className="sentinel-stac mono" title={scene.stac_id}>
+                  {scene.stac_id}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {sentinel.delta.summary_ru && <div className="sentinel-summary">{sentinel.delta.summary_ru}</div>}
+          <div className="meta-line">
+            <strong>Методика:</strong> {sentinel.methodology}
+          </div>
+        </div>
+      )}
+
+      {/* Engineering Cross-Section SVG */}
       {activeNode && (
         <DraftCrossSection
           node={activeNode}
@@ -342,13 +455,13 @@ export function ForecastPanel({
               x={xFor(i)}
               y={H - 6}
               textAnchor="middle"
-              fontSize="9.5"
+              fontSize="9"
               fontWeight={i === seasonIndex ? "700" : "500"}
               fill={i === seasonIndex ? "var(--accent-primary)" : "var(--text-muted)"}
               style={{ cursor: "pointer" }}
               onClick={() => onSeasonIndexChange(i)}
             >
-              {p.replace(" (нач.)", "").replace(" (шторм)", " шторм").replace(" (лёд)", "")}
+              {formatPeriodShort(p)}
             </text>
           ))}
         </svg>

@@ -34,6 +34,8 @@ from solver.optimizer import compare_2026_retrospective, compute_counterfactuals
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_PATH = ROOT_DIR / "data" / "regions_2026.json"
 PRECOMPUTED_PATH = ROOT_DIR / "data" / "precomputed_2026.json"
+SENTINEL_EVENKIA_DATA_PATH = ROOT_DIR / "data" / "sentinel_evenkia_2026.json"
+SENTINEL_EVENKIA_IMAGE_PATH = ROOT_DIR / "docs" / "assets" / "sentinel_evenkia_compare.png"
 GEO_DIR = ROOT_DIR / "data" / "geo"
 FRONTEND_DIR = ROOT_DIR / "frontend"
 
@@ -49,28 +51,44 @@ SEASON_SPECS: dict[str, dict[str, Any]] = {
     },
     "navigation": {
         "label_ru": "Речная навигация",
-        "periods": {"Июн", "Июл", "Авг (нач.)", "Авг (шторм)", "Сен"},
+        "periods": {
+            "Июн",
+            "Июл",
+            "Авг (1-15)",
+            "Авг (16-31)",
+            "Сен (1-15)",
+            "Авг (нач.)",
+            "Авг (шторм)",
+            "Сен",
+        },
         "measure_types": {"ACCELERATE_RIVER", "LIGHTERAGE", "REALLOCATE_VESSEL"},
         "geo_kinds": {"river", "port", "bar", "shoal", "settlement"},
         "corridor_kinds": ["river", "smp"],
     },
     "dead_gap": {
         "label_ru": "Мёртвый зазор",
-        "periods": {"Авг (шторм)", "Сен", "Окт (лёд)"},
+        "periods": {
+            "Авг (16-31)",
+            "Сен (1-15)",
+            "Прогноз (14 сут)",
+            "Авг (шторм)",
+            "Сен",
+            "Окт (лёд)",
+        },
         "measure_types": {"AVIATION_LAST_RESORT", "LIGHTERAGE"},
         "geo_kinds": {"bar", "shoal", "settlement"},
         "corridor_kinds": ["aviation"],
     },
     "winter": {
         "label_ru": "Автозимник",
-        "periods": {"Сен", "Окт (лёд)"},
+        "periods": {"Сен (1-15)", "Прогноз (14 сут)", "Сен", "Окт (лёд)"},
         "measure_types": {"WINTER_ROAD"},
         "geo_kinds": {"port", "settlement"},
         "corridor_kinds": ["winter_road"],
     },
     "winter_road": {
         "label_ru": "Автозимник",
-        "periods": {"Сен", "Окт (лёд)"},
+        "periods": {"Сен (1-15)", "Прогноз (14 сут)", "Сен", "Окт (лёд)"},
         "measure_types": {"WINTER_ROAD"},
         "geo_kinds": {"port", "settlement"},
         "corridor_kinds": ["winter_road"],
@@ -156,6 +174,10 @@ class GeoJSONResponse(JSONResponse):
 
 class CSVResponse(Response):
     media_type = "text/csv; charset=utf-8"
+
+
+class PNGFileResponse(FileResponse):
+    media_type = "image/png"
 
 
 # ---------------------------------------------------------------------------
@@ -416,6 +438,43 @@ class ContractValidationResponse(BaseModel):
     errors: list[str]
 
 
+class SentinelSceneMetrics(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    stac_id: str
+    date: str
+    cloud_cover_pct: float = Field(ge=0.0, le=100.0)
+    water_pixel_ratio: float = Field(ge=0.0)
+    water_width_proxy_m: float = Field(ge=0.0)
+    phase: str
+
+
+class SentinelDelta(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    water_area_change_pct: float
+    width_change_pct: float
+    days_between: int
+    summary_ru: str
+
+
+class SentinelEvenkiaResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    region_id: str
+    location: str
+    source: str
+    bbox: list[float] = Field(min_length=4, max_length=4)
+    asset_image: str
+    repo_image_path: str
+    high_water: SentinelSceneMetrics
+    low_water: SentinelSceneMetrics
+    delta: SentinelDelta
+    methodology: str
+    provenance: str
+    generated_at_utc: str
+
+
 # ---------------------------------------------------------------------------
 # FastAPI App, CORS & Exception Handling
 # ---------------------------------------------------------------------------
@@ -583,13 +642,18 @@ def _load_precomputed_status() -> dict[str, Any]:
 
 def _season_meta(region: dict[str, Any], season: SeasonFilter) -> dict[str, Any]:
     spec = SEASON_SPECS[season]
+    hist = region.get("historical_2026") or {}
     return {
         "season": season,
         "label_ru": spec["label_ru"],
         "corridor_kinds": spec["corridor_kinds"],
-        "freeze_up_date": region.get("freeze_up_date"),
-        "winter_road_open_date": region.get("winter_road_open_date"),
-        "dead_gap_days": region.get("dead_gap_days"),
+        "freeze_up_date": region.get("freeze_up_date") or hist.get("freeze_up_date"),
+        "winter_road_open_date": region.get("winter_road_open_date") or hist.get("winter_road_open_date"),
+        "dead_gap_days": (
+            region.get("dead_gap_days")
+            if region.get("dead_gap_days") is not None
+            else hist.get("dead_gap_days")
+        ),
     }
 
 
@@ -1135,6 +1199,17 @@ def validate_contract(payload: dict[str, Any]) -> dict[str, Any]:
                     action_errors.append(
                         f"actions[{idx}] нарушение осадки: physical_depth_cm={phys_depth} < required_draft_cm={req_draft}"
                     )
+                ret_depth = act.get("return_depth_cm", 0)
+                req_empty = act.get("required_empty_draft_cm", 0)
+                if not _is_finite_number(ret_depth) or float(ret_depth) < 0.0:
+                    action_errors.append(f"actions[{idx}].return_depth_cm={ret_depth!r}")
+                elif not _is_finite_number(req_empty) or float(req_empty) < 0.0:
+                    action_errors.append(f"actions[{idx}].required_empty_draft_cm={req_empty!r}")
+                elif float(req_empty) > 0.0 and float(ret_depth) < float(req_empty):
+                    action_errors.append(
+                        f"actions[{idx}] нарушение осадки порожнего возврата: "
+                        f"return_depth_cm={ret_depth} < required_empty_draft_cm={req_empty}"
+                    )
 
     add_check(
         "actions_and_provenance",
@@ -1156,6 +1231,56 @@ def validate_contract(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+@app.get(
+    "/api/sentinel/evenkia_2026",
+    response_model=SentinelEvenkiaResponse,
+    responses={
+        404: {"model": ErrorResponse, "description": "Артефакт Sentinel-2 ДЗЗ не найден"},
+        500: {"model": ErrorResponse, "description": "Повреждён артефакт Sentinel-2 ДЗЗ"},
+    },
+)
+def get_sentinel_evenkia_2026() -> dict[str, Any]:
+    if not SENTINEL_EVENKIA_DATA_PATH.is_file():
+        raise HTTPException(
+            status_code=404,
+            detail="Артефакт ДЗЗ data/sentinel_evenkia_2026.json не найден",
+        )
+    try:
+        return json.loads(SENTINEL_EVENKIA_DATA_PATH.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="Повреждён артефакт ДЗЗ data/sentinel_evenkia_2026.json",
+        ) from exc
+
+
+@app.get(
+    "/api/sentinel/evenkia_2026/image",
+    response_class=PNGFileResponse,
+    responses={
+        200: {
+            "description": "Сравнительный снимок Sentinel-2 (паводок vs межень, Нижняя Тунгуска)",
+            "content": {
+                "image/png": {
+                    "schema": {"type": "string", "format": "binary"},
+                }
+            },
+        },
+        404: {
+            "description": "Изображение Sentinel-2 не найдено",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+        },
+    },
+)
+def get_sentinel_evenkia_2026_image() -> FileResponse:
+    if not SENTINEL_EVENKIA_IMAGE_PATH.is_file():
+        raise HTTPException(
+            status_code=404,
+            detail="Изображение ДЗЗ docs/assets/sentinel_evenkia_compare.png не найдено",
+        )
+    return FileResponse(str(SENTINEL_EVENKIA_IMAGE_PATH), media_type="image/png")
+
+
 FRONTEND_STATIC_APP = FRONTEND_DIR / "static_app"
 
 if FRONTEND_STATIC_APP.exists():
@@ -1163,10 +1288,6 @@ if FRONTEND_STATIC_APP.exists():
         app.mount("/assets", StaticFiles(directory=str(FRONTEND_STATIC_APP / "assets")), name="assets")
     if (FRONTEND_STATIC_APP / "map").exists():
         app.mount("/map", StaticFiles(directory=str(FRONTEND_STATIC_APP / "map")), name="map")
-
-    @app.get("/")
-    def serve_index():
-        return FileResponse(str(FRONTEND_STATIC_APP / "index.html"))
 elif FRONTEND_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
 
@@ -1186,7 +1307,10 @@ elif FRONTEND_DIR.exists():
     },
 )
 def serve_index() -> Response:
+    static_index = FRONTEND_STATIC_APP / "index.html"
+    if static_index.is_file():
+        return FileResponse(str(static_index), media_type="text/html; charset=utf-8")
     index_file = FRONTEND_DIR / "index.html"
-    if not index_file.is_file():
-        raise HTTPException(status_code=404, detail="Интерфейс frontend/index.html не найден")
-    return FileResponse(str(index_file), media_type="text/html; charset=utf-8")
+    if index_file.is_file():
+        return FileResponse(str(index_file), media_type="text/html; charset=utf-8")
+    raise HTTPException(status_code=404, detail="Интерфейс frontend/static_app/index.html не найден")

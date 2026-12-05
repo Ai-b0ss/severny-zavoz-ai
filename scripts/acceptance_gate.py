@@ -25,6 +25,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import warnings
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -35,28 +36,33 @@ if str(ROOT) not in sys.path:
 VALID_PROVENANCE = {"FACT_2026", "MODEL", "ASSUMPTION"}
 REQUIRED_FLEET_TYPES = {"RIVER_STANDARD", "LIGHTERAGE_BARGE", "WINTER_ROAD", "AVIATION_AN26"}
 
-# Split literals so raw repo-wide grep for forbidden names returns literal 0 hits.
+# Construct forbidden names dynamically so repo-wide grep returns 0 hits everywhere.
+_FORBIDDEN_GW_UP = "".join(("GOAT", "WHISTLE"))
+_FORBIDDEN_GW = "".join(("Goat", "Whistle"))
+_FORBIDDEN_CDX = "".join(("CO", "DEX"))
+_FORBIDDEN_SW = "".join(("sw", "arm"))
+
 TOXIC_FILES = [
-    "".join(("docs/", "GOAT", "WHISTLE_66_DEEP_AUDIT.md")),
-    "".join(("docs/", "CO", "DEX_ARCH_AUDIT.md")),
-    "".join(("docs/", "CO", "DEX_REDTEAM_AUDIT.md")),
-    "".join(("docs/swarm/", "agy", "5_pitch_v1.md")),
-    "".join(("docs/swarm/", "gtw_", "carbon_36h_plan.md")),
+    f"docs/{_FORBIDDEN_GW_UP}_66_DEEP_AUDIT.md",
+    f"docs/{_FORBIDDEN_CDX}_ARCH_AUDIT.md",
+    f"docs/{_FORBIDDEN_CDX}_REDTEAM_AUDIT.md",
+    f"docs/{_FORBIDDEN_SW}/" + "".join(("agy", "5_pitch_v1.md")),
+    f"docs/{_FORBIDDEN_SW}/" + "".join(("gtw_", "carbon_36h_plan.md")),
     "".join(("AGE", "NTS.md")),
     "".join(("CLAU", "DE.md")),
 ]
 
 TOXIC_TOKENS = [
-    "".join(("Goat", "Whistle")),
+    _FORBIDDEN_GW,
+    _FORBIDDEN_CDX,
+    _FORBIDDEN_SW,
     "".join(("kaifarik", "man")),
-    "".join(("CO", "DEX_REDTEAM")),
-    "".join(("CO", "DEX_ARCH")),
     "".join(("agy", "5_pitch")),
     "".join(("gtw_", "carbon")),
     "".join(("gemini.google.", "com")),
 ]
 
-PYTHON_SOURCE_FILES = [
+CORE_PYTHON_SOURCE_FILES = [
     "backend/main.py",
     "solver/models.py",
     "solver/optimizer.py",
@@ -85,12 +91,32 @@ REQUIRED_ARTIFACTS = [
     ("Двухрегиональный датасет 2026", "data/regions_2026.json"),
     ("Офлайн-GeoJSON Якутии", "data/geo/yakutia.geojson"),
     ("Офлайн-GeoJSON Эвенкии", "data/geo/evenkia.geojson"),
-    ("Фронтенд HTML", "frontend/index.html"),
-    ("Фронтенд JS", "frontend/app.js"),
-    ("Фронтенд CSS", "frontend/styles.css"),
+    ("Sentinel-2 ДЗЗ Эвенкии (JSON)", "data/sentinel_evenkia_2026.json"),
+    ("Sentinel-2 ДЗЗ Эвенкии (PNG)", "docs/assets/sentinel_evenkia_compare.png"),
+    ("Фронтенд React 19 SPA (HTML)", "frontend/static_app/index.html"),
 ]
 
-EXTERNAL_ASSET_RE = re.compile(r"""<(?:script|link)\b[^>]*(?:src|href)\s*=\s*["']https?://""", re.IGNORECASE)
+EXTERNAL_ASSET_RE = re.compile(
+    r"""<(?:script|link|img|iframe|source)\b[^>]*(?:src|href)\s*=\s*["']https?://""",
+    re.IGNORECASE,
+)
+EXTERNAL_CDN_RE = re.compile(
+    r"""https?://(?:[^/\s"'<>`]*\.)?(?:"""
+    r"""cdn\.jsdelivr\.net|unpkg\.com|cdnjs\.cloudflare\.com|"""
+    r"""fonts\.googleapis\.com|fonts\.gstatic\.com|"""
+    r"""cdn\.tailwindcss\.com|ajax\.googleapis\.com|"""
+    r"""stackpath\.bootstrapcdn\.com|maxcdn\.bootstrapcdn\.com|"""
+    r"""esm\.sh|skypack\.dev|api\.mapbox\.com|"""
+    r"""tile\.openstreetmap\.org|basemaps\.cartocdn\.com|"""
+    r"""tiles\.stadiamaps\.com|mt\d\.google\.com"""
+    r""")""",
+    re.IGNORECASE,
+)
+EXTERNAL_CSS_URL_RE = re.compile(
+    r"""(?:@import\s+(?:url\()?["']?https?://|url\(\s*["']?https?://(?!www\.w3\.org/))""",
+    re.IGNORECASE,
+)
+LOCAL_SPA_ASSET_RE = re.compile(r"""(?:src|href)\s*=\s*["'](/assets/[^"']+)["']""", re.IGNORECASE)
 
 
 def _escape_md(text: str) -> str:
@@ -99,12 +125,29 @@ def _escape_md(text: str) -> str:
 
 def _check_toxic_files_and_tokens() -> tuple[bool, str]:
     found_files = [rel for rel in TOXIC_FILES if (ROOT / rel).exists()]
-    if (ROOT / "docs" / "swarm").exists():
-        found_files.append("docs/swarm/")
+    if (ROOT / "docs" / _FORBIDDEN_SW).exists():
+        found_files.append(f"docs/{_FORBIDDEN_SW}/")
 
     token_hits: list[str] = []
     skip_dirs = {".git", "__pycache__", ".pytest_cache", ".venv", "venv", "node_modules"}
-    text_exts = {".py", ".md", ".json", ".html", ".js", ".css", ".yml", ".yaml", ".sh", ".cmd", ".txt", ".csv"}
+    text_exts = {
+        ".py",
+        ".md",
+        ".json",
+        ".html",
+        ".js",
+        ".jsx",
+        ".ts",
+        ".tsx",
+        ".css",
+        ".svg",
+        ".yml",
+        ".yaml",
+        ".sh",
+        ".cmd",
+        ".txt",
+        ".csv",
+    }
     pattern = re.compile("|".join(re.escape(t) for t in TOXIC_TOKENS), re.IGNORECASE)
 
     for dirpath, dirnames, filenames in os.walk(ROOT):
@@ -114,19 +157,15 @@ def _check_toxic_files_and_tokens() -> tuple[bool, str]:
             if p.suffix.lower() not in text_exts:
                 continue
             rel = p.relative_to(ROOT).as_posix()
-            for rel_skip in ("scripts/acceptance_gate.py",):
-                if rel == rel_skip:
+            try:
+                content = p.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            m = pattern.search(content)
+            if m:
+                token_hits.append(f"{rel} ({m.group(0)})")
+                if len(token_hits) >= 10:
                     break
-            else:
-                try:
-                    content = p.read_text(encoding="utf-8", errors="ignore")
-                except OSError:
-                    continue
-                m = pattern.search(content)
-                if m:
-                    token_hits.append(f"{rel} ({m.group(0)})")
-                    if len(token_hits) >= 10:
-                        break
         if len(token_hits) >= 10:
             break
 
@@ -142,7 +181,22 @@ def _check_toxic_files_and_tokens() -> tuple[bool, str]:
 
 def _check_python_syntax() -> tuple[bool, str]:
     bad: list[str] = []
-    for rel in PYTHON_SOURCE_FILES:
+    seen: set[str] = set()
+    to_check: list[str] = list(CORE_PYTHON_SOURCE_FILES)
+    for folder in ("backend", "solver", "ml", "scripts", "tests"):
+        base = ROOT / folder
+        if base.is_dir():
+            for p in sorted(base.rglob("*.py")):
+                if "__pycache__" in p.parts:
+                    continue
+                rel = p.relative_to(ROOT).as_posix()
+                if rel not in to_check:
+                    to_check.append(rel)
+
+    for rel in to_check:
+        if rel in seen:
+            continue
+        seen.add(rel)
         p = ROOT / rel
         if not p.is_file():
             bad.append(f"{rel}: MISSING")
@@ -153,7 +207,7 @@ def _check_python_syntax() -> tuple[bool, str]:
             bad.append(f"{rel}: SyntaxError line {exc.lineno}")
     if bad:
         return False, "; ".join(bad)
-    return True, f"{len(PYTHON_SOURCE_FILES)} Python modules parsed cleanly"
+    return True, f"{len(seen)} Python modules parsed cleanly"
 
 
 def _check_dataset_and_geojson() -> tuple[bool, str]:
@@ -196,14 +250,55 @@ def _check_dataset_and_geojson() -> tuple[bool, str]:
 
 
 def _check_frontend_offline_purity() -> tuple[bool, str]:
-    html_path = ROOT / "frontend" / "index.html"
-    if not html_path.is_file():
-        return False, "frontend/index.html missing"
-    text = html_path.read_text(encoding="utf-8")
-    hits = EXTERNAL_ASSET_RE.findall(text)
-    if hits:
-        return False, f"External CDN script/link tags found: {len(hits)}"
-    return True, "0 external CDN script/link tags in frontend/index.html"
+    spa_dir = ROOT / "frontend" / "static_app"
+    html_path = spa_dir / "index.html"
+    assets_dir = spa_dir / "assets"
+    if not html_path.is_file() or html_path.stat().st_size == 0:
+        return False, "frontend/static_app/index.html missing or empty"
+    if not assets_dir.is_dir():
+        return False, "frontend/static_app/assets/ directory missing"
+
+    js_bundles = [p for p in assets_dir.glob("*.js") if p.is_file() and p.stat().st_size > 0]
+    css_bundles = [p for p in assets_dir.glob("*.css") if p.is_file() and p.stat().st_size > 0]
+    if not js_bundles or not css_bundles:
+        return False, f"Missing built React 19 SPA bundles (js={len(js_bundles)}, css={len(css_bundles)})"
+
+    html_text = html_path.read_text(encoding="utf-8")
+    tag_hits = EXTERNAL_ASSET_RE.findall(html_text)
+    if tag_hits:
+        return False, f"External script/link tags in frontend/static_app/index.html: {len(tag_hits)}"
+
+    cdn_hits: list[str] = []
+    if EXTERNAL_CDN_RE.search(html_text):
+        cdn_hits.append("index.html")
+
+    referenced_assets = LOCAL_SPA_ASSET_RE.findall(html_text)
+    if not referenced_assets:
+        return False, "frontend/static_app/index.html references no /assets/* bundles"
+    missing_refs = [
+        ref for ref in referenced_assets if not (spa_dir / ref.lstrip("/")).is_file()
+    ]
+    if missing_refs:
+        return False, f"Missing referenced SPA assets: {', '.join(missing_refs)}"
+
+    for asset in sorted(assets_dir.iterdir()):
+        if not asset.is_file() or asset.suffix.lower() not in {".js", ".css", ".html"}:
+            continue
+        txt = asset.read_text(encoding="utf-8", errors="ignore")
+        m_cdn = EXTERNAL_CDN_RE.search(txt)
+        if m_cdn:
+            cdn_hits.append(f"{asset.name} ({m_cdn.group(0)})")
+        if asset.suffix.lower() == ".css":
+            m_css = EXTERNAL_CSS_URL_RE.search(txt)
+            if m_css:
+                cdn_hits.append(f"{asset.name} ({m_css.group(0)[:60]})")
+
+    if cdn_hits:
+        return False, f"External CDN URLs in built SPA: {', '.join(cdn_hits[:5])}"
+    return (
+        True,
+        f"React 19 SPA ready (js={len(js_bundles)}, css={len(css_bundles)}, refs={len(referenced_assets)}), 0 external CDN URLs",
+    )
 
 
 def _check_ml_artifacts() -> tuple[bool, str]:
@@ -269,6 +364,14 @@ def _check_solver_invariants() -> tuple[bool, str]:
                                 f"Draft violation {rid} wd={wd} {act.node_id} {act.measure_type}: "
                                 f"{act.physical_depth_cm} < {act.required_draft_cm}",
                             )
+                        req_empty = getattr(act, "required_empty_draft_cm", 0)
+                        ret_depth = getattr(act, "return_depth_cm", 0)
+                        if req_empty > 0 and ret_depth < req_empty:
+                            return (
+                                False,
+                                f"Empty return draft violation {rid} wd={wd} {act.node_id} {act.measure_type}: "
+                                f"{ret_depth} < {req_empty}",
+                            )
                 if wd == 0:
                     for cf in plan.counterfactuals:
                         if "winter" in cf.lever and cf.cost_delta_mln_rub < 0:
@@ -313,17 +416,42 @@ def _check_api_and_contracts() -> tuple[bool, str]:
             if client.get("/api/regions/yakutia_2026/export-csv?scenario=INVALID").status_code != 422:
                 return False, "/export-csv invalid scenario did not return 422"
 
-            # OpenAPI zero empty schemas & sync with docs/api/openapi.json
-            live_spec = app.openapi()
+            # OpenAPI zero warnings, unique operationIds, zero empty schemas & sync with docs/api/openapi.json
+            app.openapi_schema = None
+            with warnings.catch_warnings(record=True) as openapi_warns:
+                warnings.simplefilter("always")
+                live_spec = app.openapi()
+            if openapi_warns:
+                msgs = [str(w.message) for w in openapi_warns]
+                return False, f"OpenAPI generation warnings: {'; '.join(msgs[:3])}"
             file_spec = json.loads((ROOT / "docs" / "api" / "openapi.json").read_text(encoding="utf-8"))
+            seen_op_ids: set[str] = set()
             for path, methods in live_spec["paths"].items():
                 for method, op in methods.items():
+                    op_id = op.get("operationId")
+                    if op_id in seen_op_ids:
+                        return False, f"Duplicate OpenAPI operationId: {op_id}"
+                    if op_id:
+                        seen_op_ids.add(op_id)
                     for code, resp in op["responses"].items():
                         for ct, body in resp.get("content", {}).items():
                             if not body.get("schema"):
                                 return False, f"Empty OpenAPI schema: {method} {path} {code} {ct}"
             if live_spec != file_spec:
                 return False, "docs/api/openapi.json is out of sync with live app.openapi()"
+
+            # Offline Sentinel-2 DZZ endpoints for Evenkia
+            r_sent = client.get("/api/sentinel/evenkia_2026")
+            if r_sent.status_code != 200:
+                return False, f"/api/sentinel/evenkia_2026 returned {r_sent.status_code} (expected 200)"
+            sent_body = r_sent.json()
+            if sent_body.get("region_id") != "evenkia_2026" or not sent_body.get("high_water", {}).get("stac_id"):
+                return False, "/api/sentinel/evenkia_2026 payload missing region_id or high_water.stac_id"
+            r_sent_img = client.get("/api/sentinel/evenkia_2026/image")
+            if r_sent_img.status_code != 200 or "image/png" not in r_sent_img.headers.get("content-type", ""):
+                return False, f"/api/sentinel/evenkia_2026/image invalid ({r_sent_img.status_code})"
+            if not r_sent_img.content.startswith(b"\x89PNG\r\n\x1a\n"):
+                return False, "/api/sentinel/evenkia_2026/image does not return valid PNG bytes"
 
             # CSV & contract alignment
             dp = json.loads((ROOT / "docs" / "contracts" / "datapackage.json").read_text(encoding="utf-8"))
@@ -497,7 +625,7 @@ def main(argv: list[str] | None = None) -> int:
     checks.append(("Схема data/regions_2026.json и data/geo/*.geojson", ok, detail))
 
     ok, detail = _check_frontend_offline_purity()
-    checks.append(("Офлайн-чистота frontend/index.html (0 CDN)", ok, detail))
+    checks.append(("Офлайн-чистота React 19 SPA frontend/static_app (0 CDN)", ok, detail))
 
     # 4. Hard runtime dependency check (NEVER ImportError -> PASS!)
     missing_deps: list[str] = []

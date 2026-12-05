@@ -4,6 +4,7 @@ import copy
 import csv
 import io
 import json
+import warnings
 from pathlib import Path
 
 import pytest
@@ -333,18 +334,30 @@ def test_csv_export_columns_align_with_contracts_and_samples(client: TestClient)
 
 
 def test_openapi_zero_empty_schemas_and_synced():
-    live_spec = app.openapi()
+    app.openapi_schema = None
+    with warnings.catch_warnings(record=True) as caught_warnings:
+        warnings.simplefilter("always")
+        live_spec = app.openapi()
+    assert caught_warnings == [], f"Unexpected OpenAPI warnings: {[str(w.message) for w in caught_warnings]}"
     file_spec = json.loads(OPENAPI_PATH.read_text(encoding="utf-8"))
 
     for label, spec in (("live app.openapi()", live_spec), ("docs/api/openapi.json", file_spec)):
         empty_schemas: list[str] = []
+        seen_op_ids: set[str] = set()
+        duplicate_op_ids: list[str] = []
         for path, methods in spec.get("paths", {}).items():
             for method, op in methods.items():
+                op_id = op.get("operationId")
+                if op_id:
+                    if op_id in seen_op_ids:
+                        duplicate_op_ids.append(op_id)
+                    seen_op_ids.add(op_id)
                 for code, resp in op.get("responses", {}).items():
                     for ct, body in resp.get("content", {}).items():
                         sch = body.get("schema")
                         if not sch or sch == {}:
                             empty_schemas.append(f"{method.upper()} {path} {code} {ct}")
+        assert duplicate_op_ids == [], f"Duplicate OpenAPI operationIds in {label}: {duplicate_op_ids}"
         assert empty_schemas == [], f"Empty OpenAPI response schemas in {label}: {empty_schemas}"
 
         csv_200 = spec["paths"]["/api/regions/{region_id}/export-csv"]["get"]["responses"]["200"]["content"]
@@ -353,6 +366,13 @@ def test_openapi_zero_empty_schemas_and_synced():
 
         geo_200 = spec["paths"]["/api/regions/{region_id}/geo"]["get"]["responses"]["200"]["content"]
         assert "application/geo+json" in geo_200
+
+        sent_json_200 = spec["paths"]["/api/sentinel/evenkia_2026"]["get"]["responses"]["200"]["content"]
+        assert "application/json" in sent_json_200
+
+        sent_img_200 = spec["paths"]["/api/sentinel/evenkia_2026/image"]["get"]["responses"]["200"]["content"]
+        assert "image/png" in sent_img_200
+        assert "application/json" not in sent_img_200
 
         idx_200 = spec["paths"]["/"]["get"]["responses"]["200"]["content"]
         assert "text/html" in idx_200

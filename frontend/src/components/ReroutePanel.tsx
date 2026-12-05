@@ -3,8 +3,11 @@ import { Check, RefreshCw } from "lucide-react";
 import {
   type CounterfactualResponse,
   fmt,
+  fmtSigned,
   type ReroutePlan,
   type RerouteRequest,
+  SEASON_LABEL_RU,
+  type SeasonFilter,
 } from "../api/client";
 
 interface ReroutePanelProps {
@@ -12,6 +15,7 @@ interface ReroutePanelProps {
   onChangeRequest: (next: RerouteRequest) => void;
   plan: ReroutePlan;
   counterfactuals: CounterfactualResponse | null;
+  seasonFilter: SeasonFilter;
   isFetching: boolean;
   onRefresh: () => void;
 }
@@ -20,7 +24,6 @@ const LEVER_SHORT: Record<string, string> = {
   no_lighterage: "Лихтеровка (паузка)",
   no_expedite: "Раннее предупреждение",
   no_winter_deferral: "Перенос на автозимник",
-  no_storm: "Цена шторма и просадки",
 };
 
 export function ReroutePanel({
@@ -28,6 +31,7 @@ export function ReroutePanel({
   onChangeRequest,
   plan,
   counterfactuals,
+  seasonFilter,
   isFetching,
   onRefresh,
 }: ReroutePanelProps) {
@@ -155,9 +159,16 @@ export function ReroutePanel({
 
         <div className="kpi-card">
           <div className="kpi-label">Демередж ({fm?.carrier_name ?? "флот"})</div>
-          <div className="kpi-value ok">+{fm ? fmt(fm.demurrage_saving_mln_rub) : "0"} млн ₽</div>
+          <div className="kpi-value ok">{fm ? fmtSigned(fm.demurrage_saving_mln_rub) : "0"} млн ₽</div>
           <div className="kpi-sub">
-            {fm ? `${fmt(fm.saved_vessel_days)} судо-сут, загрузка ${fm.fleet_load_factor_pct}%` : "Показатели флота"}
+            {fm ? (
+              <>
+                <span>{fmt(fm.saved_vessel_days)} судо-сут, загрузка {fm.fleet_load_factor_pct}%</span>
+                <span className={`badge badge-${fm.provenance}`}>{fm.provenance}</span>
+              </>
+            ) : (
+              "Показатели флота"
+            )}
           </div>
         </div>
       </div>
@@ -166,21 +177,28 @@ export function ReroutePanel({
       {counterfactuals && (
         <div className="inverse-deck">
           <div className="inverse-deck-head">
-            <h3>Контрфактический вклад каждого рычага</h3>
+            <div className="row-between">
+              <h3>Контрфактический вклад рычагов</h3>
+              <span className={`badge badge-${counterfactuals.provenance}`}>{counterfactuals.provenance}</span>
+            </div>
+            <div className="card-sub">Влияние на стоимость плана: «−» экономия, «+» удорожание</div>
           </div>
           <div className="cf-cards">
             {counterfactuals.levers.map((lv) => {
-              const isStorm = lv.id === "no_storm";
-              const sign = isStorm ? "+" : lv.cost_saving_mln_rub >= 0 ? "+" : "";
+              const isDisruption = lv.direction === "disruption_cost" || lv.id === "no_storm";
+              // Cost impact on total plan: saving reduces cost (-), disruption increases cost (+)
+              const costImpact = isDisruption ? lv.cost_saving_mln_rub : -lv.cost_saving_mln_rub;
+              const isCostIncrease = costImpact > 0;
+              const label = isDisruption ? lv.title_ru : (LEVER_SHORT[lv.id] ?? lv.title_ru);
               return (
-                <div key={lv.id} className="cf-card">
-                  <div className="cf-label">{LEVER_SHORT[lv.id] ?? lv.title_ru}</div>
-                  <div className={`cf-val ${isStorm ? "storm" : ""}`}>
-                    {sign}{fmt(isStorm ? Math.max(0, lv.cost_saving_mln_rub) : lv.cost_saving_mln_rub)} млн ₽
+                <div key={lv.id} className="cf-card" title={lv.explanation_ru}>
+                  <div className="cf-label">{label}</div>
+                  <div className={`cf-val ${isCostIncrease ? "storm" : ""}`}>
+                    {fmtSigned(costImpact)} млн ₽
                   </div>
                   <div className="cf-detail">
-                    {isStorm
-                      ? `Доп. рейсов: +${lv.avia_flights_saved} (${fmt(lv.avia_tons_saved)} т)`
+                    {isDisruption
+                      ? `Доп. рейсов: ${lv.avia_flights_saved > 0 ? `+${lv.avia_flights_saved}` : "0"} (${fmt(lv.avia_tons_saved)} т)`
                       : `Спасено рейсов: ${lv.avia_flights_saved} (${fmt(lv.avia_tons_saved)} т)`}
                   </div>
                 </div>
@@ -190,24 +208,30 @@ export function ReroutePanel({
         </div>
       )}
 
-      {/* Custom Animated Bar Comparison (GoatWhistle casechamp/gleam BarChart pattern) */}
+      {/* Counterfactual Economic Impact Bar Breakdown */}
       {counterfactuals && (
         <div className="card">
-          <h3 className="card-title">Декомпозиция экономического эффекта</h3>
+          <div className="card-head">
+            <h3 className="card-title">Декомпозиция влияния на стоимость</h3>
+            <span className={`badge badge-${counterfactuals.provenance}`}>{counterfactuals.provenance}</span>
+          </div>
           <div className="bar-list">
             {counterfactuals.levers.map((lv) => {
-              const isStorm = lv.id === "no_storm";
+              const isDisruption = lv.direction === "disruption_cost" || lv.id === "no_storm";
+              const costImpact = isDisruption ? lv.cost_saving_mln_rub : -lv.cost_saving_mln_rub;
+              const isCostIncrease = costImpact > 0;
               const pct = Math.min(100, Math.max(4, (Math.abs(lv.cost_saving_mln_rub) / maxAbsImpact) * 100));
+              const label = isDisruption ? lv.title_ru : (LEVER_SHORT[lv.id] ?? lv.title_ru);
               return (
-                <div key={lv.id} className="bar-row">
+                <div key={lv.id} className="bar-row" title={lv.explanation_ru}>
                   <div className="bar-row-meta">
-                    <span>{LEVER_SHORT[lv.id] ?? lv.title_ru}</span>
-                    <strong className="mono">
-                      {isStorm ? "+" : ""}{fmt(lv.cost_saving_mln_rub)} млн ₽
+                    <span>{label}</span>
+                    <strong className="mono" style={{ color: isCostIncrease ? "var(--status-danger)" : "var(--status-success)" }}>
+                      {fmtSigned(costImpact)} млн ₽
                     </strong>
                   </div>
                   <div className="bar-track">
-                    <div className={`bar-fill ${isStorm ? "storm" : ""}`} style={{ width: `${pct}%` }} />
+                    <div className={`bar-fill ${isCostIncrease ? "storm" : ""}`} style={{ width: `${pct}%` }} />
                   </div>
                 </div>
               );
@@ -220,6 +244,9 @@ export function ReroutePanel({
       <div className="card">
         <div className="card-head">
           <h3 className="card-title">Журнал решений (411-ФЗ)</h3>
+          {seasonFilter !== "all" && (
+            <span className="badge badge-MODEL">Сезон: {SEASON_LABEL_RU[seasonFilter]}</span>
+          )}
         </div>
 
         <div className="segmented" style={{ marginBottom: 12, width: "100%", justifyContent: "space-between" }}>
@@ -257,15 +284,16 @@ export function ReroutePanel({
                     </span>
                   </div>
                   <div className="meta-line" style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-                    <span className={`badge ${a.cargo_category === 1 ? "badge-FACT_2026" : "badge-ASSUMPTION"}`}>
+                    <span className={`badge ${a.cargo_category === 1 ? "badge-success" : "badge-warning"}`}>
                       Кат. {a.cargo_category} (411-ФЗ)
                     </span>
-                    <span className="badge badge-MODEL">Срок {a.lead_time_days} сут</span>
+                    <span className="badge badge-quiet">Срок {a.lead_time_days} сут</span>
                     {hasDraftCheck && (
                       <span className="badge badge-success">
                         <Check size={11} /> {a.physical_depth_cm} ≥ {a.required_draft_cm} см
                       </span>
                     )}
+                    <span className={`badge badge-${a.provenance}`}>{a.provenance}</span>
                   </div>
                   <div className="meta-line">{a.explanation_ru}</div>
                 </div>

@@ -37,6 +37,12 @@ from ml.features import (
     predict_ice_calendar_for_year,
     resolve_station_for_node,
 )
+from ml.ice_model import (
+    DEFAULT_HORIZONS as ICE_CLOSURE_HORIZONS,
+    aggregate_region_ice_closure,
+    get_ice_calibration_summary,
+    predict_probabilistic_ice_closure,
+)
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 RAW_CACHE_DIR = ROOT_DIR / "data" / "raw_cache"
@@ -413,6 +419,7 @@ def build_region_forecast(
     region: dict[str, Any],
     water_drop_cm: int = 0,
     as_of_date: str | None = None,
+    apply_dzz_assimilation: bool = False,
 ) -> dict[str, Any]:
     """Generate a real offline ML hydrological forecast for any region in regions_2026.json."""
     if not isinstance(water_drop_cm, (int, float)) or isinstance(water_drop_cm, bool):
@@ -459,6 +466,7 @@ def build_region_forecast(
     unweighted_risks: list[float] = []
     resolved_as_of_dates: list[str] = []
     matched_ice_calendars_by_sid: dict[str, dict[str, Any]] = {}
+    matched_prob_ice_by_sid: dict[str, dict[str, Any]] = {}
 
     for node in raw_nodes:
         nrm = int(node["normal_depth_cm"])
@@ -478,6 +486,12 @@ def build_region_forecast(
                     target_year=forecast_year,
                     series=series,
                     as_of_date=series.dates[idx],
+                )
+            if sid not in matched_prob_ice_by_sid:
+                matched_prob_ice_by_sid[sid] = predict_probabilistic_ice_closure(
+                    series,
+                    as_of_date=series.dates[idx],
+                    horizons=ICE_CLOSURE_HORIZONS,
                 )
 
             X = np.asarray([extract_feature_vector(series, idx, clim)], dtype=np.float64)
@@ -685,7 +699,46 @@ def build_region_forecast(
     lead_info = lead_map.get(region_id) or {}
     region_metrics = _select_region_metrics(region_id, metrics_doc)
 
-    return {
+    # Probabilistic ice closure curve P(ice_closure <= t) from causal ERA5 FDD/thermal model
+    matched_prob_ice = list(matched_prob_ice_by_sid.values())
+    if matched_prob_ice:
+        prob_ice_agg = aggregate_region_ice_closure(matched_prob_ice)
+        ice_closure_prob = prob_ice_agg["ice_closure_prob"]
+        ice_closure_curve = prob_ice_agg["ice_closure_curve"]
+        ice_closure_thermal_drivers = prob_ice_agg["thermal_drivers_mean"]
+        prob_freeze_up_date = prob_ice_agg["expected_freeze_up_date"]
+        ice_closure_calibration = get_ice_calibration_summary()
+        ice_cal_method = "PROBABILISTIC_ERA5_FDD_THERMAL_STEFAN"
+    else:
+        # Honest climatological fallback for brand-new basins without cached ERA5 CSVs
+        ref_as_of = (
+            date.fromisoformat(as_of_date)
+            if as_of_date
+            else date.fromisoformat(str(effective_freeze)) - timedelta(days=30)
+        )
+        eff_freeze_dt = date.fromisoformat(str(effective_freeze))
+        ice_closure_prob = {}
+        ice_closure_curve = []
+        for h in ICE_CLOSURE_HORIZONS:
+            tgt_dt = ref_as_of + timedelta(days=int(h))
+            z = (tgt_dt - eff_freeze_dt).days / 6.0
+            p_est = round(max(0.01, min(0.99, _normal_cdf(z))), 4)
+            ice_closure_prob[f"{int(h)}d"] = p_est
+            ice_closure_curve.append(
+                {
+                    "horizon_days": int(h),
+                    "target_date": tgt_dt.isoformat(),
+                    "prob_ice_closure": p_est,
+                    "climatology_prob": p_est,
+                    "delta_vs_climatology": 0.0,
+                }
+            )
+        ice_closure_thermal_drivers = None
+        prob_freeze_up_date = str(pred_freeze)
+        ice_closure_calibration = get_ice_calibration_summary()
+        ice_cal_method = (ice_from_doc or {}).get("ice_calendar_method", "CLIMATOLOGY_ERA5_STEFAN")
+
+    result: dict[str, Any] = {
         "region_id": region_id,
         "region_name": region["name"],
         "as_of_date": resolved_as_of_dates[0] if resolved_as_of_dates else as_of_date,
@@ -696,7 +749,12 @@ def build_region_forecast(
         "predicted_freeze_up_date": pred_freeze,
         "predicted_winter_road_open_date": pred_winter,
         "predicted_dead_gap_days": pred_gap,
-        "ice_calendar_method": (ice_from_doc or {}).get("ice_calendar_method", "CLIMATOLOGY_ERA5_STEFAN"),
+        "probabilistic_freeze_up_date": prob_freeze_up_date,
+        "ice_closure_prob": ice_closure_prob,
+        "ice_closure_curve": ice_closure_curve,
+        "ice_closure_thermal_drivers": ice_closure_thermal_drivers,
+        "ice_closure_calibration": ice_closure_calibration,
+        "ice_calendar_method": ice_cal_method,
         "freeze_up_error_days": (ice_from_doc or {}).get("freeze_up_error_days"),
         "winter_road_error_days": (ice_from_doc or {}).get("winter_road_error_days"),
         "ice_calendar_note_ru": (ice_from_doc or {}).get("ice_calendar_note_ru"),
@@ -734,3 +792,15 @@ def build_region_forecast(
         "metrics": region_metrics,
         "provenance": "MODEL",
     }
+
+    if apply_dzz_assimilation:
+        from ml.dzz_assimilation import assimilate_dzz_observations
+
+        result = assimilate_dzz_observations(
+            result,
+            region_id=region_id,
+            horizon_days=HORIZON_DAYS,
+            as_of_date=result.get("as_of_date") or as_of_date,
+        )
+
+    return result

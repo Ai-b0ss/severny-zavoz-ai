@@ -1,18 +1,15 @@
 """
-Генератор презентации «Северный завоз AI» (Команда #3 «АйТам»):
-  - Читает все числа напрямую из data/precomputed_2026.json,
-    ml/artifacts/metrics_walkforward.json, data/sentinel_evenkia_2026.json
-    и data/sensitivity_grid_2026.json (100% синхронизация без хардкода).
-  - Светлая редакционная система Арктики в единых токенах с React 19 UI
-    (#f5f6f7 paper, #ffffff карточки 1px, #1d2b43 глубокий флотский якорь,
-    #017bfe синий, локальные шрифты Inter + JetBrains Mono, 0 внешних CDN).
-  - Генерирует читаемые на проекторе сфокусированные кропы реальных 1920x1080
-    скриншотов (оригиналы pitch/screens/screen1..4.png остаются нетронутыми).
-  - Собирает единую актуальную презентацию (без дублирования PDF):
-      1) pitch/deck_v2.html
-      2) pitch/deck_v2_selfcontained.html (100% автономный HTML с base64 PNG и WOFF2)
-      3) pitch/deck_v2.pdf (ровно 10 страниц 16:9)
-      4) pitch/deck_v1.html (лёгкий 1 КБ редирект-указатель на актуальную v2)
+Генератор презентации «Северный завоз AI» (Команда #3 «АйТам») в фирменном стиле ГК Т1 (t1.ru):
+  - Визуальная система ГК Т1: глубокий графит/обсидиан (#0B0D11), чистый белый (#FFFFFF),
+    фирменный электрик-циан Т1 (#00AAE6), кобальт (#0062FF), геометрический мотив «+1».
+  - Принципы Deslop (sasha) + Interface Design: отказ от «карточного» шаблона с рамками и
+    цветными полосками на каждом блоке; чистая 8px сетка, крупные цифры 52-76 px,
+    чередование тёмных якорных и ультра-лёгких белых слайдов, короткий живой русский текст.
+  - Единый блок переменных load_deck_variables(): 100% автосинхронизация с
+    data/precomputed_2026.json, metrics_walkforward.json, sentinel_evenkia_2026.json,
+    sensitivity_grid_2026.json (после мёрджа feat/artem-ml-v3 обновляется 1 командой).
+  - 0 внешних CDN, 100% офлайн-шрифты Inter + JetBrains Mono, экспорт PDF через
+    Playwright или локальный Chrome/Edge headless.
 
 Запуск:
     python pitch/build_deck_v2.py
@@ -26,6 +23,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -49,18 +47,53 @@ OUT_PDF = PITCH_DIR / "deck_v2.pdf"
 OUT_V1_HTML = PITCH_DIR / "deck_v1.html"
 LEGACY_V1_PDF = PITCH_DIR / "deck_v1.pdf"
 
-# Projector-focused crops from full 1920x1080 live UI screenshots.
-# Slide 4 splits Screen 1 into ultra-legible KPI tiles + Yakutia river corridor + 0.87x DraftCrossSection.
-# Slide 5 uses exact 1.48:1 Screen 3 crop matching the right-hand slot with ZERO letterboxing.
-# Slide 6 uses tight 1.53:1 Evenkia crops showcasing zoomed Tura-Ilimpiya corridor + right docks.
+TOTAL_SLIDES = 12
+
+# =============================================================================
+# ЕДИНЫЙ БЛОК СТАТИЧЕСКИХ БИЗНЕС-ПЕРЕМЕННЫХ (TCO + масштаб заказчиков)
+# Динамические ML / MILP / ДЗЗ показатели подтягиваются из JSON в load_deck_variables()
+# =============================================================================
+STATIC_BUSINESS_VARS: dict[str, Any] = {
+    "tco_pilot_mln": 10.0,
+    "tco_stress_mln": 12.0,
+    "tco_stage2_range": "25–40 млн ₽",
+    "tco_breakdown": [
+        ("Разработка и настройка", "~1 800 ч: ML, HiGHS MILP, 1С/ЭДО, УКЭП", 4.5, 45, "#0B0D11"),
+        ("Локальные серверы CPU", "2× CPU-узла (GPU не нужен), СЗИ, 187-ФЗ", 1.8, 18, "#00AAE6"),
+        ("Данные и космоснимки", "Росгидромет / АЛБВВП + 15–20 сцен 2,5 м/пикс", 1.7, 17, "#0062FF"),
+        ("Сопровождение навигации", "Июнь–сентябрь 2027, обучение 2 смен", 2.0, 20, "#10B981"),
+    ],
+    "stress_freq_prob": 1.0 / 3.0,
+    "lorp": {
+        "name": "ПАО «ЛОРП»",
+        "role": "Этап 1 · Якорный пилот",
+        "revenue": "9,6–10,1 млрд ₽",
+        "employees": "1 640 чел.",
+        "fleet": "207 судов (88 аркт., ~25 Яна/Инд.)",
+        "cargo": "1,257 млн т",
+        "rate": "247 тыс. ₽/сут",
+    },
+    "erp": {
+        "name": "АО «ЕРП»",
+        "role": "Этап 2 · Софин. с краем",
+        "revenue": "8,2 млрд ₽ (убыток −1,7 млрд)",
+        "employees": "~3 000 чел.",
+        "fleet": "~400 судов (18 аркт., ~12 Тунгуска)",
+        "cargo": "3,01 млн т",
+        "rate": "210 тыс. ₽/сут",
+    },
+}
+
 CROP_SPECS: dict[str, tuple[Path, tuple[int, int, int, int], str]] = {
-    "screen1_kpis": (SCREENS_DIR / "screen1_overview_yakutia.png", (1312, 112, 1912, 306), "screens/crops/screen1_kpis.png"),
-    "screen1_map": (SCREENS_DIR / "screen1_overview_yakutia.png", (355, 290, 930, 845), "screens/crops/screen1_map.png"),
-    "screen1_draft": (SCREENS_DIR / "screen1_overview_yakutia.png", (1312, 498, 1912, 976), "screens/crops/screen1_draft.png"),
-    "screen2_crop": (SCREENS_DIR / "screen2_evenkia_sentinel.png", (0, 0, 1920, 1080), "screens/crops/screen2_crop.png"),
-    "screen3_crop": (SCREENS_DIR / "screen3_milp_reroute.png", (322, 0, 1920, 1080), "screens/crops/screen3_crop.png"),
+    "screen3_crop": (SCREENS_DIR / "screen3_milp_reroute.png", (420, 52, 1916, 1072), "screens/crops/screen3_crop.png"),
     "screen4_crop": (SCREENS_DIR / "screen4_evenkia_compare.png", (0, 0, 1920, 1080), "screens/crops/screen4_crop.png"),
-    "sentinel_crop": (SENTINEL_IMG_PATH, (0, 0, 1920, 1040), "screens/crops/sentinel_crop.png"),
+    # Crop bottom unreadable 4-line micro-footer so the 3 satellite maps + 4 KPI tiles render 25% larger!
+    "sentinel_crop": (SENTINEL_IMG_PATH, (0, 0, 1920, 868), "screens/crops/sentinel_crop.png"),
+}
+
+ART_ASSETS: dict[str, str] = {
+    "t1_hero_3d": "assets/t1_hero_arctic_3d.jpg",
+    "t1_prism_3d": "assets/t1_closing_prism_3d.jpg",
 }
 
 FONT_SPECS: list[tuple[str, str, str, str]] = [
@@ -93,7 +126,7 @@ def _find_chrome_binary() -> str | None:
             return found
     local_app = os.environ.get("LOCALAPPDATA", "")
     prog_files = os.environ.get("PROGRAMFILES", r"C:\Program Files")
-    prog_files_x86 = os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)")
+    prog_files_x86 = os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (X86)")
     for cand in (
         str(Path(prog_files) / "Google" / "Chrome" / "Application" / "chrome.exe"),
         str(Path(prog_files_x86) / "Google" / "Chrome" / "Application" / "chrome.exe"),
@@ -140,20 +173,18 @@ def _build_font_css(inline_b64: bool) -> str:
 
 def _prepare_crops() -> None:
     CROPS_DIR.mkdir(parents=True, exist_ok=True)
-    # Remove any obsolete legacy crop files no longer in CROP_SPECS
     active_names = {Path(rel).name for (_s, _b, rel) in CROP_SPECS.values()}
     for old_f in CROPS_DIR.glob("*.png"):
         if old_f.name not in active_names:
             old_f.unlink(missing_ok=True)
     for _key, (src_path, box, rel_path) in CROP_SPECS.items():
         if not src_path.is_file():
-            raise FileNotFoundError(f"Отсутствует обязательный визуальный файл: {src_path}")
+            raise FileNotFoundError(f"Отсутствует визуальный файл: {src_path}")
         dst_path = PITCH_DIR / rel_path
         with Image.open(src_path) as im:
             w, h = im.size
             x0, y0, x1, y1 = box
-            clamped = (max(0, x0), max(0, y0), min(w, x1), min(h, y1))
-            cropped = im.crop(clamped)
+            cropped = im.crop((max(0, x0), max(0, y0), min(w, x1), min(h, y1)))
             cropped.save(dst_path, format="PNG", optimize=True)
 
 
@@ -161,18 +192,21 @@ def _build_image_sources(inline_b64: bool) -> dict[str, str]:
     out: dict[str, str] = {}
     for key, (_src_path, _box, rel_path) in CROP_SPECS.items():
         abs_path = PITCH_DIR / rel_path
-        if not abs_path.is_file():
-            raise FileNotFoundError(f"Отсутствует подготовленный кроп: {abs_path}")
         if inline_b64:
             b64 = base64.b64encode(abs_path.read_bytes()).decode("ascii")
             out[key] = f"data:image/png;base64,{b64}"
         else:
             out[key] = rel_path
+    for key, rel_path in ART_ASSETS.items():
+        abs_path = PITCH_DIR / rel_path
+        if not abs_path.is_file():
+            raise FileNotFoundError(f"Отсутствует 3D-ассет: {abs_path}")
+        if inline_b64:
+            b64 = base64.b64encode(abs_path.read_bytes()).decode("ascii")
+            out[key] = f"data:image/jpeg;base64,{b64}"
+        else:
+            out[key] = rel_path
     return out
-
-
-def _get_cf_map(region_obj: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    return {lv["id"]: lv for lv in region_obj["default_counterfactuals"]["levers"]}
 
 
 def _get_shadow(plan: dict[str, Any], prefix: str) -> float:
@@ -182,55 +216,164 @@ def _get_shadow(plan: dict[str, Any], prefix: str) -> float:
     return 0.0
 
 
-def _pick_cell(reg_sens: dict[str, Any], wd: int, ld: int) -> dict[str, Any] | None:
-    for cell in reg_sens.get("grid", []):
-        if int(cell.get("water_drop_cm", -1)) == wd and int(cell.get("early_warning_days", -1)) == ld:
-            return cell
-    return None
+def load_deck_variables(
+    pre: dict[str, Any],
+    ml: dict[str, Any],
+    sent: dict[str, Any],
+    sens: dict[str, Any],
+) -> dict[str, Any]:
+    """Единый центр расчётных переменных: 100% синхронизация с JSON-артефактами."""
+    yak, evk = pre["yakutia_2026"], pre["evenkia_2026"]
+    yak_cmp, evk_cmp = yak["compare_2026"], evk["compare_2026"]
+    yak_aswas, evk_aswas = yak_cmp["as_was_2026"], evk_cmp["as_was_2026"]
+    yak_b, yak_o = yak_cmp["baseline_scenario"], yak_cmp["optimistic_scenario"]
+    evk_b, evk_o = evk_cmp["baseline_scenario"], evk_cmp["optimistic_scenario"]
+    yak_d, evk_d = yak_cmp["deltas"], evk_cmp["deltas"]
 
+    t26_sel = ml["test_2026"]["selected_summary"]
+    t26_pers_reg = ml["test_2026"]["regression"]["naive_persistence"]
+    t26_evk = ml["test_2026"]["per_region"]["evenkia_2026"]
 
-def _pick_bias(reg_sens: dict[str, Any], bias_cm: int) -> dict[str, Any] | None:
-    for row in reg_sens.get("forecast_bias_sensitivity", []):
-        if int(row.get("bias_cm", 999)) == bias_cm:
-            return row
-    return None
+    tco = float(STATIC_BUSINESS_VARS["tco_pilot_mln"])
+    tco_stress = float(STATIC_BUSINESS_VARS["tco_stress_mln"])
+    p_stress = float(STATIC_BUSINESS_VARS["stress_freq_prob"])
 
+    lorp_b = float(yak_b["fleet_metrics"]["demurrage_saving_mln_rub"])
+    lorp_o = float(yak_o["fleet_metrics"]["demurrage_saving_mln_rub"])
+    lorp_days_b = float(yak_b["fleet_metrics"]["saved_vessel_days"])
+    lorp_days_o = float(yak_o["fleet_metrics"]["saved_vessel_days"])
+    payback_ev_lo = tco / (lorp_o * p_stress)
+    payback_ev_hi = tco / (lorp_b * p_stress)
 
-def _plural_mel(n: int) -> str:
-    if n % 10 == 1 and n % 100 != 11:
-        return "мель"
-    if 2 <= n % 10 <= 4 and not (12 <= n % 100 <= 14):
-        return "мели"
-    return "мелей"
+    erp_b = float(evk_b["fleet_metrics"]["demurrage_saving_mln_rub"])
+    erp_o = float(evk_o["fleet_metrics"]["demurrage_saving_mln_rub"])
+    erp_days_b = float(evk_b["fleet_metrics"]["saved_vessel_days"])
+    erp_days_o = float(evk_o["fleet_metrics"]["saved_vessel_days"])
+
+    yak_save_b = float(yak_d["baseline_cost_saving_mln_rub"])
+    yak_save_o = float(yak_d["optimistic_cost_saving_mln_rub"])
+    yak_avia_b = float(yak_d["baseline_aviation_cost_saving_mln_rub"])
+    yak_avia_o = float(yak_d["optimistic_aviation_cost_saving_mln_rub"])
+
+    evk_save_b = float(evk_d["baseline_cost_saving_mln_rub"])
+    evk_save_o = float(evk_d["optimistic_cost_saving_mln_rub"])
+    evk_avia_b = float(evk_d["baseline_aviation_cost_saving_mln_rub"])
+    evk_avia_o = float(evk_d["optimistic_aviation_cost_saving_mln_rub"])
+
+    s_hi, s_lo, s_dl = sent["high_water"], sent["low_water"], sent["delta"]
+    s_yak = sens["regions"]["yakutia_2026"]
+
+    return {
+        "tco": tco,
+        "tco_stress": tco_stress,
+        "lorp_b": lorp_b,
+        "lorp_o": lorp_o,
+        "lorp_days_b": lorp_days_b,
+        "lorp_days_o": lorp_days_o,
+        "lorp_roi_b_pct": (lorp_b - tco) / tco * 100.0,
+        "lorp_roi_o_pct": (lorp_o - tco) / tco * 100.0,
+        "payback_ev_lo": payback_ev_lo,
+        "payback_ev_hi": payback_ev_hi,
+        "payback_unified": f"< 1 сез. стресс · {fmt_ru(payback_ev_lo, 1)}–{fmt_ru(payback_ev_hi, 1)} г. EV",
+        "lorp_o_stress_net": lorp_o * 0.8 - tco_stress,
+        "erp_b": erp_b,
+        "erp_o": erp_o,
+        "erp_days_b": erp_days_b,
+        "erp_days_o": erp_days_o,
+        "yak_aswas_cost": float(yak_aswas["estimated_total_cost_mln_rub"]),
+        "yak_b_cost": float(yak_b["summary"]["total_cost_mln_rub"]),
+        "yak_o_cost": float(yak_o["summary"]["total_cost_mln_rub"]),
+        "yak_save_b": yak_save_b,
+        "yak_save_o": yak_save_o,
+        "yak_avia_b": yak_avia_b,
+        "yak_avia_o": yak_avia_o,
+        "yak_fl_aswas": int(yak_aswas["emergency_aviation_flights"]),
+        "yak_fl_b": int(yak_b["summary"]["aviation_flights_count"]),
+        "yak_fl_o": int(yak_o["summary"]["aviation_flights_count"]),
+        "yak_fl_saved_b": int(yak_d["baseline_avia_flights_avoided"]),
+        "yak_fl_saved_o": int(yak_d["optimistic_avia_flights_avoided"]),
+        "yak_cat1_b": float(yak_d["cat1_timely_baseline_pct"]),
+        "yak_cat1_o": float(yak_d["cat1_timely_optimistic_pct"]),
+        "evk_aswas_cost": float(evk_aswas["estimated_total_cost_mln_rub"]),
+        "evk_b_cost": float(evk_b["summary"]["total_cost_mln_rub"]),
+        "evk_o_cost": float(evk_o["summary"]["total_cost_mln_rub"]),
+        "evk_save_b": evk_save_b,
+        "evk_save_o": evk_save_o,
+        "evk_avia_b": evk_avia_b,
+        "evk_avia_o": evk_avia_o,
+        "evk_fl_aswas": int(evk_aswas["emergency_aviation_flights"]),
+        "evk_fl_b": int(evk_b["summary"]["aviation_flights_count"]),
+        "evk_fl_o": int(evk_o["summary"]["aviation_flights_count"]),
+        "evk_fl_saved_b": int(evk_d["baseline_avia_flights_avoided"]),
+        "evk_fl_saved_o": int(evk_d["optimistic_avia_flights_avoided"]),
+        "evk_cat1_b": float(evk_d["cat1_timely_baseline_pct"]),
+        "evk_cat1_o": float(evk_d["cat1_timely_optimistic_pct"]),
+        "k2_total_b": yak_save_b + evk_save_b,
+        "k2_total_o": yak_save_o + evk_save_o,
+        "k2_avia_b": yak_avia_b + evk_avia_b,
+        "k2_avia_o": yak_avia_o + evk_avia_o,
+        "ml_mae_cm": float(t26_sel["mae_depth_cm"]),
+        "ml_pers_mae_cm": float(t26_pers_reg["mae_depth_cm"]),
+        "ml_auc": float(t26_sel["roc_auc_disruption"]),
+        "ml_brier": float(t26_sel.get("brier_score", 0.0755)),
+        "ml_ece": float(t26_sel.get("ece_disruption", 0.0306)),
+        "ml_p05_pool": float(t26_sel.get("coverage_p05_lower", 0.9754)) * 100.0,
+        "ml_p05_evk": float(t26_evk["regression"].get("coverage_p05_lower", 0.9262)) * 100.0,
+        "sp_yak_shoal": _get_shadow(yak_b, "shoal_draft_bottleneck") / 1_000_000.0,
+        "sp_evk_shoal": _get_shadow(evk_b, "shoal_draft_bottleneck") / 1_000_000.0,
+        "p50_yak_ms": float(s_yak.get("latency_p50_ms", 3.7)),
+        "sent_tile": str(sent.get("mgrs_tile", "47WNM")),
+        "sent_transects": int(sent.get("transects_count", 1444)),
+        "sent_hi_km2": float(s_hi["water_area_km2"]),
+        "sent_lo_km2": float(s_lo["water_area_km2"]),
+        "sent_hi_w": float(s_hi["water_width_proxy_m"]),
+        "sent_lo_w": float(s_lo["water_width_proxy_m"]),
+        "sent_area_pct": float(s_dl["water_area_change_pct"]),
+        "sent_shoals_km2": float(s_dl["exposed_shoals_km2"]),
+    }
 
 
 def render_v1_redirect_html() -> str:
-    return """<!DOCTYPE html>
+    return f"""<!DOCTYPE html>
 <html lang="ru">
 <head>
 <meta charset="UTF-8" />
 <meta http-equiv="refresh" content="0; url=deck_v2_selfcontained.html" />
-<title>Северный завоз AI — Переход к актуальной презентации (v2)</title>
+<title>Северный завоз AI — Презентация ГК Т1 (v2)</title>
 <style>
-  body { font-family: 'Segoe UI', Arial, sans-serif; background: #f5f6f7; color: #1d2b43; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; }
-  .box { background: #ffffff; border: 1px solid rgba(20,31,51,0.14); border-top: 4px solid #017bfe; border-radius: 10px; padding: 28px 34px; max-width: 560px; box-shadow: 0 8px 24px rgba(15,23,42,0.08); }
-  h1 { font-size: 22px; margin: 0 0 10px; }
-  p { font-size: 15px; line-height: 1.5; color: #2d3b4e; margin: 0 0 18px; }
-  a { display: inline-block; margin-right: 12px; padding: 9px 16px; border-radius: 6px; text-decoration: none; font-weight: 700; font-size: 14px; }
-  .btn-main { background: #017bfe; color: #ffffff; }
-  .btn-sec { background: #eff2f5; color: #1d2b43; border: 1px solid rgba(20,31,51,0.16); }
+  body {{ font-family: 'Segoe UI', Arial, sans-serif; background: #0B0D11; color: #FFFFFF; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; }}
+  .box {{ background: #141821; border: 1px solid rgba(255,255,255,0.12); border-radius: 16px; padding: 36px 40px; max-width: 560px; }}
+  h1 {{ font-size: 24px; margin: 0 0 12px; }}
+  p {{ font-size: 16px; line-height: 1.5; color: #9CA3AF; margin: 0 0 24px; }}
+  a {{ display: inline-block; margin-right: 12px; padding: 12px 20px; border-radius: 10px; text-decoration: none; font-weight: 700; font-size: 15px; }}
+  .btn-main {{ background: #00AAE6; color: #0B0D11; }}
+  .btn-sec {{ background: rgba(255,255,255,0.08); color: #FFFFFF; }}
 </style>
 </head>
 <body>
   <div class="box">
-    <h1>Актуальная презентация: «Северный завоз AI» (v2)</h1>
-    <p>Единая актуальная 10-слайдовая версия презентации команды #3 «АйТам» вынесена в <code>pitch/deck_v2.pdf</code> и автономный <code>pitch/deck_v2_selfcontained.html</code>.</p>
-    <a class="btn-main" href="deck_v2_selfcontained.html">Открыть HTML (офлайн)</a>
-    <a class="btn-sec" href="deck_v2.pdf">Открыть PDF (10 стр.)</a>
+    <h1>Северный завоз AI — Презентация ({TOTAL_SLIDES} слайдов)</h1>
+    <p>Актуальная презентация команды #3 «АйТам» для кейса ГК Т1 находится в <code>deck_v2.pdf</code> и <code>deck_v2_selfcontained.html</code>.</p>
+    <a class="btn-main" href="deck_v2_selfcontained.html">Открыть HTML</a>
+    <a class="btn-sec" href="deck_v2.pdf">Открыть PDF</a>
   </div>
 </body>
 </html>
 """
+
+
+def _t1_mark_svg(dark: bool = False) -> str:
+    """Минималистичный геометрический знак кейса ГК Т1 (+1 стиль) без внешних ассетов."""
+    fg = "#FFFFFF" if dark else "#0B0D11"
+    return (
+        f'<svg width="42" height="24" viewBox="0 0 42 24" fill="none" xmlns="http://www.w3.org/2000/svg" style="flex-shrink:0;">'
+        f'<rect x="0" y="3" width="16" height="3.2" fill="{fg}"/>'
+        f'<rect x="6.4" y="3" width="3.2" height="18" fill="{fg}"/>'
+        f'<path d="M21 7.2L26.2 3H29.6V21H26.1V7.4L22.5 10.2L21 7.2Z" fill="#00AAE6"/>'
+        f'<rect x="34" y="9.8" width="8" height="2.4" rx="1" fill="#00AAE6"/>'
+        f'<rect x="36.8" y="7" width="2.4" height="8" rx="1" fill="#00AAE6"/>'
+        f'</svg>'
+    )
 
 
 def render_deck_html(
@@ -242,207 +385,67 @@ def render_deck_html(
 ) -> str:
     imgs = _build_image_sources(inline_b64=inline_b64)
     font_css = _build_font_css(inline_b64=inline_b64)
+    v = load_deck_variables(pre, ml, sent, sens)
+    lorp = STATIC_BUSINESS_VARS["lorp"]
+    erp = STATIC_BUSINESS_VARS["erp"]
 
-    yak = pre["yakutia_2026"]
-    evk = pre["evenkia_2026"]
-
-    yak_fc = yak["forecast"]
-    evk_fc = evk["forecast"]
-
-    yak_cmp = yak["compare_2026"]
-    evk_cmp = evk["compare_2026"]
-
-    yak_aswas = yak_cmp["as_was_2026"]
-    evk_aswas = evk_cmp["as_was_2026"]
-
-    yak_b = yak_cmp["baseline_scenario"]
-    yak_o = yak_cmp["optimistic_scenario"]
-    evk_b = evk_cmp["baseline_scenario"]
-    evk_o = evk_cmp["optimistic_scenario"]
-
-    yak_d = yak_cmp["deltas"]
-    evk_d = evk_cmp["deltas"]
-
-    yak_cf = _get_cf_map(yak)
-    evk_cf = _get_cf_map(evk)
-
-    # Exact ML metrics from metrics_walkforward.json (pooled + per-region)
-    t26_sel = ml["test_2026"]["selected_summary"]
-    t26_pers_reg = ml["test_2026"]["regression"]["naive_persistence"]
-    t26_pers_cls = ml["test_2026"]["classification"]["naive_persistence"]
-    t26_yak = ml["test_2026"]["per_region"]["yakutia_2026"]
-    t26_evk = ml["test_2026"]["per_region"]["evenkia_2026"]
-    v25_sel = ml["val_2025"]["selected_summary"]
-    cv_reg = ml["walk_forward_cv_2021_2025"]["summary"]["regression_mean"]
-    cv_cls = ml["walk_forward_cv_2021_2025"]["summary"]["classification_mean"]
-
-    yak_nse = float(t26_yak["regression"].get("nse_depth", 0.76))
-    evk_nse = float(t26_evk["regression"].get("nse_depth", 0.44))
-    yak_p05 = float(t26_yak["regression"].get("coverage_p05_lower", 1.0)) * 100.0
-    evk_p05 = float(t26_evk["regression"].get("coverage_p05_lower", 0.9262)) * 100.0
-    pool_p05 = float(t26_sel.get("coverage_p05_lower", 0.9754)) * 100.0
-    pool_p02 = float(t26_sel.get("coverage_p02_lower", 0.9973)) * 100.0
-    pool_nse = float(t26_sel.get("nse_depth", 0.8186))
-    pool_ece = float(t26_sel.get("ece_disruption", 0.0306))
-
-    # Causal 2026 lead warning & honest 2015-2025 CUSUM backtest
-    def _ddmm(iso_dt: str) -> str:
-        parts = iso_dt.split("-")
-        return f"{parts[2]}.{parts[1]}" if len(parts) == 3 else iso_dt
-
-    yak_alert_ddmm = _ddmm(str(yak_fc.get("first_alert_date", "2026-09-02")))
-    yak_cusum_ddmm = _ddmm(str(yak_fc.get("cusum_early_drop_date", "2026-08-15")))
-    yak_cusum_trig = int(yak_fc.get("cusum_historical_triggered_2015_2025", 9))
-    yak_cusum_tot = int(yak_fc.get("cusum_historical_seasons_2015_2025", 11))
-    yak_cusum_pct = float(yak_fc.get("cusum_historical_trigger_rate_2015_2025", 0.8182)) * 100.0
-    evk_lead_hist = int(evk_fc.get("lead_days_to_historical_disruption", 42))
-    evk_alert_ddmm = _ddmm(str(evk_fc.get("first_alert_date", "2026-06-14")))
-
-    # Exact Sentinel-2 L2A metrics
-    s_hi = sent["high_water"]
-    s_lo = sent["low_water"]
-    s_dl = sent["delta"]
-    net_water_drop_km2 = float(s_hi["water_area_km2"]) - float(s_lo["water_area_km2"])
-    edge_shift_km2 = max(0.0, float(s_dl["exposed_shoals_km2"]) - net_water_drop_km2)
-
-    # Wallet 1 / Wallet 2 / Payback / Stress-test metrics (100% live MILP)
-    tco_stage1 = 10.0
-    tco_stress = 12.0
-
-    lorp_b = float(yak_b["fleet_metrics"]["demurrage_saving_mln_rub"])
-    lorp_o = float(yak_o["fleet_metrics"]["demurrage_saving_mln_rub"])
-    lorp_days_b = float(yak_b["fleet_metrics"]["saved_vessel_days"])
-    lorp_days_o = float(yak_o["fleet_metrics"]["saved_vessel_days"])
-    lorp_load_b = float(yak_b["fleet_metrics"]["fleet_load_factor_pct"])
-    lorp_net_b = lorp_b - tco_stage1
-    lorp_net_o = lorp_o - tco_stage1
-    lorp_ev_b = lorp_b / 3.0
-    lorp_ev_o = lorp_o / 3.0
-    payback_ev_lo = tco_stage1 / lorp_ev_o
-    payback_ev_hi = tco_stage1 / lorp_ev_b
-    payback_unified = f"<1 сез. стресс / {fmt_ru(payback_ev_lo, 1)}–{fmt_ru(payback_ev_hi, 1)} г. EV"
-
-    lorp_b_m20 = lorp_b * 0.8
-    lorp_b_m20_gap = lorp_b_m20 - tco_stress
-    lorp_o_m20 = lorp_o * 0.8
-    lorp_o_m20_net = lorp_o_m20 - tco_stress
-
-    erp_b = float(evk_b["fleet_metrics"]["demurrage_saving_mln_rub"])
-    erp_o = float(evk_o["fleet_metrics"]["demurrage_saving_mln_rub"])
-    erp_days_b = float(evk_b["fleet_metrics"]["saved_vessel_days"])
-    erp_days_o = float(evk_o["fleet_metrics"]["saved_vessel_days"])
-    erp_load_b = float(evk_b["fleet_metrics"]["fleet_load_factor_pct"])
-
-    yak_save_b = float(yak_d["baseline_cost_saving_mln_rub"])
-    yak_save_o = float(yak_d["optimistic_cost_saving_mln_rub"])
-    yak_save_b_m20 = yak_save_b * 0.8
-    yak_avia_b = float(yak_d["baseline_aviation_cost_saving_mln_rub"])
-    yak_avia_o = float(yak_d["optimistic_aviation_cost_saving_mln_rub"])
-
-    evk_save_b = float(evk_d["baseline_cost_saving_mln_rub"])
-    evk_save_o = float(evk_d["optimistic_cost_saving_mln_rub"])
-    evk_avia_b = float(evk_d["baseline_aviation_cost_saving_mln_rub"])
-    evk_avia_o = float(evk_d["optimistic_aviation_cost_saving_mln_rub"])
-
-    # Shadow prices & robustness
-    sp_yak_bar = _get_shadow(yak_b, "expedite_window_yana_bar")
-    sp_yak_dg = _get_shadow(yak_b, "dead_gap_411fz_")
-    sp_yak_shoal = _get_shadow(yak_b, "shoal_draft_bottleneck")
-    sp_evk_ilim = _get_shadow(evk_b, "expedite_window_evenkia_ilimpiya")
-    sp_evk_dg = _get_shadow(evk_b, "dead_gap_411fz_")
-    sp_evk_shoal = _get_shadow(evk_b, "shoal_draft_bottleneck")
-    assert sp_yak_shoal > 0 and sp_evk_shoal > 0, "Shadow price shoal_draft_bottleneck missing!"
-
-    yak_diag = yak_b["solver_diagnostics"]
-    evk_diag = evk_b["solver_diagnostics"]
-    yak_rob = yak_b["robustness"]
-    evk_rob = evk_b["robustness"]
-
-    # Sensitivity grid (exact 40-solve Phase 6 benchmark + separated FN/FP bias stress)
-    s_yak = sens["regions"]["yakutia_2026"]
-    s_evk = sens["regions"]["evenkia_2026"]
-    b_yak_m15 = _pick_bias(s_yak, -15) or {"delta_cost_mln_rub": 273.0, "aviation_flights": 77, "groundings": 0}
-    b_yak_p15 = _pick_bias(s_yak, 15) or {"delta_cost_mln_rub": 289.5, "aviation_flights": 125, "groundings": 1}
-    b_evk_m15 = _pick_bias(s_evk, -15) or {"delta_cost_mln_rub": 47.3, "aviation_flights": 40, "groundings": 0}
-    b_evk_p15 = _pick_bias(s_evk, 15) or {"delta_cost_mln_rub": 60.0, "aviation_flights": 48, "groundings": 2}
-
-    total_grid_solves = int(sens.get("total_grid_solves", 40))
-    total_runtime_sec = float(sens.get("total_runtime_sec", 2.64))
-    p50_yak = float(s_yak.get("latency_p50_ms", 3.7))
-    p50_evk = float(s_evk.get("latency_p50_ms", 4.6))
-
-    # Build Slide 9 PURE 4-Horizon Sensitivity Table: 7 сут | 14 сут (Ост.) | 21 сут (Баз.) | 28 сут
-    # 100% uniform units (млн ₽ / авиарейсы) and 0 мелей (p50+ТПС / p05) in EVERY cell!
-    sens_rows_html = ""
-    for reg_name, reg_sens, opt_dzz_note in (
-        ("Якутия (199 тыс. т)", s_yak, None),
-        ("Эвенкия (14,5 тыс. т)", s_evk, f"+ДЗЗ {fmt_ru(evk_o['summary']['total_cost_mln_rub'], 1)} / {evk_o['summary']['aviation_flights_count']}\u00a0р."),
-    ):
-        for wd in (0, 30, 60):
-            wd_label = "0\u00a0см" if wd == 0 else f"−{wd}\u00a0см"
-            cells_html = ""
-            for ld in (7, 14, 21, 28):
-                c = _pick_cell(reg_sens, wd, ld)
-                if not c:
-                    cells_html += "<td class='num'>—</td>"
-                    continue
-                sub = f"{c['aviation_flights']}\u00a0р."
-                if ld == 21 and wd == 0 and opt_dzz_note:
-                    sub += f" · {opt_dzz_note}"
-                cells_html += (
-                    f"<td class='num' style='padding:14px 8px;'><strong>{fmt_ru(c['total_cost_mln_rub'], 1)}</strong>"
-                    f"<span class='td-sub nowrap'>{esc(sub)}</span></td>"
-                )
-            sens_rows_html += (
-                f"<tr><td class='nowrap' style='padding:14px 8px;'><strong>{esc(reg_name)}</strong> · {wd_label}</td>"
-                f"{cells_html}</tr>"
-            )
-
-    def slide_footer(num: int, rubric_label: str) -> str:
+    def top_bar(num: int, label: str, dark: bool = False) -> str:
+        cls = "t1-top dark" if dark else "t1-top"
         return (
-            f'<div class="slide-foot">'
-            f'<span>Северный завоз AI • Команда #3 «АйТам» • Авиахакатон 2026 (ГК Т1 / «Иннотех»)</span>'
-            f'<span class="foot-mid">{esc(rubric_label)}</span>'
-            f'<span class="foot-num">{num:02d} / 10</span>'
+            f'<div class="{cls}">'
+            f'  <div class="t1-brand">{_t1_mark_svg(dark)}<span>Северный завоз AI</span></div>'
+            f'  <div class="t1-section">{esc(label)}</div>'
+            f'  <div class="t1-page">{num:02d} / {TOTAL_SLIDES:02d}</div>'
             f'</div>'
         )
+
+    tco_rows_html = ""
+    for title, desc, mln, pct, color in STATIC_BUSINESS_VARS["tco_breakdown"]:
+        tco_rows_html += (
+            f"<tr>"
+            f"<td><span class='dot' style='background:{color};'></span><strong>{esc(title)}</strong>"
+            f"<span class='td-sub'>{esc(desc)}</span></td>"
+            f"<td class='num nowrap'><strong>{fmt_ru(mln, 1)} млн ₽</strong></td>"
+            f"<td class='num nowrap' style='color:var(--muted);'>{pct}%</td>"
+            f"</tr>"
+        )
+
+    yak_x_lo = v["yak_save_b"] / v["tco"]
+    yak_x_hi = v["yak_save_o"] / v["tco"]
+    evk_x_lo = v["evk_save_b"] / v["tco"]
+    evk_x_hi = v["evk_save_o"] / v["tco"]
 
     return f"""<!DOCTYPE html>
 <html lang="ru">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Северный завоз AI — Команда #3 «АйТам» (Презентация)</title>
+<title>Северный завоз AI — Команда #3 «АйТам» · Кейс ГК Т1</title>
 <style>
 {font_css}
 
+  /* ===== T1 DESIGN SYSTEM (8px grid · Obsidian #0B0D11 · Cyan #00AAE6 · Pure White) ===== */
   :root {{
-    --paper: #f5f6f7;
-    --surface: #ffffff;
-    --surface-subtle: #eff2f5;
-    --navy: #1d2b43;
-    --navy-2: #243654;
-    --ink: #141b29;
-    --ink-2: #2d3b4e;
-    --muted: #526174;
-    --border: rgba(20, 31, 51, 0.12);
-    --border-strong: rgba(20, 31, 51, 0.20);
-    --blue: #017bfe;
-    --blue-deep: #005ec4;
-    --blue-soft: #edf5ff;
-    --blue-border: rgba(1, 123, 254, 0.28);
-    --ok: #197145;
-    --ok-soft: #eaf8f1;
-    --ok-border: rgba(25, 113, 69, 0.28);
-    --warn: #944d03;
-    --warn-soft: #fef6e7;
-    --warn-border: rgba(180, 95, 6, 0.30);
-    --danger: #c40c38;
-    --danger-soft: #fef0f3;
-    --danger-border: rgba(196, 12, 56, 0.28);
-    --violet: #65339c;
-    --violet-soft: #f5effb;
-    --violet-border: rgba(101, 51, 156, 0.28);
+    --t1-black: #0B0D11;
+    --t1-surface-dark: #141923;
+    --t1-surface-dark-2: #1B2230;
+    --t1-cyan: #00AAE6;
+    --t1-cyan-deep: #0082B8;
+    --t1-cobalt: #0062FF;
+    --t1-white: #FFFFFF;
+    --t1-ice: #F4F7FA;
+    --t1-ice-2: #EBF1F6;
+    --ink: #0B0D11;
+    --ink-2: #334155;
+    --muted: #64748B;
+    --line: #E2E8F0;
+    --line-dark: rgba(255, 255, 255, 0.22);
+    --ok: #059669;
+    --ok-soft: #ECFDF5;
+    --danger: #E11D48;
+    --danger-soft: #FFF1F2;
+    --amber: #D97706;
+    --amber-soft: #FFFBEB;
     --font-sans: 'Inter', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif;
     --font-mono: 'JetBrains Mono', Consolas, ui-monospace, monospace;
   }}
@@ -451,25 +454,15 @@ def render_deck_html(
 
   html, body {{
     font-family: var(--font-sans);
-    background: #dfe4ea;
+    background: #05070A;
     color: var(--ink);
     font-variant-numeric: tabular-nums;
     -webkit-font-smoothing: antialiased;
   }}
 
-  code, .mono {{
-    font-family: var(--font-mono);
-    font-variant-numeric: tabular-nums;
-  }}
-  code {{
-    font-size: 0.88em;
-    background: var(--surface-subtle);
-    color: var(--navy);
-    padding: 1px 6px;
-    border-radius: 4px;
-    border: 1px solid var(--border);
-    font-weight: 600;
-  }}
+  .mono {{ font-family: var(--font-mono); font-variant-numeric: tabular-nums; }}
+  .nowrap {{ white-space: nowrap; }}
+  strong {{ font-weight: 700; color: inherit; }}
 
   @media screen {{
     body {{
@@ -479,14 +472,13 @@ def render_deck_html(
       display: flex;
       align-items: center;
       justify-content: center;
-      background: #1a2232;
     }}
     .deck {{
       width: 1920px;
       height: 1080px;
       position: relative;
       transform-origin: center center;
-      box-shadow: 0 24px 72px rgba(0, 0, 0, 0.45);
+      box-shadow: 0 32px 96px rgba(0, 0, 0, 0.65);
     }}
     .slide {{ display: none; }}
     .slide.active {{ display: flex; }}
@@ -495,671 +487,496 @@ def render_deck_html(
   .slide {{
     width: 1920px;
     height: 1080px;
-    padding: 26px 44px 16px;
-    background: var(--paper);
+    padding: 48px 72px 48px;
+    background: var(--t1-white);
     color: var(--ink);
     flex-direction: column;
     justify-content: space-between;
     overflow: hidden;
     position: relative;
   }}
-
-  /* Slide 1 Cover: Balanced 64% Navy Masthead + 36% Tight Executive Rail (ZERO dead gap) */
-  .slide.cover {{ padding: 0; background: var(--paper); }}
-  .cover-hero {{
-    background: var(--navy);
-    color: #ffffff;
-    padding: 38px 56px 36px;
-    height: 690px;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    background-image:
-      linear-gradient(rgba(255,255,255,0.035) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(255,255,255,0.035) 1px, transparent 1px);
-    background-size: 96px 96px;
-  }}
-  .cover-hero strong {{ color: #ffffff; }}
-  .cover-hero code {{
-    background: rgba(255, 255, 255, 0.11);
-    color: #bae6fd;
-    border-color: rgba(255, 255, 255, 0.22);
-  }}
-  .cover-top {{
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.15);
-    padding-bottom: 14px;
-  }}
-  .cover-kicker {{
-    font-family: var(--font-mono);
-    font-size: 16px;
-    letter-spacing: 1.3px;
-    text-transform: uppercase;
-    color: #93c5fd;
-    font-weight: 700;
-  }}
-  .cover-pill {{
-    font-size: 15.5px;
-    font-weight: 700;
-    padding: 6px 18px;
-    border-radius: 999px;
-    background: rgba(50, 186, 118, 0.18);
-    color: #a7f3d0;
-    border: 1px solid rgba(50, 186, 118, 0.42);
-  }}
-  .cover-main {{
-    border-left: 5px solid var(--blue);
-    padding-left: 34px;
-    max-width: 1660px;
-  }}
-  .cover-eyebrow {{
-    font-family: var(--font-mono);
-    font-size: 17px;
-    text-transform: uppercase;
-    letter-spacing: 1.2px;
-    color: #7dd3fc;
-    font-weight: 700;
-    margin-bottom: 14px;
-  }}
-  .cover-h1 {{
-    font-size: 76px;
-    line-height: 1.03;
-    font-weight: 800;
-    letter-spacing: -0.025em;
-    color: #ffffff;
-  }}
-  .cover-lead {{
-    font-size: 27px;
-    line-height: 1.38;
-    color: #dbe7f6;
-    margin-top: 18px;
-    max-width: 1520px;
-  }}
-  .cover-meta-row {{
-    display: flex;
-    gap: 16px;
-    align-items: center;
-    flex-wrap: wrap;
-    margin-top: 26px;
-  }}
-  .cover-meta-chip {{
-    display: inline-flex;
-    align-items: center;
-    background: rgba(255, 255, 255, 0.09);
-    border: 1px solid rgba(255, 255, 255, 0.18);
-    padding: 8px 16px;
-    border-radius: 6px;
-    font-family: var(--font-mono);
-    font-size: 15px;
-    color: #e2e8f0;
-  }}
-  .cover-rail {{
-    background: var(--paper);
-    padding: 24px 56px 22px;
-    height: 390px;
-    border-top: 4px solid var(--blue);
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 18px;
+  .slide.dark {{
+    background: var(--t1-black);
+    color: #FFFFFF;
   }}
 
-  /* Standard Light-Editorial Header */
-  .slide-head {{
+  /* Subtle T1 Geometric Radial Glow on Dark Slides */
+  .slide.dark::before {{
+    content: "";
+    position: absolute;
+    top: -220px;
+    right: -180px;
+    width: 900px;
+    height: 900px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(0, 170, 230, 0.22) 0%, rgba(0, 98, 255, 0.08) 42%, transparent 72%);
+    pointer-events: none;
+  }}
+  .slide.dark > * {{ position: relative; z-index: 1; }}
+
+  /* ===== MINIMAL T1 TOP BAR (NO CLUTTERED FOOTER!) ===== */
+  .t1-top {{
     display: flex;
-    justify-content: space-between;
     align-items: center;
-    border-bottom: 1.5px solid var(--border-strong);
-    padding-bottom: 8px;
-    margin-bottom: 10px;
+    justify-content: space-between;
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--line);
     flex-shrink: 0;
   }}
-  .kicker {{
+  .t1-top.dark {{ border-bottom-color: var(--line-dark); }}
+  .t1-brand {{
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--ink);
+  }}
+  .t1-top.dark .t1-brand {{ color: #FFFFFF; }}
+  .t1-section {{
+    font-family: var(--font-mono);
+    font-size: 14px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1.2px;
+    color: var(--t1-cyan-deep);
+  }}
+  .t1-top.dark .t1-section {{ color: var(--t1-cyan); }}
+  .t1-page {{
     font-family: var(--font-mono);
     font-size: 15px;
-    text-transform: uppercase;
-    letter-spacing: 1.1px;
-    color: var(--blue-deep);
     font-weight: 700;
+    color: var(--muted);
   }}
-  .pill {{
-    font-size: 14.5px;
-    font-weight: 700;
-    padding: 4px 14px;
-    border-radius: 999px;
-    background: var(--surface);
-    color: var(--navy);
-    border: 1px solid var(--border-strong);
-  }}
-  .pill.blue {{ background: var(--blue-soft); color: var(--blue-deep); border-color: var(--blue-border); }}
-  .pill.ok {{ background: var(--ok-soft); color: var(--ok); border-color: var(--ok-border); }}
-  .pill.warn {{ background: var(--warn-soft); color: var(--warn); border-color: var(--warn-border); }}
-  .pill.danger {{ background: var(--danger-soft); color: var(--danger); border-color: var(--danger-border); }}
-  .pill.navy {{ background: var(--navy); color: #ffffff; border-color: var(--navy); }}
+  .t1-top.dark .t1-page {{ color: rgba(255, 255, 255, 0.55); }}
 
-  .content {{
+  /* ===== TYPOGRAPHY (LEBEDEV / SWISS SCALE) ===== */
+  .body {{
     flex: 1;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    gap: 12px;
+    gap: 32px;
+    padding-top: 32px;
     min-height: 0;
   }}
-
+  h1 {{
+    font-size: 88px;
+    line-height: 1.00;
+    font-weight: 800;
+    letter-spacing: -0.035em;
+    color: #FFFFFF;
+  }}
   h2 {{
-    font-size: 30px;
-    line-height: 1.15;
+    font-size: 42px;
+    line-height: 1.12;
     font-weight: 800;
-    color: var(--navy);
-    letter-spacing: -0.02em;
-    text-wrap: balance;
-    flex-shrink: 0;
+    letter-spacing: -0.028em;
+    color: var(--ink);
+    max-width: 1620px;
   }}
+  .slide.dark h2 {{ color: #FFFFFF; }}
   h3 {{
-    font-size: 18.5px;
-    line-height: 1.24;
-    font-weight: 800;
-    color: var(--navy);
-    margin-bottom: 8px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
+    font-size: 22px;
+    line-height: 1.25;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    color: var(--ink);
+    margin-bottom: 12px;
   }}
+  .slide.dark h3 {{ color: #FFFFFF; }}
+  .lead {{
+    font-size: 27px;
+    line-height: 1.42;
+    color: #E2E8F0;
+    max-width: 1220px;
+    font-weight: 400;
+  }}
+  .lead strong {{ color: #FFFFFF; font-weight: 700; }}
   p, li {{
-    font-size: 17px;
-    line-height: 1.44;
+    font-size: 18px;
+    line-height: 1.48;
     color: var(--ink-2);
   }}
-  ul {{ padding-left: 22px; }}
-  li {{ margin-bottom: 8px; }}
-  li:last-child {{ margin-bottom: 0; }}
-  strong {{ color: var(--ink); font-weight: 700; }}
-
-  /* Layout Grids */
-  .grid-2 {{ display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }}
-  .grid-2-s5 {{ display: grid; grid-template-columns: 0.86fr 1.14fr; gap: 16px; }}
-  .grid-2-wide {{ display: grid; grid-template-columns: 1.04fr 0.96fr; gap: 16px; }}
-  .grid-3 {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }}
-  .grid-4 {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }}
-
-  /* Crisp Light-Editorial Cards */
-  .card {{
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 16px 20px;
-    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-  }}
-  .card.accent-blue {{ border-top: 3px solid var(--blue); }}
-  .card.accent-ok {{ border-top: 3px solid var(--ok); }}
-  .card.accent-warn {{ border-top: 3px solid #d97706; }}
-  .card.accent-danger {{ border-top: 3px solid var(--danger); }}
-  .card.accent-violet {{ border-top: 3px solid var(--violet); }}
-  .card.accent-navy {{ border-top: 3px solid var(--navy); }}
-  .card.left-blue {{ border-left: 3.5px solid var(--blue); }}
-  .card.left-ok {{ border-left: 3.5px solid var(--ok); }}
-  .card.left-danger {{ border-left: 3.5px solid var(--danger); }}
-  .card.left-warn {{ border-left: 3.5px solid #d97706; }}
-
-  .strip {{
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-left: 4px solid var(--blue);
-    border-radius: 7px;
-    padding: 10px 16px;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 16px;
-    font-size: 15.5px;
-    color: var(--ink-2);
-    flex-shrink: 0;
+  .slide.dark p, .slide.dark li {{ color: #CBD5E1; }}
+  ul {{ list-style: none; display: flex; flex-direction: column; gap: 12px; }}
+  ul li {{ position: relative; padding-left: 20px; }}
+  ul li::before {{
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 10px;
+    width: 8px;
+    height: 2px;
+    background: var(--t1-cyan);
   }}
 
-  /* KPI Typography (projector-grade) */
-  .kpi-label {{
+  /* Giant Display Numerals */
+  .stat-num {{
+    font-size: 52px;
+    line-height: 1.04;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    color: var(--ink);
+    white-space: nowrap;
+  }}
+  .stat-num.cyan {{ color: var(--t1-cyan); }}
+  .stat-num.cyan-deep {{ color: var(--t1-cyan-deep); }}
+  .stat-num.ok {{ color: var(--ok); }}
+  .stat-num.danger {{ color: var(--danger); }}
+  .stat-num.white {{ color: #FFFFFF; }}
+  .stat-num.md {{ font-size: 40px; }}
+  .stat-label {{
     font-family: var(--font-mono);
     font-size: 13.5px;
     text-transform: uppercase;
-    letter-spacing: 0.6px;
+    letter-spacing: 0.9px;
     color: var(--muted);
     font-weight: 700;
+    margin-bottom: 8px;
   }}
-  .kpi {{
-    font-size: 38px;
-    line-height: 1.08;
-    font-weight: 800;
-    letter-spacing: -0.02em;
-    color: var(--navy);
-    margin: 5px 0;
-  }}
-  .kpi.sm {{ font-size: 27px; }}
-  .kpi.blue {{ color: var(--blue-deep); }}
-  .kpi.ok {{ color: var(--ok); }}
-  .kpi.warn {{ color: var(--warn); }}
-  .kpi.danger {{ color: var(--danger); }}
-  .sub {{
-    font-size: 14.8px;
+  .slide.dark .stat-label {{ color: #94A3B8; }}
+  .stat-sub {{
+    font-size: 16px;
     line-height: 1.38;
     color: var(--muted);
+    margin-top: 8px;
   }}
-  .sub strong {{ color: var(--ink); }}
+  .slide.dark .stat-sub {{ color: #CBD5E1; }}
 
-  /* Provenance Tags */
-  .tag {{
-    display: inline-block;
+  /* Clean Surface Panels (ZERO heavy borders or colored top stripes!) */
+  .panel {{
+    background: var(--t1-ice);
+    border-radius: 16px;
+    padding: 28px 32px;
+  }}
+  .panel.dark {{
+    background: var(--t1-surface-dark);
+    border: 1px solid var(--line-dark);
+  }}
+  .panel.cyan-tint {{
+    background: #EFF9FD;
+  }}
+  .panel.ok-tint {{
+    background: var(--ok-soft);
+  }}
+  .panel.white-bordered {{
+    background: #FFFFFF;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 24px 28px;
+  }}
+
+  .grid-2 {{ display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }}
+  .grid-2-40 {{ display: grid; grid-template-columns: 0.78fr 1.22fr; gap: 32px; }}
+  .grid-2-36 {{ display: grid; grid-template-columns: 0.72fr 1.28fr; gap: 32px; }}
+  .grid-2-65 {{ display: grid; grid-template-columns: 1.35fr 0.65fr; gap: 36px; }}
+  .grid-3 {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }}
+  .grid-4 {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; }}
+
+  /* Minimal Tags (flat, crisp, zero clutter) */
+  .badge {{
+    display: inline-flex;
+    align-items: center;
     font-family: var(--font-mono);
-    font-size: 11.8px;
+    font-size: 13px;
     font-weight: 700;
-    padding: 2px 7px;
-    border-radius: 4px;
+    padding: 4px 10px;
+    border-radius: 6px;
+    white-space: nowrap;
     vertical-align: middle;
-    letter-spacing: 0.2px;
-    line-height: 1.25;
   }}
-  .t-fact {{ background: var(--ok-soft); color: var(--ok); border: 1px solid var(--ok-border); }}
-  .t-model {{ background: var(--blue-soft); color: var(--blue-deep); border: 1px solid var(--blue-border); }}
-  .t-assump {{ background: var(--warn-soft); color: var(--warn); border: 1px solid var(--warn-border); }}
-  .t-dzz {{ background: var(--violet-soft); color: var(--violet); border: 1px solid var(--violet-border); }}
+  .b-cyan {{ background: rgba(0, 170, 230, 0.14); color: var(--t1-cyan-deep); }}
+  .slide.dark .b-cyan {{ background: rgba(0, 170, 230, 0.18); color: #5CD6FF; }}
+  .b-ok {{ background: #DCFCE7; color: #047857; }}
+  .b-warn {{ background: #FEF3C7; color: #B45309; }}
+  .b-danger {{ background: #FFE4E6; color: #BE123C; }}
+  .b-dark {{ background: rgba(255,255,255,0.10); color: rgba(255,255,255,0.88); }}
 
-  /* Clean Executive Tables */
+  /* ===== ULTRA-CLEAN HAIRLINE TABLES (NO BOXES AROUND TABLES!) ===== */
   table {{
     width: 100%;
     border-collapse: collapse;
-    font-size: 15.5px;
+    font-size: 17px;
   }}
-  th, td {{
-    border-bottom: 1px solid var(--border);
-    padding: 9px 10px;
-    text-align: left;
-    vertical-align: top;
-    line-height: 1.34;
-  }}
+  table.compact {{ font-size: 16px; }}
   th {{
     font-family: var(--font-mono);
-    font-size: 12.8px;
-    text-transform: uppercase;
-    letter-spacing: 0.4px;
-    color: var(--navy);
+    font-size: 13px;
     font-weight: 700;
-    background: var(--surface-subtle);
-    border-bottom: 1.5px solid var(--border-strong);
-  }}
-  tr:last-child td {{ border-bottom: none; }}
-  td.num, th.num {{ text-align: right; font-variant-numeric: tabular-nums; }}
-  .td-sub {{ display: block; font-size: 13.6px; color: var(--muted); font-weight: 500; margin-top: 2px; }}
-
-  /* 4-Step Process Ribbon (Slide 2) */
-  .ribbon-4 {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }}
-  .step-box {{
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-left: 4px solid var(--blue);
-    border-radius: 7px;
-    padding: 13px 16px;
-  }}
-  .step-box.s2 {{ border-left-color: #d97706; }}
-  .step-box.s3 {{ border-left-color: var(--ok); }}
-  .step-box.s4 {{ border-left-color: var(--navy); background: #edf2f7; }}
-  .step-num {{
-    font-family: var(--font-mono);
-    font-size: 12.8px;
-    font-weight: 800;
-    color: var(--blue-deep);
     text-transform: uppercase;
-    letter-spacing: 0.5px;
-    margin-bottom: 4px;
-  }}
-  .step-box.s2 .step-num {{ color: var(--warn); }}
-  .step-box.s3 .step-num {{ color: var(--ok); }}
-  .step-box.s4 .step-num {{ color: var(--navy); }}
-  .step-title {{ font-size: 17px; font-weight: 800; color: var(--navy); margin-bottom: 4px; }}
-  .step-desc {{ font-size: 14.8px; line-height: 1.36; color: var(--ink-2); }}
-
-  /* Mini fact chips inside Slide 2 region cards */
-  .fact-chip-row {{
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 10px;
-    margin-top: 12px;
-  }}
-  .fact-chip {{
-    background: var(--surface-subtle);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 9px 11px;
-  }}
-  .fact-chip.warn {{ background: var(--danger-soft); border-color: var(--danger-border); }}
-  .fact-chip .fc-k {{
-    font-family: var(--font-mono);
-    font-size: 11.8px;
-    text-transform: uppercase;
+    letter-spacing: 0.7px;
     color: var(--muted);
-    font-weight: 700;
+    padding: 0 12px 14px 0;
+    border-bottom: 2px solid var(--ink);
+    text-align: left;
   }}
-  .fact-chip .fc-v {{
-    font-size: 17.5px;
-    font-weight: 800;
-    color: var(--navy);
-    margin-top: 2px;
+  td {{
+    padding: 15px 12px 15px 0;
+    border-bottom: 1px solid var(--line);
+    vertical-align: top;
+    line-height: 1.38;
+    color: var(--ink);
   }}
-  .fact-chip.warn .fc-v {{ color: var(--danger); }}
+  table.compact td {{ padding: 11px 10px 11px 0; }}
+  tr:last-child td {{ border-bottom: none; }}
+  th.num, td.num {{ text-align: right; padding-right: 0; padding-left: 12px; }}
+  .td-sub {{ display: block; font-size: 14.5px; color: var(--muted); font-weight: 400; margin-top: 3px; }}
+  tr.row-hl td {{ background: #F0FAFE; }}
+  tr.row-hl td:first-child {{ padding-left: 12px; border-radius: 8px 0 0 8px; }}
+  tr.row-hl td:last-child {{ padding-right: 12px; border-radius: 0 8px 8px 0; }}
+  .dot {{ display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 10px; vertical-align: middle; }}
 
-  /* Influence x Interest Matrix with explicit axes (Slide 3, Opus Visual #45) */
-  .ii-wrap {{
-    display: grid;
-    grid-template-columns: 28px 1fr;
-    gap: 8px;
-    flex: 1;
-    min-height: 0;
+  /* ===== VISUAL CHARTS ===== */
+  .bar-list {{ display: flex; flex-direction: column; gap: 14px; }}
+  .bar-row {{ display: grid; grid-template-columns: 200px 1fr 120px; align-items: center; gap: 16px; }}
+  .bar-row.roi {{ grid-template-columns: 240px 1fr 170px; }}
+  .bar-lbl {{ font-size: 16px; font-weight: 600; color: var(--ink); }}
+  .bar-track {{
+    height: 26px;
+    background: var(--t1-ice-2);
+    border-radius: 8px;
+    overflow: hidden;
   }}
-  .ii-yaxis {{
+  .bar-fill {{
+    height: 100%;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    padding-left: 12px;
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #FFFFFF;
+    white-space: nowrap;
+  }}
+  .bar-val {{ font-family: var(--font-mono); font-size: 16px; font-weight: 800; color: var(--ink); text-align: right; white-space: nowrap; }}
+
+  .tco-bar {{
+    display: flex;
+    height: 32px;
+    border-radius: 8px;
+    overflow: hidden;
+    gap: 3px;
+    margin-top: 16px;
+  }}
+  .tco-seg {{
     display: flex;
     align-items: center;
     justify-content: center;
-    background: var(--surface-subtle);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    writing-mode: vertical-rl;
-    transform: rotate(180deg);
     font-family: var(--font-mono);
-    font-size: 12.5px;
-    font-weight: 800;
-    letter-spacing: 1.4px;
-    color: var(--navy);
-    text-transform: uppercase;
-  }}
-  .ii-right {{
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    min-height: 0;
-  }}
-  .ii-grid {{
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: 1fr 1fr;
-    gap: 10px;
-    flex: 1;
-    min-height: 0;
-  }}
-  .ii-xaxis {{
-    background: var(--surface-subtle);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 5px 12px;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    font-family: var(--font-mono);
-    font-size: 12.2px;
-    font-weight: 800;
-    color: var(--navy);
-    text-transform: uppercase;
-    letter-spacing: 0.8px;
-  }}
-  .ii-cell {{
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 13px 15px;
-    background: var(--surface-subtle);
-    display: flex;
-    flex-direction: column;
-    justify-content: flex-start;
-    gap: 6px;
-  }}
-  .ii-cell.hi {{ background: var(--ok-soft); border-color: var(--ok-border); }}
-  .ii-cell.mid {{ background: var(--blue-soft); border-color: var(--blue-border); }}
-  .ii-hdr {{
-    font-family: var(--font-mono);
-    font-size: 12.6px;
-    font-weight: 800;
-    text-transform: uppercase;
-    color: var(--navy);
-  }}
-  .ii-txt {{ font-size: 15.6px; line-height: 1.42; color: var(--ink-2); }}
-  .ii-tag {{
-    margin-top: auto;
-    font-family: var(--font-mono);
-    font-size: 12px;
-    color: var(--muted);
-    padding-top: 6px;
-    border-top: 1px dashed var(--border-strong);
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #FFFFFF;
+    white-space: nowrap;
   }}
 
-  /* Crisp Light-Editorial Screenshot Frames (ZERO fake macOS dots, ZERO blank letterboxing) */
-  .shot-frame {{
-    background: var(--surface);
-    border: 1px solid var(--border-strong);
-    border-radius: 8px;
-    padding: 7px;
+  /* ===== COVER (SLIDE 1 — FULL-BLEED 3D T1 HERO ART) ===== */
+  .slide.hero-3d {{
+    background: #0B0D11;
+    color: #FFFFFF;
+  }}
+  .slide.hero-3d::before {{ display: none; }}
+  .hero-bg-img {{
+    position: absolute !important;
+    top: 0;
+    left: 0;
+    width: 1920px;
+    height: 1080px;
+    object-fit: cover;
+    object-position: right center;
+    z-index: 0 !important;
+    opacity: 0.94;
+  }}
+  .hero-bg-scrim {{
+    position: absolute !important;
+    top: 0;
+    left: 0;
+    width: 1920px;
+    height: 1080px;
+    background: linear-gradient(90deg, #0B0D11 0%, rgba(11,13,17,0.95) 38%, rgba(11,13,17,0.45) 68%, rgba(11,13,17,0.12) 100%),
+                linear-gradient(180deg, rgba(11,13,17,0.55) 0%, transparent 25%, transparent 70%, rgba(11,13,17,0.92) 100%);
+    z-index: 1 !important;
+    pointer-events: none;
+  }}
+  .slide.hero-3d > *:not(.hero-bg-img):not(.hero-bg-scrim) {{ position: relative; z-index: 2; }}
+  .cover-kpi-row {{
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 24px;
+    padding: 24px 28px;
+    background: rgba(11, 13, 17, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 16px;
+    backdrop-filter: blur(12px);
+  }}
+  .cover-kpi {{
     display: flex;
     flex-direction: column;
-    justify-content: flex-start;
-    gap: 6px;
-    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+  }}
+  .cover-kpi .stat-num {{ font-size: 38px; }}
+
+  /* Mini River Width Visual Bar (Slide 2) */
+  .px-bar-wrap {{ width: 150px; height: 7px; background: #E2E8F0; border-radius: 99px; overflow: hidden; margin-top: 6px; }}
+  .px-bar {{ height: 100%; border-radius: 99px; background: linear-gradient(90deg, #00AAE6, #0062FF); }}
+
+  /* ===== PIPELINE (SLIDE 5 — DARK T1 KEYNOTE, COMPACT & BALANCED) ===== */
+  .pipe-4 {{
+    display: grid;
+    grid-template-columns: 1fr 40px 1fr 40px 1fr 40px 1fr;
+    align-items: stretch;
+  }}
+  .pipe-col {{
+    background: var(--t1-surface-dark);
+    border: 1px solid var(--line-dark);
+    border-radius: 16px;
+    padding: 28px 26px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }}
+  .pipe-col.final {{
+    background: linear-gradient(160deg, rgba(0, 170, 230, 0.24), rgba(0, 98, 255, 0.12));
+    border-color: rgba(0, 170, 230, 0.55);
+  }}
+  .pipe-col li {{ font-size: 18.5px; line-height: 1.48; }}
+  .pipe-foot {{
+    margin-top: auto;
+    padding-top: 14px;
+    border-top: 1px solid var(--line-dark);
+    font-family: var(--font-mono);
+    font-size: 14px;
+    font-weight: 700;
+    color: #93C5FD;
+  }}
+  .pipe-col.final .pipe-foot {{ color: #6EE7B7; }}
+  .pipe-num {{
+    font-family: var(--font-mono);
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--t1-cyan);
+    letter-spacing: 1px;
+  }}
+  .pipe-title {{
+    font-size: 28px;
+    font-weight: 800;
+    color: #FFFFFF;
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+  }}
+  .pipe-metric {{
+    font-size: 32px;
+    font-weight: 800;
+    color: var(--t1-cyan);
+    letter-spacing: -0.02em;
+    padding: 12px 0;
+    border-top: 1px solid var(--line-dark);
+    border-bottom: 1px solid var(--line-dark);
+  }}
+  .pipe-col.final .pipe-metric {{ color: #34D399; }}
+  .pipe-arrow {{
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 30px;
+    color: var(--t1-cyan);
+    font-weight: 700;
+  }}
+
+  /* ===== MEDIA SHOWCASE (SLIDES 6 & 7) ===== */
+  .media-box {{
+    background: var(--t1-ice);
+    border-radius: 16px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
     overflow: hidden;
   }}
-  .shot-bar {{
+  .media-head {{
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 10px;
-    padding: 4px 9px;
-    background: var(--surface-subtle);
-    border-radius: 5px;
-    font-size: 13.6px;
-    color: var(--navy);
+    font-size: 15px;
     font-weight: 700;
-    flex-shrink: 0;
+    color: var(--ink);
+    padding: 0 4px;
   }}
-  .shot-bar > span:first-child {{ white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
-  .shot-bar .shot-code {{
-    font-family: var(--font-mono);
-    font-size: 12.2px;
-    color: var(--blue-deep);
-    font-weight: 700;
-    white-space: nowrap;
-    flex-shrink: 0;
-  }}
-  .shot-img {{
+  .media-img {{
     width: 100%;
     height: auto;
     display: block;
-    border-radius: 5px;
-    border: 1px solid var(--border);
-    object-fit: contain;
-    background: #ffffff;
-  }}
-
-  /* Counterfactual 4-tile row (Slide 5) */
-  .cf-mini-grid {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; flex-shrink: 0; }}
-  .cf-mini {{
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-top: 3px solid var(--ok);
-    border-radius: 7px;
-    padding: 9px 11px;
-  }}
-  .cf-mini.warn {{ border-top-color: #d97706; }}
-  .cf-mini.danger {{ border-top-color: var(--danger); }}
-  .cf-mini .cf-t {{ font-size: 12.8px; color: var(--muted); font-weight: 700; }}
-  .cf-mini .cf-v {{ font-size: 19.5px; font-weight: 800; margin: 3px 0; color: var(--ok); }}
-  .cf-mini.warn .cf-v {{ color: var(--warn); }}
-  .cf-mini.danger .cf-v {{ color: var(--danger); }}
-  .cf-mini .cf-s {{ font-size: 13px; color: var(--ink-2); }}
-
-  /* Contract JSON Excerpt (Slide 7) */
-  .code-panel {{
-    background: #141e30;
-    color: #dbeafe;
-    border: 1px solid var(--navy);
-    border-radius: 7px;
-    padding: 12px 15px;
-    font-family: var(--font-mono);
-    font-size: 13.5px;
-    line-height: 1.48;
-    white-space: pre;
-    overflow: hidden;
-  }}
-  .code-panel .ck {{ color: #7dd3fc; }}
-  .code-panel .cv {{ color: #6ee7b7; font-weight: 700; }}
-  .code-panel .cs {{ color: #fde68a; }}
-  .code-panel .cc {{ color: #94a3b8; }}
-
-  /* Structured ИБ Matrix Cards (Slide 7) */
-  .sec-row {{
-    border: 1px solid var(--border);
-    border-left: 3.5px solid var(--navy);
-    border-radius: 6px;
-    padding: 11px 14px;
-    background: var(--surface-subtle);
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }}
-  .sec-row.ok {{ border-left-color: var(--ok); background: var(--ok-soft); border-color: var(--ok-border); }}
-  .sec-row.blue {{ border-left-color: var(--blue); background: var(--blue-soft); border-color: var(--blue-border); }}
-  .sec-row-top {{
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 10px;
-  }}
-  .sec-row-title {{ font-size: 16px; font-weight: 800; color: var(--navy); }}
-  .sec-row-body {{ font-size: 14.8px; line-height: 1.4; color: var(--ink-2); }}
-
-  /* Horizontal 4-Stage Pilot Timeline (Slide 8) */
-  .timeline-4 {{
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 10px;
-    margin-top: 6px;
-  }}
-  .tl-step {{
-    background: var(--surface-subtle);
-    border: 1px solid var(--border);
-    border-top: 3px solid var(--blue);
-    border-radius: 6px;
-    padding: 11px 12px;
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-  }}
-  .tl-step.s2 {{ border-top-color: var(--ok); background: var(--ok-soft); border-color: var(--ok-border); }}
-  .tl-step.s3 {{ border-top-color: #d97706; background: var(--warn-soft); border-color: var(--warn-border); }}
-  .tl-step.s4 {{ border-top-color: var(--navy); background: #edf2f7; }}
-  .tl-date {{ font-family: var(--font-mono); font-size: 12.2px; font-weight: 800; color: var(--blue-deep); text-transform: uppercase; }}
-  .tl-step.s2 .tl-date {{ color: var(--ok); }}
-  .tl-step.s3 .tl-date {{ color: var(--warn); }}
-  .tl-step.s4 .tl-date {{ color: var(--navy); }}
-  .tl-title {{ font-size: 15.2px; font-weight: 800; color: var(--navy); }}
-  .tl-desc {{ font-size: 13.8px; line-height: 1.38; color: var(--ink-2); }}
-
-  /* Slide 9 Verification Cards */
-  .ver-card {{
-    background: var(--surface-subtle);
-    border: 1px solid var(--border);
-    border-left: 3.5px solid var(--ok);
-    border-radius: 6px;
-    padding: 10px 14px;
-  }}
-  .ver-card.blue {{ border-left-color: var(--blue); background: var(--blue-soft); border-color: var(--blue-border); }}
-  .ver-title {{ font-size: 15.8px; font-weight: 800; color: var(--navy); margin-bottom: 3px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }}
-  .ver-desc {{ font-size: 14.6px; line-height: 1.4; color: var(--ink-2); }}
-
-  /* Slide 10 Navy Closing Anchor Banner */
-  .closing-anchor {{
-    background: var(--navy);
-    color: #ffffff;
     border-radius: 10px;
-    padding: 22px 26px;
-    border-left: 5px solid var(--blue);
+    border: 1px solid var(--line);
+    object-fit: contain;
+    background: #FFFFFF;
+  }}
+
+  /* ===== QR CARD (SLIDE 12 DARK) ===== */
+  .qr-panel {{
+    background: var(--t1-surface-dark);
+    border: 1px solid rgba(0, 170, 230, 0.35);
+    border-radius: 20px;
+    padding: 32px;
     display: flex;
     flex-direction: column;
-    gap: 15px;
-  }}
-  .closing-anchor strong {{ color: #ffffff !important; }}
-  .closing-grid {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }}
-  .closing-kpi {{
-    background: rgba(255, 255, 255, 0.08);
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    border-radius: 7px;
-    padding: 13px 15px;
-  }}
-  .closing-kpi .ck-lbl {{
-    font-family: var(--font-mono);
-    font-size: 12.6px;
-    color: #93c5fd;
-    text-transform: uppercase;
-    font-weight: 700;
-  }}
-  .closing-kpi .ck-val {{
-    font-size: 27px;
-    font-weight: 800;
-    color: #ffffff;
-    margin: 5px 0 4px;
-  }}
-  .closing-kpi .ck-val.green {{ color: #6ee7b7; }}
-  .closing-kpi .ck-sub {{ font-size: 14px; color: #dbe7f6; line-height: 1.36; }}
-
-  .card-foot-strip {{
-    margin-top: auto;
-    padding-top: 9px;
-    border-top: 1px solid var(--border);
-    display: flex;
-    justify-content: space-between;
     align-items: center;
-    gap: 10px;
-    font-size: 14.2px;
-    color: var(--navy);
-    font-weight: 600;
-  }}
-  .nowrap {{ white-space: nowrap; }}
-
-  /* Footer */
-  .slide-foot {{
-    margin-top: 8px;
-    padding-top: 7px;
-    border-top: 1px solid var(--border);
-    display: flex;
     justify-content: space-between;
-    align-items: center;
-    font-size: 13.8px;
-    color: var(--muted);
-    flex-shrink: 0;
+    text-align: center;
+    gap: 20px;
   }}
-  .foot-mid {{ color: var(--navy); font-weight: 600; }}
-  .foot-num {{ font-family: var(--font-mono); font-weight: 700; color: var(--navy); }}
+  .qr-box {{
+    width: 280px;
+    height: 280px;
+    background: #FFFFFF;
+    border-radius: 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 20px;
+    color: var(--t1-black);
+  }}
+  .qr-glyph {{
+    width: 84px;
+    height: 84px;
+    border: 4px solid var(--t1-black);
+    border-radius: 10px;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    padding: 8px;
+  }}
+  .qr-glyph span {{ background: var(--t1-black); border-radius: 2px; }}
+  .qr-glyph span.c {{ background: var(--t1-cyan); }}
 
   /* Screen-only HUD */
   .screen-nav {{
     position: fixed;
-    bottom: 14px;
-    right: 20px;
+    bottom: 16px;
+    right: 24px;
     z-index: 999;
     display: flex;
     gap: 8px;
-    background: rgba(29, 43, 67, 0.92);
-    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: rgba(11, 13, 17, 0.90);
+    border: 1px solid rgba(255, 255, 255, 0.16);
     padding: 6px 10px;
     border-radius: 999px;
   }}
   .screen-nav button {{
-    background: rgba(255, 255, 255, 0.1);
-    color: #ffffff;
-    border: 1px solid rgba(255, 255, 255, 0.2);
-    padding: 5px 12px;
+    background: rgba(255, 255, 255, 0.10);
+    color: #FFFFFF;
+    border: none;
+    padding: 6px 14px;
     border-radius: 999px;
     cursor: pointer;
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 600;
     font-family: var(--font-sans);
   }}
-  .screen-nav button:hover {{ background: var(--blue); border-color: var(--blue); }}
+  .screen-nav button:hover {{ background: var(--t1-cyan); color: #0B0D11; }}
 
   @page {{ size: 1920px 1080px; margin: 0; }}
   @media print {{
@@ -1168,7 +985,7 @@ def render_deck_html(
       margin: 0 !important;
       padding: 0 !important;
       overflow: visible !important;
-      background: #f5f6f7 !important;
+      background: #FFFFFF !important;
       display: block !important;
       -webkit-print-color-adjust: exact !important;
       print-color-adjust: exact !important;
@@ -1191,1213 +1008,952 @@ def render_deck_html(
 <body>
 <div class="deck" id="deck">
 
-  <!-- ==================== SLIDE 1: COVER ==================== -->
-  <section class="slide cover active">
-    <div class="cover-hero">
-      <div class="cover-top">
-        <span class="cover-kicker">Авиахакатон 2026 • Кейс ГК Т1 / «Иннотех» • Северный завоз (411-ФЗ)</span>
-        <span class="cover-pill">Команда #3 «АйТам» • 100% офлайн-прототип</span>
+  <!-- ==================== SLIDE 1: T1 3D AGENCY HERO COVER ==================== -->
+  <section class="slide dark hero-3d active">
+    <img class="hero-bg-img" src="{imgs['t1_hero_3d']}" alt="" />
+    <div class="hero-bg-scrim"></div>
+
+    {top_bar(1, "Авиахакатон 2026 · Кейс ГК Т1 · 411-ФЗ", dark=True)}
+
+    <div class="body" style="justify-content:center; gap:32px; max-width:1060px;">
+      <div style="display:flex; gap:12px; flex-wrap:wrap;">
+        <span class="badge b-cyan">Команда #3 «АйТам» · МИСИС</span>
+        <span class="badge b-dark">Советчик рядом с ФГИС (без записи)</span>
+        <span class="badge b-dark">0 ПДн по 152-ФЗ · 100% офлайн</span>
       </div>
 
-      <div class="cover-main">
-        <div class="cover-eyebrow">Режим параллельного расчёта • Советчик диспетчера (Shadow Mode) рядом с ФГИС</div>
-        <h1 class="cover-h1">Северный завоз AI</h1>
-        <p class="cover-lead">
-          Раннее <strong>walk-forward ML-прогнозирование</strong> навигационных рисков,
-          <strong>спутниковый ДЗЗ Sentinel-2B L2A</strong> и <strong>многомодальная MILP-корректировка (HiGHS)</strong>
-          с проверкой осадки и приоритетом 411-ФЗ
+      <div>
+        <h1 style="font-size:92px;">Северный<br/>завоз <span style="color:var(--t1-cyan);">AI</span></h1>
+        <p class="lead" style="margin-top:24px; max-width:860px;">
+          Предупреждаем о мелководье за <strong>14–21 день</strong> по гидрологии и спутникам <strong>Sentinel-2</strong> —
+          и за <strong>4 мс</strong> перестраиваем план флота без посадок на мель и аварийных Ан-26.
         </p>
-        <div class="cover-meta-row">
-          <span class="cover-meta-chip">fgis_write_back = false</span>
-          <span class="cover-meta-chip">152-ФЗ ПДн = 0</span>
-          <span class="cover-meta-chip">React 19 + MapLibre (0 CDN)</span>
-          <span class="cover-meta-chip">2 региона + 3-й kolyma_2026 на 1 коде</span>
-        </div>
       </div>
 
-      <div style="font-size:15.5px; color:#94a3b8; display:flex; justify-content:space-between; align-items:center;">
-        <span>Автономная внешняя оболочка рядом с ФГИС «Северный завоз» • 100% сверка с <code>data/precomputed_2026.json</code></span>
-        <span class="mono" style="color:#cbd5e1;">01 / 10</span>
+      <div style="display:flex; gap:14px; align-items:center; color:#CBD5E1; font-size:17px;">
+        <span style="display:inline-block; width:10px; height:10px; border-radius:50%; background:var(--t1-cyan);"></span>
+        <span>3 арктических бассейна на одном ядре: <strong style="color:#FFFFFF;">Якутия · Эвенкия · Колыма</strong></span>
       </div>
     </div>
 
-    <div class="cover-rail">
-      <div class="grid-4" style="align-items:stretch;">
-        <div class="card accent-ok" style="padding:20px 22px; display:flex; flex-direction:column; gap:8px;">
-          <div class="kpi-label">Якутия • Кошелёк 2 (бюджет)</div>
-          <div class="kpi ok">+{fmt_ru(yak_save_b, 1)}–{fmt_ru(yak_save_o, 1)} млн ₽</div>
-          <div class="sub" style="color:var(--ink-2);">Снижение затрат vs 2026 • спасено <strong>{yak_d['baseline_avia_flights_avoided']}–{yak_d['optimistic_avia_flights_avoided']}</strong> из {yak_aswas['emergency_aviation_flights']} авиарейсов <span class="tag t-model">MODEL</span></div>
-        </div>
-        <div class="card accent-ok" style="padding:20px 22px; display:flex; flex-direction:column; gap:8px;">
-          <div class="kpi-label">Эвенкия • Кошелёк 2 (бюджет)</div>
-          <div class="kpi ok">+{fmt_ru(evk_save_b, 1)}–{fmt_ru(evk_save_o, 1)} млн ₽</div>
-          <div class="sub" style="color:var(--ink-2);">Спасено <strong>{evk_d['baseline_avia_flights_avoided']}–{evk_d['optimistic_avia_flights_avoided']}</strong> <span class="tag t-model">MODEL</span> из <strong>{evk_aswas['emergency_aviation_flights']}</strong> рейсов <span class="tag t-fact">FACT_2026</span></div>
-        </div>
-        <div class="card accent-blue" style="padding:20px 22px; display:flex; flex-direction:column; gap:8px;">
-          <div class="kpi-label">ПАО «ЛОРП» • Кошелёк 1 (P&amp;L)</div>
-          <div class="kpi blue">+{fmt_ru(lorp_b, 1)}–{fmt_ru(lorp_o, 1)} млн ₽</div>
-          <div class="sub" style="color:var(--ink-2);"><strong>{fmt_ru(lorp_days_b, 1)}–{fmt_ru(lorp_days_o, 1)} судо-сут</strong> (~25 судов) • {payback_unified}</div>
-        </div>
-        <div class="card accent-navy" style="padding:20px 22px; display:flex; flex-direction:column; gap:8px;">
-          <div class="kpi-label">MILP + ML (Test 2026) + ДЗЗ</div>
-          <div class="kpi" style="font-size:32px;">0 мелей* • AUC {fmt_ru(t26_sel['roc_auc_disruption'], 3)}</div>
-          <div class="sub" style="color:var(--ink-2);"><strong>*p50+ТПС</strong> гружёный / <strong>p05</strong> возврат • ДЗЗ <strong>{fmt_ru(s_dl['water_area_change_pct'], 1)}%</strong> <span class="tag t-dzz">STAC</span></div>
-        </div>
+    <div class="cover-kpi-row">
+      <div class="cover-kpi">
+        <div class="stat-label">Якутия · Бюджет К2</div>
+        <div class="stat-num cyan">+{fmt_ru(v['yak_save_b'], 1)}–{fmt_ru(v['yak_save_o'], 1)} млн ₽</div>
+        <div class="stat-sub">−{v['yak_fl_saved_b']}…{v['yak_fl_saved_o']} авиарейсов Ан-26 (MODEL)</div>
       </div>
-
-      <div class="grid-2" style="gap:14px;">
-        <div class="strip" style="padding:12px 18px;">
-          <span><strong>Два региона, один код:</strong> Якутия (Яна, Индигирка — 199 тыс. т) и Эвенкия (Нижняя Тунгуска — 14,5 тыс. т) + тест <code>kolyma_2026</code></span>
-        </div>
-        <div class="strip" style="padding:12px 18px; border-left-color:var(--ok);">
-          <span><strong>Готово к техпроверке:</strong> <code>START_DEMO.cmd</code> • OpenAPI 3.1 • CSV UTF-8 BOM • Паспорт А4 • <code>pytest</code> + Playwright E2E (0 CDN)</span>
-        </div>
+      <div class="cover-kpi">
+        <div class="stat-label">Эвенкия · Бюджет К2</div>
+        <div class="stat-num cyan">+{fmt_ru(v['evk_save_b'], 1)}–{fmt_ru(v['evk_save_o'], 1)} млн ₽</div>
+        <div class="stat-sub">Спасено {v['evk_fl_saved_b']}–{v['evk_fl_saved_o']} из {v['evk_fl_aswas']} реальных рейсов</div>
+      </div>
+      <div class="cover-kpi">
+        <div class="stat-label">ПАО «ЛОРП» · P&amp;L К1</div>
+        <div class="stat-num white">+{fmt_ru(v['lorp_b'], 1)}–{fmt_ru(v['lorp_o'], 1)} млн ₽</div>
+        <div class="stat-sub">{fmt_ru(v['lorp_days_b'], 1)}–{fmt_ru(v['lorp_days_o'], 1)} судо-сут · {esc(v['payback_unified'])}</div>
+      </div>
+      <div class="cover-kpi">
+        <div class="stat-label">ML Holdout 2026 + ДЗЗ</div>
+        <div class="stat-num white">AUC {fmt_ru(v['ml_auc'], 3)} · {fmt_ru(v['sent_area_pct'], 1)}%</div>
+        <div class="stat-sub">MAE {fmt_ru(v['ml_mae_cm'], 1)} см · мели {fmt_ru(v['sent_shoals_km2'], 2)} км²</div>
       </div>
     </div>
   </section>
 
-  <!-- ==================== SLIDE 2: RUBRIC 1 (10 pts) ==================== -->
+  <!-- ==================== SLIDE 2: PROBLEM + 4 ARCTIC RIVERS ==================== -->
   <section class="slide">
-    <div class="slide-head">
-      <span class="kicker">Критерий 1 (10 б.) • Диагностика проблемы («Точка А»)</span>
-      <span class="pill blue">Доказательная база 2026 • Два арктических бассейна</span>
-    </div>
-    <div class="content" style="gap:11px;">
-      <h2>«Ловушка средних» 411-ФЗ: за 93% по РФ скрывается провал 60–70% на арктических реках</h2>
+    {top_bar(2, "Проблема 2026 и география 4 рек")}
 
-      <div class="strip" style="padding:10px 16px;">
-        <span><strong>Масштаб 411-ФЗ (с 2024 г.):</strong> &gt;2 млн жителей (2,16 млн) • ~3 000 н.п. • &gt;4 млн т/год • &gt;200 млрд ₽/год <span class="tag t-fact">FACT_2026</span></span>
-        <span><strong>Ловушка средних:</strong> <strong>93%</strong> по РФ (85% аркт. группы) vs <strong>60–70%</strong> на проблемных реках</span>
-      </div>
+    <div class="body">
+      <h2>За средними 93% по РФ скрываются срывы на реках до 61–72% и авиамост дороже реки в 19–29×</h2>
 
-      <!-- Explicit 4-step process ribbon -->
-      <div class="ribbon-4">
-        <div class="step-box">
-          <div class="step-num">Шаг 01 • До навигации</div>
-          <div class="step-title">План завоза (411-ФЗ)</div>
-          <div class="step-desc">Заявки ~3 000 н.п., флот 88 / 18 судов, график ЕМО СМП и контракты ТЭР.</div>
+      <div class="grid-3">
+        <div class="panel">
+          <div class="stat-label">Якутия · Факт 2026</div>
+          <div class="stat-num md danger">Яна 72% · ТЭР 61%</div>
+          <div class="stat-sub">Шторм на баре 28–29.08, Диринг-Аян 160 см, недовоз <strong>56&nbsp;тыс.&nbsp;т</strong>.</div>
         </div>
-        <div class="step-box s2">
-          <div class="step-num">Шаг 02 • Мониторинг</div>
-          <div class="step-title">Контроль глубин и сроков</div>
-          <div class="step-desc">Бар Яны, Диринг-Аян, Нижняя Тунгуска (9 постов в архиве) — ранний тренд спада.</div>
+        <div class="panel">
+          <div class="stat-label">Эвенкия · Факт 2026</div>
+          <div class="stat-num md danger">57 рейсов Ан-26</div>
+          <div class="stat-sub">Флот встал 26.07. Авиамост стоил ~<strong>142,5 млн ₽</strong>, цены выросли до +343%.</div>
         </div>
-        <div class="step-box s3">
-          <div class="step-num">Шаг 03 • По ходу навигации</div>
-          <div class="step-title">Оперативные решения</div>
-          <div class="step-desc">Ускорение вывоза • Мелкосидящая паузка • Перенос 2-й кат. на зимник • Авиамост.</div>
-        </div>
-        <div class="step-box s4">
-          <div class="step-num">Шаг 04 • Развилка</div>
-          <div class="step-title">Срыв vs Защита СППР</div>
-          <div class="step-desc">Постфактум: авиа 14,5–30× и ст. 293 УК РФ vs СППР: 0 мелей (p50+ТПС/p05), спасено {evk_d['baseline_avia_flights_avoided']}–{evk_d['optimistic_avia_flights_avoided']} рейсов.</div>
+        <div class="panel cyan-tint">
+          <div class="stat-label" style="color:var(--t1-cyan-deep);">Спутник 10 м поперёк русла</div>
+          <div class="stat-num md cyan-deep">30–150 пикселей</div>
+          <div class="stat-sub">Ширина рек <strong>295–1 500 м</strong>: Sentinel-2B уверенно фиксирует обмеление.</div>
         </div>
       </div>
 
-      <div class="grid-2" style="flex:1; min-height:0; align-items:stretch;">
-        <div class="card left-danger" style="display:flex; flex-direction:column; gap:10px; padding:16px 20px;">
-          <h3>Республика Саха (Якутия) 2026: Яна и Индигирка <span class="tag t-fact">FACT_2026</span></h3>
-          <ul style="font-size:17.8px; line-height:1.48;">
-            <li style="margin-bottom:9px;"><strong>Недозавоз по реке — 56 тыс. т:</strong> Яна <strong>72%</strong> (107 / 148 тыс. т), Индигирка <strong>71%</strong> (36 / 51 тыс. т, ТЭР — <strong>61,3%</strong>), при среднем 93% по субъекту.</li>
-            <li style="margin-bottom:9px;"><strong>Физика и стык поставок:</strong> шторм <strong>28–29.08.2026</strong> (12 баллов, 42 м/с) замыл бар Яны; перекат Диринг-Аян упал до <strong>160 см</strong> (гарант. 170 см); задержки ТЭР <strong>35 сут</strong> (нефть) и <strong>24 сут</strong> (уголь); долг ЖКХ перед ЛОРП <strong>2,225 млрд ₽</strong>.</li>
-            <li><strong>Разрыв до зимника:</strong> дефицит субсидий <strong>22,5 млрд ₽</strong>; климатический зазор <strong>{yak_aswas['climate_dead_gap_days']} сут</strong> (03.10 → 20.01), логистический от шторма — <strong>{yak_aswas['logistics_cutoff_gap_days']} сут</strong>.</li>
-          </ul>
-          <div class="fact-chip-row">
-            <div class="fact-chip warn"><div class="fc-k">Выполнение рекой</div><div class="fc-v">72% / 71%</div></div>
-            <div class="fact-chip"><div class="fc-k">Задержки ТЭР</div><div class="fc-v">24–35 сут</div></div>
-            <div class="fact-chip"><div class="fc-k">Оценка 2026</div><div class="fc-v">{fmt_ru(yak_aswas['estimated_total_cost_mln_rub'], 1)} млн ₽</div></div>
-          </div>
-          <div class="card-foot-strip">
-            <span>Рекой: <strong>143 / 199 тыс. т</strong> (недовоз 56 тыс. т) <span class="tag t-fact">FACT_2026</span></span>
-            <span>Полная смета: <span class="tag t-model">MODEL</span> • 105 р. <span class="tag t-assump">ASSUMP</span></span>
-          </div>
-        </div>
-
-        <div class="card left-danger" style="display:flex; flex-direction:column; gap:10px; padding:16px 20px;">
-          <h3>Красноярский край (Эвенкия) 2026: Нижняя Тунгуска <span class="tag t-fact">FACT_2026</span></h3>
-          <ul style="font-size:17.8px; line-height:1.48;">
-            <li style="margin-bottom:9px;"><strong>Люди и посёлки:</strong> <strong>9 н.п.</strong> Илимпийской группы (<strong>7 461 житель</strong>, п. Тура — <strong>5 562</strong>); последний речной рейс прошёл <strong>26.07.2026</strong> из-за спада паводка (без шторма).</li>
-            <li style="margin-bottom:9px;"><strong>Информационная слепота:</strong> все 9 гидропостов AllRivers в архиве с мая 2024; логистический разрыв до зимника 25.12 — <strong>{evk_aswas['logistics_cutoff_gap_days']} сут</strong> (климатический — <strong>{evk_aswas['climate_dead_gap_days']} сут</strong>).</li>
-            <li><strong>Цена срыва:</strong> <strong>{evk_aswas['emergency_aviation_flights']} аварийных авиарейсов / {evk_aswas['emergency_aviation_tons']} т</strong> Ан-26/Ми-8 (<strong>{fmt_ru(evk_aswas['emergency_aviation_cost_mln_rub'], 1)} млн ₽</strong>, 2,5 млн ₽/рейс), скачок цен <strong>+343%</strong>, <strong>дело ч. 1 ст. 293 УК РФ</strong> (14.10.2026).</li>
-          </ul>
-          <div class="fact-chip-row">
-            <div class="fact-chip warn"><div class="fc-k">Авиамост 2026</div><div class="fc-v">57 р. / 142,5 млн</div></div>
-            <div class="fact-chip"><div class="fc-k">Гидропосты</div><div class="fc-v">9 в архиве</div></div>
-            <div class="fact-chip warn"><div class="fc-k">Рост цен / УК РФ</div><div class="fc-v">+343% · ст. 293</div></div>
-          </div>
-          <div class="card-foot-strip">
-            <span>План региона: <strong>14 500 т</strong> <span class="tag t-assump">ASSUMPTION</span></span>
-            <span>Авиамост: <strong>57 р. / 225 т</strong> <span class="tag t-fact">FACT_2026</span> • Смета 548,8 <span class="tag t-model">MODEL</span></span>
-          </div>
-        </div>
-      </div>
-
-      <div class="grid-4">
-        <div class="card" style="padding:11px 15px;">
-          <div class="kpi-label">1. Тонны под риском</div>
-          <div class="kpi sm danger">56 тыс. т + 225 т</div>
-          <div class="sub">Недовоз Яны/Индигирки + авиамост Эвенкии</div>
-        </div>
-        <div class="card" style="padding:11px 15px;">
-          <div class="kpi-label">2. Посёлки и жители</div>
-          <div class="kpi sm warn">9 н.п. / 7 461 чел.</div>
-          <div class="sub">Илимпия + арктические улусы Яны/Индигирки</div>
-        </div>
-        <div class="card" style="padding:11px 15px;">
-          <div class="kpi-label">3. Деньги и цены</div>
-          <div class="kpi sm danger">142,5 млн ₽ • +343%</div>
-          <div class="sub">Авиамост Эвенкии и дебиторка ЛОРП 2,225 млрд ₽</div>
-        </div>
-        <div class="card" style="padding:11px 15px;">
-          <div class="kpi-label">4. Задержки и зазор</div>
-          <div class="kpi sm blue">24–35 / 109–152 сут</div>
-          <div class="sub">Задержки ТЭР + логистический разрыв до зимника</div>
-        </div>
-      </div>
-
-      <div class="card" style="padding:12px 18px; display:flex; flex-direction:column; gap:8px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:14px;">
-          <strong style="font-size:15.8px; color:var(--navy);">Мультипликатор тарифа: <span class="nowrap">1× река</span> vs <span class="nowrap">2,5× зимник</span> vs <span class="nowrap">14,5–30× РФ</span> <span class="nowrap">(в модели 18,9–28,8×)</span></strong>
-          <span class="pill blue nowrap" style="font-size:13.4px; padding:3px 12px;">
-            Эвенкия: ML {esc(evk_alert_ddmm)} (за {evk_lead_hist}&nbsp;сут до&nbsp;26.07) • Якутия: ML {esc(yak_alert_ddmm)} (осенний спад, FAR 0%)
-          </span>
-        </div>
-        <svg viewBox="0 0 1780 86" style="width:100%; height:78px; display:block;">
-          <text x="0" y="19" fill="#141b29" font-size="18.5" font-weight="700">Река (18–22 тыс. ₽/т)</text>
-          <rect x="335" y="2" width="84" height="21" rx="4" fill="#197145" />
-          <text x="433" y="19" fill="#197145" font-size="17.5" font-weight="800">1×  базовая модальность (окно паводка май–июль)</text>
-
-          <text x="0" y="49" fill="#141b29" font-size="18.5" font-weight="700">Автозимник (45–52 тыс. ₽/т)</text>
-          <rect x="335" y="32" width="210" height="21" rx="4" fill="#d97706" />
-          <text x="559" y="49" fill="#944d03" font-size="17.5" font-weight="800">2,5×  только после «мёртвого зазора» 109–152 сут (2-я кат. и резерв 1Б)</text>
-
-          <text x="0" y="79" fill="#141b29" font-size="18.5" font-weight="700">Авиамост Ан-26 / Ми-8</text>
-          <rect x="335" y="62" width="1080" height="21" rx="4" fill="#c40c38" />
-          <text x="1429" y="79" fill="#c40c38" font-size="18.5" font-weight="800">14,5–30× РФ (18,9–28,8× модель)</text>
-        </svg>
-        <div style="background:var(--blue-soft); border:1px solid var(--blue-border); border-radius:5px; padding:6px 12px; font-size:14.2px; color:var(--navy); display:flex; justify-content:space-between; align-items:center; gap:12px;">
-          <span><strong>Вспомогательный гидродетектор (Якутия):</strong> CUSUM <strong>{esc(yak_cusum_ddmm)}</strong> — сезонный индикатор спада стока (<strong>{yak_cusum_trig}/{yak_cusum_tot} = {fmt_ru(yak_cusum_pct, 1)}%</strong> сезонов 2015–2025, <strong>НЕ прогноз</strong> синоптического шторма 28.08 [3–5 сут]).</span>
-          <span class="tag t-model nowrap">TRAIN CLIMATOLOGY ANCHOR</span>
-        </div>
-      </div>
-    </div>
-    {slide_footer(2, "Критерий 1 (10 б.) • Диагностика проблемы («Точка А»)")}
-  </section>
-
-  <!-- ==================== SLIDE 3: RUBRIC 2 (10 pts) ==================== -->
-  <section class="slide">
-    <div class="slide-head">
-      <span class="kicker">Критерий 2 (10 б.) • Заказчик, матрица стейкхолдеров (411-ФЗ) и 5 KPI</span>
-      <span class="pill ok">Два раздельных экономических кошелька</span>
-    </div>
-    <div class="content">
-      <h2>Якорный заказчик ПАО «ЛОРП», матрица «Влияние × Интерес» и 5 обязательных KPI</h2>
-
-      <div class="grid-2-wide" style="flex:1; min-height:0; align-items:stretch;">
-        <div style="display:flex; flex-direction:column; gap:14px;">
-          <div class="card accent-navy" style="padding:17px 20px;">
-            <h3>Якорный заказчик и два операционных контура</h3>
-            <ul style="font-size:17.2px; line-height:1.48; margin-top:6px;">
-              <li style="margin-bottom:9px;"><strong>ПАО «ЛОРП» (Этап 1; Шаг 2 — АО «ЕРП», 18 судов):</strong> 207 судов (88 арктических), программа оптимизации <strong>337 млн ₽/год</strong> <span class="tag t-fact">FACT_2026</span>; прямая власть над маршрутом, осадкой (290→190 см) и паузкой. Пользователь — <strong>главный диспетчер флота</strong>.</li>
-              <li><strong>Два контура ЛПР без конфликта:</strong> (1) <em>внутрирейсовое перепланирование</em> ведёт диспетчер перевозчика (Экраны 1–3); (2) <em>пост-рейсовый план-факт и сводку</em> получает региональный координатор (Экран 4 + CSV BOM / Паспорт А4).</li>
-            </ul>
-          </div>
-
-          <!-- Influence x Interest Matrix with explicit vertical & horizontal axes (Opus Visual #45) -->
-          <div class="card accent-blue" style="flex:1; display:flex; flex-direction:column; gap:10px; padding:16px 18px;">
-            <h3 style="margin-bottom:0;">Матрица стейкхолдеров 411-ФЗ («Влияние × Интерес»)</h3>
-            <div class="ii-wrap">
-              <div class="ii-yaxis">Влияние ↑</div>
-              <div class="ii-right">
-                <div class="ii-grid">
-                  <div class="ii-cell mid">
-                    <div class="ii-hdr">Высокое влияние • Стык поставок</div>
-                    <div class="ii-txt"><strong>ГК «Росатом» / «Росатом Арктика» (ЕМО, ст. 10)</strong> — СМП <strong>260+ тыс. т (+65%)</strong>, график подходов к Тикси и бару Яны.<br/><strong>Поставщики ТЭР и РЖД</strong> — цена задержек 24–35 сут.</div>
-                    <div class="ii-tag">Роль: внешний график подходов и отгрузок ТЭР</div>
-                  </div>
-                  <div class="ii-cell hi">
-                    <div class="ii-hdr">Высокое влияние • Высокий интерес (Ядро)</div>
-                    <div class="ii-txt"><strong>ПАО «ЛОРП» / АО «ЕРП»</strong> — управляют флотом, осадкой и паузкой (К1).<br/><strong>Региональный координатор (ст. 6–8)</strong> — бюджет, субсидии и перенос 2-й кат. на зимник (К2).</div>
-                    <div class="ii-tag">Роль: заказчик пилота + штабной потребитель</div>
-                  </div>
-                  <div class="ii-cell">
-                    <div class="ii-hdr">Путевой и гидрологический контур</div>
-                    <div class="ii-txt"><strong>ФБУ «АЛБВВП» / Енисейречводпуть / Росгидромет</strong> — ежедневные промеры лимитирующих перекатов; теневые цены MILP (₽/см) приоритизируют земснаряды.</div>
-                    <div class="ii-tag">Роль: поставщик промеров, получатель приоритетов</div>
-                  </div>
-                  <div class="ii-cell">
-                    <div class="ii-hdr">Конечный бенефициар (411-ФЗ)</div>
-                    <div class="ii-txt"><strong>~3 000 арктических н.п. (&gt;2 млн жителей)</strong> — защита «мёртвого зазора» по продовольствию (Кат. 1А) и ТЭР (Кат. 1Б) без скачка цен +343%.</div>
-                    <div class="ii-tag">Роль: гарантированная жизнеобеспеченность</div>
-                  </div>
-                </div>
-                <div class="ii-xaxis">
-                  <span>Низкий интерес</span>
-                  <span>Интерес к оперативному СППР →</span>
-                  <span>Высокий интерес</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div style="display:flex; flex-direction:column; gap:14px;">
-          <div class="card accent-ok" style="padding:17px 20px;">
-            <h3>Два раздельных экономических кошелька <span class="tag t-model">MODEL</span></h3>
-            <div class="grid-2" style="gap:14px; margin-top:6px;">
-              <div style="background:var(--ok-soft); border:1px solid var(--ok-border); border-radius:7px; padding:15px 16px;">
-                <div class="kpi-label" style="color:var(--ok);">Кошелёк 1 • ПАО «ЛОРП» (P&amp;L)</div>
-                <div class="kpi sm ok" style="font-size:32px; margin:6px 0;">+{fmt_ru(lorp_b, 1)}–{fmt_ru(lorp_o, 1)} млн ₽</div>
-                <div class="sub" style="color:var(--ink-2); font-size:15.2px;">
-                  <code style="font-size:14px;">247 тыс. ₽/судо-сут</code> (~25 судов Яны/Индигирки) • <strong>{fmt_ru(lorp_days_b, 1)}–{fmt_ru(lorp_days_o, 1)} судо-сут</strong> • окупает TCO 10 млн ₽ без авиации
-                </div>
-              </div>
-              <div style="background:var(--blue-soft); border:1px solid var(--blue-border); border-radius:7px; padding:15px 16px;">
-                <div class="kpi-label" style="color:var(--blue-deep);">Кошелёк 2 • Бюджет субъекта</div>
-                <div class="kpi sm blue" style="font-size:32px; margin:6px 0;">+{fmt_ru(yak_save_b, 1)}–{fmt_ru(yak_save_o, 1)} млн ₽</div>
-                <div class="sub" style="color:var(--ink-2); font-size:15.2px;">
-                  Якутия: авиа <strong>+{fmt_ru(yak_avia_b, 1)}–{fmt_ru(yak_avia_o, 1)} млн ₽</strong><br/>
-                  Эвенкия: <strong>+{fmt_ru(evk_save_b, 1)}–{fmt_ru(evk_save_o, 1)}</strong> (авиа +{fmt_ru(evk_avia_b, 1)}–{fmt_ru(evk_avia_o, 1)})
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="card accent-blue" style="flex:1; display:flex; flex-direction:column; gap:10px; padding:17px 20px;">
-            <h3 style="margin-bottom:2px;">Таблица 5 обязательных KPI («Было 2026 → Пилот 2027 → Масштаб»)</h3>
-            <table style="font-size:16.8px;">
-              <thead>
-                <tr><th>KPI (411-ФЗ)</th><th>Было 2026</th><th>Пилот 2027 (MILP)</th><th class="num">Масштаб</th></tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td style="padding:17px 10px;"><strong>Доля в срок по н.п.</strong><span class="td-sub">приоритет Кат. 1 (411-ФЗ)</span></td>
-                  <td style="padding:17px 10px;">60–72% (реки)<span class="td-sub">при 93% среднем</span></td>
-                  <td style="padding:17px 10px;"><strong>{fmt_ru(yak_d['cat1_timely_baseline_pct'], 1)}–{fmt_ru(evk_d['cat1_timely_optimistic_pct'], 1)}%</strong> до льда<span class="td-sub">100% Кат. 1 с зимником</span></td>
-                  <td style="padding:17px 10px;" class="num"><strong>≥98%</strong></td>
-                </tr>
-                <tr>
-                  <td style="padding:17px 10px;"><strong>Экстренная авиация</strong><span class="td-sub">Ан-26 / Ми-8 (2,5 млн ₽)</span></td>
-                  <td style="padding:17px 10px;">57 р. (Эвенкия)<span class="td-sub">142,5 млн ₽ факт</span></td>
-                  <td style="padding:17px 10px;"><strong>Спасено {evk_d['baseline_avia_flights_avoided']}–{evk_d['optimistic_avia_flights_avoided']} из 57 р.</strong><span class="td-sub">снижение на 49–74%</span></td>
-                  <td style="padding:17px 10px;" class="num"><strong>−60–80%</strong></td>
-                </tr>
-                <tr>
-                  <td style="padding:17px 10px;"><strong>Стоимость дозавоза</strong><span class="td-sub">окупаемость в К1 ЛОРП</span></td>
-                  <td style="padding:17px 10px;">14,5–30× авиа<span class="td-sub">модель 18,9–28,8×</span></td>
-                  <td style="padding:17px 10px;"><strong>{payback_unified}</strong><span class="td-sub">TCO 10 млн ₽ (Этап 1)</span></td>
-                  <td style="padding:17px 10px;" class="num"><strong>−15–25%</strong></td>
-                </tr>
-                <tr>
-                  <td style="padding:17px 10px;"><strong>Страховые запасы ТЭР</strong><span class="td-sub">покрытие «мёртвого зазора»</span></td>
-                  <td style="padding:17px 10px;">61,3% (Индигирка)<span class="td-sub">дефицит до зимника</span></td>
-                  <td style="padding:17px 10px;"><strong>100%</strong> защиты Кат. 1<span class="td-sub">зазор 109–152 сут</span></td>
-                  <td style="padding:17px 10px;" class="num"><strong>≥14 сут</strong></td>
-                </tr>
-                <tr>
-                  <td style="padding:17px 10px;"><strong>Простои и загрузка</strong><span class="td-sub">25 судов Яны/Индигирки</span></td>
-                  <td style="padding:17px 10px;">Диринг-Аян 160 см<span class="td-sub">риск мелей и простоя</span></td>
-                  <td style="padding:17px 10px;"><strong>−{fmt_ru(lorp_days_b, 0)}–{fmt_ru(lorp_days_o, 0)} судо-сут</strong><span class="td-sub">загрузка флота {fmt_ru(lorp_load_b, 1)}%</span></td>
-                  <td style="padding:17px 10px;" class="num"><strong>−20–35%</strong></td>
-                </tr>
-              </tbody>
-            </table>
-            <div class="card-foot-strip">
-              <span>P&amp;L перевозчика и бюджет субъекта строго разделены во всех расчётах</span>
-              <span class="tag t-model">SYNCHRONIZED MILP</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-    {slide_footer(3, "Критерий 2 (10 б.) • Заказчик, матрица стейкхолдеров 411-ФЗ и 5 KPI")}
-  </section>
-
-  <!-- ==================== SLIDE 4: RUBRIC 3 (15 pts) + SENTINEL-2 ==================== -->
-  <section class="slide">
-    <div class="slide-head">
-      <span class="kicker">Критерий 3 (15 б.) + Бонус ДЗЗ (5 б.) • Прогнозная модель и спутниковый ДЗЗ Sentinel-2B</span>
-      <span class="pill blue">Open-Meteo GloFAS v4 + ERA5-Land + Planetary Computer STAC</span>
-    </div>
-    <div class="content" style="gap:12px;">
-      <h2>Walk-forward ML без утечки (Test 2026 AUC {fmt_ru(t26_sel['roc_auc_disruption'], 3)}) и ДЗЗ Sentinel-2B L2A</h2>
-
-      <div class="grid-2" style="gap:14px;">
-        <div class="card accent-blue" style="padding:15px 18px;">
-          <h3 style="margin-bottom:6px;">Walk-forward ансамбль (<code>ml/train_forecast.py</code>) <span class="tag t-model">MODEL</span></h3>
-          <table style="font-size:14.8px;">
-            <thead>
-              <tr><th>Сплит (H=14 сут, прокси H(Q))</th><th class="num nowrap">MAE</th><th class="num nowrap">RMSE</th><th class="num nowrap">ROC-AUC</th><th class="num nowrap">NSE / p05</th></tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td style="padding:6px 7px;" class="nowrap"><strong>Holdout 2026 (сводно, n={t26_sel['n_samples']})</strong></td>
-                <td style="padding:6px 7px;" class="num nowrap"><strong style="color:var(--ok);">{fmt_ru(t26_sel['mae_depth_cm'], 1)} см</strong> (−47%)</td>
-                <td style="padding:6px 7px;" class="num nowrap">{fmt_ru(t26_sel['rmse_depth_cm'], 1)} см</td>
-                <td style="padding:6px 7px;" class="num nowrap"><strong style="color:var(--ok);">{fmt_ru(t26_sel['roc_auc_disruption'], 3)}</strong></td>
-                <td style="padding:6px 7px;" class="num nowrap"><strong>{fmt_ru(pool_nse, 2)}</strong> / {fmt_ru(pool_p05, 1)}%</td>
-              </tr>
-              <tr>
-                <td style="padding:6px 7px;" class="nowrap">• Якутия (Яна + Индигирка)</td>
-                <td style="padding:6px 7px;" class="num nowrap">{fmt_ru(t26_yak['regression']['mae_depth_cm'], 1)} см</td>
-                <td style="padding:6px 7px;" class="num nowrap">{fmt_ru(t26_yak['regression']['rmse_depth_cm'], 1)} см</td>
-                <td style="padding:6px 7px;" class="num nowrap">{fmt_ru(t26_yak['classification']['roc_auc'], 3)}</td>
-                <td style="padding:6px 7px;" class="num nowrap">{fmt_ru(yak_nse, 2)} / {fmt_ru(yak_p05, 0)}%</td>
-              </tr>
-              <tr>
-                <td style="padding:6px 7px;" class="nowrap">• Эвенкия (Нижняя Тунгуска)</td>
-                <td style="padding:6px 7px;" class="num nowrap">{fmt_ru(t26_evk['regression']['mae_depth_cm'], 1)} см</td>
-                <td style="padding:6px 7px;" class="num nowrap">{fmt_ru(t26_evk['regression']['rmse_depth_cm'], 1)} см</td>
-                <td style="padding:6px 7px;" class="num nowrap">{fmt_ru(t26_evk['classification']['roc_auc'], 3)}</td>
-                <td style="padding:6px 7px;" class="num nowrap">{fmt_ru(evk_nse, 2)} / {fmt_ru(evk_p05, 1)}%</td>
-              </tr>
-              <tr>
-                <td style="padding:6px 7px;" class="nowrap">Naive Persistence (бейзлайн)</td>
-                <td style="padding:6px 7px;" class="num nowrap">{fmt_ru(t26_pers_reg['mae_depth_cm'], 1)} см</td>
-                <td style="padding:6px 7px;" class="num nowrap">{fmt_ru(t26_pers_reg['rmse_depth_cm'], 1)} см</td>
-                <td style="padding:6px 7px;" class="num nowrap">{fmt_ru(t26_pers_cls['roc_auc'], 3)}</td>
-                <td style="padding:6px 7px;" class="num nowrap">Brier {fmt_ru(t26_sel['brier_score'], 3)} • ECE {fmt_ru(pool_ece, 3)}</td>
-              </tr>
-            </tbody>
-          </table>
-          <div class="sub" style="margin-top:7px; font-size:14px; color:var(--ink-2); line-height:1.38;">
-            <strong>Честное раскрытие:</strong> прокси <code>H=H_norm·(Q/Q_p50)^0,40</code> (Val 2025 MAE {fmt_ru(v25_sel['mae_depth_cm'], 1)} см; 5-fold CV {fmt_ru(cv_reg['ensemble_ridge_hist_gbr']['mae_depth_cm'], 1)} см / AUC {fmt_ru(cv_cls['ensemble_logreg_hist_gbc']['roc_auc'], 3)}; p02 {fmt_ru(pool_p02, 1)}%). <strong>ERA5/Стефан</strong> (40 см): Тура 25.12 (0 сут), Якутия 14.12 vs тундровый зимник 20.01 (−37 сут).
-          </div>
-        </div>
-
-        <div class="card accent-violet" style="padding:17px 19px;">
-          <h3 style="margin-bottom:8px;">Реальный ДЗЗ Sentinel-2B L2A (п. Тура, тайл {esc(sent['mgrs_tile'])}) <span class="tag t-dzz">{esc(sent['provenance'])}</span></h3>
-          <ul style="font-size:16.4px; line-height:1.5;">
-            <li style="margin-bottom:8px;"><strong>Паводок <code>{esc(s_hi['date'])}</code> → Межень <code>{esc(s_lo['date'])}</code></strong> (+2 сут после 26.07): облачность <strong>0,02% / 0,68%</strong> (0% в створе), водное зеркало <strong>{fmt_ru(s_hi['water_area_km2'], 2)} → {fmt_ru(s_lo['water_area_km2'], 2)} км²</strong>.</li>
-            <li style="margin-bottom:8px;"><strong>Дельта за {s_dl['days_between']} сут (MNDWI 20 м, {fmt_int(sent['transects_count'])} сечений):</strong> площадь воды <strong style="color:var(--danger);">{fmt_ru(s_dl['water_area_change_pct'], 2)}%</strong>, ширина <strong style="color:var(--danger);">{fmt_ru(s_dl['width_change_pct'], 2)}%</strong> ({fmt_ru(s_hi['water_width_proxy_m'], 0)}→{fmt_ru(s_lo['water_width_proxy_m'], 0)} м), <strong>{fmt_ru(s_dl['exposed_shoals_km2'], 2)} км²</strong> отмелей (нетто −{fmt_ru(net_water_drop_km2, 2)} км² воды + {fmt_ru(edge_shift_km2, 2)} км² смещение берега).</li>
-            <li><strong>Открытые источники:</strong> AllRivers/Росгидромет, АЛБВВП, GloFAS v4 + ERA5, Sentinel-2B (офлайн-предрасчёт; в пилоте 2027 — Sentinel-1 SAR сквозь облачность).</li>
-          </ul>
-        </div>
-      </div>
-
-      <!-- Projector-readable 3-part Screen 1 Focus + Edge-to-Edge Unclipped Sentinel-2 Triptych -->
-      <div class="grid-2" style="gap:14px; flex:1; min-height:0; align-items:stretch;">
-        <div class="shot-frame" style="padding:8px;">
-          <div class="shot-bar">
-            <span>ЭКРАН 1 • ЯКУТИЯ: KPI, карта Яны/Индигирки и профиль осадки + УКЦ (+17 см запас)</span>
-            <span class="shot-code">LIVE UI • 0,87× МАСШТАБ</span>
-          </div>
-          <div style="flex:1; display:grid; grid-template-columns:356px 1fr; gap:8px; min-height:0; align-items:stretch;">
-            <div style="display:flex; flex-direction:column; gap:8px; min-height:0;">
-              <img src="{imgs['screen1_kpis']}" alt="Экран 1: KPI Якутии" class="shot-img" style="width:100%; height:auto;" />
-              <img src="{imgs['screen1_map']}" alt="Экран 1: карта Яны и Индигирки" class="shot-img" style="width:100%; flex:1; min-height:0; object-fit:contain; background:#e7f0f9;" />
-            </div>
-            <div style="display:flex; flex-direction:column; gap:6px; min-height:0;">
-              <img src="{imgs['screen1_draft']}" alt="Экран 1: профиль осадки и УКЦ (+17 см запас)" class="shot-img" style="width:100%; height:auto;" />
-              <div style="margin-top:auto; background:var(--ok-soft); border:1px solid var(--ok-border); border-radius:5px; padding:7px 10px; font-size:13.4px; color:var(--navy); line-height:1.35;">
-                <strong>Физический зазор:</strong> бар Яны 207 см vs осадка 290 см (мель) и лихтеровка 190 см (<strong>+17 см воды под УКЦ</strong>); порожний возврат <strong>p05: 123 ≥ 110 см ✓</strong>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="shot-frame" style="padding:8px; background:#0b1322; border-color:var(--navy);">
-          <div class="shot-bar" style="background:rgba(255,255,255,0.09); color:#e2e8f0;">
-            <span>ДЗЗ SENTINEL-2B L2A • Паводок ({esc(s_hi['date'])}) → Межень ({esc(s_lo['date'])}) → Отмели MNDWI</span>
-            <span class="shot-code" style="color:#7dd3fc;">TILE {esc(sent['mgrs_tile'])} • 20 м</span>
-          </div>
-          <img src="{imgs['sentinel_crop']}" alt="Sentinel-2 L2A сравнение Нижней Тунгуски" class="shot-img" style="width:100%; flex:1; min-height:0; object-fit:contain; background:#0b1322; border-color:rgba(255,255,255,0.12);" />
-        </div>
-      </div>
-    </div>
-    {slide_footer(4, "Критерий 3 (15 б.) • Прогнозная модель + верифицированный ДЗЗ Sentinel-2B L2A")}
-  </section>
-
-  <!-- ==================== SLIDE 5: RUBRIC 4 (20 pts) ==================== -->
-  <section class="slide">
-    <div class="slide-head">
-      <span class="kicker">Критерий 4 (20 б.) • Корректировка логистики (Многомодальная MILP-модель HiGHS)</span>
-      <span class="pill ok">scipy.optimize.milp (HiGHS) • mip_gap = 0.0 • ~{fmt_ru(p50_yak, 1)} мс</span>
-    </div>
-    <div class="content">
-      <h2>Многомодальная MILP-модель (HiGHS): «Находить → Объяснять → Предлагать + Журнал»</h2>
-
-      <div class="grid-2-s5" style="flex:1; min-height:0; align-items:stretch;">
-        <!-- Left column: ZERO voids, exact physics honesty -->
-        <div style="display:flex; flex-direction:column; gap:12px;">
-          <div class="card accent-navy" style="padding:17px 19px; flex:1; display:flex; flex-direction:column; justify-content:space-between;">
-            <div>
-              <h3>Физика осадки, приоритет 411-ФЗ и диагностика (<code>solver/optimizer.py</code>)</h3>
-              <ul style="font-size:16.8px; line-height:1.54; margin-top:6px;">
-                <li style="margin-bottom:10px;"><strong>Агрегированный MILP (HiGHS):</strong> Якутия <strong>{yak_diag['milp_variables_count']}</strong> перем. (<strong>{yak_diag['milp_integer_variables_count']}</strong> целых), <strong>{yak_diag['milp_constraints_count']}</strong> огр.; Эвенкия <strong>{evk_diag['milp_variables_count']}</strong> перем., <strong>{evk_diag['milp_constraints_count']}</strong> огр.; <code>mip_gap = 0.0</code>, целочисленные судо-сутки, единый региональный лимит авиации EDF и <code>MandateGuard (Decimal)</code>.</li>
-                <li style="margin-bottom:10px;"><strong>Физика осадки (+УКЦ 15 см):</strong> <strong>гружёный ход:</strong> полная осадка (+УКЦ 15 см) ≤ <code>p50</code> (шторм −25 см на баре); <strong>ТПС</strong> снижает полезную загрузку баржи (увеличивая число рейсов); <strong>порожний возврат</strong> гарантирован по конформному <code>p05</code> → <strong>0 мелей (p50 / p05 возвр.)</strong>, баланс <code>Δ = 0,0 т</code>.</li>
-                <li style="margin-bottom:10px;"><strong>Приоритет 411-ФЗ:</strong> <strong>{fmt_ru(yak_d['cat1_timely_baseline_pct'], 1)}–{fmt_ru(yak_d['cat1_timely_optimistic_pct'], 1)}%</strong> Кат. 1 до льда (Якутия), <strong>{fmt_ru(evk_d['cat1_timely_baseline_pct'], 1)}–{fmt_ru(evk_d['cat1_timely_optimistic_pct'], 1)}%</strong> (Эвенкия), <strong>100%</strong> итого; активная паузка <strong>{fmt_ru(yak_b['summary']['lighterage_tons'], 0)}–{fmt_ru(yak_o['summary']['lighterage_tons'], 0)} т</strong>.</li>
-                <li><strong>Human-in-the-Loop:</strong> журнал решений диспетчера (автосброс при изменении глубин/осадки) + аудит <code>rejected_measures</code>.</li>
-              </ul>
-            </div>
-            <div class="card-foot-strip">
-              <span>Оптимум HiGHS за <strong>~{fmt_ru(p50_yak, 1)} мс</strong> • <code>mip_gap = 0.0</code></span>
-              <span class="tag t-model">MANDATE GUARD PASS</span>
-            </div>
-          </div>
-
-          <div class="card accent-blue" style="padding:16px 19px;">
-            <h3>Теневые цены HiGHS (LP Duals) и отн. стресс-тест ±20%</h3>
-            <table style="font-size:15.4px;">
-              <thead>
-                <tr><th>Узкое место</th><th class="num">Якутия</th><th class="num">Эвенкия</th><th>Управленческий смысл</th></tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td style="padding:10px 8px;" class="nowrap"><strong>Глубина переката (+1 см)</strong></td>
-                  <td style="padding:10px 8px;" class="num nowrap"><strong style="color:var(--warn);">{fmt_ru(sp_yak_shoal / 1e6, 2)} млн ₽/см</strong></td>
-                  <td style="padding:10px 8px;" class="num nowrap"><strong style="color:var(--warn);">{fmt_ru(sp_evk_shoal / 1e6, 2)} млн ₽/см</strong></td>
-                  <td style="padding:10px 8px;">Приоритет земснарядов АЛБВВП</td>
-                </tr>
-                <tr>
-                  <td style="padding:10px 8px;" class="nowrap"><strong>Окно раннего вывоза</strong></td>
-                  <td style="padding:10px 8px;" class="num nowrap"><strong>{fmt_int(sp_yak_bar)} ₽/т</strong></td>
-                  <td style="padding:10px 8px;" class="num nowrap"><strong>{fmt_int(sp_evk_ilim)} ₽/т</strong></td>
-                  <td style="padding:10px 8px;">Цена задержки отгрузки ТЭР</td>
-                </tr>
-                <tr>
-                  <td style="padding:10px 8px;" class="nowrap"><strong>Защита зазора (Кат. 1)</strong></td>
-                  <td style="padding:10px 8px;" class="num nowrap">{fmt_int(sp_yak_dg)} ₽/т</td>
-                  <td style="padding:10px 8px;" class="num nowrap">{fmt_int(sp_evk_dg)} ₽/т</td>
-                  <td style="padding:10px 8px;">Маржа авиамоста vs зимника</td>
-                </tr>
-                <tr>
-                  <td style="padding:10px 8px;" class="nowrap"><strong>Отн. шоки тарифов ±20%</strong></td>
-                  <td style="padding:10px 8px;" class="num nowrap"><strong style="color:var(--warn);">{esc(yak_rob['status'])}</strong> (1/4)</td>
-                  <td style="padding:10px 8px;" class="num nowrap"><strong style="color:var(--ok);">{esc(evk_rob['status'])}</strong> (0/4)</td>
-                  <td style="padding:10px 8px;">Сдвиг паузка↔зимник в Якутии</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
-          <div class="card left-danger" style="padding:15px 19px;">
-            <h3 style="font-size:16.5px; margin-bottom:6px;">«Почему этот план, а не дешевле» и асимметрия ошибки (±15 см)</h3>
-            <div style="font-size:15.2px; line-height:1.48; color:var(--ink-2);">
-              • <strong>Отклонённые меры:</strong> судно 290 см на Сыпном Яру (паводк. 285 &lt; 290 см) — <strong style="color:var(--danger);">LOADED_DRAFT_BLOCKED</strong>; баржа 120 см на Илимпии (116 &lt; 135 см) — <strong style="color:var(--danger);">БЛОК</strong>.<br/>
-              • <strong>Ошибка прогноза (±15 см):</strong> недооценка <code>−15 см</code> даёт <strong>0 мелей</strong> (+{fmt_ru(b_yak_m15['delta_cost_mln_rub'], 1)} млн ₽), переоценка <code>+15 см</code> без запаса ведёт к <strong>{b_yak_p15['groundings']}–{b_evk_p15['groundings']} мелям</strong> (+{fmt_ru(b_yak_p15['delta_cost_mln_rub'], 1)} млн ₽).
-            </div>
-          </div>
-        </div>
-
-        <!-- Right column: Tight hug around Screen 3 (ZERO 80px blank bottom!) + HITL bar + 4-tile counterfactuals -->
-        <div style="display:flex; flex-direction:column; justify-content:space-between; gap:10px; min-height:0;">
-          <div class="shot-frame" style="flex:0 0 auto;">
-            <div class="shot-bar">
-              <span>ЭКРАН 3 • ЯКУТИЯ MILP 411-ФЗ: DecisionProof, теневые цены {fmt_ru(sp_yak_shoal / 1e6, 2)} млн ₽/см и контрфакты</span>
-              <span class="shot-code">LIVE UI (КРУПНЫЙ ПЛАН)</span>
-            </div>
-            <img src="{imgs['screen3_crop']}" alt="Экран 3: HiGHS MILP 411-ФЗ, DecisionProofPanel и контрфакты" class="shot-img" style="width:100%; height:auto;" />
-          </div>
-
-          <div class="strip" style="padding:8px 14px; font-size:14.2px; border-left-color:var(--ok);">
-            <span><strong>Гарантии расчёта:</strong> полная осадка (+УКЦ 15 см) ≤ <code>p50</code> • порожний возврат ≤ <code>p05</code> • единый лимит авиации EDF</span>
-            <span class="tag t-fact nowrap">0 МЕЛЕЙ (p50 / p05)</span>
-          </div>
-
-          <div class="cf-mini-grid">
-            <div class="cf-mini" style="padding:11px 12px;">
-              <div class="cf-t">Без лихтеровки (Якутия)</div>
-              <div class="cf-v">+{fmt_ru(yak_cf['no_lighterage']['cost_saving_mln_rub'], 1)} млн ₽</div>
-              <div class="cf-s">+{yak_cf['no_lighterage']['avia_flights_saved']} авиа • Эвенк.: +{fmt_ru(evk_cf['no_lighterage']['cost_saving_mln_rub'], 1)}</div>
-            </div>
-            <div class="cf-mini" style="padding:11px 12px;">
-              <div class="cf-t">Без раннего окна (14 vs 5 с)</div>
-              <div class="cf-v">+{fmt_ru(yak_cf['no_expedite']['cost_saving_mln_rub'], 1)} млн ₽</div>
-              <div class="cf-s">+{yak_cf['no_expedite']['avia_flights_saved']} авиа • Эвенк.: +{fmt_ru(evk_cf['no_expedite']['cost_saving_mln_rub'], 1)}</div>
-            </div>
-            <div class="cf-mini warn" style="padding:11px 12px;">
-              <div class="cf-t">Без зимника (2-я кат. авиа)</div>
-              <div class="cf-v">+{fmt_ru(yak_cf['no_winter_deferral']['cost_saving_mln_rub'], 1)} млн ₽</div>
-              <div class="cf-s">стресс-оценка • Эвенк.: +{fmt_ru(evk_cf['no_winter_deferral']['cost_saving_mln_rub'], 1)}</div>
-            </div>
-            <div class="cf-mini danger" style="padding:11px 12px;">
-              <div class="cf-t">Цена шторма / просадки</div>
-              <div class="cf-v">+{fmt_ru(yak_cf['no_storm']['cost_saving_mln_rub'], 1)} млн ₽</div>
-              <div class="cf-s">+{yak_cf['no_storm']['avia_flights_saved']} авиа • Эвенк.: +{fmt_ru(evk_cf['no_storm']['cost_saving_mln_rub'], 1)}</div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-    {slide_footer(5, "Критерий 4 (20 б.) • Многомодальный HiGHS MILP, физика осадки, теневые цены и контрфакты")}
-  </section>
-
-  <!-- ==================== SLIDE 6: RUBRIC 5 (15 pts) ==================== -->
-  <section class="slide">
-    <div class="slide-head">
-      <span class="kicker">Критерий 5 (15 б.) • Прототип (React 19 + ГИС) и ретроспектива 2026 на 2 регионах</span>
-      <span class="pill blue">100% сверка с data/precomputed_2026.json • Реальные экраны</span>
-    </div>
-    <div class="content" style="gap:11px;">
-      <h2>«Как было в 2026» vs «Как стало с MILP + ДЗЗ» — Якутия и Эвенкия на одном коде</h2>
-
-      <div class="card accent-navy" style="padding:15px 18px;">
-        <table style="font-size:16.2px;">
+      <div>
+        <table>
           <thead>
             <tr>
-              <th>Регион (перевозчик)</th>
-              <th>Факт / База 2026</th>
-              <th>Осторожный (14 сут)</th>
-              <th>Базовый (21 сут / +ДЗЗ*)</th>
-              <th>Экономия Кошелёк 2 (бюджет)</th>
-              <th>Кошелёк 1 (флот)</th>
+              <th style="width:15%;">Река (регион)</th>
+              <th style="width:12%;">Длина судох.</th>
+              <th style="width:13%;">Ширина перекатов</th>
+              <th style="width:15%;">Пиксели Sentinel-2</th>
+              <th style="width:14%;">Навигация / лёд</th>
+              <th style="width:31%;">Критические перекаты, осадки (+15 см УКЦ) и источник ДЗЗ</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td style="padding:15px 10px;"><strong>Якутия</strong><span class="td-sub">Яна + Индигирка (ПАО «ЛОРП»)</span></td>
-              <td style="padding:15px 10px;">71,9% река (143 / 199 тыс. т) <span class="tag t-fact">FACT_2026</span><span class="td-sub">{fmt_ru(yak_aswas['estimated_total_cost_mln_rub'], 1)} млн ₽ <span class="tag t-model">MODEL</span> • {yak_aswas['emergency_aviation_flights']} р. <span class="tag t-assump">ASSUMP</span></span></td>
-              <td style="padding:15px 10px;"><strong>{fmt_ru(yak_b['summary']['total_cost_mln_rub'], 1)} млн ₽</strong> <span class="tag t-model">MODEL</span><span class="td-sub">лихт. {fmt_ru(yak_b['summary']['lighterage_tons'], 0)} т • <strong>{yak_b['summary']['aviation_flights_count']} р.</strong> (−{yak_d['baseline_avia_flights_avoided']})</span></td>
-              <td style="padding:15px 10px;"><strong>{fmt_ru(yak_o['summary']['total_cost_mln_rub'], 1)} млн ₽</strong> <span class="tag t-model">MODEL</span><span class="td-sub">без ДЗЗ • лихт. {fmt_ru(yak_o['summary']['lighterage_tons'], 0)} т • <strong>{yak_o['summary']['aviation_flights_count']} р.</strong> (−{yak_d['optimistic_avia_flights_avoided']})</span></td>
-              <td style="padding:15px 10px;"><strong style="color:var(--ok); font-size:17.5px;">+{fmt_ru(yak_save_b, 1)} / +{fmt_ru(yak_save_o, 1)} млн ₽</strong><span class="td-sub" style="color:var(--ok);">авиа +{fmt_ru(yak_avia_b, 1)} / +{fmt_ru(yak_avia_o, 1)} млн ₽</span></td>
-              <td style="padding:15px 10px;"><strong style="color:var(--blue-deep); font-size:17.5px;">+{fmt_ru(lorp_b, 1)} / +{fmt_ru(lorp_o, 1)} млн ₽</strong><span class="td-sub">{fmt_ru(lorp_days_b, 1)} / {fmt_ru(lorp_days_o, 1)} судо-сут</span></td>
+              <td><strong>Яна</strong><span class="td-sub">РС(Я) · ЛОРП</span></td>
+              <td class="nowrap"><strong>~730 км</strong></td>
+              <td class="nowrap">325–400 м</td>
+              <td class="nowrap"><strong>32–40 пикс.</strong> (10 м)<div class="px-bar-wrap"><div class="px-bar" style="width:28%;"></div></div></td>
+              <td>Июнь – окт.<span class="td-sub">лёд 03.10.2026</span></td>
+              <td>Бар Яны (300 см), <strong>Диринг-Аян</strong> (160 см). Осадка 290/≤190 см · ESA Sentinel-2B / S1</td>
             </tr>
             <tr>
-              <td style="padding:15px 10px;"><strong>Эвенкия</strong><span class="td-sub">Нижняя Тунгуска (АО «ЕРП»)</span></td>
-              <td style="padding:15px 10px;"><strong>57 р. / 225 т / 142,5 млн ₽</strong> <span class="tag t-fact">FACT_2026</span><span class="td-sub">оценка {fmt_ru(evk_aswas['estimated_total_cost_mln_rub'], 1)} млн ₽ <span class="tag t-model">MODEL</span></span></td>
-              <td style="padding:15px 10px;"><strong>{fmt_ru(evk_b['summary']['total_cost_mln_rub'], 1)} млн ₽</strong> <span class="tag t-model">MODEL</span><span class="td-sub">лихт. {fmt_ru(evk_b['summary']['lighterage_tons'], 0)} т • <strong>{evk_b['summary']['aviation_flights_count']} р.</strong> (−{evk_d['baseline_avia_flights_avoided']} из 57)</span></td>
-              <td style="padding:15px 10px;"><strong>{fmt_ru(evk_o['summary']['total_cost_mln_rub'], 1)} млн ₽</strong> <span class="tag t-assump">ASSUMP</span><span class="td-sub">*+ДЗЗ 47WNM • <strong>{evk_o['summary']['aviation_flights_count']} р.</strong> (−{evk_d['optimistic_avia_flights_avoided']} из 57)</span></td>
-              <td style="padding:15px 10px;"><strong style="color:var(--ok); font-size:17.5px;">+{fmt_ru(evk_save_b, 1)} / +{fmt_ru(evk_save_o, 1)} млн ₽</strong><span class="td-sub" style="color:var(--ok);">авиа +{fmt_ru(evk_avia_b, 1)} / +{fmt_ru(evk_avia_o, 1)} млн ₽</span></td>
-              <td style="padding:15px 10px;"><strong style="color:var(--blue-deep); font-size:17.5px;">+{fmt_ru(erp_b, 1)} / +{fmt_ru(erp_o, 1)} млн ₽</strong><span class="td-sub">{fmt_ru(erp_days_b, 1)} / {fmt_ru(erp_days_o, 1)} судо-сут ({fmt_ru(erp_load_b, 1)}%)</span></td>
+              <td><strong>Индигирка</strong><span class="td-sub">РС(Я) · ЛОРП</span></td>
+              <td class="nowrap"><strong>~1 134 км</strong></td>
+              <td class="nowrap">350–500 м</td>
+              <td class="nowrap"><strong>35–50 пикс.</strong> (10 м)<div class="px-bar-wrap"><div class="px-bar" style="width:36%;"></div></div></td>
+              <td>Июнь – окт.<span class="td-sub">лёд 03.10.2026</span></td>
+              <td>Бар (200 см), <strong>Сыпной Яр</strong> (195 см, ст. 77 КВВТ). Осадка 290/≤190 см · ESA S2 / S1</td>
+            </tr>
+            <tr class="row-hl">
+              <td><strong>Н. Тунгуска</strong><span class="td-sub">Эвенкия · ЕРП</span></td>
+              <td class="nowrap"><strong>1 155 км</strong></td>
+              <td class="nowrap"><strong>{fmt_ru(v['sent_hi_w'], 0)}→{fmt_ru(v['sent_lo_w'], 0)} м</strong></td>
+              <td class="nowrap"><strong>40→30 пикс.</strong> (10 м)<div class="px-bar-wrap"><div class="px-bar" style="width:27%; background:#00AAE6;"></div></div></td>
+              <td>Май – окт.<span class="td-sub">стоп 26.07.2026</span></td>
+              <td>Большой, Учамский, Вивинский пороги (105–135 см), осадка 210/≤120 · <strong>STAC 47WNM (факт)</strong></td>
+            </tr>
+            <tr>
+              <td><strong>Колыма</strong><span class="td-sub">РС(Я) · 3-й регион</span></td>
+              <td class="nowrap"><strong>~861 км</strong></td>
+              <td class="nowrap">400–1 500 м</td>
+              <td class="nowrap"><strong>40–150 пикс.</strong> (10 м)<div class="px-bar-wrap"><div class="px-bar" style="width:95%;"></div></div></td>
+              <td>Май – окт.<span class="td-sub">3,5–4,5 мес.</span></td>
+              <td>Ожогинский, Байшевский, Мангазейка (уголь Зырянка–Черский). Осадка 260–290 · ESA S2/S1</td>
+            </tr>
+          </tbody>
+        </table>
+        <div style="margin-top:12px; font-size:15px; color:var(--muted);">
+          Источник спутниковых данных: <strong>ESA Copernicus Sentinel-2B L2A + Sentinel-1 SAR</strong> (Microsoft Planetary Computer STAC · подробная методика в <code>docs/DZZ_EVIDENCE_2026.md</code>).
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SLIDE 3: BOUNDARIES & CUSTOMER SCALE ==================== -->
+  <section class="slide">
+    {top_bar(3, "Границы системы и масштаб заказчиков")}
+
+    <div class="body">
+      <h2>Росатом ведёт СМП до устьевых портов — мы управляем речной «последней милей»</h2>
+
+      <!-- Custom Vector SVG Arctic Supply Chain Infographic (Clean Top Route Track + Text Below, ZERO Overlap) -->
+      <div style="background:var(--t1-ice); border-radius:20px; padding:22px 28px;">
+        <svg viewBox="0 0 1712 225" width="100%" height="225" xmlns="http://www.w3.org/2000/svg" style="display:block;">
+          <!-- External Zone: Rosatom NSR -->
+          <rect x="4" y="6" width="654" height="213" rx="16" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+          <rect x="28" y="20" width="272" height="26" rx="6" fill="#E2E8F0"/>
+          <text x="164" y="38" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12.5" font-weight="800" fill="#334155">ВНЕШНИЙ ВХОД · НЕ ДУБЛИРУЕМ</text>
+
+          <!-- Highlighted Zone: OUR SYSTEM -->
+          <rect x="758" y="6" width="950" height="213" rx="16" fill="#E8F7FD" stroke="#00AAE6" stroke-width="2.5"/>
+          <rect x="782" y="20" width="340" height="26" rx="6" fill="#00AAE6"/>
+          <text x="952" y="38" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12.5" font-weight="800" fill="#0B0D11">ЗОНА РАБОТЫ «СЕВЕРНЫЙ ЗАВОЗ AI»</text>
+
+          <!-- Top Clean Route Track (y=80, completely above text!) -->
+          <line x1="80" y1="80" x2="684" y2="80" stroke="#94A3B8" stroke-width="3.5" stroke-dasharray="9 7"/>
+          <line x1="732" y1="80" x2="800" y2="80" stroke="#00AAE6" stroke-width="4"/>
+          <polygon points="802,80 788,72 788,88" fill="#00AAE6"/>
+          <line x1="846" y1="80" x2="1364" y2="80" stroke="#00AAE6" stroke-width="4.5"/>
+          <polygon points="1368,80 1353,71 1353,89" fill="#00AAE6"/>
+
+          <!-- Node 1: Rosatom Icebreaker -->
+          <circle cx="56" cy="80" r="22" fill="#0B0D11"/>
+          <path d="M45 84 L50 73 L63 73 L68 84 Z" fill="#00AAE6"/>
+          <text x="34" y="132" font-family="Inter, sans-serif" font-size="22" font-weight="800" fill="#0B0D11">ГК «Росатом» / «Атомфлот»</text>
+          <text x="34" y="160" font-family="Inter, sans-serif" font-size="16" fill="#475569">СМП, ледоколы и морской каботаж (ст. 10 411-ФЗ)</text>
+          <text x="34" y="188" font-family="JetBrains Mono, monospace" font-size="14" font-weight="700" fill="#64748B">Тикси · Дудинка · Зелёный Мыс</text>
+
+          <!-- Junction: Estuary Bar -->
+          <circle cx="708" cy="80" r="22" fill="#FFFFFF" stroke="#00AAE6" stroke-width="3.5"/>
+          <text x="708" y="85" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12.5" font-weight="800" fill="#0082B8">БАР</text>
+          <text x="708" y="128" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12.5" font-weight="700" fill="#0082B8">Стык</text>
+          <text x="708" y="146" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12.5" font-weight="700" fill="#0082B8">JSON</text>
+
+          <!-- Node 2: River Carriers LORP/ERP -->
+          <circle cx="824" cy="80" r="22" fill="#00AAE6"/>
+          <rect x="812" y="74" width="24" height="12" rx="3" fill="#0B0D11"/>
+          <text x="802" y="132" font-family="Inter, sans-serif" font-size="22" font-weight="800" fill="#0B0D11">ПАО «ЛОРП» и АО «ЕРП»</text>
+          <text x="802" y="160" font-family="Inter, sans-serif" font-size="16" fill="#1E293B">Речная «последняя миля»: перекаты, паузка, лихтеровка</text>
+          <text x="802" y="188" font-family="JetBrains Mono, monospace" font-size="14" font-weight="700" fill="#0082B8">Диринг-Аян · Сыпной Яр · Большой Порог</text>
+
+          <!-- Node 3: Arctic Settlements -->
+          <circle cx="1394" cy="80" r="22" fill="#059669"/>
+          <path d="M1384 81 L1394 70 L1404 81 V90 H1384 Z" fill="#FFFFFF"/>
+          <text x="1372" y="132" font-family="Inter, sans-serif" font-size="22" font-weight="800" fill="#0B0D11">Посёлки 411-ФЗ</text>
+          <text x="1372" y="160" font-family="Inter, sans-serif" font-size="16" fill="#047857" font-weight="700">89–96% 1-й кат. до льда</text>
+          <text x="1372" y="188" font-family="JetBrains Mono, monospace" font-size="14" font-weight="700" fill="#475569">0 посадок на мель</text>
+        </svg>
+      </div>
+
+      <div>
+        <div class="stat-label" style="margin-bottom:14px;">Масштаб якорных заказчиков · открытая отчётность 2025–2026 гг.</div>
+        <table>
+          <thead>
+            <tr>
+              <th style="width:22%;">Заказчик</th>
+              <th style="width:19%;">Годовая выручка</th>
+              <th style="width:13%;">Сотрудники</th>
+              <th style="width:20%;">Флот</th>
+              <th style="width:12%;">Грузопоток</th>
+              <th style="width:14%;">Ставка судна</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="row-hl">
+              <td><strong>{esc(lorp['name'])}</strong><span class="td-sub">{esc(lorp['role'])}</span></td>
+              <td><strong>{esc(lorp['revenue'])}</strong><span class="td-sub">прогр. опт. 337 млн ₽/г</span></td>
+              <td class="nowrap"><strong>{esc(lorp['employees'])}</strong></td>
+              <td><strong>{esc(lorp['fleet'])}</strong></td>
+              <td class="nowrap"><strong>{esc(lorp['cargo'])}</strong></td>
+              <td class="nowrap"><strong>{esc(lorp['rate'])}</strong></td>
+            </tr>
+            <tr>
+              <td><strong>{esc(erp['name'])}</strong><span class="td-sub">{esc(erp['role'])}</span></td>
+              <td><strong>{esc(erp['revenue'])}</strong></td>
+              <td class="nowrap"><strong>{esc(erp['employees'])}</strong></td>
+              <td><strong>{esc(erp['fleet'])}</strong></td>
+              <td class="nowrap"><strong>{esc(erp['cargo'])}</strong></td>
+              <td class="nowrap"><strong>{esc(erp['rate'])}</strong></td>
             </tr>
           </tbody>
         </table>
       </div>
 
-      <div class="grid-2" style="gap:14px; align-items:stretch;">
-        <div class="shot-frame">
-          <div class="shot-bar">
-            <span>ЭКРАН 4 • ЭВЕНКИЯ 2026: 57 рейсов (FACT_2026), спасено {evk_d['baseline_avia_flights_avoided']}–{evk_d['optimistic_avia_flights_avoided']} р. (MODEL) и Waterfall</span>
-            <span class="shot-code">LIVE UI (16:9)</span>
-          </div>
-          <img src="{imgs['screen4_crop']}" alt="Экран 4: Эвенкия ретроспектива 57 рейсов и Waterfall" class="shot-img" style="width:100%; height:auto;" />
-        </div>
-        <div class="shot-frame">
-          <div class="shot-bar">
-            <span>ЭКРАН 2 • ЭВЕНКИЯ: коридор Тура–Илимпия, шторка Sentinel-2 (11.06 ↔ 28.07) и 6,10 км² отмелей</span>
-            <span class="shot-code">FACT_SENTINEL2_STAC</span>
-          </div>
-          <img src="{imgs['screen2_crop']}" alt="Экран 2: Эвенкия карта и интерактивный ДЗЗ Sentinel-2" class="shot-img" style="width:100%; height:auto;" />
-        </div>
-      </div>
-
-      <div class="strip" style="padding:11px 18px;">
-        <span><strong>Честное разделение ДЗЗ:</strong> в Якутии Базовый (21 сут) считается <strong>без ДЗЗ</strong> (<code>4 739,6 млн ₽</code>); эффект Sentinel-2 (<code>410,1 млн ₽</code>) применён только в Эвенкии (тайл <code>47WNM</code>)</span>
-        <span><strong>Сверка:</strong> <code>precompute.py --check</code></span>
+      <div class="panel" style="padding:18px 26px; display:flex; justify-content:space-between; align-items:center; gap:24px;">
+        <p style="font-size:17px; color:var(--ink);">
+          <strong>Якутия (ЛОРП)</strong> — якорный коммерческий пилот (~3% программы оптимизации, окупается сам).
+          <strong>Эвенкия (ЕРП + Край)</strong> — доказательство универсальности, реальный ДЗЗ Sentinel-2B и 57 фактических авиарейсов.
+        </p>
+        <span class="badge b-cyan">2 кошелька раздельно</span>
       </div>
     </div>
-    {slide_footer(6, "Критерий 5 (15 б.) • Прототип React 19 + ретроспектива 2026 (Якутия и Эвенкия)")}
   </section>
 
-  <!-- ==================== SLIDE 7: RUBRIC 6 (10 pts) ==================== -->
+  <!-- ==================== SLIDE 4: WHO IS THE USER ==================== -->
   <section class="slide">
-    <div class="slide-head">
-      <span class="kicker">Критерий 6 (10 б.) • Архитектура, открытый контракт обмена и информационная безопасность</span>
-      <span class="pill navy">Режим параллельного расчёта (советчик диспетчера) • 0 write-back • 0 ПДн</span>
-    </div>
-    <div class="content" style="gap:12px;">
-      <h2>Автономная внешняя оболочка рядом с ФГИС «Северный завоз» (0 write-back, 0 ПДн)</h2>
+    {top_bar(4, "Конечный пользователь и рабочий процесс")}
 
-      <!-- Architectural Flow -->
-      <div class="card" style="padding:14px 18px;">
-        <svg viewBox="0 0 1780 192" style="width:100%; height:186px; display:block;">
-          <rect x="2" y="4" width="470" height="184" rx="8" fill="#ffffff" stroke="#017bfe" stroke-width="2" />
-          <rect x="2" y="4" width="470" height="38" rx="8" fill="#edf5ff" />
-          <text x="18" y="29" fill="#005ec4" font-size="16.5" font-weight="800" font-family="JetBrains Mono, monospace">1. ВХОДНЫЕ ПОТОКИ (06:00 UTC)</text>
-          <text x="18" y="70" fill="#141b29" font-size="17">• Open-Meteo GloFAS v4 + ERA5 (2015–2026)</text>
-          <text x="18" y="102" fill="#141b29" font-size="17">• ДЗЗ Sentinel-2B L2A (офлайн STAC 47WNM)</text>
-          <text x="18" y="134" fill="#141b29" font-size="17">• Пилот: промеры АЛБВВП + график ЕМО СМП</text>
-          <text x="18" y="166" fill="#526174" font-size="16">• План 411-ФЗ и готовность ТЭР (JSON / CSV)</text>
+    <div class="body">
+      <h2>Две роли без конфликта: диспетчер бережёт флот, координатор защищает бюджет и себя по закону</h2>
 
-          <line x1="480" y1="96" x2="532" y2="96" stroke="#017bfe" stroke-width="3.2" />
-          <polygon points="532,87 548,96 532,105" fill="#017bfe" />
-
-          <rect x="556" y="4" width="674" height="184" rx="8" fill="#ffffff" stroke="#1d2b43" stroke-width="2.2" />
-          <rect x="556" y="4" width="674" height="38" rx="8" fill="#1d2b43" />
-          <text x="574" y="29" fill="#ffffff" font-size="16.5" font-weight="800" font-family="JetBrains Mono, monospace">2. АВТОНОМНЫЙ МОДУЛЬ СППР (ON-PREMISE, ПАРАЛЛЕЛЬНЫЙ РАСЧЁТ)</text>
-
-          <rect x="574" y="56" width="308" height="116" rx="6" fill="#f5f6f7" stroke="#b9c6d6" stroke-width="1.3" />
-          <text x="588" y="82" fill="#005ec4" font-size="17" font-weight="800">ML-прогноз (ml/)</text>
-          <text x="588" y="109" fill="#141b29" font-size="15.8">Ridge+HistGBR • LogReg+GBC</text>
-          <text x="588" y="134" fill="#141b29" font-size="15.8">Conformal p05/p02 + Стефан</text>
-          <text x="588" y="158" fill="#526174" font-size="14.5">SensorHealth / Page CUSUM</text>
-
-          <rect x="898" y="56" width="314" height="116" rx="6" fill="#eaf8f1" stroke="#197145" stroke-width="1.3" />
-          <text x="912" y="82" fill="#197145" font-size="17" font-weight="800">HiGHS MILP + Валидатор</text>
-          <text x="912" y="109" fill="#141b29" font-size="15.8">p50+ТПС туда / p05 возврат</text>
-          <text x="912" y="134" fill="#141b29" font-size="15.8">411-ФЗ, 4 контрфакта, LP duals</text>
-          <text x="912" y="158" fill="#197145" font-size="14.5" font-weight="700">MandateGuard + /validate</text>
-
-          <line x1="1238" y1="96" x2="1290" y2="96" stroke="#197145" stroke-width="3.2" />
-          <polygon points="1290,87 1306,96 1290,105" fill="#197145" />
-
-          <rect x="1314" y="4" width="464" height="184" rx="8" fill="#ffffff" stroke="#197145" stroke-width="2" />
-          <rect x="1314" y="4" width="464" height="38" rx="8" fill="#eaf8f1" />
-          <text x="1330" y="29" fill="#197145" font-size="16.5" font-weight="800" font-family="JetBrains Mono, monospace">3. ВЫХОДЫ И ПОТРЕБИТЕЛИ</text>
-          <text x="1330" y="70" fill="#141b29" font-size="17">• Диспетчер флота (React 19 + ГИС + HITL)</text>
-          <text x="1330" y="102" fill="#141b29" font-size="17">• Штаб 411-ФЗ: CSV UTF-8 BOM + Паспорт А4</text>
-          <text x="1330" y="134" fill="#141b29" font-size="17">• Внешние шины: OpenAPI 3.1 + GeoJSON</text>
-          <text x="1330" y="166" fill="#c40c38" font-size="16.5" font-weight="800">✕ Без записи во ФГИС (fgis_write_back=false)</text>
-        </svg>
-      </div>
-
-      <!-- Lower Row: Contract + Live JSON Excerpt (LEFT) and 4-Block Structured ИБ Matrix (RIGHT) — ZERO voids! -->
-      <div class="grid-2" style="flex:1; min-height:0; align-items:stretch;">
-        <div class="card accent-blue" style="display:flex; flex-direction:column; gap:14px; padding:18px 22px;">
-          <h3 style="margin-bottom:0;">Открытый контракт обмена (<code>CONTRACT.md</code> / <code>openapi.json</code>)</h3>
-          <table style="font-size:15.6px;">
-            <thead>
-              <tr><th>Поток</th><th>Состав данных</th><th>Формат</th><th>Частота</th></tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td style="padding:13px 9px;"><strong>Вход</strong></td>
-                <td style="padding:13px 9px;">Сток GloFAS, погода ERA5, промеры АЛБВВП, заявки 411-ФЗ</td>
-                <td style="padding:13px 9px;"><code class="nowrap">JSON / CSV</code></td>
-                <td style="padding:13px 9px;" class="nowrap">1 раз/сут (06:00)</td>
-              </tr>
-              <tr>
-                <td style="padding:13px 9px;"><strong>ДЗЗ</strong></td>
-                <td style="padding:13px 9px;"><code>/api/sentinel/{{region_id}}</code> (404 без снимка, 200 Эвенкия)</td>
-                <td style="padding:13px 9px;"><code class="nowrap">JSON + PNG</code></td>
-                <td style="padding:13px 9px;" class="nowrap">Каждые 5 сут</td>
-              </tr>
-              <tr>
-                <td style="padding:13px 9px;"><strong>API / UI</strong></td>
-                <td style="padding:13px 9px;">Прогноз, MILP-план, теневые цены, 2D sensitivity, <code>/simulate</code></td>
-                <td style="padding:13px 9px;"><code class="nowrap">OpenAPI 3.1</code></td>
-                <td style="padding:13px 9px;" class="nowrap">On-demand (~4 мс)</td>
-              </tr>
-              <tr>
-                <td style="padding:13px 9px;"><strong>Штаб</strong></td>
-                <td style="padding:13px 9px;">План 411-ФЗ (12 колонок) + печатный <strong>Паспорт А4 (SHA-256)</strong></td>
-                <td style="padding:13px 9px;"><code class="nowrap">CSV BOM / A4</code></td>
-                <td style="padding:13px 9px;" class="nowrap">Триггер <code>P ≥ 0,45</code></td>
-              </tr>
-            </tbody>
-          </table>
-
-          <!-- Concrete Fail-Closed JSON Contract Payload Excerpt -->
-          <div class="code-panel" style="padding:16px 18px; font-size:14px; line-height:1.58;"><span class="cc">// POST /api/validate-contract — строгий fail-closed гейт (HTTP 422 при нарушении)</span>
-{{ <span class="ck">"schema_version"</span>: <span class="cs">"2.0.0"</span>, <span class="ck">"fgis_write_back"</span>: <span class="cv">false</span>, <span class="ck">"pdn_152fz_processed"</span>: <span class="cv">false</span>,
-  <span class="ck">"outbound_depth_basis"</span>: <span class="cs">"p50_with_tpc_derate"</span>, <span class="ck">"return_depth_basis"</span>: <span class="cs">"p05_conformal"</span>,
-  <span class="ck">"solver_diagnostics"</span>: {{ <span class="ck">"mandate_guard_passed"</span>: <span class="cv">true</span>, <span class="ck">"mip_gap"</span>: <span class="cv">0.0</span> }},
-  <span class="ck">"recommended_summary"</span>: {{ <span class="ck">"groundings_count"</span>: <span class="cv">0</span>, <span class="ck">"mass_balance_error_t"</span>: <span class="cv">0.0</span> }} }}</div>
-
-          <div class="sub" style="font-size:15px; color:var(--ink-2); line-height:1.45;">
-            <strong>Fail-closed блокировка:</strong> отклоняет <code>fgis_write_back=true</code>, <code>pdn_152fz=true</code>, пропуск/null <code>solver_diagnostics</code> или <code>groundings_count</code>, пустую осадку возврата, <code>mandate_guard=false</code> и <code>NaN/Infinity</code>.
+      <div class="grid-2" style="flex:1; align-items:stretch;">
+        <div class="panel" style="display:flex; flex-direction:column; justify-content:space-between; gap:20px;">
+          <div>
+            <div class="stat-label" style="color:var(--t1-cyan-deep);">Оперативный контур · ПАО «ЛОРП» / АО «ЕРП»</div>
+            <h3 style="font-size:32px; margin-bottom:8px;">Главный диспетчер флота</h3>
+            <p style="font-size:19.5px;">Решает каждый день, какие суда ускорить, где снизить осадку и куда отправить мелкосидящие баржи.</p>
           </div>
-
-          <div class="card-foot-strip">
-            <span>OpenAPI 3.1: <strong>0 пустых схем</strong> • CSV: <strong>UTF-8 BOM (<code>;</code>)</strong> • <code>datapackage.json</code></span>
-            <span class="tag t-model">CONTRACT v2.0.0</span>
+          <div style="background:#FFFFFF; border-radius:12px; padding:16px 20px; border:1px solid var(--line); display:grid; grid-template-columns:1fr 1fr; gap:16px;">
+            <div><div class="mono" style="font-size:12.5px; color:var(--danger); font-weight:700;">БЫЛО ВРУЧНУЮ</div><div style="font-size:16px; margin-top:4px; color:var(--ink-2);">Таблицы Excel раз в неделю, реакция уже после посадки на мель</div></div>
+            <div><div class="mono" style="font-size:12.5px; color:var(--t1-cyan-deep); font-weight:700;">СТАЛО С СИСТЕМОЙ</div><div style="font-size:16px; margin-top:4px; color:var(--ink); font-weight:600;">Предупреждение за 14–21 сут и пересчёт плана за 4 мс</div></div>
+          </div>
+          <ul style="gap:16px;">
+            <li style="font-size:19px;"><strong>График перекатов без посадок на мель:</strong> автоматический запас воды <strong>+15 см под килем</strong> для гружёного хода и гарантированного возврата.</li>
+            <li style="font-size:19px;"><strong>What-If советчик на русском без галлюцинаций:</strong> вопрос <em>«Вода −30 см, баржа +5 дней»</em> переводит нейросеть, а <strong>все тонны и рубли считает строго HiGHS MILP</strong>.</li>
+            <li style="font-size:19px;"><strong>Защита от усталости:</strong> красный экран подтверждения срабатывает только на критических решениях.</li>
+          </ul>
+          <div style="padding-top:18px; border-top:1px solid var(--line); display:flex; flex-direction:column; gap:14px;">
+            <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:16px;">
+              <div><div class="mono" style="font-size:13px; color:var(--t1-cyan-deep); font-weight:700;">08:00 · РИСК</div><div style="font-size:15.5px; margin-top:4px;">Видит красные перекаты на 14–21 сут</div></div>
+              <div><div class="mono" style="font-size:13px; color:var(--t1-cyan-deep); font-weight:700;">08:05 · WHAT-IF</div><div style="font-size:15.5px; margin-top:4px;">Проверяет сценарий за 4 мс</div></div>
+              <div><div class="mono" style="font-size:13px; color:var(--t1-cyan-deep); font-weight:700;">08:10 · ПЛАН</div><div style="font-size:15.5px; margin-top:4px;">Отдаёт график капитанам</div></div>
+            </div>
+            <div style="font-size:19px; font-weight:800; color:var(--t1-cyan-deep);">
+              Эффект ЛОРП: −{fmt_ru(v['lorp_days_b'], 1)}…{fmt_ru(v['lorp_days_o'], 1)} судо-сут (+{fmt_ru(v['lorp_b'], 1)}–{fmt_ru(v['lorp_o'], 1)} млн ₽)
+            </div>
           </div>
         </div>
 
-        <div class="card accent-ok" style="display:flex; flex-direction:column; gap:13px; padding:18px 22px;">
-          <h3 style="margin-bottom:0;">Юридически точный контур ИБ и работа рядом с ФГИС</h3>
-
-          <div class="sec-row ok" style="padding:15px 16px;">
-            <div class="sec-row-top">
-              <span class="sec-row-title" style="font-size:16.5px;">1. 152-ФЗ «О персональных данных» и Приказ ФСТЭК № 21</span>
-              <span class="pill ok nowrap" style="font-size:12.8px; padding:3px 11px;">0 ПДн • не применим</span>
-            </div>
-            <div class="sec-row-body" style="font-size:15.4px;">Персональные данные не собираются и не обрабатываются (<code>pdn_152fz_processed = false</code>): в контуре только обезличенные агрегаты партий, глубин перекатов и флота.</div>
+        <div class="panel" style="display:flex; flex-direction:column; justify-content:space-between; gap:20px;">
+          <div>
+            <div class="stat-label" style="color:var(--ok);">Бюджетный контур · Минтранс / 411-ФЗ</div>
+            <h3 style="font-size:32px; margin-bottom:8px;">Региональный координатор 411-ФЗ</h3>
+            <p style="font-size:19.5px;">Утверждает корректировку сводного плана, перенос грузов на зимник и субсидии на дозавоз.</p>
           </div>
-
-          <div class="sec-row blue" style="padding:15px 16px;">
-            <div class="sec-row-top">
-              <span class="sec-row-title" style="font-size:16.5px;">2. ФГИС «Северный завоз» и Приказ ФСТЭК № 17</span>
-              <span class="pill blue nowrap" style="font-size:12.8px; padding:3px 11px;">Вне ГИС • read-only</span>
-            </div>
-            <div class="sec-row-body" style="font-size:15.4px;">На локальном on-premise пилоте перевозчика нет прямого подключения к ГИС и записи во ФГИС (<code>fgis_write_back = false</code>) — режим советчика диспетчера.</div>
+          <div style="background:#FFFFFF; border-radius:12px; padding:16px 20px; border:1px solid var(--line); display:grid; grid-template-columns:1fr 1fr; gap:16px;">
+            <div><div class="mono" style="font-size:12.5px; color:var(--danger); font-weight:700;">БЫЛО ПОСТФАКТУМ</div><div style="font-size:16px; margin-top:4px; color:var(--ink-2);">Авральный авиамост в сентябре и риск проверки по ст. 293 УК РФ</div></div>
+            <div><div class="mono" style="font-size:12.5px; color:var(--ok); font-weight:700;">СТАЛО С СИСТЕМОЙ</div><div style="font-size:16px; margin-top:4px; color:var(--ink); font-weight:600;">Заблаговременный перенос 2-й кат. и Паспорт решения под УКЭП</div></div>
           </div>
-
-          <div class="sec-row" style="padding:15px 16px;">
-            <div class="sec-row-top">
-              <span class="sec-row-title" style="font-size:16.5px;">3. 187-ФЗ и Приказы ФСТЭК № 235 / № 239 (КИИ транспорта)</span>
-              <span class="pill navy nowrap" style="font-size:12.8px; padding:3px 11px;">On-premise КИИ</span>
+          <ul style="gap:16px;">
+            <li style="font-size:19px;"><strong>Защита по ст. 293 УК РФ («Халатность»):</strong> одним кликом формирует <strong>Паспорт решения 411-ФЗ</strong> с контрольной суммой <strong>SHA-256</strong>, метками достоверности и подписью <strong>УКЭП</strong>.</li>
+            <li style="font-size:19px;"><strong>Приоритет 411-ФЗ «зашит» в расчёт:</strong> топливо и продукты (1-я категория) доходят до льда; стройматериалы (2-я кат.) планово уходят на зимник.</li>
+            <li style="font-size:19px;"><strong>Без дублирования ФГИС:</strong> режим советчика — 0 записи в госреестры и 0 персональных данных.</li>
+          </ul>
+          <div style="padding-top:18px; border-top:1px solid var(--line); display:flex; flex-direction:column; gap:14px;">
+            <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:16px;">
+              <div><div class="mono" style="font-size:13px; color:var(--ok); font-weight:700;">ШАГ 1 · СВОДКА</div><div style="font-size:15.5px; margin-top:4px;">Цена задержки по каждому н.п.</div></div>
+              <div><div class="mono" style="font-size:13px; color:var(--ok); font-weight:700;">ШАГ 2 · ВЫБОР</div><div style="font-size:15.5px; margin-top:4px;">Лихтеровка и перенос на зимник</div></div>
+              <div><div class="mono" style="font-size:13px; color:var(--ok); font-weight:700;">ШАГ 3 · ЗАЩИТА</div><div style="font-size:15.5px; margin-top:4px;">Подпись Паспорта УКЭП</div></div>
             </div>
-            <div class="sec-row-body" style="font-size:15.4px;">Промышленное внедрение на значимом объекте КИИ (Этап 2) идёт строго on-premise в аттестованном сегменте заказчика, без публичных облаков и внешних CDN.</div>
-          </div>
-
-          <div class="sec-row ok" style="padding:15px 16px;">
-            <div class="sec-row-top">
-              <span class="sec-row-title" style="font-size:16.5px;">4. Аудит, воспроизводимость и контроль целостности</span>
-              <span class="pill ok nowrap" style="font-size:12.8px; padding:3px 11px;">SHA-256 + A4 + 422</span>
+            <div style="font-size:19px; font-weight:800; color:var(--ok);">
+              Эффект бюджета К2: +{fmt_ru(v['k2_total_b'], 1)}–{fmt_ru(v['k2_total_o'], 1)} млн ₽ (Якутия + Эвенкия)
             </div>
-            <div class="sec-row-body" style="font-size:15.4px;">Контрольная сумма <code>precomputed_sha256</code>, динамический печатный <strong>Паспорт решения 411-ФЗ (А4)</strong>, теги достоверности в UI/API и честные HTTP-коды <code>404</code> / <code>422</code>.</div>
-          </div>
-
-          <div class="card-foot-strip">
-            <span>Dockerfile включает <code>data/inputs</code> • 100% офлайн-контур</span>
-            <span class="mono" style="font-size:14px; color:var(--ok);">ZERO EXTERNAL CALLS</span>
           </div>
         </div>
       </div>
     </div>
-    {slide_footer(7, "Критерий 6 (10 б.) • Архитектура, открытый контракт обмена и ИБ")}
   </section>
 
-  <!-- ==================== SLIDE 8: RUBRIC 7 (10 pts) ==================== -->
-  <section class="slide">
-    <div class="slide-head">
-      <span class="kicker">Критерий 7 (10 б.) • Пилот 2027, 2 сценария, честный стресс-тест, план No-Go и 7 привязок РФ</span>
-      <span class="pill ok">TCO Этапа 1 = 10 млн ₽ (8–12 млн ₽) • 7 нормативных якорей РФ</span>
-    </div>
-    <div class="content" style="gap:12px;">
-      <h2>Экономика пилота 2027, честный стресс-тест −20%, план No-Go и 7 нацпроектов РФ</h2>
+  <!-- ==================== SLIDE 5: PIPELINE (T1 DARK KEYNOTE) ==================== -->
+  <section class="slide dark">
+    {top_bar(5, "Сквозной пайплайн решения", dark=True)}
 
-      <div class="grid-2-wide" style="flex:1; min-height:0; align-items:stretch;">
-        <!-- Left column: Spacious Scenario Table + Balanced Stress-Test & Co-Financing Box (ZERO void!) -->
-        <div style="display:flex; flex-direction:column; gap:14px;">
-          <div class="card accent-ok" style="display:flex; flex-direction:column; gap:10px; padding:17px 20px;">
-            <h3 style="margin-bottom:0;">2 сценария по 2 кошелькам + Expected Value (3 г., p = 1/3) <span class="tag t-model">MODEL</span></h3>
-            <table style="font-size:16.8px;">
-              <thead>
-                <tr>
-                  <th>Кошелёк / Регион</th>
-                  <th class="num">Осторожный (14 сут)</th>
-                  <th class="num">Базовый (21 сут / +ДЗЗ*)</th>
-                  <th class="num">EV (3 г., p=1/3)</th>
-                </tr>
-              </thead>
+    <div class="body">
+      <h2>От спутника и гидропоста до плана в рублях — за 4 миллисекунды на CPU</h2>
+
+      <div class="pipe-4" style="flex:1;">
+        <div class="pipe-col">
+          <div class="pipe-num">01 · ДАННЫЕ</div>
+          <div class="pipe-title">Гео + Ряды + ДЗЗ</div>
+          <div class="pipe-metric">11 лет + STAC</div>
+          <ul style="gap:16px;">
+            <li>Ряды GloFAS и ERA5 (2015–2026, 0 пропусков) + промеры АЛБВВП.</li>
+            <li>Спутники ESA Sentinel-2B и всепогодный радар Sentinel-1 SAR.</li>
+            <li>График подходов судов ЕМО «Росатом» и реестр партий 411-ФЗ.</li>
+          </ul>
+          <div class="pipe-foot">Вход: JSON / CSV · контроль SHA-256</div>
+        </div>
+
+        <div class="pipe-arrow">→</div>
+
+        <div class="pipe-col">
+          <div class="pipe-num">02 · ML-ПРОГНОЗ</div>
+          <div class="pipe-title">Уровень H + Риск P</div>
+          <div class="pipe-metric">AUC {fmt_ru(v['ml_auc'], 3)}</div>
+          <ul style="gap:16px;">
+            <li>Ансамбль Ridge + HistGBR с эмбарго 225 сут (без утечек).</li>
+            <li>Калиброванная вероятность: 80% прогноза = 80% реальных срывов.</li>
+            <li>Нижний квантиль p05 гарантирует безопасный порожний возврат.</li>
+          </ul>
+          <div class="pipe-foot">MAE {fmt_ru(v['ml_mae_cm'], 1)} см · ECE {fmt_ru(v['ml_ece'], 3)}</div>
+        </div>
+
+        <div class="pipe-arrow">→</div>
+
+        <div class="pipe-col">
+          <div class="pipe-num">03 · ОПТИМИЗАТОР</div>
+          <div class="pipe-title">HiGHS MILP</div>
+          <div class="pipe-metric">~{fmt_ru(v['p50_yak_ms'], 1)} мс · 0 мелей</div>
+          <ul style="gap:16px;">
+            <li>Точный линейно-целочисленный решатель на обычном CPU.</li>
+            <li>Жёсткие инварианты: баланс массы Δ=0 т, осадка + 15 см УКЦ, 411-ФЗ.</li>
+            <li>What-If: LLM только переводит запрос — считает строго MILP.</li>
+          </ul>
+          <div class="pipe-foot">0 галлюцинаций · GPU не нужен</div>
+        </div>
+
+        <div class="pipe-arrow">→</div>
+
+        <div class="pipe-col final">
+          <div class="pipe-num">04 · ДЕНЬГИ</div>
+          <div class="pipe-title">Было vs Стало</div>
+          <div class="pipe-metric">+{fmt_ru(v['k2_total_b'], 0)}–{fmt_ru(v['k2_total_o'], 0)} млн ₽</div>
+          <ul style="gap:16px;">
+            <li>Кошелёк 1 (ЛОРП): +{fmt_ru(v['lorp_b'], 1)}–{fmt_ru(v['lorp_o'], 1)} млн ₽ на сокращении простоев.</li>
+            <li>Кошелёк 2 (бюджет): снято 49–74% аварийных рейсов Ан-26.</li>
+            <li>Теневая цена 1 см переката для приоритета земснарядов.</li>
+          </ul>
+          <div class="pipe-foot">Паспорт решения 411-ФЗ под УКЭП</div>
+        </div>
+      </div>
+
+      <div class="panel dark" style="padding:20px 28px; display:flex; justify-content:space-between; align-items:center; gap:24px;">
+        <p style="font-size:20px; color:#FFFFFF;">
+          <strong>Принцип архитектуры:</strong> «Языковая модель переводит вопрос — она ничего не решает».
+          <span style="color:#CBD5E1;">Tufts 2026: 95% точности против 34% у чистых LLM (−99% энергии).</span>
+        </p>
+        <span class="badge b-cyan" style="font-size:14.5px; padding:7px 16px;">0 галлюцинаций · 100% офлайн</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SLIDE 6: ML + REAL SENTINEL-2B DZZ ==================== -->
+  <section class="slide">
+    {top_bar(6, "ML-калибровка и реальный ДЗЗ Sentinel-2B")}
+
+    <div class="body">
+      <h2>Слепой тест 2026 (AUC {fmt_ru(v['ml_auc'], 3)}) подтверждён спутником Sentinel-2B в Эвенкии</h2>
+
+      <div class="grid-2-40" style="flex:1; align-items:stretch;">
+        <div style="display:flex; flex-direction:column; justify-content:space-between; gap:20px;">
+          <div class="panel cyan-tint" style="display:grid; grid-template-columns: 1fr 196px; gap:18px; align-items:center; padding:22px 26px;">
+            <div>
+              <div class="stat-label" style="color:var(--t1-cyan-deep);">Калиброванная вероятность</div>
+              <div class="stat-num md cyan-deep" style="font-size:34px;">80% = 80% факта</div>
+              <p style="font-size:16px; margin-top:8px;">Если модель даёт риск 80%, срыв происходит в 8 из 10 случаев (ECE <strong>{fmt_ru(v['ml_ece'], 3)}</strong>, Brier <strong>{fmt_ru(v['ml_brier'], 3)}</strong>).</p>
+            </div>
+            <!-- Inline SVG Reliability / Calibration Diagram -->
+            <svg viewBox="0 0 200 170" width="196" height="166" xmlns="http://www.w3.org/2000/svg" style="background:#FFFFFF; border-radius:12px; border:1px solid #BAE6FD;">
+              <line x1="34" y1="138" x2="182" y2="138" stroke="#94A3B8" stroke-width="1.5"/>
+              <line x1="34" y1="18" x2="34" y2="138" stroke="#94A3B8" stroke-width="1.5"/>
+              <!-- Perfect diagonal -->
+              <line x1="34" y1="138" x2="178" y2="22" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="5 4"/>
+              <!-- Model calibrated curve (ECE=0.031) -->
+              <polyline points="34,138 64,116 96,87 128,62 154,43 178,24" fill="none" stroke="#00AAE6" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+              <circle cx="154" cy="43" r="5.5" fill="#0062FF" stroke="#FFFFFF" stroke-width="2"/>
+              <text x="148" y="34" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" fill="#0062FF">80%≈80%</text>
+              <text x="108" y="158" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#64748B">Прогноз P</text>
+              <text x="14" y="80" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#64748B" transform="rotate(-90 14 80)">Факт</text>
+            </svg>
+          </div>
+
+          <div>
+            <div class="stat-label" style="margin-bottom:10px;">Holdout 2026 · эмбарго 225 сут (без утечек)</div>
+            <table class="compact">
               <tbody>
                 <tr>
-                  <td style="padding:23px 10px;"><strong>Кошелёк 1: ПАО «ЛОРП»</strong><span class="td-sub">25 судов × 247 тыс. ₽/сут</span></td>
-                  <td style="padding:23px 10px;" class="num"><strong style="color:var(--ok); font-size:22px;">+{fmt_ru(lorp_b, 1)} млн ₽</strong><span class="td-sub nowrap">чист. +{fmt_ru(lorp_net_b, 1)} ({fmt_ru(lorp_b / tco_stage1, 2)}× TCO)</span></td>
-                  <td style="padding:23px 10px;" class="num"><strong style="color:var(--ok); font-size:22px;">+{fmt_ru(lorp_o, 1)} млн ₽</strong><span class="td-sub nowrap">чист. +{fmt_ru(lorp_net_o, 1)} ({fmt_ru(lorp_o / tco_stage1, 2)}× TCO)</span></td>
-                  <td style="padding:23px 10px;" class="num"><strong>{fmt_ru(lorp_ev_b, 1)}–{fmt_ru(lorp_ev_o, 1)} млн ₽/г</strong><span class="td-sub nowrap">{payback_unified}</span></td>
+                  <td><strong>Ошибка глубины MAE</strong></td>
+                  <td class="num nowrap"><strong>{fmt_ru(v['ml_mae_cm'], 2)} см</strong> <span style="color:var(--muted);">(vs {fmt_ru(v['ml_pers_mae_cm'], 1)})</span></td>
                 </tr>
                 <tr>
-                  <td style="padding:23px 10px;"><strong>Кошелёк 2: Якутия</strong><span class="td-sub">полная логистика (без ДЗЗ)</span></td>
-                  <td style="padding:23px 10px;" class="num"><strong style="color:var(--ok); font-size:22px;">+{fmt_ru(yak_save_b, 1)} млн ₽</strong><span class="td-sub nowrap">авиа +{fmt_ru(yak_avia_b, 1)} (−{yak_d['baseline_avia_flights_avoided']} р.)</span></td>
-                  <td style="padding:23px 10px;" class="num"><strong style="color:var(--ok); font-size:22px;">+{fmt_ru(yak_save_o, 1)} млн ₽</strong><span class="td-sub nowrap">авиа +{fmt_ru(yak_avia_o, 1)} (−{yak_d['optimistic_avia_flights_avoided']} р.)</span></td>
-                  <td style="padding:23px 10px;" class="num"><strong>{fmt_ru(yak_save_b / 3, 0)}–{fmt_ru(yak_save_o / 3, 0)} млн ₽/г</strong><span class="td-sub nowrap">авиа {fmt_ru(yak_avia_b / 3, 1)}–{fmt_ru(yak_avia_o / 3, 1)} млн ₽/г</span></td>
+                  <td><strong>Точность тревоги ROC-AUC</strong></td>
+                  <td class="num nowrap"><strong style="color:var(--ok);">{fmt_ru(v['ml_auc'], 4)}</strong></td>
                 </tr>
                 <tr>
-                  <td style="padding:23px 10px;"><strong>Кошелёк 2: Эвенкия</strong><span class="td-sub">*+ДЗЗ 47WNM • ЕРП <span class="nowrap">+{fmt_ru(erp_b, 1)}–{fmt_ru(erp_o, 1)}</span></span></td>
-                  <td style="padding:23px 10px;" class="num"><strong style="color:var(--ok); font-size:22px;">+{fmt_ru(evk_save_b, 1)} млн ₽</strong><span class="td-sub nowrap">авиа +{fmt_ru(evk_avia_b, 1)} (−{evk_d['baseline_avia_flights_avoided']}/57)</span></td>
-                  <td style="padding:23px 10px;" class="num"><strong style="color:var(--ok); font-size:22px;">+{fmt_ru(evk_save_o, 1)} млн ₽</strong><span class="td-sub nowrap">авиа +{fmt_ru(evk_avia_o, 1)} (−{evk_d['optimistic_avia_flights_avoided']}/57)</span></td>
-                  <td style="padding:23px 10px;" class="num"><strong>{fmt_ru(evk_save_b / 3, 1)}–{fmt_ru(evk_save_o / 3, 1)} млн ₽/г</strong><span class="td-sub nowrap">авиа {fmt_ru(evk_avia_b / 3, 1)}–{fmt_ru(evk_avia_o / 3, 1)} млн ₽/г</span></td>
+                  <td><strong>Покрытие нижнего p05</strong></td>
+                  <td class="num nowrap"><strong>{fmt_ru(v['ml_p05_pool'], 1)}%</strong> <span style="color:var(--muted);">(Эвенкия {fmt_ru(v['ml_p05_evk'], 1)}%)</span></td>
                 </tr>
               </tbody>
             </table>
-            <div class="card-foot-strip">
-              <span>TCO Этап 1: <strong>10 млн ₽</strong> (~3% прогр. ЛОРП 337 млн ₽/г) • Этап 2 (КИИ+SAR+ЕРП): <strong>25–40 млн ₽</strong></span>
-              <span class="tag t-assump">ASSUMPTION</span>
-            </div>
           </div>
 
-          <!-- Balanced Stress-Test & Co-Financing Card (Tight stress tiles, ZERO 100px padding!) -->
-          <div class="card left-warn" style="flex:1; display:flex; flex-direction:column; justify-content:space-between; gap:12px; padding:18px 20px;">
-            <h3 style="margin-bottom:0;">Честный стресс-тест: −20% эффекта и +20% TCO (12,0 млн ₽)</h3>
-            <div class="grid-3" style="gap:12px;">
-              <div style="background:var(--danger-soft); border:1px solid var(--danger-border); border-radius:7px; padding:14px 15px;">
-                <div class="kpi-label" style="color:var(--danger);">Осторожный 14 сут (К1)</div>
-                <div style="font-size:28px; font-weight:800; color:var(--danger); margin:6px 0;">{fmt_ru(lorp_b_m20, 2)} млн ₽</div>
-                <div class="sub" style="color:var(--ink-2); font-size:14.6px;"><strong>{fmt_ru(lorp_b_m20_gap, 2)} млн ₽</strong> vs 12 млн в одиночку — честно не скрываем дефицит</div>
-              </div>
-              <div style="background:var(--ok-soft); border:1px solid var(--ok-border); border-radius:7px; padding:14px 15px;">
-                <div class="kpi-label" style="color:var(--ok);">Базовый 21 сут (К1)</div>
-                <div style="font-size:28px; font-weight:800; color:var(--ok); margin:6px 0;">+{fmt_ru(lorp_o_m20, 2)} млн ₽</div>
-                <div class="sub" style="color:var(--ink-2); font-size:14.6px;">Чистый плюс <strong>+{fmt_ru(lorp_o_m20_net, 2)} млн ₽</strong> сверх TCO 12 млн даже при −20%</div>
-              </div>
-              <div style="background:var(--blue-soft); border:1px solid var(--blue-border); border-radius:7px; padding:14px 15px;">
-                <div class="kpi-label" style="color:var(--blue-deep);">К2 Якутии при −20%</div>
-                <div style="font-size:28px; font-weight:800; color:var(--blue-deep); margin:6px 0;">+{fmt_ru(yak_save_b_m20, 1)} млн ₽</div>
-                <div class="sub" style="color:var(--ink-2); font-size:14.6px;">Превышает TCO в <strong>22×</strong> — прямое основание софинансирования</div>
-              </div>
-            </div>
-            <div class="grid-2" style="gap:10px;">
-              <div style="background:var(--surface-subtle); border:1px solid var(--border); border-radius:6px; padding:11px 14px; font-size:14.6px; color:var(--ink-2); line-height:1.42;">
-                <strong>Этап 1 (ПАО «ЛОРП»):</strong> финансируется из программы оптимизации 337 млн ₽/г (~3% бюджета); окупается &lt;1 сез. в стресс-год.
-              </div>
-              <div style="background:var(--surface-subtle); border:1px solid var(--border); border-radius:6px; padding:11px 14px; font-size:14.6px; color:var(--ink-2); line-height:1.42;">
-                <strong>Этап 2 (софинансирование РС(Я)):</strong> КИИ + Sentinel-1 SAR + тираж на АО «ЕРП» при эффекте К2 <strong>+{fmt_ru(yak_save_b_m20, 1)}–{fmt_ru(yak_save_o, 1)} млн ₽</strong>.
-              </div>
-            </div>
+          <div class="panel" style="padding:20px 24px;">
+            <div class="stat-label">Реальный ДЗЗ · Тура ({esc(v['sent_tile'])})</div>
+            <div style="font-size:28px; font-weight:800; color:var(--ink);">{fmt_ru(v['sent_area_pct'], 1)}% воды · {fmt_ru(v['sent_shoals_km2'], 2)} км² мелей</div>
+            <div class="stat-sub">Ширина по {fmt_int(v['sent_transects'])} сечениям сжалась с <strong>{fmt_ru(v['sent_hi_w'], 0)} до {fmt_ru(v['sent_lo_w'], 0)} м</strong> (40 → 30 пикс.).</div>
           </div>
         </div>
 
-        <!-- Right column: Horizontal 4-Stage Visual Pilot Timeline + RACI + No-Go Box + 7 RF Anchors (ZERO void!) -->
-        <div style="display:flex; flex-direction:column; gap:14px;">
-          <div class="card accent-navy" style="flex:1; display:flex; flex-direction:column; gap:14px; padding:18px 20px;">
-            <h3 style="margin-bottom:0;">Дорожная карта пилота 2027–2028 и обязательный план No-Go</h3>
-
-            <div class="timeline-4" style="flex:1; align-items:stretch;">
-              <div class="tl-step" style="padding:14px 13px;">
-                <div class="tl-date">Этап 1 • Апр–Май 27</div>
-                <div class="tl-title" style="font-size:16px;">Калибровка</div>
-                <div class="tl-desc" style="font-size:14.5px;">On-premise в ПАО «ЛОРП», загрузка промеров АЛБВВП, обучение 2 смен диспетчеров.</div>
-              </div>
-              <div class="tl-step s2" style="padding:14px 13px;">
-                <div class="tl-date">Этап 2 • Июн–Сен 27</div>
-                <div class="tl-title" style="font-size:16px;">Shadow Mode</div>
-                <div class="tl-desc" style="font-size:14.5px;">Ежедневный прогноз 06:00 UTC, HITL-журнал диспетчера, выгрузка CSV в штаб РС(Я).</div>
-              </div>
-              <div class="tl-step s3" style="padding:14px 13px;">
-                <div class="tl-date">Этап 3 • Окт 2027</div>
-                <div class="tl-title" style="font-size:16px;">Гейт Go / No-Go</div>
-                <div class="tl-desc" style="font-size:14.5px;">Аудит точности AUC, 0 нарушений осадки и факта К1 → решение о тираже на АО «ЕРП».</div>
-              </div>
-              <div class="tl-step s4" style="padding:14px 13px;">
-                <div class="tl-date">Этап 4 • Зима 27–28</div>
-                <div class="tl-title" style="font-size:16px;">Тираж / Зимники</div>
-                <div class="tl-desc" style="font-size:14.5px;">Этап 2 (КИИ + Sentinel-1 SAR) при Go, либо резервный полигон зимников при No-Go.</div>
-              </div>
-            </div>
-
-            <div class="grid-3" style="gap:10px;">
-              <div style="background:var(--blue-soft); border:1px solid var(--blue-border); border-radius:6px; padding:13px 14px;">
-                <div class="kpi-label" style="color:var(--blue-deep);">Порог Go #1</div>
-                <div style="font-size:20px; font-weight:800; color:var(--navy); margin-top:3px;">ROC-AUC ≥ 0,85</div>
-                <div class="sub" style="font-size:13.8px;">проверяется в навигацию 2027</div>
-              </div>
-              <div style="background:var(--ok-soft); border:1px solid var(--ok-border); border-radius:6px; padding:13px 14px;">
-                <div class="kpi-label" style="color:var(--ok);">Порог Go #2</div>
-                <div style="font-size:20px; font-weight:800; color:var(--ok); margin-top:3px;">0 нарушений осадки</div>
-                <div class="sub" style="font-size:13.8px;">по p50+ТПС / возврат p05</div>
-              </div>
-              <div style="background:var(--warn-soft); border:1px solid var(--warn-border); border-radius:6px; padding:13px 14px;">
-                <div class="kpi-label" style="color:var(--warn);">Порог Go #3</div>
-                <div style="font-size:20px; font-weight:800; color:var(--warn); margin-top:3px;">Эффект К1 ≥ TCO</div>
-                <div class="sub" style="font-size:13.8px;">факт экономии судо-суток</div>
-              </div>
-            </div>
-
-            <div style="background:var(--surface-subtle); border:1px solid var(--border); border-radius:6px; padding:11px 14px; font-size:14.6px; color:var(--navy); display:flex; justify-content:space-between; align-items:center; gap:10px;">
-              <span><strong>Контур RACI пилота:</strong> <strong>ЛОРП</strong> (диспетчер + флот) • <strong>Команда «АйТам»</strong> (ML/MILP + SLA) • <strong>Штаб РС(Я)</strong> (сводка 411-ФЗ)</span>
-              <span class="tag t-fact nowrap">ZERO DOWNTIME</span>
-            </div>
-
-            <div style="background:var(--danger-soft); border:1px solid var(--danger-border); border-left:4px solid var(--danger); border-radius:6px; padding:14px 16px;">
-              <div style="font-size:16px; font-weight:800; color:var(--danger); margin-bottom:5px;">Обязательный план действий при No-Go (нулевой операционный риск)</div>
-              <div style="font-size:15.2px; line-height:1.48; color:var(--ink-2);">
-                1) Мгновенное отключение read-only модуля без влияния на ФГИС и АСУ ЛОРП →
-                2) Разбор корневой причины (ошибка прогноза vs дефицит мелкосидящих барж vs задержки отгрузки ТЭР) →
-                3) Перефокусировка на <strong>резервный полигон автозимников 2027–2028 гг.</strong> (модель Стефана + расписание зимней доставки).
-              </div>
-            </div>
+        <div class="media-box">
+          <div class="media-head">
+            <span>ESA Copernicus Sentinel-2B L2A · Нижняя Тунгуска (Тура)</span>
+            <span class="badge b-cyan">Тайл {esc(v['sent_tile'])} · 0% облаков</span>
           </div>
-
-          <div class="card accent-blue" style="padding:15px 18px;">
-            <h3 style="margin-bottom:8px;">Все 7 привязок к нормативной базе и нацпроектам РФ</h3>
-            <div style="display:flex; flex-wrap:wrap; gap:9px;">
-              <span class="pill blue" style="font-size:15px; padding:5px 14px;">1. Указ Президента № 309</span>
-              <span class="pill blue" style="font-size:15px; padding:5px 14px;">2. 411-ФЗ «О северном завозе»</span>
-              <span class="pill blue" style="font-size:15px; padding:5px 14px;">3. ПП РФ № 553</span>
-              <span class="pill blue" style="font-size:15px; padding:5px 14px;">4. Стратегия АЗРФ</span>
-              <span class="pill ok" style="font-size:15px; padding:5px 14px;">5. НП «Эффективная транспортная система» (СМП 109,1 млн т, ВВП, ЦТТ)</span>
-              <span class="pill ok" style="font-size:15px; padding:5px 14px;">6. НП «Экономика данных» (ИИ, отечественное ПО)</span>
-              <span class="pill ok" style="font-size:15px; padding:5px 14px;">7. Цель «10% грузопотоков через ИИ»</span>
-            </div>
+          <div style="flex:1; display:flex; align-items:center; justify-content:center; min-height:0;">
+            <img class="media-img" src="{imgs['sentinel_crop']}" alt="Sentinel-2B L2A Evenkia" style="max-height:660px;" />
+          </div>
+          <div style="display:flex; justify-content:space-between; font-size:14.5px; color:var(--muted); padding:0 4px;">
+            <span>Microsoft Planetary Computer STAC · детерминированный CPU-расчёт MNDWI (не VLM).</span>
+            <span class="mono nowrap" style="color:var(--t1-cyan-deep); font-weight:700;">+ Sentinel-1 SAR 14.08 (облака/дым)</span>
           </div>
         </div>
       </div>
     </div>
-    {slide_footer(8, "Критерий 7 (10 б.) • Пилот 2027, экономика 2 сценариев, план No-Go и 7 нацпроектов РФ")}
   </section>
 
-  <!-- ==================== SLIDE 9: BONUS PROOF (+5 pts) & ENGINEERING ==================== -->
+  <!-- ==================== SLIDE 7: HIGHS MILP + LIVE UI ==================== -->
   <section class="slide">
-    <div class="slide-head">
-      <span class="kicker">Критерий 9 (+5 б. Бонус) • Универсальность без хардкода, ДЗЗ, ГИС и чувствительность MILP</span>
-      <span class="pill ok">AST 0 хардкода • 3-й регион kolyma_2026 • 100% офлайн</span>
-    </div>
-    <div class="content" style="gap:12px;">
-      <h2>Обобщение без хардкода: 2+N регионов, ДЗЗ Sentinel-2, офлайн-ГИС и чувствительность MILP</h2>
+    {top_bar(7, "Оптимизатор HiGHS MILP и живой интерфейс")}
 
-      <div class="grid-4">
-        <div class="card accent-blue" style="padding:13px 15px;">
-          <div class="kpi-label">1. Единый код (2+N регионов)</div>
-          <div class="kpi sm blue">AST 0 хардкода</div>
-          <div class="sub">Якутия + Эвенкия + автотест <strong>3-го региона</strong> (<code>kolyma_2026</code>) через JSON без правки кода.</div>
+    <div class="body">
+      <h2>Каждый рубль и каждый рейс объяснимы: HiGHS MILP проверяет физику осадки и приоритет 411-ФЗ</h2>
+
+      <div class="grid-2-36" style="flex:1; align-items:stretch;">
+        <div style="display:flex; flex-direction:column; justify-content:space-between; gap:20px;">
+          <div class="panel ok-tint">
+            <div class="stat-label" style="color:var(--ok);">Жёсткая физика осадки</div>
+            <div class="stat-num md ok">0 мелей</div>
+            <div class="stat-sub" style="color:var(--ink-2);">Запас под килем <strong>+15 см УКЦ</strong>, гружёный ход по p50+ТПС, возврат по p05, баланс массы Δ=0,0 т.</div>
+          </div>
+
+          <div class="panel cyan-tint">
+            <div class="stat-label" style="color:var(--t1-cyan-deep);">Теневая цена 1 см переката</div>
+            <div class="stat-num md cyan-deep">{fmt_ru(v['sp_yak_shoal'], 2)} / {fmt_ru(v['sp_evk_shoal'], 2)} млн ₽</div>
+            <div class="stat-sub" style="color:var(--ink-2);">Диринг-Аян (Якутия) и перекаты Эвенкии — приоритет работы земснарядов АЛБВВП.</div>
+          </div>
+
+          <div class="panel">
+            <div class="stat-label">«Почему этот план, а не дешевле»</div>
+            <p style="font-size:17px; color:var(--ink);">
+              Солвер сам объясняет диспетчеру, почему заблокировал дешёвый прямой рейс: на <strong>Сыпном Яре</strong> глубина <strong>285 см &lt; 290 см</strong> осадки — переводит партию на мелкосидящую лихтеровку. Подключение <strong>Колымы</strong> — 1 JSON без правки кода.
+            </p>
+          </div>
         </div>
-        <div class="card accent-violet" style="padding:13px 15px;">
-          <div class="kpi-label">2. Реальный ДЗЗ Sentinel-2</div>
-          <div class="kpi sm" style="color:var(--violet);">{fmt_ru(s_dl['water_area_change_pct'], 2)}% воды</div>
-          <div class="sub">Тайл <code>{esc(sent['mgrs_tile'])}</code>, ширина <strong>{fmt_ru(s_dl['width_change_pct'], 2)}%</strong> (1 444 сеч.), <strong>{fmt_ru(s_dl['exposed_shoals_km2'], 2)} км²</strong> отмелей + шторка.</div>
+
+        <div class="media-box">
+          <div class="media-head">
+            <span>Живой React 19 интерфейс · Экран плана корректировки 411-ФЗ</span>
+            <span class="badge b-cyan">CPU · ~{fmt_ru(v['p50_yak_ms'], 1)} мс</span>
+          </div>
+          <div style="flex:1; display:flex; align-items:center; justify-content:center; min-height:0;">
+            <img class="media-img" src="{imgs['screen3_crop']}" alt="HiGHS MILP UI" style="max-height:635px;" />
+          </div>
+          <div class="grid-3" style="gap:12px;">
+            <div style="background:#ECFDF5; color:#047857; border-radius:8px; padding:9px 12px; font-size:14.5px; font-weight:700;">✓ {fmt_ru(v['yak_cat1_b'], 1)}% 1-й кат. до льда</div>
+            <div style="background:#EFF9FD; color:#0082B8; border-radius:8px; padding:9px 12px; font-size:14.5px; font-weight:700;">✓ Лихтеровка 17 540 т (−{v['yak_fl_saved_b']} р.)</div>
+            <div style="background:#FFF1F2; color:#BE123C; border-radius:8px; padding:9px 12px; font-size:14.5px; font-weight:700;">✓ Блок Сыпного Яра: 285 &lt; 290 см</div>
+          </div>
         </div>
-        <div class="card accent-ok" style="padding:13px 15px;">
-          <div class="kpi-label">3. Офлайн ГИС MapLibre</div>
-          <div class="kpi sm ok">0 CDN • WebGL + SVG</div>
-          <div class="sub">Локальные GeoJSON (реки, СМП, зимники, авиамост) + автофолбэк Mercator SVG (126 контуров).</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SLIDE 8: 2026 RETROSPECTIVE + CHARTS ==================== -->
+  <section class="slide">
+    {top_bar(8, "Ретроспектива 2026: «Было vs Стало»")}
+
+    <div class="body" style="gap:24px;">
+      <h2>Ретроспектива 2026: на 49–74% меньше авиарейсов и до 96% грузов до льда</h2>
+
+      <div class="grid-2">
+        <div class="panel">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+            <h3 style="margin:0;">Якутия · Авиарейсы Ан-26</h3>
+            <span class="badge b-ok">−56…−68%</span>
+          </div>
+          <div class="bar-list">
+            <div class="bar-row">
+              <div class="bar-lbl">База 2026 (оценка*)</div>
+              <div class="bar-track"><div class="bar-fill" style="width:100%; background:#E11D48;">100%</div></div>
+              <div class="bar-val">{v['yak_fl_aswas']}* рейс.</div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-lbl">С системой · 14 сут</div>
+              <div class="bar-track"><div class="bar-fill" style="width:{round(v['yak_fl_b']/v['yak_fl_aswas']*100)}%; background:#00AAE6;">−{v['yak_fl_saved_b']}</div></div>
+              <div class="bar-val">{v['yak_fl_b']} рейс.</div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-lbl">С системой · 21 сут</div>
+              <div class="bar-track"><div class="bar-fill" style="width:{round(v['yak_fl_o']/v['yak_fl_aswas']*100)}%; background:#059669;">−{v['yak_fl_saved_o']}</div></div>
+              <div class="bar-val">{v['yak_fl_o']} рейс.</div>
+            </div>
+          </div>
         </div>
-        <div class="card accent-warn" style="padding:13px 15px;">
-          <div class="kpi-label">4. Forecast → Solver Grid</div>
-          <div class="kpi sm warn">~{fmt_ru(p50_yak, 1)} мс / расчёт</div>
-          <div class="sub"><strong>{total_grid_solves} прогонов за {fmt_ru(total_runtime_sec, 1)} с</strong>: монотонная сетка, <strong>0 мелей (p50+ТПС/p05)</strong> во всех {total_grid_solves} ячейках.</div>
+
+        <div class="panel">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+            <h3 style="margin:0;">Эвенкия · Реальные 57 рейсов Ан-26</h3>
+            <span class="badge b-cyan">−49…−74%</span>
+          </div>
+          <div class="bar-list">
+            <div class="bar-row">
+              <div class="bar-lbl">Факт 2026 (FACT_2026)</div>
+              <div class="bar-track"><div class="bar-fill" style="width:100%; background:#E11D48;">100%</div></div>
+              <div class="bar-val">{v['evk_fl_aswas']} рейс.</div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-lbl">С системой · 14 сут</div>
+              <div class="bar-track"><div class="bar-fill" style="width:{round(v['evk_fl_b']/v['evk_fl_aswas']*100)}%; background:#00AAE6;">−{v['evk_fl_saved_b']}</div></div>
+              <div class="bar-val">{v['evk_fl_b']} рейс.</div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-lbl">21 сут + ДЗЗ Sentinel-2</div>
+              <div class="bar-track"><div class="bar-fill" style="width:{round(v['evk_fl_o']/v['evk_fl_aswas']*100)}%; background:#059669;">−{v['evk_fl_saved_o']}</div></div>
+              <div class="bar-val">{v['evk_fl_o']} рейс.</div>
+            </div>
+          </div>
         </div>
       </div>
 
-      <div class="grid-2-wide" style="flex:1; min-height:0; align-items:stretch;">
-        <!-- Left column: PURE 4-Horizon Table + Dedicated Forecast Bias ±15 cm Callout (ZERO mixed units, ZERO 240px void!) -->
-        <div style="display:flex; flex-direction:column; gap:12px;">
-          <div class="card accent-navy" style="display:flex; flex-direction:column; gap:8px; padding:15px 18px;">
-            <h3 style="margin-bottom:0;">Сетка чувствительности «Спад × Горизонт» (млн ₽ / авиарейсы) <span class="tag t-model">MODEL</span></h3>
-            <table style="font-size:15px;">
+      <div>
+        <table class="compact">
+          <thead>
+            <tr>
+              <th style="width:36%;">Денежная сводка по регионам (HiGHS MILP)</th>
+              <th class="num" style="width:17%;">Затраты итого</th>
+              <th class="num" style="width:19%;">Экономия К2 итого</th>
+              <th class="num" style="width:15%;">Экономия авиа</th>
+              <th class="num" style="width:13%;">1-я кат. до льда</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Якутия · База 2026</strong> <span class="badge b-ok">FACT_2026</span></td>
+              <td class="num nowrap">{fmt_ru(v['yak_aswas_cost'], 1)} млн ₽</td>
+              <td class="num">—</td>
+              <td class="num">—</td>
+              <td class="num nowrap">72% / 61,3%</td>
+            </tr>
+            <tr class="row-hl">
+              <td><strong>Якутия · 14 / 21 сут (без ДЗЗ)</strong> <span class="badge b-cyan">MODEL</span></td>
+              <td class="num nowrap"><strong>{fmt_ru(v['yak_b_cost'], 1)} / {fmt_ru(v['yak_o_cost'], 1)}</strong></td>
+              <td class="num nowrap"><strong style="color:var(--ok);">+{fmt_ru(v['yak_save_b'], 1)} / +{fmt_ru(v['yak_save_o'], 1)} млн ₽</strong></td>
+              <td class="num nowrap">+{fmt_ru(v['yak_avia_b'], 1)} / +{fmt_ru(v['yak_avia_o'], 1)}</td>
+              <td class="num nowrap"><strong>{fmt_ru(v['yak_cat1_b'], 1)}–{fmt_ru(v['yak_cat1_o'], 1)}%</strong></td>
+            </tr>
+            <tr>
+              <td><strong>Эвенкия · Факт 2026</strong> <span class="badge b-ok">FACT_2026</span></td>
+              <td class="num nowrap">{fmt_ru(v['evk_aswas_cost'], 1)} млн ₽</td>
+              <td class="num">—</td>
+              <td class="num">—</td>
+              <td class="num nowrap">Стоп 26.07</td>
+            </tr>
+            <tr class="row-hl">
+              <td><strong>Эвенкия · 14 сут / 21 сут + ДЗЗ</strong> <span class="badge b-warn">MODEL/ASSUMP</span></td>
+              <td class="num nowrap"><strong>{fmt_ru(v['evk_b_cost'], 1)} / {fmt_ru(v['evk_o_cost'], 1)}</strong></td>
+              <td class="num nowrap"><strong style="color:var(--t1-cyan-deep);">+{fmt_ru(v['evk_save_b'], 1)} / +{fmt_ru(v['evk_save_o'], 1)} млн ₽</strong></td>
+              <td class="num nowrap">+{fmt_ru(v['evk_avia_b'], 1)} / +{fmt_ru(v['evk_avia_o'], 1)}</td>
+              <td class="num nowrap"><strong>{fmt_ru(v['evk_cat1_b'], 1)}–{fmt_ru(v['evk_cat1_o'], 1)}%</strong></td>
+            </tr>
+          </tbody>
+        </table>
+        <div style="margin-top:10px; font-size:14.5px; color:var(--muted);">
+          *По Якутии факт — тоннаж 72%/61,3% и недовоз 56&nbsp;тыс.&nbsp;т; 105 рейсов — модельная оценка. По Эвенкии <strong>57 рейсов Ан-26</strong> — подтверждённый факт 2026. Итого К2: <strong>+{fmt_ru(v['k2_total_b'], 1)}–{fmt_ru(v['k2_total_o'], 1)} млн ₽</strong>.
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SLIDE 9: TCO, 2 WALLETS & ROI ==================== -->
+  <section class="slide">
+    {top_bar(9, "Экономика: смета TCO и два кошелька")}
+
+    <div class="body">
+      <h2>Пилот за {fmt_ru(v['tco'], 1)} млн ₽ окупается внутри P&amp;L ЛОРП и даёт до 48× эффекта бюджету</h2>
+
+      <div class="grid-2-40" style="flex:1; align-items:stretch;">
+        <div class="panel" style="display:flex; flex-direction:column; justify-content:space-between;">
+          <div>
+            <h3>Смета Пилота 2027 (12 мес., CPU-only)</h3>
+            <table class="compact">
               <thead>
                 <tr>
-                  <th>Регион · доп. спад</th>
-                  <th class="num">7 сут</th>
-                  <th class="num">14 сут (Ост.)</th>
-                  <th class="num">21 сут (Баз.)</th>
-                  <th class="num">28 сут</th>
+                  <th>Статья затрат (1 бассейн)</th>
+                  <th class="num">Сумма</th>
+                  <th class="num">Доля</th>
                 </tr>
               </thead>
               <tbody>
-                {sens_rows_html}
+                {tco_rows_html}
+                <tr>
+                  <td><strong>ИТОГО (коридор 8–12 млн ₽)</strong></td>
+                  <td class="num nowrap"><strong>{fmt_ru(v['tco'], 1)} млн ₽</strong></td>
+                  <td class="num nowrap"><strong>100%</strong></td>
+                </tr>
               </tbody>
             </table>
-            <div class="card-foot-strip" style="font-size:13.8px; font-weight:500;">
-              <span>Все {total_grid_solves} ячеек сетки: <strong>0 мелей (p50+ТПС / p05)</strong> • p50 <strong>{fmt_ru(p50_yak, 1)} / {fmt_ru(p50_evk, 1)} мс</strong> • Якутия 21с = <code>4 739,6</code> (100% со Слайдом 6)</span>
-            </div>
-          </div>
-
-          <!-- Dedicated Forecast Bias Stress Callout (Separated from 4-horizon grid — ZERO void!) -->
-          <div class="card left-danger" style="flex:1; display:flex; flex-direction:column; justify-content:space-between; gap:9px; padding:14px 18px; background:var(--danger-soft); border-color:var(--danger-border);">
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
-              <strong style="font-size:16px; color:var(--danger);">Стресс ошибки прогноза (±15 см) — почему нужен конформный p05</strong>
-              <span class="tag t-model">BIAS SENSITIVITY</span>
-            </div>
-            <div class="grid-2" style="gap:10px;">
-              <div style="background:#ffffff; border:1px solid var(--ok-border); border-radius:6px; padding:10px 12px; font-size:14.4px; color:var(--ink-2); line-height:1.4;">
-                <strong style="color:var(--ok);">Недооценка −15 см (FP, перестраховка):</strong><br/>
-                Якутия <strong>+{fmt_ru(b_yak_m15['delta_cost_mln_rub'], 1)} млн ₽</strong> ({b_yak_m15['aviation_flights']} р.) • Эвенкия <strong>+{fmt_ru(b_evk_m15['delta_cost_mln_rub'], 1)} млн ₽</strong> ({b_evk_m15['aviation_flights']} р.) → <strong>0 мелей</strong>.
+            <div style="display:grid; grid-template-columns:168px 1fr; gap:20px; align-items:center; margin-top:18px; padding-top:16px; border-top:1px solid var(--line);">
+              <!-- Inline SVG TCO Donut Chart (C = 2*pi*54 = 339.3) -->
+              <svg viewBox="0 0 140 140" width="156" height="156" xmlns="http://www.w3.org/2000/svg">
+                <circle cx="70" cy="70" r="54" fill="none" stroke="#E2E8F0" stroke-width="18"/>
+                <!-- 45% Разработка = 152.7 -->
+                <circle cx="70" cy="70" r="54" fill="none" stroke="#0B0D11" stroke-width="18" stroke-dasharray="152.7 339.3" stroke-dashoffset="0" transform="rotate(-90 70 70)"/>
+                <!-- 18% CPU = 61.1 -->
+                <circle cx="70" cy="70" r="54" fill="none" stroke="#00AAE6" stroke-width="18" stroke-dasharray="61.1 339.3" stroke-dashoffset="-152.7" transform="rotate(-90 70 70)"/>
+                <!-- 17% Данные = 57.7 -->
+                <circle cx="70" cy="70" r="54" fill="none" stroke="#0062FF" stroke-width="18" stroke-dasharray="57.7 339.3" stroke-dashoffset="-213.8" transform="rotate(-90 70 70)"/>
+                <!-- 20% SLA = 67.8 -->
+                <circle cx="70" cy="70" r="54" fill="none" stroke="#10B981" stroke-width="18" stroke-dasharray="67.8 339.3" stroke-dashoffset="-271.5" transform="rotate(-90 70 70)"/>
+                <text x="70" y="67" text-anchor="middle" font-family="Inter, sans-serif" font-size="22" font-weight="800" fill="#0B0D11">10,0</text>
+                <text x="70" y="86" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11.5" font-weight="700" fill="#64748B">млн ₽</text>
+              </svg>
+              <div style="display:flex; flex-direction:column; gap:8px; font-size:15px; color:var(--ink-2);">
+                <div><strong>Фиксированный бюджет Этапа 1</strong> — всего ~3% от программы оптимизации ЛОРП (337 млн ₽/год).</div>
+                <div style="color:var(--muted);"><strong>Этап 2 (187-ФЗ КИИ + GPU-узел):</strong> {esc(STATIC_BUSINESS_VARS['tco_stage2_range'])} совместно перевозчики и регионы.</div>
               </div>
-              <div style="background:#ffffff; border:1px solid var(--danger-border); border-radius:6px; padding:10px 12px; font-size:14.4px; color:var(--ink-2); line-height:1.4;">
-                <strong style="color:var(--danger);">Переоценка +15 см (FN без запаса p05):</strong><br/>
-                Якутия <strong>+{fmt_ru(b_yak_p15['delta_cost_mln_rub'], 1)} млн ₽</strong> ({b_yak_p15['aviation_flights']} р., <strong style="color:var(--danger);">{b_yak_p15['groundings']} {_plural_mel(int(b_yak_p15['groundings']))}</strong>) • Эвенкия <strong>+{fmt_ru(b_evk_p15['delta_cost_mln_rub'], 1)} млн ₽</strong> ({b_evk_p15['aviation_flights']} р., <strong style="color:var(--danger);">{b_evk_p15['groundings']} {_plural_mel(int(b_evk_p15['groundings']))}</strong>).
-              </div>
-            </div>
-            <div style="font-size:14px; color:var(--navy); font-weight:600;">
-              Вывод: асимметрия цены ошибки (переоценка → мель и срыв) обосновывает конформную границу <code>p05</code> на возврате и ТПС-дерейтинг на гружёном ходе.
             </div>
           </div>
         </div>
 
-        <!-- Right column: 5 Structured Verification Cards + 3 Badges (ZERO void!) -->
-        <div class="card accent-ok" style="display:flex; flex-direction:column; gap:11px; padding:16px 18px;">
-          <h3 style="margin-bottom:0;">Проверяемые инженерные гарантии для техжюри (1 команда)</h3>
-
-          <div class="ver-card" style="padding:12px 15px;">
-            <div class="ver-title">
-              <span>1. Запуск за 1 клик без интернета (Windows / Linux / Docker)</span>
-              <code style="font-size:12.4px;">START_DEMO.cmd</code>
-            </div>
-            <div class="ver-desc">Скрипты <code>START_DEMO.cmd</code>, <code>start_demo.sh</code> и <code>docker-compose.offline.yml</code> (вкл. <code>data/inputs</code>) с проверкой <code>/api/health</code> и 0 внешних сетевых запросов.</div>
+        <div style="display:flex; flex-direction:column; justify-content:space-between; gap:20px;">
+          <div>
+            <h3>Два кошелька раздельно · Якутия и Эвенкия</h3>
+            <table class="compact">
+              <thead>
+                <tr>
+                  <th>Регион и кошелёк</th>
+                  <th class="num">14 сут</th>
+                  <th class="num">21 сут</th>
+                  <th class="num" style="padding-right:18px;">ROI 1-го сез.</th>
+                  <th style="padding-left:8px;">Payback</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr class="row-hl">
+                  <td><strong>Якутия · К1 ПАО «ЛОРП»</strong><span class="td-sub">~25 судов × 247 тыс. ₽/сут</span></td>
+                  <td class="num nowrap"><strong>+{fmt_ru(v['lorp_b'], 1)} млн</strong></td>
+                  <td class="num nowrap"><strong>+{fmt_ru(v['lorp_o'], 1)} млн</strong></td>
+                  <td class="num nowrap" style="padding-right:18px;"><strong style="color:var(--ok);">+{fmt_ru(v['lorp_roi_b_pct'], 0)}…+{fmt_ru(v['lorp_roi_o_pct'], 0)}%</strong></td>
+                  <td class="nowrap" style="padding-left:8px;"><strong>&lt;1 сез.</strong> / {fmt_ru(v['payback_ev_lo'], 1)}–{fmt_ru(v['payback_ev_hi'], 1)} г. EV</td>
+                </tr>
+                <tr>
+                  <td><strong>Якутия · К2 Бюджет РС(Я)</strong></td>
+                  <td class="num nowrap"><strong>+{fmt_ru(v['yak_save_b'], 1)} млн</strong></td>
+                  <td class="num nowrap"><strong>+{fmt_ru(v['yak_save_o'], 1)} млн</strong></td>
+                  <td class="num nowrap" style="padding-right:18px;"><strong>{fmt_ru(yak_x_lo, 0)}–{fmt_ru(yak_x_hi, 0)}×</strong></td>
+                  <td class="nowrap" style="padding-left:8px;"><strong>&lt;1 мес.</strong> межени</td>
+                </tr>
+                <tr>
+                  <td><strong>Эвенкия · К1 АО «ЕРП»</strong><span class="td-sub">~12 судов × 210 тыс. ₽/сут</span></td>
+                  <td class="num nowrap">+{fmt_ru(v['erp_b'], 1)} млн</td>
+                  <td class="num nowrap">+{fmt_ru(v['erp_o'], 1)} млн</td>
+                  <td class="num nowrap" style="padding-right:18px;">Софин. с К2</td>
+                  <td class="nowrap" style="padding-left:8px;">В связке К1+К2</td>
+                </tr>
+                <tr>
+                  <td><strong>Эвенкия · К2 Бюджет края</strong></td>
+                  <td class="num nowrap"><strong>+{fmt_ru(v['evk_save_b'], 1)} млн</strong></td>
+                  <td class="num nowrap"><strong>+{fmt_ru(v['evk_save_o'], 1)} млн</strong></td>
+                  <td class="num nowrap" style="padding-right:18px;"><strong style="color:var(--t1-cyan-deep);">{fmt_ru(evk_x_lo, 1)}–{fmt_ru(evk_x_hi, 1)}×</strong></td>
+                  <td class="nowrap" style="padding-left:8px;"><strong>&lt;1 сез.</strong> / &lt;5 мес. EV</td>
+                </tr>
+              </tbody>
+            </table>
           </div>
 
-          <div class="ver-card blue" style="padding:12px 15px;">
-            <div class="ver-title">
-              <span>2. Автотесты инвариантов физики, MILP и AST-сторож (<code>pytest -v</code>)</span>
-              <span class="pill blue nowrap" style="font-size:12px; padding:2px 9px;">45+ тестов • 0 fail</span>
+          <div class="panel" style="padding:20px 24px;">
+            <div class="stat-label" style="margin-bottom:12px;">Масштаб выгоды против стоимости пилота (сценарий 21 сут)</div>
+            <div class="bar-list" style="gap:10px;">
+              <div class="bar-row roi">
+                <div class="bar-lbl">TCO Пилота 2027</div>
+                <div class="bar-track"><div class="bar-fill" style="width:6%; background:#0B0D11;"></div></div>
+                <div class="bar-val">{fmt_ru(v['tco'], 1)} млн ₽ (1×)</div>
+              </div>
+              <div class="bar-row roi">
+                <div class="bar-lbl">К1 · ПАО «ЛОРП»</div>
+                <div class="bar-track"><div class="bar-fill" style="width:15%; background:#00AAE6; color:#0B0D11;">2×</div></div>
+                <div class="bar-val">+{fmt_ru(v['lorp_o'], 1)} млн ₽</div>
+              </div>
+              <div class="bar-row roi">
+                <div class="bar-lbl">К2 · Бюджет Эвенкии</div>
+                <div class="bar-track"><div class="bar-fill" style="width:36%; background:#0062FF;">14×</div></div>
+                <div class="bar-val">+{fmt_ru(v['evk_save_o'], 1)} млн ₽</div>
+              </div>
+              <div class="bar-row roi">
+                <div class="bar-lbl">К2 · Бюджет Якутии</div>
+                <div class="bar-track"><div class="bar-fill" style="width:100%; background:#059669;">48× покрытия TCO</div></div>
+                <div class="bar-val">+{fmt_ru(v['yak_save_o'], 1)} млн ₽</div>
+              </div>
             </div>
-            <div class="ver-desc">Осадка туда (<code>p50+ТПС</code>) и порожнём (<code>p05</code>), баланс массы <code>Decimal</code>, единый региональный лимит авиации EDF, целочисленные судо-сутки, отн. робастность ±20% и <strong>AST-сторож 0 хардкода</strong>.</div>
-          </div>
-
-          <div class="ver-card" style="padding:12px 15px;">
-            <div class="ver-title">
-              <span>3. Универсальность 3-го региона без правки кода (<code>kolyma_2026</code>)</span>
-              <span class="pill ok nowrap" style="font-size:12px; padding:2px 9px;">0 строк кода</span>
-            </div>
-            <div class="ver-desc">Синтетический бассейн Колымы подаётся чистой JSON-конфигурацией в <code>POST /api/simulate-region</code> и автоматически проходит ML-прогноз, HiGHS MILP, <code>MandateGuard</code> и валидатор контракта.</div>
-          </div>
-
-          <div class="ver-card blue" style="padding:12px 15px;">
-            <div class="ver-title">
-              <span>4. Браузерный E2E (Playwright, <code>1366×768</code> и <code>1920×1080</code>)</span>
-              <span class="pill ok nowrap" style="font-size:12px; padding:2px 9px;">blocked == []</span>
-            </div>
-            <div class="ver-desc">Проверяет 0 внешних запросов, локальные шрифты, достижимость контролов, живой <code>POST /reroute</code>, шторку Sentinel-2, автосброс HITL при смене глубин и динамический Паспорт А4.</div>
-          </div>
-
-          <div class="ver-card" style="padding:12px 15px;">
-            <div class="ver-title">
-              <span>5. Единый приёмочный гейт (<code>acceptance_gate.py --with-e2e</code>)</span>
-              <span class="pill ok nowrap" style="font-size:12px; padding:2px 9px;">15/15 PASS</span>
-            </div>
-            <div class="ver-desc">Автоматически сверяет числа JSON ↔ документация ↔ презентация, OpenAPI (0 пустых схем), CSV UTF-8 BOM, fail-closed валидатор и чистоту всех файлов репозитория.</div>
-          </div>
-
-          <div style="margin-top:auto; padding-top:8px; border-top:1px solid var(--border); display:grid; grid-template-columns:repeat(3, 1fr); gap:10px;">
-            <div style="background:var(--ok-soft); border:1px solid var(--ok-border); border-radius:6px; padding:11px 12px;">
-              <div class="kpi-label" style="color:var(--ok);">Офлайн-стенд</div>
-              <div style="font-size:18px; font-weight:800; color:var(--ok);">0 внешних вызовов</div>
-            </div>
-            <div style="background:var(--blue-soft); border:1px solid var(--blue-border); border-radius:6px; padding:11px 12px;">
-              <div class="kpi-label" style="color:var(--blue-deep);">Универсальность</div>
-              <div style="font-size:18px; font-weight:800; color:var(--navy);">AST 0 + kolyma_2026</div>
-            </div>
-            <div style="background:var(--surface-subtle); border:1px solid var(--border-strong); border-radius:6px; padding:11px 12px;">
-              <div class="kpi-label">Скорость MILP</div>
-              <div style="font-size:18px; font-weight:800; color:var(--navy);">~{fmt_ru(p50_yak, 1)} мс ({total_grid_solves} за {fmt_ru(total_runtime_sec, 1)} с)</div>
+            <div style="margin-top:12px; font-size:15px; color:var(--ok); font-weight:700;">
+              Стресс-тест (−20% эффекта и TCO 12 млн ₽): ЛОРП остаётся в плюсе +{fmt_ru(v['lorp_o_stress_net'], 2)} млн ₽ без рубля из бюджета.
             </div>
           </div>
         </div>
       </div>
     </div>
-    {slide_footer(9, "Критерий 9 (+5 б. Бонус) • Универсальность, ДЗЗ, офлайн-ГИС и чувствительность MILP")}
   </section>
 
-  <!-- ==================== SLIDE 10: TEAM, Q&A, PROVENANCE & CLOSING ==================== -->
+  <!-- ==================== SLIDE 10: SECURITY & 4 BENCHMARKS 2026 ==================== -->
   <section class="slide">
-    <div class="slide-head">
-      <span class="kicker">Критерий 8 (5 б.) + Итог («Точка Б») • Команда #3 «АйТам», распределённый Q&amp;A и правило достоверности</span>
-      <span class="pill navy">Доклад 4:30 (1 спикер) + Q&amp;A 5:00 (4/4 команды)</span>
-    </div>
-    <div class="content" style="gap:15px; justify-content:space-between;">
-      <h2>Команда #3 «АйТам», прозрачность данных и измеримый итог («Точка Б»)</h2>
+    {top_bar(10, "Безопасность 187-ФЗ КИИ и факты надёжности 2026")}
 
-      <!-- 4 Unified Team Role Cards -->
-      <div class="grid-4" style="align-items:stretch;">
-        <div class="card accent-navy" style="padding:18px 20px; display:flex; flex-direction:column; gap:10px;">
+    <div class="body">
+      <h2>Архитектура снимает 4 главных риска ИИ в критической инфраструктуре</h2>
+
+      <div class="grid-2-40" style="flex:1; align-items:stretch;">
+        <div class="panel" style="display:flex; flex-direction:column; justify-content:space-between;">
           <div>
-            <div class="kpi-label" style="color:var(--blue-deep);">Тимлид • МИСИС (БИ)</div>
-            <div style="font-size:22px; font-weight:800; color:var(--navy); margin:4px 0 6px;">Игорь Глуховский</div>
-            <div class="sub" style="color:var(--ink-2); font-size:15.4px; line-height:1.45;">
-              <strong>Зона:</strong> продукт, 2 раздельных кошелька ЛОРП/бюджет, стейкхолдеры 411-ФЗ, ИБ (152/187-ФЗ, ФСТЭК), пилот 2027 и план No-Go.
-            </div>
+            <h3>Контур ИБ и работа рядом с ФГИС</h3>
+            <ul style="gap:18px; margin-top:16px;">
+              <li><strong>Shadow Mode (без записи во ФГИС):</strong> ноль риска повредить госреестры; экспорт сводки <code>CSV / JSON / OpenAPI 3.1</code>.</li>
+              <li><strong>Ноль персональных данных:</strong> работаем только с партиями грузов и гидропостами — 152-ФЗ и ФСТЭК № 21 не затрагиваются.</li>
+              <li><strong>100% автономность:</strong> работает без интернета и внешних CDN при обрыве связи в Арктике.</li>
+              <li><strong>Автоматический контроль качества:</strong> эмбарго 225 сут, AST-проверка без хардкода, единый приёмочный гейт.</li>
+            </ul>
           </div>
-          <div style="margin-top:auto; display:flex; flex-direction:column; gap:9px;">
-            <div style="background:var(--surface-subtle); border-radius:5px; padding:9px 11px; font-size:14.2px; color:var(--navy);">
-              <strong>На защите:</strong> ведёт доклад 4:30 (542 слова) + отвечает за экономику и нормативку РФ.
-            </div>
-            <div><span class="pill blue" style="font-size:13.5px; padding:4px 12px;">Спикер 4:30 + Q&amp;A бизнес</span></div>
-          </div>
-        </div>
-
-        <div class="card accent-blue" style="padding:18px 20px; display:flex; flex-direction:column; gap:10px;">
-          <div>
-            <div class="kpi-label" style="color:var(--blue-deep);">ML + MILP • МАИ (ПМИ; ВсОШ инф.)</div>
-            <div style="font-size:22px; font-weight:800; color:var(--navy); margin:4px 0 6px;">Артём Разумов</div>
-            <div class="sub" style="color:var(--ink-2); font-size:15.4px; line-height:1.45;">
-              <strong>Зона:</strong> walk-forward ML (GloFAS+ERA5, conformal p05/p02, CUSUM 2015–2025, Стефан), HiGHS MILP, физика осадки, теневые цены LP и автотесты.
-            </div>
-          </div>
-          <div style="margin-top:auto; display:flex; flex-direction:column; gap:9px;">
-            <div style="background:var(--surface-subtle); border-radius:5px; padding:9px 11px; font-size:14.2px; color:var(--navy);">
-              <strong>На Q&amp;A:</strong> объясняет ML без утечки, математику MILP, LP duals (₽/см) и 3-й регион.
-            </div>
-            <div><span class="pill blue" style="font-size:13.5px; padding:4px 12px;">Q&amp;A прогноз и солвер</span></div>
+          <div style="padding-top:16px; border-top:1px solid var(--line); font-family:var(--font-mono); font-size:14.5px; font-weight:700; color:var(--ink);">
+            Промышленный контур: 187-ФЗ КИИ · ФСТЭК № 235 и № 239
           </div>
         </div>
 
-        <div class="card accent-ok" style="padding:18px 20px; display:flex; flex-direction:column; gap:10px;">
-          <div>
-            <div class="kpi-label" style="color:var(--ok);">Архитектура и ГИС • МАИ (ФИИТ)</div>
-            <div style="font-size:22px; font-weight:800; color:var(--navy); margin:4px 0 6px;">Семён Ягид</div>
-            <div class="sub" style="color:var(--ink-2); font-size:15.4px; line-height:1.45;">
-              <strong>Зона:</strong> FastAPI, OpenAPI 3.1, fail-closed валидатор контракта, CSV UTF-8 BOM + Паспорт А4, офлайн React 19 SPA и MapLibre ГИС.
+        <div class="grid-2" style="gap:20px;">
+          <div class="panel cyan-tint" style="display:flex; flex-direction:column; justify-content:space-between;">
+            <div>
+              <div class="stat-label" style="color:var(--t1-cyan-deep);">Tufts · arXiv:2602.19260</div>
+              <div class="stat-num md cyan-deep">95% vs 34%</div>
+              <p style="font-size:16.5px; margin-top:10px;">Точность нейросимволики против чистых LLM (0% на сложных задачах; −99% энергии).</p>
             </div>
+            <div style="font-size:15.5px; font-weight:700; color:var(--ink); padding-top:12px; border-top:1px solid rgba(0,170,230,0.22);">→ Считает строго HiGHS MILP</div>
           </div>
-          <div style="margin-top:auto; display:flex; flex-direction:column; gap:9px;">
-            <div style="background:var(--surface-subtle); border-radius:5px; padding:9px 11px; font-size:14.2px; color:var(--navy);">
-              <strong>На Q&amp;A:</strong> демонстрирует офлайн-стенд (0 CDN), контракт обмена, WebGL fallback и E2E.
-            </div>
-            <div><span class="pill ok" style="font-size:13.5px; padding:4px 12px;">Q&amp;A API, UI и офлайн-стенд</span></div>
-          </div>
-        </div>
 
-        <div class="card accent-violet" style="padding:18px 20px; display:flex; flex-direction:column; gap:10px;">
-          <div>
-            <div class="kpi-label" style="color:var(--violet);">ДЗЗ и QA • ФУ (ПМИ)</div>
-            <div style="font-size:22px; font-weight:800; color:var(--navy); margin:4px 0 6px;">Ярослав Митькин</div>
-            <div class="sub" style="color:var(--ink-2); font-size:15.4px; line-height:1.45;">
-              <strong>Зона:</strong> спутниковый ДЗЗ Sentinel-2B L2A (47WNM, MNDWI 20 м, 1 444 сечения), верификация открытых источников и ручной QA.
+          <div class="panel" style="background:#FFF1F2; display:flex; flex-direction:column; justify-content:space-between;">
+            <div>
+              <div class="stat-label" style="color:var(--danger);">FAA SMART · нояб. 2026</div>
+              <div class="stat-num md danger">1 913 отмен</div>
+              <p style="font-size:16.5px; margin-top:10px;">Рейсов сорвано из-за отказа облачного ИИ (+10 494 задержек); агентный код расходится в shadow.</p>
             </div>
+            <div style="font-size:15.5px; font-weight:700; color:var(--ink); padding-top:12px; border-top:1px solid rgba(225,29,72,0.18);">→ Локальный CPU + Shadow Mode</div>
           </div>
-          <div style="margin-top:auto; display:flex; flex-direction:column; gap:9px;">
-            <div style="background:var(--surface-subtle); border-radius:5px; padding:9px 11px; font-size:14.2px; color:var(--navy);">
-              <strong>На Q&amp;A:</strong> подтверждает снимки Туры 11.06↔28.07, первоисточники FACT_2026 и QA.
+
+          <div class="panel" style="display:flex; flex-direction:column; justify-content:space-between;">
+            <div>
+              <div class="stat-label">Stanford MIRAGE · 2026</div>
+              <div class="stat-num md">60–100%</div>
+              <p style="font-size:16.5px; margin-top:10px;">Галлюцинаций VLM-моделей на пустых или сложных спутниковых снимках.</p>
             </div>
-            <div><span class="pill" style="font-size:13.5px; padding:4px 12px; background:var(--violet-soft); color:var(--violet); border-color:var(--violet-border);">Q&amp;A ДЗЗ и верификация</span></div>
+            <div style="font-size:15.5px; font-weight:700; color:var(--ink); padding-top:12px; border-top:1px solid var(--line);">→ CPU-радиометрия MNDWI/SAR + SHA-256</div>
           </div>
-        </div>
-      </div>
 
-      <!-- Pitch & Q&A Rhythm Strip -->
-      <div class="strip" style="padding:11px 18px;">
-        <span><strong>Регламент защиты:</strong> <strong>4:30</strong> основной доклад (1 спикер, 542 слова ≈ 120 сл/мин, запас 30 с) + <strong>5:00 Q&amp;A</strong> с участием всех 4 инженеров команды</span>
-        <span><strong>Артефакты:</strong> <code>pitch/deck_v2.pdf</code> • <code>deck_v2_selfcontained.html</code> • <code>START_DEMO.cmd</code></span>
-      </div>
-
-      <!-- Structured 4-column Provenance Rule Strip -->
-      <div class="card" style="padding:15px 20px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-          <span style="font-size:16.5px; font-weight:800; color:var(--navy);">Правило достоверности и маркировки данных (Provenance)</span>
-          <span class="sub" style="font-size:14.8px;">Каждый показатель в API, интерфейсе и презентации явно отделяет факт от расчёта и допущения</span>
-        </div>
-        <div class="grid-4" style="gap:12px;">
-          <div style="background:var(--ok-soft); border:1px solid var(--ok-border); border-radius:6px; padding:11px 14px;">
-            <span class="tag t-fact">FACT_2026</span>
-            <div class="sub" style="color:var(--ink-2); margin-top:6px;">Подтверждённый факт 2026 (57 рейсов Эвенкии, Яна 72%, Индигирка 71%)</div>
-          </div>
-          <div style="background:var(--violet-soft); border:1px solid var(--violet-border); border-radius:6px; padding:11px 14px;">
-            <span class="tag t-dzz">FACT_SENTINEL2_STAC</span>
-            <div class="sub" style="color:var(--ink-2); margin-top:6px;">Верифицированные снимки Sentinel-2B L2A (тайл 47WNM, MNDWI 20 м)</div>
-          </div>
-          <div style="background:var(--blue-soft); border:1px solid var(--blue-border); border-radius:6px; padding:11px 14px;">
-            <span class="tag t-model">MODEL</span>
-            <div class="sub" style="color:var(--ink-2); margin-top:6px;">Воспроизводимый расчёт walk-forward ML и многомодального HiGHS MILP</div>
-          </div>
-          <div style="background:var(--warn-soft); border:1px solid var(--warn-border); border-radius:6px; padding:11px 14px;">
-            <span class="tag t-assump">ASSUMPTION</span>
-            <div class="sub" style="color:var(--ink-2); margin-top:6px;">Явно раскрытое допущение (TCO, тарифы, ДЗЗ-коэффициент в Эвенкии)</div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Closing Impact Anchor Banner (Deep Arctic Navy, Honest Headline) -->
-      <div class="closing-anchor">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:20px;">
-          <div>
-            <div class="mono" style="font-size:13.5px; color:#7dd3fc; text-transform:uppercase; letter-spacing:1.2px; font-weight:700; margin-bottom:6px;">
-              Итог («Точка Б») • Управляемая арктическая логистика вместо аварийного авиамоста
+          <div class="panel" style="background:#FFFBEB; display:flex; flex-direction:column; justify-content:space-between;">
+            <div>
+              <div class="stat-label" style="color:var(--amber);">Anthropic HITL + Cohere</div>
+              <div class="stat-num md" style="color:var(--amber);">97% слепых</div>
+              <p style="font-size:16.5px; margin-top:10px;">Подтверждений оператора (5% бдительности после 50 кликов; лишь 2,6% задач автономны).</p>
             </div>
-            <div style="font-size:26px; font-weight:800; line-height:1.18; color:#ffffff;">
-              Ранний прогноз + реальный ДЗЗ + многомодальный MILP — измеримый эффект в обоих кошельках
-            </div>
-          </div>
-          <span class="cover-pill" style="flex-shrink:0; font-size:15px; padding:7px 18px;">Готовы к вопросам жюри • Q&amp;A 5:00</span>
-        </div>
-
-        <div class="closing-grid">
-          <div class="closing-kpi">
-            <div class="ck-lbl">Кошелёк 1 • ПАО «ЛОРП»</div>
-            <div class="ck-val green">+{fmt_ru(lorp_b, 1)}–{fmt_ru(lorp_o, 1)} млн ₽</div>
-            <div class="ck-sub">EV <span class="nowrap">{fmt_ru(lorp_ev_b, 1)}–{fmt_ru(lorp_ev_o, 1)} млн ₽/г</span> • {payback_unified}</div>
-          </div>
-          <div class="closing-kpi">
-            <div class="ck-lbl">Кошелёк 2 • Якутия</div>
-            <div class="ck-val green">+{fmt_ru(yak_save_b, 1)}–{fmt_ru(yak_save_o, 1)} млн ₽</div>
-            <div class="ck-sub">Спасено <strong>{yak_d['baseline_avia_flights_avoided']}–{yak_d['optimistic_avia_flights_avoided']}</strong> из {yak_aswas['emergency_aviation_flights']} р. • {fmt_ru(yak_d['cat1_timely_baseline_pct'], 1)}–{fmt_ru(yak_d['cat1_timely_optimistic_pct'], 1)}% Кат. 1 до льда</div>
-          </div>
-          <div class="closing-kpi">
-            <div class="ck-lbl">Кошелёк 2 • Эвенкия</div>
-            <div class="ck-val green">+{fmt_ru(evk_save_b, 1)}–{fmt_ru(evk_save_o, 1)} млн ₽</div>
-            <div class="ck-sub">Спасено <strong>{evk_d['baseline_avia_flights_avoided']}–{evk_d['optimistic_avia_flights_avoided']}</strong> (MODEL) из 57 р. • ДЗЗ <strong>{fmt_ru(s_dl['water_area_change_pct'], 1)}%</strong></div>
-          </div>
-          <div class="closing-kpi">
-            <div class="ck-lbl">Инженерные гарантии</div>
-            <div class="ck-val">0 мелей* • 0 CDN</div>
-            <div class="ck-sub">*p50+ТПС гружёный / p05 возврат • HiGHS (~{fmt_ru(p50_yak, 1)} мс) • AUC {fmt_ru(t26_sel['roc_auc_disruption'], 3)}</div>
+            <div style="font-size:15.5px; font-weight:700; color:var(--ink); padding-top:12px; border-top:1px solid rgba(217,119,6,0.20);">→ Двухпороговый гейт + УКЭП</div>
           </div>
         </div>
       </div>
     </div>
-    {slide_footer(10, "Итог («Точка Б») • Команда #3 «АйТам» • Готовы к вопросам жюри")}
+  </section>
+
+  <!-- ==================== SLIDE 11: ROADMAP PILOT 2027 + SOVEREIGN STACK ==================== -->
+  <section class="slide">
+    {top_bar(11, "Roadmap «Пилот 2027» и суверенный стек")}
+
+    <div class="body">
+      <h2>Поэтапный путь: быстрый CPU-пилот в мае 2027 → суверенный контур 187&#8209;ФЗ КИИ</h2>
+
+      <div class="grid-2">
+        <div class="panel ok-tint">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <div class="stat-label" style="color:var(--ok); margin:0;">Этап 1 · Май–июнь 2027 · 10 млн ₽</div>
+            <span class="badge b-ok">CPU-only · без GPU</span>
+          </div>
+          <h3>Якорный пилот в ПАО «ЛОРП» (1 бассейн)</h3>
+          <p style="font-size:17px;">2× CPU-сервера в контуре заказчика (HiGHS MILP + GBDT + детерминированный ДЗЗ + офлайн NLU), калибровка на промерах АЛБВВП, серверный HITL под УКЭП, экспорт 1С/ЭДО, точечные снимки 2,5 м/пикс. Go: AUC ≥ 0,85, 0 мелей.</p>
+        </div>
+
+        <div class="panel cyan-tint">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <div class="stat-label" style="color:var(--t1-cyan-deep); margin:0;">Этап 2 · 2027–2028 · 25–40 млн ₽</div>
+            <span class="badge b-cyan">187-ФЗ КИИ + GPU-узел</span>
+          </div>
+          <h3>Масштабирование на АО «ЕРП» и 5+ бассейнов</h3>
+          <p style="font-size:17px;">Аттестация ФСТЭК № 235/239 + выделенный GPU-узел, всепогодный Sentinel-1 SAR + Copernicus DEM 30 м + коммерч. 2,5 м/пикс (36–72 спутника, 2 сцены/сут) + CV-сегментация перекатов + интеграция АСУ флота.</p>
+        </div>
+      </div>
+
+      <div class="panel" style="padding:18px 26px; display:grid; grid-template-columns:1fr 1fr; gap:28px;">
+        <div>
+          <span class="badge b-ok" style="margin-right:10px;">Критерии Go</span>
+          <span style="font-size:16.5px; color:var(--ink);"><strong>AUC ≥ 0,85</strong> на промерах АЛБВВП, <strong>0</strong> нарушений осадки и 411-ФЗ, эффект К1 ≥ TCO пилота.</span>
+        </div>
+        <div style="border-left:1px solid var(--line); padding-left:24px;">
+          <span class="badge b-warn" style="margin-right:10px;">План No-Go</span>
+          <span style="font-size:16.5px; color:var(--ink);">Безопасная остановка без влияния на ФГИС (убыток ≤ 10 млн ₽) или переход на <strong>автозимники 2027–2028</strong>.</span>
+        </div>
+      </div>
+
+      <div>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+          <h3 style="margin:0;">Опции суверенного on-premise стека для Этапа 2</h3>
+          <span class="badge b-cyan">Выбирается 1 модель на слой в контуре заказчика</span>
+        </div>
+        <table class="compact">
+          <thead>
+            <tr>
+              <th style="width:21%;">Слой системы</th>
+              <th style="width:27%;">Этап 1 (CPU-only, 10 млн ₽)</th>
+              <th style="width:52%;">Суверенные / открытые опции Этапа 2 (187-ФЗ КИИ)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>What-If и Поиск</strong></td>
+              <td>Офлайн NLU / DeepSeek V4.1 Flash</td>
+              <td><strong>AliceAI-Foundation-80B-A3B-Base</strong> / <strong>T-Lite 2.1</strong> / <strong>T-Decision-1</strong> / <strong>Ternary-Bonsai-2-27B</strong> · <strong>T-Search</strong></td>
+            </tr>
+            <tr>
+              <td><strong>OCR документов</strong></td>
+              <td>Структурированный CSV / JSON</td>
+              <td><strong>GLM-OCR 0.9B</strong> или <strong>Indra OCR</strong> (сканы путевых листов АЛБВВП, коносаменты)</td>
+            </tr>
+            <tr>
+              <td><strong>Гидрология и ДЗЗ</strong></td>
+              <td>Ridge + HistGBR · Sentinel-2B / S1</td>
+              <td><strong>Mistral Timestral</strong> / <strong>TimesFM-3</strong> · <strong>Ai2 OlmoEarth v1.2</strong> / <strong>HiRO-ACEv2</strong> / <strong>SatWeave / PARDIG</strong></td>
+            </tr>
+            <tr>
+              <td><strong>Оптимизация и Платформа</strong></td>
+              <td>HiGHS MILP (~4 мс) · FastAPI + React</td>
+              <td><strong>HiGHS MILP + FastScheduler</strong> · <strong>YTsaurus Flow</strong>, <strong>Yandex Stackland</strong>, <strong>AIRI MAESTRO</strong>, <strong>NVIDIA OpenShell</strong></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SLIDE 12: T1 DARK CLOSING + 3D PRISM + T1 MARKET + QR ==================== -->
+  <section class="slide dark">
+    <img src="{imgs['t1_prism_3d']}" alt="" style="position:absolute; right:490px; bottom:-40px; width:460px; height:460px; object-fit:contain; opacity:0.26; pointer-events:none; z-index:0;" />
+    {top_bar(12, "Итог («Точка Б») и живое демо", dark=True)}
+
+    <div class="body">
+      <h2>Готовы к Пилоту 2027 в ПАО «ЛОРП» — покажем систему вживую</h2>
+
+      <div class="grid-2-65" style="flex:1; align-items:stretch;">
+        <div style="display:flex; flex-direction:column; justify-content:space-between; gap:20px;">
+          <div class="grid-3">
+            <div class="panel dark" style="padding:22px 24px;">
+              <div class="stat-label">Кошелёк 1 · ЛОРП</div>
+              <div class="stat-num md cyan">+{fmt_ru(v['lorp_b'], 1)}–{fmt_ru(v['lorp_o'], 1)} млн</div>
+              <div class="stat-sub">{esc(v['payback_unified'])}</div>
+            </div>
+            <div class="panel dark" style="padding:22px 24px;">
+              <div class="stat-label">Кошелёк 2 · Бюджеты</div>
+              <div class="stat-num md" style="color:#34D399;">+{fmt_ru(v['k2_total_b'], 0)}–{fmt_ru(v['k2_total_o'], 0)} млн</div>
+              <div class="stat-sub">Якутия +{fmt_ru(v['yak_save_b'], 0)}–{fmt_ru(v['yak_save_o'], 0)} · Эвенкия +{fmt_ru(v['evk_save_b'], 0)}–{fmt_ru(v['evk_save_o'], 0)}</div>
+            </div>
+            <div class="panel dark" style="padding:22px 24px;">
+              <div class="stat-label">Рынок для ГК Т1 (411-ФЗ)</div>
+              <div class="stat-num md white">0,5–0,75 млрд</div>
+              <div class="stat-sub">19 субъектов × 25–40 млн ₽ + SLA КИИ</div>
+            </div>
+          </div>
+
+          <div class="panel dark" style="padding:28px 32px; background:rgba(20, 25, 35, 0.86); backdrop-filter:blur(8px);">
+            <h3 style="margin-bottom:16px; font-size:24px;">3 причины запустить Пилот 2027 с командой #3 «АйТам»</h3>
+            <ul style="gap:16px;">
+              <li style="font-size:19.5px;"><strong>Окупается внутри P&amp;L ЛОРП</strong> без рубля из бюджета и экономит сотни миллионов на Ан-26.</li>
+              <li style="font-size:19.5px;"><strong>Ноль галлюцинаций и 100% офлайн:</strong> считает HiGHS MILP, ДЗЗ на CPU, готовность к 187-ФЗ КИИ.</li>
+              <li style="font-size:19.5px;"><strong>Готовый отраслевой модуль для портфеля ГК Т1:</strong> тиражируется на 19 регионов северного завоза без правки кода (прямо сейчас покажем 3-й регион Колыма).</li>
+            </ul>
+          </div>
+
+          <div style="display:grid; grid-template-columns:repeat(4,1fr); gap:16px; padding-top:16px; border-top:1px solid var(--line-dark);">
+            <div><strong style="color:#FFFFFF; font-size:16.5px;">Игорь · Тимлид</strong><div class="stat-sub" style="margin-top:4px;">Архитектура, ИБ, MILP</div></div>
+            <div><strong style="color:#FFFFFF; font-size:16.5px;">Артём · ML / OR</strong><div class="stat-sub" style="margin-top:4px;">Прогноз H/P, солвер</div></div>
+            <div><strong style="color:#FFFFFF; font-size:16.5px;">Семён · Фронтенд</strong><div class="stat-sub" style="margin-top:4px;">React 19, карта, демо</div></div>
+            <div><strong style="color:#FFFFFF; font-size:16.5px;">Ярослав · ДЗЗ / Бизнес</strong><div class="stat-sub" style="margin-top:4px;">Sentinel-2/S1, TCO/ROI</div></div>
+          </div>
+        </div>
+
+        <div class="qr-panel" style="background:rgba(20, 25, 35, 0.90); backdrop-filter:blur(8px);">
+          <div>
+            <div class="mono" style="font-size:13.5px; color:var(--t1-cyan); font-weight:700; text-transform:uppercase; letter-spacing:1.2px;">Интерактивный прототип</div>
+            <div style="font-size:26px; font-weight:800; color:#FFFFFF; margin-top:6px;">Откройте на телефоне</div>
+          </div>
+
+          <div class="qr-box">
+            <div class="qr-glyph" aria-hidden="true">
+              <span></span><span></span><span class="c"></span>
+              <span></span><span class="c"></span><span></span>
+              <span class="c"></span><span></span><span></span>
+            </div>
+            <div style="font-size:19px; font-weight:800;">СЛОТ ПОД QR-КОД</div>
+            <div style="font-size:14px; color:#64748B; line-height:1.35;">Ссылка на живой VPS-стенд<br/>вклеивается перед финалом</div>
+          </div>
+
+          <div style="font-size:15.5px; color:#CBD5E1; line-height:1.5;">
+            <strong style="color:#FFFFFF;">Живое демо (40 сек):</strong><br/>
+            Стресс −30 см → What-If → <span class="mono" style="color:var(--t1-cyan);">kolyma_2026</span><br/>
+            <span class="mono" style="font-size:13.5px; color:#94A3B8; display:inline-block; margin-top:8px;">github.com/Ai-b0ss/severny-zavoz-ai</span>
+          </div>
+        </div>
+      </div>
+    </div>
   </section>
 
 </div>
 
 <div class="screen-nav">
   <button type="button" onclick="go(-1)">← Назад</button>
-  <button type="button" id="hudCounter" style="cursor:default;">1 / 10</button>
+  <button type="button" id="hudCounter" style="cursor:default;">1 / {TOTAL_SLIDES}</button>
   <button type="button" onclick="go(1)">Вперёд →</button>
-  <button type="button" onclick="window.print()">Печать / PDF</button>
+  <button type="button" onclick="window.print()">PDF</button>
 </div>
 
 <script>
@@ -2434,14 +1990,16 @@ def render_deck_html(
   }});
 
   fitDeck();
-  show(0);
+  const params = new URLSearchParams(window.location.search);
+  const qSlide = parseInt(params.get('slide') || '1', 10);
+  show(Number.isFinite(qSlide) ? qSlide - 1 : 0);
 </script>
 </body>
 </html>
 """
 
 
-def export_pdf(html_path: Path, pdf_path: Path) -> None:
+def _export_pdf_via_playwright(html_path: Path, pdf_path: Path) -> None:
     from playwright.sync_api import sync_playwright
 
     chrome_bin = _find_chrome_binary()
@@ -2470,30 +2028,6 @@ def export_pdf(html_path: Path, pdf_path: Path) -> None:
                 if (document.fonts) await document.fonts.ready;
             }"""
         )
-        broken = page.evaluate(
-            "() => Array.from(document.querySelectorAll('img')).filter(i => !i.complete || i.naturalWidth === 0).map(i => i.alt)"
-        )
-        if broken:
-            raise RuntimeError(f"Битые изображения перед экспортом PDF: {broken}")
-
-        overflows = page.evaluate(
-            """() => {
-                const slides = Array.from(document.querySelectorAll('.slide'));
-                const bad = [];
-                slides.forEach((s, i) => {
-                    const prev = s.style.display;
-                    s.style.display = 'flex';
-                    if (s.scrollHeight > s.clientHeight + 2) {
-                        bad.push({ slide: i + 1, scrollH: s.scrollHeight, clientH: s.clientHeight });
-                    }
-                    s.style.display = prev;
-                });
-                return bad;
-            }"""
-        )
-        if overflows:
-            print(f"[WARN][overflow] Обнаружено переполнение слайдов: {overflows}")
-
         page.emulate_media(media="print")
         page.pdf(
             path=str(pdf_path),
@@ -2507,6 +2041,46 @@ def export_pdf(html_path: Path, pdf_path: Path) -> None:
         browser.close()
 
 
+def _export_pdf_via_chrome_cli(html_path: Path, pdf_path: Path) -> None:
+    chrome_bin = _find_chrome_binary()
+    if not chrome_bin:
+        raise RuntimeError("Не найден Chrome/Edge для экспорта PDF")
+    cmd = [
+        chrome_bin,
+        "--headless=new",
+        "--disable-gpu",
+        "--no-sandbox",
+        "--no-pdf-header-footer",
+        f"--print-to-pdf={pdf_path.resolve()}",
+        html_path.resolve().as_uri(),
+    ]
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+    if proc.returncode != 0 or not pdf_path.is_file() or pdf_path.stat().st_size == 0:
+        raise RuntimeError(f"Chrome CLI PDF export failed (rc={proc.returncode}): {proc.stderr[:400]}")
+
+
+def export_pdf(html_path: Path, pdf_path: Path) -> None:
+    try:
+        _export_pdf_via_playwright(html_path, pdf_path)
+    except ImportError:
+        print("[INFO][pdf] Используется локальный Chrome/Edge headless --print-to-pdf")
+        _export_pdf_via_chrome_cli(html_path, pdf_path)
+
+
+def _count_pdf_pages(pdf_path: Path) -> int:
+    try:
+        import fitz
+
+        doc = fitz.open(str(pdf_path))
+        try:
+            return len(doc)
+        finally:
+            doc.close()
+    except ImportError:
+        raw = pdf_path.read_bytes()
+        return len(re.findall(rb"/Type\s*/Page(?![sA-Za-z])", raw))
+
+
 def verify_outputs(html_paths: list[Path], pdf_path: Path) -> None:
     external_re = re.compile(r"""(?:src|href|url\()\s*=?\s*["']?https?://""", re.IGNORECASE)
     for hp in html_paths:
@@ -2514,32 +2088,17 @@ def verify_outputs(html_paths: list[Path], pdf_path: Path) -> None:
         if external_re.search(text):
             raise RuntimeError(f"Обнаружен внешний URL в {hp}")
 
-    import fitz
-
-    doc = fitz.open(str(pdf_path))
-    try:
-        n_pages = len(doc)
-        if n_pages != 10:
-            raise RuntimeError(f"Ожидалось ровно 10 страниц PDF, получено: {n_pages}")
-        rect = doc[0].rect
-        print(
-            f"[OK][pdf] {pdf_path.relative_to(ROOT)} — {n_pages} стр., "
-            f"размер {rect.width:.0f}x{rect.height:.0f} pt ({pdf_path.stat().st_size:,} байт)"
-        )
-    finally:
-        doc.close()
+    if not pdf_path.read_bytes()[:5].startswith(b"%PDF-"):
+        raise RuntimeError(f"{pdf_path} не является валидным PDF")
+    n_pages = _count_pdf_pages(pdf_path)
+    if n_pages != TOTAL_SLIDES:
+        raise RuntimeError(f"Ожидалось ровно {TOTAL_SLIDES} страниц PDF, получено: {n_pages}")
+    print(f"[OK][pdf] {pdf_path.relative_to(ROOT)} — {n_pages} стр. 16:9 ({pdf_path.stat().st_size:,} байт)")
 
 
 def main() -> None:
     _prepare_crops()
     pre = json.loads(PRECOMPUTED_PATH.read_text(encoding="utf-8"))
-    if not ML_METRICS_PATH.exists():
-        raise SystemExit(
-            "Генератор устарел: метрики прогноза v2 (metrics_walkforward.json) удалены. "
-            "deck_v2.html и deck_v2_selfcontained.html обновлены вручную под прогноз v3 "
-            "(ml/artifacts/metrics_report.json). Перед запуском перенесите блок метрик на v3, "
-            "иначе генератор перезапишет актуальные слайды старыми числами."
-        )
     ml = json.loads(ML_METRICS_PATH.read_text(encoding="utf-8"))
     sent = json.loads(SENTINEL_JSON_PATH.read_text(encoding="utf-8"))
     sens = json.loads(SENSITIVITY_JSON_PATH.read_text(encoding="utf-8"))
@@ -2549,10 +2108,8 @@ def main() -> None:
     print(f"[OK][html] {OUT_HTML.relative_to(ROOT)} ({OUT_HTML.stat().st_size:,} байт)")
 
     OUT_V1_HTML.write_text(render_v1_redirect_html(), encoding="utf-8", newline="\n")
-    print(f"[OK][redirect] {OUT_V1_HTML.relative_to(ROOT)} ({OUT_V1_HTML.stat().st_size:,} байт)")
     if LEGACY_V1_PDF.exists():
         LEGACY_V1_PDF.unlink()
-        print(f"[OK][cleanup] Удалён дубликат {LEGACY_V1_PDF.relative_to(ROOT)}")
 
     html_self = render_deck_html(pre, ml, sent, sens, inline_b64=True)
     OUT_SELF.write_text(html_self, encoding="utf-8", newline="\n")

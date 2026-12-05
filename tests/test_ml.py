@@ -15,6 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import ml.forecast_model as fm
+import solver.optimizer as solver_optimizer
 from backend.main import app
 from ml.config import BULLETIN_DIR, DECADE_WINDOWS, H_DAYS, POINTS_DIR
 from ml.forecast_model import build_region_forecast, clear_forecast_caches, load_v3_bundle
@@ -116,6 +117,7 @@ def test_anchoring_and_rating_date_gate() -> None:
 def test_strict_causality_mutating_future_series_and_bulletins(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
 ) -> None:
     """Подмена всех рядов и бюллетеней строго после as_of_date не меняет прогноз ни на бит."""
     tmp_points = tmp_path / "points"
@@ -123,6 +125,7 @@ def test_strict_causality_mutating_future_series_and_bulletins(
     shutil.copytree(POINTS_DIR, tmp_points)
     shutil.copytree(BULLETIN_DIR, tmp_bul)
 
+    request.addfinalizer(clear_forecast_caches)
     monkeypatch.setattr(fm, "POINTS_DIR", tmp_points)
     monkeypatch.setattr(fm, "BULLETIN_DIR", tmp_bul)
     clear_forecast_caches()
@@ -296,8 +299,12 @@ def test_api_as_of_date_validation_and_scrubber_endpoint() -> None:
         assert client.get("/api/regions/nonexistent_region/forecast-scrubber").status_code == 404
 
 
-def test_solver_uses_real_v3_forecast_without_stub_warning_and_remaining_demand_monotonic() -> None:
+def test_solver_uses_real_v3_forecast_without_stub_warning_and_remaining_demand_monotonic(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Солвер на встроенных регионах не падает в forecast_stub, а остаток спроса монотонно не растёт."""
+    # Сбрасываем глобальный флаг предупреждения, чтобы ранние тесты с legacy-прогнозами не скрывали fallback.
+    monkeypatch.setattr(solver_optimizer, "_STUB_WARNING_EMITTED", False)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         for rid, region in REGIONS.items():
@@ -333,3 +340,37 @@ def test_solver_uses_real_v3_forecast_without_stub_warning_and_remaining_demand_
 
     stub_warnings = [w for w in caught if "forecast_stub" in str(w.message)]
     assert stub_warnings == [], f"Обнаружен нежелательный fallback в forecast_stub: {stub_warnings}"
+
+
+def test_b0_segment_persistence_band_and_ice_free_seasonal_outlook() -> None:
+    """F36 + F37: при b=0 полоса не плоская и монотонная; сезонное окно не включает дни подо льдом."""
+    yak = REGIONS["yakutia_2026"]
+    fc_yak = build_region_forecast(yak, water_drop_cm=0, as_of_date="2026-08-14")
+    bundle, _ = load_v3_bundle()
+    yana_bar = next(n for n in fc_yak["nodes"] if n["node_id"] == "yana_bar")
+    bar_seg = next(s for s in yana_bar["route"] if s["segment_id"] == "yana_bar_cut")
+    assert bar_seg["rating"]["b"] == pytest.approx(0.0, abs=1e-4)
+    for day in bar_seg["days"]:
+        assert day["depth_p01_cm"] <= day["depth_p02_cm"] <= day["depth_p05_cm"] <= day["depth_p10_cm"] <= day["depth_p50_cm"]
+        if bundle.get("persistence_band_enabled", False):
+            assert day["depth_p05_cm"] < day["depth_p50_cm"], f"Плоская полоса на баре Яны при h={day['h']}"
+            assert day["depth_p01_cm"] < day["depth_p05_cm"], f"Вырожденный хвост p01 при h={day['h']}"
+            assert 0.001 < day["p_below_std_draft"] < 0.999
+    for dec in bar_seg["decades"]:
+        assert dec["min_depth_p05_cm"] <= dec["min_depth_p10_cm"] <= dec["min_depth_p50_cm"]
+        if bundle.get("persistence_band_enabled", False):
+            assert dec["min_depth_p05_cm"] < dec["min_depth_p50_cm"], f"Плоская декада на баре Яны: {dec}"
+
+    for rid, region in REGIONS.items():
+        fc = build_region_forecast(region, water_drop_cm=0)
+        freeze_p50 = fc["freeze_up_forecast"]["p50"]
+        for node in fc["nodes"]:
+            so = node["seasonal_outlook"]
+            assert so is not None
+            # Безлёдное окно (01.06/20.05..ледостав) строго короче 184 сут (01.05..31.10).
+            assert so["navigable_days_std"]["p10"] <= so["navigable_days_std"]["p50"] <= so["navigable_days_std"]["p90"]
+            assert so["navigable_days_std"]["p90"] < 184, f"{rid}/{node['node_id']}: слишком много судоходных дней"
+            assert so["recession_date"]["p10"] <= so["recession_date"]["p50"] <= so["recession_date"]["p90"]
+            assert so["recession_date"]["p50"] < freeze_p50, (
+                f"{rid}/{node['node_id']}: спад {so['recession_date']['p50']} не раньше ледостава {freeze_p50}"
+            )

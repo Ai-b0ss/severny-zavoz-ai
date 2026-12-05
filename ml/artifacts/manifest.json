@@ -1,7 +1,7 @@
 {
   "seed": 42,
-  "training_seconds": 811.2550822499907,
-  "bundle_bytes": 1447435,
+  "training_seconds": 502.0003302079858,
+  "bundle_bytes": 4341856,
   "selected": {
     "daily": {
       "Яна": {
@@ -9,12 +9,8 @@
         "mode": "by_river"
       },
       "Индигирка": {
-        "name": "catboost",
-        "mode": "by_river",
-        "params": {
-          "max_depth": 5,
-          "learning_rate": 0.11096502711967719
-        }
+        "name": "histgbr",
+        "mode": "by_river"
       },
       "Нижняя Тунгуска": {
         "name": "histgbr",
@@ -23,29 +19,25 @@
     },
     "decade": {
       "Яна": {
-        "name": "xgboost",
+        "name": "histgbr",
         "mode": "pooled"
       },
       "Индигирка": {
-        "name": "catboost",
-        "mode": "by_river"
-      },
-      "Нижняя Тунгуска": {
-        "name": "catboost",
+        "name": "histgbr",
         "mode": "by_river",
         "params": {
           "max_depth": 5,
-          "learning_rate": 0.11096502711967719
+          "learning_rate": 0.08717267077269387
         }
+      },
+      "Нижняя Тунгуска": {
+        "name": "histgbr",
+        "mode": "by_river"
       }
     }
   },
   "versions": {
-    "sklearn": "1.7.2",
-    "lightgbm": "4.7.0",
-    "xgboost": "3.2.0",
-    "catboost": "1.2.10",
-    "optuna": "5.1.0"
+    "sklearn": "1.7.2"
   },
   "data_sha256": {
     "raw_cache/points/evenkia_bolshoy_porog.csv": "214aea03ca8c62caf122f8a566f0e3c3bc8958b78104ee1e6581e93c298a4717",
@@ -82,6 +74,6 @@
     "raw_cache/lena_bulletins/index.csv": "2306a5f37fa62b6222f53aeb2fb9029a3d4b3008ee415bf19f0c720d737dd342",
     "raw_cache/lena_bulletins/levels_2026.csv": "f29a70dbb17e9bd4e5f5b1ba62cafd00ae4ded32c19a49fefd3cbadf8c50d8a8",
     "hydro_points.json": "8b55ce60184d575aa0cdd83d16eafc9b80ee80399f2c1f7529746d7235f44871",
-    "regions_2026.json": "f7834ec619fb8dc86eb6a2cafb54fb1cfed03b19c8dadf03789a5bb72412af1c"
+    "regions_2026.json": "83323fa388a461d575fbcae6fccf40a182c47c7251e3a9734e41e0e66210304f"
   }
 }

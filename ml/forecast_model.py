@@ -30,6 +30,7 @@ import numpy as np
 
 from ml.bundle import (
     apply_depth_calibration,
+    apply_persistence_band,
     load_bundle,
     predict_below_probability_from_quantiles,
     predict_daily_quantiles,
@@ -45,11 +46,12 @@ from ml.config import (
     DECADE_WINDOWS,
     DEPTH_ANCHOR_MAX_AGE_DAYS,
     H_DAYS,
-    OPEN_WATER_MMDD,
     POINTS_DIR,
     RATING_B_PRIOR,
     SEASON_ISSUE_MMDD,
+    TEST_YEAR,
 )
+from ml.rating import open_water_q_reference
 from ml.series import PointSeries
 
 # ASSUMPTION: единый порог перехода риска срыва в уровень HIGH (согласован с UI и API).
@@ -227,23 +229,9 @@ def _open_water_q_median(
     role: str,
     cutoff_year: int,
 ) -> float:
-    """Причинная медиана расхода за открытую воду (май–октябрь) строго по годам < cutoff_year."""
+    """Кэшированная обёртка над единой функцией ml.rating.open_water_q_reference (F34)."""
     ps = _load_point_series_cached(point_id, sig, river, role)
-    ow_start, ow_end = OPEN_WATER_MMDD
-    mmdd = np.array([str(d)[5:] for d in ps.dates])
-    mask = (
-        (ps.years >= 1997)
-        & (ps.years < cutoff_year)
-        & (mmdd >= ow_start)
-        & (mmdd <= ow_end)
-        & np.isfinite(ps.q)
-        & (ps.q >= 1.0)
-    )
-    vals = ps.q[mask]
-    if len(vals) == 0:
-        fallback = ps.q[(ps.years < cutoff_year) & np.isfinite(ps.q) & (ps.q >= 1.0)]
-        return float(np.median(fallback)) if len(fallback) else 100.0
-    return float(np.median(vals))
+    return open_water_q_reference(ps, cutoff_year=cutoff_year)
 
 
 @lru_cache(maxsize=2048)
@@ -1239,9 +1227,12 @@ def build_region_forecast(
                 is_calibrated_curve = False
 
             b_val = float(rt["b"])
-            # F34: для синтетического якоря (когда нет свежего бюллетеня) используем причинную
-            # открытоводную медиану (май–октябрь, годы < forecast_year), а не всесезонную с зимой.
-            q_ow_ref = _open_water_q_median(pid, ps_sig, ps.river, ps.role, min(2026, forecast_year))
+            # F34: prior.q_ref_m3s в бандле уже рассчитан по открытой воде (< TEST_YEAR) через open_water_q_reference;
+            # для исторических выпусков (< TEST_YEAR) пересчитываем причинно строго по годам < forecast_year.
+            if forecast_year >= TEST_YEAR and raw_rating_entry is not None and prior_bundle.get("q_ref_window"):
+                q_ow_ref = float(prior_bundle["q_ref_m3s"])
+            else:
+                q_ow_ref = _open_water_q_median(pid, ps_sig, ps.river, ps.role, min(TEST_YEAR, forecast_year))
             segment_meta_for_timeline.append((seg, ps, q_ow_ref))
 
             bul_hit = _latest_bulletin_anchor(
@@ -1277,7 +1268,13 @@ def build_region_forecast(
                 seg_q_p50_mins.append(q_p50)
                 seg_q_p10_mins.append(q_p10)
 
-                raw_d = anchor_depth * np.exp(b_val * lq)
+                if b_val <= 1e-9:
+                    band_d = apply_persistence_band(
+                        bundle, seg_id, anchor_depth, h, as_of_str, water_drop_cm=0.0
+                    )
+                    raw_d = band_d if band_d is not None else anchor_depth * np.exp(b_val * lq)
+                else:
+                    raw_d = anchor_depth * np.exp(b_val * lq)
                 cal_d = apply_depth_calibration(
                     bundle, raw_d, h, as_of_str, region_kind, water_drop_cm=float(wd)
                 )
@@ -1293,6 +1290,7 @@ def build_region_forecast(
                     as_of_date=as_of_str,
                     region_kind=region_kind,
                     water_drop_cm=float(wd),
+                    segment_id=seg_id,
                 )
                 p_lgt = predict_below_probability_from_quantiles(
                     bundle=bundle,
@@ -1304,6 +1302,7 @@ def build_region_forecast(
                     as_of_date=as_of_str,
                     region_kind=region_kind,
                     water_drop_cm=float(wd),
+                    segment_id=seg_id,
                 )
                 if std_draft >= lgt_draft:
                     p_lgt = min(p_lgt, p_std)
@@ -1328,7 +1327,13 @@ def build_region_forecast(
             for dec_idx, window in enumerate(DECADE_WINDOWS):
                 h_from, h_to = window
                 lq = decade_q[dec_idx]
-                raw_d = anchor_depth * np.exp(b_val * lq)
+                if b_val <= 1e-9:
+                    band_d = apply_persistence_band(
+                        bundle, seg_id, anchor_depth, window, as_of_str, water_drop_cm=0.0
+                    )
+                    raw_d = band_d if band_d is not None else anchor_depth * np.exp(b_val * lq)
+                else:
+                    raw_d = anchor_depth * np.exp(b_val * lq)
                 cal_d = apply_depth_calibration(
                     bundle, raw_d, window, as_of_str, region_kind, water_drop_cm=float(wd)
                 )
@@ -1344,6 +1349,7 @@ def build_region_forecast(
                     as_of_date=as_of_str,
                     region_kind=region_kind,
                     water_drop_cm=float(wd),
+                    segment_id=seg_id,
                 )
                 p_lgt = predict_below_probability_from_quantiles(
                     bundle=bundle,
@@ -1355,6 +1361,7 @@ def build_region_forecast(
                     as_of_date=as_of_str,
                     region_kind=region_kind,
                     water_drop_cm=float(wd),
+                    segment_id=seg_id,
                 )
                 if std_draft >= lgt_draft:
                     p_lgt = min(p_lgt, p_std)

@@ -1,0 +1,1098 @@
+/* Tactical HUD — the map fills the viewport, four floating islands sit on top of it:
+ *   top-left   basin + analytical layer
+ *   top-right  40px control stack (slides left with the inspector)
+ *   bottom     plan toggle, river readout, season + 14-day horizon
+ *   right      collapsible inspector (KPI pill when collapsed)
+ */
+
+/* ==================== SHELL ==================== */
+.shell.hud-shell {
+  display: block;
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  overflow: hidden;
+}
+.shell.hud-shell .map-stage {
+  position: absolute;
+  inset: 0;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+:where(.hud-island, .hud-stack, .hud-dock, .panel-dock, .kpi-pill, .legend-popover) :focus-visible {
+  outline: 2px solid var(--accent-solid);
+  outline-offset: 1px;
+}
+
+/* ==================== TOP-LEFT ISLAND ==================== */
+.hud-island {
+  position: absolute;
+  z-index: var(--layer-map-controls);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+}
+.hud-tl {
+  top: var(--hud-gap);
+  left: var(--hud-gap);
+  max-width: calc(100vw - var(--hud-gap) * 3 - var(--hud-control) - var(--map-overlay-right, 0px));
+  flex-wrap: wrap;
+}
+.hud-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.hud-seg-btn {
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: var(--weight-medium) 12.5px/1 var(--font-sans);
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .hud-seg-btn:hover {
+    background: var(--surface-hover);
+    color: var(--text-primary);
+  }
+}
+.hud-seg-btn.is-active {
+  background: var(--text-primary);
+  color: var(--surface-paper);
+}
+.map-layer-switcher .hud-seg-btn.is-active {
+  background: var(--accent-soft);
+  color: var(--accent-primary);
+}
+.hud-seg-icon {
+  width: 32px;
+  padding: 0;
+  justify-content: center;
+}
+.hud-divider {
+  width: 1px;
+  height: 20px;
+  margin: 0 2px;
+  background: var(--border-strong);
+  flex: none;
+}
+
+.shell.hud-shell .map-live-override-chip {
+  position: absolute;
+  top: calc(var(--hud-gap) + 48px);
+  left: var(--hud-gap);
+  z-index: var(--layer-map-controls);
+  border: 0;
+  padding: 6px 8px 6px 10px;
+}
+
+/* ==================== TOP-RIGHT CONTROL STACK ==================== */
+.map-controls-tr.hud-stack {
+  position: absolute;
+  top: var(--hud-gap);
+  right: calc(var(--hud-gap) + var(--map-overlay-right, 0px));
+  z-index: var(--layer-map-controls);
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  transition: right var(--dur-panel) var(--ease-drawer);
+}
+.hud-stack .icon-btn {
+  width: var(--hud-control);
+  height: var(--hud-control);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-primary);
+  box-shadow: none;
+}
+.hud-stack .icon-btn + .icon-btn {
+  box-shadow: inset 0 1px 0 var(--border-strong);
+}
+@media (hover: hover) and (pointer: fine) {
+  .hud-stack .icon-btn:hover {
+    background: var(--surface-hover);
+    border-color: transparent;
+  }
+}
+.hud-stack .icon-btn.is-active {
+  color: var(--accent-primary);
+  background: var(--accent-soft);
+}
+
+/* ==================== LEGEND POPOVER ==================== */
+.legend-popover {
+  position: absolute;
+  top: var(--hud-gap);
+  right: calc(var(--hud-gap) * 1.5 + var(--hud-control) + var(--map-overlay-right, 0px));
+  z-index: var(--layer-popover);
+  width: 248px;
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: right var(--dur-panel) var(--ease-drawer);
+  animation: kf-hud-pop var(--dur-base) var(--ease-out) both;
+}
+@keyframes kf-hud-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+.legend-popover .legend-card {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  font-size: 12px;
+}
+.legend-popover .legend-header {
+  font-weight: var(--weight-strong);
+  border-radius: 4px;
+}
+.legend-popover .legend-items {
+  gap: 7px;
+}
+.legend-popover .legend-row {
+  color: var(--text-secondary);
+}
+.legend-popover .legend-tons {
+  margin-left: auto;
+  color: var(--text-primary);
+  letter-spacing: var(--tracking-readout);
+}
+.legend-popover .swatch {
+  width: 20px;
+}
+.legend-popover .swatch-river {
+  height: 3px;
+  background: #0099e6;
+  box-shadow: 0 0 0 2.5px rgba(127, 207, 242, 0.35);
+}
+.legend-popover .swatch-status {
+  display: inline-flex;
+  gap: 2px;
+  height: 3px;
+}
+.swatch-status i {
+  flex: 1;
+  border-radius: 2px;
+}
+.swatch-status .st-attention {
+  background: var(--sem-attention);
+}
+.swatch-status .st-critical {
+  background: var(--sem-critical);
+}
+.legend-popover .swatch-lighterage {
+  border-top: 2px dashed var(--sem-attention);
+}
+.legend-popover .legend-basemap {
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--surface-sunken);
+}
+.legend-popover .legend-basemap .hud-seg-btn {
+  flex: 1;
+  justify-content: center;
+  height: 28px;
+}
+
+/* ==================== BOTTOM DOCK ==================== */
+.hud-dock {
+  position: absolute;
+  left: calc((100vw - var(--map-overlay-right, 0px)) / 2);
+  bottom: var(--hud-gap);
+  z-index: var(--layer-map-controls);
+  width: min(680px, calc(100vw - var(--hud-gap) * 2 - var(--map-overlay-right, 0px)));
+  transform: translateX(-50%);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: left var(--dur-panel) var(--ease-drawer), width var(--dur-panel) var(--ease-drawer);
+}
+.hud-dock-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.hud-toggle {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--surface-sunken);
+}
+.hud-toggle-btn {
+  position: relative;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: var(--weight-medium) 12.5px/1 var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+}
+.hud-toggle-btn.active {
+  background: var(--accent-solid);
+  color: #ffffff;
+}
+.hud-toggle.has-indicator .hud-toggle-btn.active {
+  background: transparent;
+}
+.hud-toggle.has-indicator .seg-indicator {
+  background: var(--accent-solid);
+  border-radius: 6px;
+  inset: 2px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .hud-toggle-btn:not(.active):hover {
+    color: var(--text-primary);
+  }
+}
+
+.river-readout {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-primary);
+  font: var(--weight-medium) 12.5px/1 var(--font-sans);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  text-align: left;
+}
+.river-readout.is-static {
+  cursor: default;
+}
+@media (hover: hover) and (pointer: fine) {
+  button.river-readout:hover {
+    background: var(--surface-hover);
+  }
+}
+.river-name {
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.river-basin {
+  font-weight: var(--weight-strong);
+}
+.river-depth {
+  font: var(--weight-medium) 15px/1 var(--font-mono);
+  letter-spacing: var(--tracking-readout);
+  white-space: nowrap;
+}
+.river-depth.st-attention {
+  color: var(--status-warning);
+}
+.river-depth.st-critical {
+  color: var(--status-danger);
+}
+.gauge {
+  flex: 1 1 96px;
+  min-width: 48px;
+  height: 7px;
+  overflow: visible;
+}
+.gauge-track {
+  fill: var(--track);
+}
+.gauge-fill {
+  fill: var(--t1-hydro);
+  transition: width var(--dur-base) var(--ease-out);
+}
+.gauge-fill.st-attention {
+  fill: var(--sem-attention);
+}
+.gauge-fill.st-critical {
+  fill: var(--sem-critical);
+}
+.gauge-mark {
+  stroke: var(--text-primary);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+.river-thr {
+  color: var(--text-hint);
+  font: var(--weight-medium) 11px/1 var(--font-mono);
+  white-space: nowrap;
+}
+.river-thr::before {
+  content: "осадка ";
+  font-family: var(--font-sans);
+  letter-spacing: 0;
+}
+
+/* Season scrubber + horizon slider (legacy class names kept for the e2e contract) */
+.hud-dock .season-scrubber {
+  display: flex;
+  position: static;
+  padding: 0;
+  gap: 6px;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  border-radius: 0;
+  max-width: none;
+}
+.hud-dock .scrubber-select {
+  appearance: auto;
+  flex: none;
+  height: 28px;
+  margin: 0;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--surface-sunken);
+  color: var(--text-primary);
+  font: var(--weight-medium) 12px/1 var(--font-sans);
+}
+.hud-dock .scrubber-steps {
+  flex: none;
+  gap: 1px;
+}
+.hud-dock .scrubber-step {
+  height: 28px;
+  padding: 0 7px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+.hud-dock .scrubber-step.active {
+  background: var(--text-primary);
+  color: var(--surface-paper);
+}
+
+.horizon {
+  flex: 1 1 140px;
+  min-width: 120px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 8px;
+  box-shadow: inset 1px 0 0 var(--border-strong);
+}
+.horizon.is-off .horizon-range {
+  opacity: 0.45;
+}
+.horizon-label {
+  flex: none;
+  min-width: 84px;
+  color: var(--text-secondary);
+  font: var(--weight-medium) 11.5px/1 var(--font-mono);
+  letter-spacing: var(--tracking-readout);
+  white-space: nowrap;
+}
+.horizon-range {
+  flex: 1;
+  min-width: 0;
+  height: 20px;
+  margin: 0;
+  background: transparent;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+}
+.horizon-range::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--accent-solid) var(--fill, 0%), var(--track) var(--fill, 0%));
+}
+.horizon-range::-moz-range-track {
+  height: 3px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--accent-solid) var(--fill, 0%), var(--track) var(--fill, 0%));
+}
+.horizon-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5.5px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 0 1px rgba(21, 21, 20, 0.28), 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+.horizon-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 0 1px rgba(21, 21, 20, 0.28), 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+
+/* ==================== KPI PILL (collapsed inspector) ==================== */
+.shell.hud-shell .dock-launcher.kpi-pill {
+  position: absolute;
+  right: var(--hud-gap);
+  bottom: var(--hud-gap);
+  z-index: var(--layer-map-controls);
+  height: 40px;
+  padding: 0 8px 0 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--surface-hud);
+  color: var(--text-primary);
+  font: var(--weight-medium) 13px/1 var(--font-mono);
+  border-radius: var(--radius-hud);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .shell.hud-shell .dock-launcher.kpi-pill:hover {
+    background: var(--surface-raised);
+  }
+}
+.kpi-pill-val {
+  white-space: nowrap;
+}
+.kpi-pill-val.is-good {
+  color: var(--status-success);
+}
+.kpi-pill-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--border-strong);
+}
+.kpi-pill-chevron {
+  color: var(--text-secondary);
+}
+
+/* ==================== INSPECTOR DRAWER ==================== */
+.shell.hud-shell .panel-dock {
+  position: absolute;
+  top: var(--hud-gap);
+  right: var(--hud-gap);
+  bottom: var(--hud-gap);
+  z-index: var(--layer-header);
+  width: 380px;
+  max-width: calc(100vw - var(--hud-gap) * 2);
+  height: auto;
+  border-left: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transform: none;
+  opacity: 1;
+  transition: transform var(--dur-panel) var(--ease-drawer), opacity var(--dur-panel) var(--ease-drawer);
+}
+/* Collapsed: slides out but stays laid out (inert), so its content keeps its state */
+.shell.hud-shell.dock-collapsed .panel-dock {
+  transform: translateX(calc(100% + var(--hud-gap) * 2));
+  opacity: 0;
+  pointer-events: none;
+  transition: transform var(--dur-panel-exit) var(--ease-drawer), opacity var(--dur-panel-exit) var(--ease-drawer);
+}
+.shell.hud-shell .dock-header {
+  padding: 12px 14px 0;
+  background: transparent;
+  border-bottom: 1px solid var(--hairline);
+}
+.shell.hud-shell .dock-title-group {
+  align-items: flex-start;
+}
+.shell.hud-shell .dock-region-title {
+  font: var(--weight-strong) 14px/1.3 var(--font-sans);
+  color: var(--text-primary);
+}
+.insp-close {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin: -4px -6px 0 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .insp-close:hover {
+    background: var(--surface-hover);
+    color: var(--text-primary);
+  }
+}
+.shell.hud-shell .exec-kpi-strip {
+  background: var(--hairline);
+  border: 0;
+  border-radius: 8px;
+}
+.shell.hud-shell .exec-kpi-cell {
+  background: var(--surface-sunken);
+}
+.shell.hud-shell .exec-kpi-val {
+  font-family: var(--font-mono);
+  font-weight: var(--weight-medium);
+  letter-spacing: var(--tracking-readout);
+}
+.shell.hud-shell .exec-kpi-sub {
+  display: none;
+}
+.shell.hud-shell .dock-tab {
+  padding: 8px 5px 10px;
+  font-size: 11.5px;
+  font-weight: var(--weight-medium);
+}
+.shell.hud-shell .dock-scroll {
+  padding: 12px 14px 16px;
+}
+
+/* ==================== INSPECTOR: NAVIGATION WINDOWS ==================== */
+.insp-windows {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.insp-node-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.insp-chip {
+  height: 26px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 13px;
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
+  font: var(--weight-medium) 11.5px/1 var(--font-sans);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.insp-chip.is-active {
+  background: var(--text-primary);
+  color: var(--surface-paper);
+}
+.insp-chip-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--sem-norm);
+}
+.insp-chip-dot.risk-HIGH {
+  background: var(--sem-attention);
+}
+.insp-chip-dot.risk-CRITICAL {
+  background: var(--sem-critical);
+}
+.insp-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.insp-section-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.insp-title {
+  margin: 0;
+  font: var(--weight-strong) 13px/1.3 var(--font-sans);
+  color: var(--text-primary);
+}
+.insp-sub {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.pm-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.pm-row {
+  display: grid;
+  grid-template-columns: 152px repeat(15, minmax(0, 1fr));
+  gap: 2px;
+  align-items: center;
+}
+.pm-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px;
+  padding-right: 6px;
+  min-width: 0;
+  font: var(--weight-medium) 11.5px/1.2 var(--font-sans);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pm-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pm-draft {
+  flex: none;
+}
+.pm-head .pm-label {
+  color: var(--text-hint);
+  font-size: 10.5px;
+}
+.pm-draft {
+  color: var(--text-hint);
+  font-size: 10.5px;
+}
+.pm-day {
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-hint);
+  font: var(--weight-medium) 9.5px/1 var(--font-mono);
+  cursor: pointer;
+}
+.pm-day.is-active {
+  background: var(--text-primary);
+  color: var(--surface-paper);
+}
+.pm-cell {
+  height: 18px;
+  border-radius: 3px;
+}
+.pm-ok {
+  background: color-mix(in oklab, var(--sem-norm) 72%, transparent);
+}
+.pm-risk {
+  background: color-mix(in oklab, var(--sem-attention) 86%, transparent);
+}
+.pm-stop {
+  background: var(--sem-critical);
+}
+.pm-cell.is-active {
+  box-shadow: 0 0 0 1.5px var(--text-primary);
+}
+.pm-foot {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.pm-swatch {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin: 0 3px 0 8px;
+  border-radius: 2px;
+  vertical-align: -0.5px;
+}
+.pm-legend .pm-swatch:first-child {
+  margin-left: 0;
+}
+
+/* ==================== INSPECTOR: 411-FZ PASSPORT ==================== */
+.dp-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.dp-table th,
+.dp-table td {
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--hairline);
+  text-align: left;
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+}
+.dp-table thead th {
+  padding-top: 0;
+  font-size: 10.5px;
+  color: var(--text-hint);
+}
+.dp-table tbody th {
+  color: var(--text-primary);
+}
+.dp-table .num {
+  text-align: right;
+}
+.dp-table tr.is-idle {
+  color: var(--text-hint);
+}
+.dp-table tr.is-idle th {
+  color: var(--text-hint);
+}
+.dp-risk {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+}
+.dp-risk-ok {
+  background: var(--status-success-soft);
+  color: var(--status-success);
+}
+.dp-risk-risk {
+  background: var(--status-warning-soft);
+  color: var(--status-warning);
+}
+.dp-risk-stop {
+  background: var(--status-danger-soft);
+  color: var(--status-danger);
+}
+.dp-reasons {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+.dp-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.dp-btn {
+  height: 34px;
+  border: 0;
+  border-radius: 8px;
+  font: var(--weight-strong) 12.5px/1 var(--font-sans);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.dp-approve {
+  background: var(--accent-solid);
+  color: #ffffff;
+}
+.dp-approve.is-set {
+  background: var(--sem-norm);
+}
+.dp-reject {
+  background: transparent;
+  color: var(--text-primary);
+  box-shadow: inset 0 0 0 1px var(--border-control);
+}
+.dp-reject.is-set {
+  color: var(--status-danger);
+  box-shadow: inset 0 0 0 1px var(--status-danger-border);
+  background: var(--status-danger-soft);
+}
+@media (hover: hover) and (pointer: fine) {
+  .dp-approve:not(.is-set):hover {
+    background: var(--accent-hover);
+  }
+  .dp-reject:not(.is-set):hover {
+    background: var(--surface-hover);
+  }
+}
+.dp-journal {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+.dp-journal li {
+  display: grid;
+  grid-template-columns: 6px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+}
+.dp-journal-node {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+}
+.dp-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.dp-approved {
+  background: var(--sem-norm);
+}
+.dp-rejected {
+  background: var(--sem-critical);
+}
+
+/* ==================== MAP LABELS & MARKERS ==================== */
+.map-stage {
+  --map-label-fg: var(--text-primary);
+  --map-label-halo: var(--surface-paper);
+  --map-st-norm: var(--status-success);
+  --map-st-attention: var(--status-warning);
+  --map-st-critical: var(--status-danger);
+}
+.map-stage[data-basemap="hybrid"] {
+  --map-label-fg: #f7f6f4;
+  --map-label-halo: rgba(11, 11, 10, 0.88);
+  --map-st-norm: #74cfa3;
+  --map-st-attention: #f0b14f;
+  --map-st-critical: #f08a80;
+}
+.map-stage .shoal-pill {
+  padding: 0;
+  gap: 5px;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--map-label-fg);
+  font: var(--weight-strong) 11.5px/1 var(--font-sans);
+  text-shadow:
+    0 0 1.5px var(--map-label-halo),
+    0 0 1.5px var(--map-label-halo),
+    0 0 3px var(--map-label-halo);
+}
+.map-stage .shoal-marker.selected .shoal-pill {
+  border: 0;
+  box-shadow: none;
+}
+.map-stage .shoal-marker.selected .shoal-name {
+  text-decoration: underline;
+  text-decoration-color: var(--accent-primary);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+.map-stage .shoal-depth {
+  padding-left: 0;
+  border-left: 0;
+  font: var(--weight-medium) 11.5px/1 var(--font-mono);
+  letter-spacing: var(--tracking-readout);
+}
+.map-stage .shoal-depth.LOW,
+.map-stage .shoal-depth.MEDIUM {
+  color: var(--map-st-norm);
+}
+.map-stage .shoal-depth.HIGH {
+  color: var(--map-st-attention);
+}
+.map-stage .shoal-depth.CRITICAL {
+  color: var(--map-st-critical);
+}
+.map-stage .shoal-dot {
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid #ffffff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+.map-stage .shoal-dot.CRITICAL {
+  background: var(--sem-critical);
+}
+.map-stage .shoal-dot.HIGH {
+  background: var(--sem-attention);
+}
+.map-stage .shoal-dot.LOW,
+.map-stage .shoal-dot.MEDIUM {
+  background: var(--sem-norm);
+}
+.map-stage .shoal-marker.selected .shoal-dot {
+  box-shadow: 0 0 0 3px rgba(0, 98, 255, 0.5);
+}
+
+/* Map popups follow the HUD surface */
+.shell.hud-shell .maplibregl-popup-content {
+  background: var(--surface-hud);
+  -webkit-backdrop-filter: var(--backdrop-glass);
+  backdrop-filter: var(--backdrop-glass);
+  box-shadow: var(--shadow-float);
+  border-radius: var(--radius-hud);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+}
+
+/* Secondary overlays keep clear of the islands */
+.shell.hud-shell .map-sar-card {
+  top: calc(var(--hud-gap) + 48px);
+  bottom: auto;
+  left: var(--hud-gap);
+  right: auto;
+  max-width: 320px;
+  background: var(--surface-hud);
+  -webkit-backdrop-filter: var(--backdrop-glass);
+  backdrop-filter: var(--backdrop-glass);
+  border: 0;
+  box-shadow: var(--shadow-float);
+  border-radius: var(--radius-hud);
+}
+.shell.hud-shell .map-hover-chip {
+  top: calc(var(--hud-gap) + 48px);
+  left: var(--hud-gap);
+  border: 0;
+  background: var(--surface-hud);
+  -webkit-backdrop-filter: var(--backdrop-glass);
+  backdrop-filter: var(--backdrop-glass);
+  box-shadow: var(--shadow-float);
+  font-family: var(--font-sans);
+}
+.shell.hud-shell .map-credits {
+  right: calc(var(--hud-gap) + var(--map-overlay-right, 0px));
+  bottom: 1px;
+  background: none;
+  color: rgba(247, 246, 244, 0.72);
+  text-shadow: 0 0 2px rgba(0, 0, 0, 0.8);
+  transition: right var(--dur-panel) var(--ease-drawer);
+}
+.shell.hud-shell .map-stage[data-basemap="scheme"] .map-credits {
+  color: var(--text-hint);
+  text-shadow: none;
+}
+
+/* ==================== RESPONSIVE ==================== */
+@media (max-width: 1100px) {
+  .hud-dock .scrubber-step {
+    padding: 0 5px;
+  }
+}
+
+/* Tablets / narrow laptops: the dock drops its season steps' padding, the inspector narrows */
+@media (max-width: 960px) {
+  .shell.hud-shell .panel-dock {
+    width: 360px;
+  }
+  .hud-dock .season-scrubber {
+    flex-wrap: wrap;
+  }
+  .horizon {
+    flex-basis: 100%;
+    padding-left: 0;
+    box-shadow: none;
+  }
+}
+
+/* Phones: islands span the width, the inspector becomes a bottom sheet over the dock */
+@media (max-width: 640px) {
+  :root {
+    --hud-gap: 8px;
+  }
+  .hud-tl {
+    right: calc(var(--hud-gap) * 2 + var(--hud-control));
+    max-width: none;
+  }
+  .hud-tl .hud-divider {
+    display: none;
+  }
+  .hud-tl .hud-seg-btn {
+    padding: 0 8px;
+    font-size: 12px;
+  }
+  .hud-dock {
+    left: var(--hud-gap);
+    right: var(--hud-gap);
+    width: auto;
+    transform: none;
+    padding: 5px;
+  }
+  .hud-dock-row:first-child {
+    flex-wrap: wrap;
+  }
+  .river-readout {
+    flex-basis: 100%;
+    order: 2;
+  }
+  .hud-toggle {
+    flex: 1;
+  }
+  .hud-toggle-btn {
+    flex: 1;
+  }
+  .hud-dock .scrubber-steps {
+    flex: 1;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .shell.hud-shell .dock-launcher.kpi-pill {
+    left: var(--hud-gap);
+    right: var(--hud-gap);
+    bottom: calc(var(--hud-gap) + var(--hud-dock-h, 150px) + 8px);
+    justify-content: center;
+  }
+  .shell.hud-shell .panel-dock {
+    top: auto;
+    left: var(--hud-gap);
+    right: var(--hud-gap);
+    bottom: var(--hud-gap);
+    width: auto;
+    max-width: none;
+    height: min(78dvh, 680px);
+  }
+  .shell.hud-shell.dock-collapsed .panel-dock {
+    transform: translateY(calc(100% + var(--hud-gap) * 2));
+  }
+  .legend-popover {
+    right: calc(var(--hud-gap) * 2 + var(--hud-control));
+    width: min(248px, calc(100vw - var(--hud-gap) * 4 - var(--hud-control)));
+  }
+  .pm-row {
+    grid-template-columns: 112px repeat(15, minmax(0, 1fr));
+  }
+}
+
+@media print {
+  .hud-island,
+  .hud-stack,
+  .hud-dock,
+  .kpi-pill,
+  .legend-popover {
+    display: none !important;
+  }
+}
+
+/* Panels inside the 380px inspector: wide segmented controls wrap instead of clipping */
+.shell.hud-shell .dock-scroll .sentinel-toolbar .segmented {
+  flex-wrap: wrap;
+}
+.shell.hud-shell .dock-scroll .sentinel-toolbar .seg-btn {
+  flex: 1 1 auto;
+  text-align: center;
+}

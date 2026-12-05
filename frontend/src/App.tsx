@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Check, Command, Flame, RefreshCw, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronLeft, Command, Flame, PanelRightClose, RefreshCw, X } from "lucide-react";
 import {
   api,
   fmt,
@@ -17,6 +17,8 @@ import {
 } from "./components/ArcticMap";
 import { ComparePanel } from "./components/ComparePanel";
 import { ContractPanel } from "./components/ContractPanel";
+import { DecisionPassport411 } from "./components/DecisionPassport411";
+import { PassabilityMatrix } from "./components/PassabilityMatrix";
 import { DropInRegionModal } from "./components/DropInRegionModal";
 import { ForecastPanel } from "./components/ForecastPanel";
 import { QuickJumpModal } from "./components/QuickJumpModal";
@@ -24,7 +26,11 @@ import { useSlidingIndicator } from "./utils/useSlidingIndicator";
 import { ReroutePanel } from "./components/ReroutePanel";
 import { StressTestPanel } from "./components/StressTestPanel";
 
-type DockTab = "forecast" | "reroute" | "stress" | "compare" | "contract";
+type DockTab = "windows" | "forecast" | "reroute" | "stress" | "compare" | "contract";
+
+/** Inspector width on desktop; on phones it becomes a bottom sheet. */
+const INSPECTOR_W = 380;
+const INSPECTOR_GAP = 16;
 
 const DEFAULT_REQUEST: RerouteRequest = {
   water_drop_cm: 0,
@@ -97,12 +103,12 @@ function RefetchErrorBanner({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-const DOCK_TAB_ORDER: readonly DockTab[] = ["forecast", "reroute", "stress", "compare", "contract"];
+const DOCK_TAB_ORDER: readonly DockTab[] = ["windows", "forecast", "reroute", "stress", "compare", "contract"];
 
 export function App() {
   const queryClient = useQueryClient();
   const [currentRegion, setCurrentRegion] = useState<string>("yakutia_2026");
-  const [activeTab, setActiveTab] = useState<DockTab>("forecast");
+  const [activeTab, setActiveTab] = useState<DockTab>("windows");
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [mapMode, setMapMode] = useState<MapCompareMode>("plan");
   const [seasonFilter, setSeasonFilter] = useState<SeasonFilter>("all");
@@ -110,7 +116,8 @@ export function App() {
   const [request, setRequest] = useState<RerouteRequest>(DEFAULT_REQUEST);
   const [activeStressFlow, setActiveStressFlow] = useState<MapFlowSnapshot | null>(null);
   const [stressResetNonce, setStressResetNonce] = useState<number>(0);
-  const [dockOpen, setDockOpen] = useState<boolean>(true);
+  const [dockOpen, setDockOpen] = useState<boolean>(false);
+  const [horizonDay, setHorizonDay] = useState<number>(0);
   // Over the 3D globe the dock steps aside (whole Earth visible) and slides back in on descent.
   // `globeDockPeek` = the operator explicitly asked for the dock while still on the globe.
   const [globeView, setGlobeView] = useState(false);
@@ -128,21 +135,15 @@ export function App() {
     message: string;
     regionId: string;
   } | null>(null);
-  const [dockWidth, setDockWidth] = useState<number>(() => {
-    try {
-      const saved = Number(localStorage.getItem("sz-dock-width"));
-      if (saved >= 380 && saved <= 760) return saved;
-    } catch {
-      /* ignore */
-    }
-    return 530;
-  });
-  const [resizing, setResizing] = useState(false);
+  const [wideViewport, setWideViewport] = useState<boolean>(() => window.innerWidth > 640);
   const [theme, setTheme] = useState<"light" | "dark">(() =>
     document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light"
   );
-  const startXRef = useRef(0);
-  const startWRef = useRef(530);
+  useEffect(() => {
+    const onResize = () => setWideViewport(window.innerWidth > 640);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
 
   // Global Ctrl+K / Cmd+K quick-jump dispatcher
   useEffect(() => {
@@ -189,37 +190,6 @@ export function App() {
     },
     [theme]
   );
-
-  // Draggable panel resizer
-  const onResizeStart = (e: React.PointerEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    startXRef.current = e.clientX;
-    startWRef.current = dockWidth;
-    setResizing(true);
-  };
-
-  useEffect(() => {
-    if (!resizing) return;
-    const onMove = (e: PointerEvent) => {
-      const delta = startXRef.current - e.clientX;
-      const clamped = Math.max(380, Math.min(760, startWRef.current + delta));
-      setDockWidth(clamped);
-    };
-    const onUp = () => {
-      setResizing(false);
-      try {
-        localStorage.setItem("sz-dock-width", String(dockWidth));
-      } catch {
-        /* ignore */
-      }
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    return () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-    };
-  }, [resizing, dockWidth]);
 
   // Queries (heavy tab-exclusive endpoints gated by activeTab to prevent drop-in teardown races)
   const regionsQuery = useQuery({
@@ -337,6 +307,20 @@ export function App() {
     },
     [dockOpen]
   );
+
+  /** A rift, port or vessel picked on the map opens the inspector on its navigation windows. */
+  const handleMapSelectNode = useCallback((node: ForecastNode) => {
+    setSelectedNodeId(node.node_id);
+    setActiveTab("windows");
+    setDockOpen(true);
+    setGlobeDockPeek(true);
+  }, []);
+
+  const handleMapSelectVehicle = useCallback(() => {
+    setActiveTab("windows");
+    setDockOpen(true);
+    setGlobeDockPeek(true);
+  }, []);
 
   const handleSeasonFilterChange = useCallback((next: SeasonFilter) => {
     setSeasonFilter(next);
@@ -561,10 +545,24 @@ export function App() {
     };
   }, [rerouteQuery.data, forecastQuery.data, compareQuery.data]);
 
+  const windowsNode = useMemo(() => {
+    const nodes = forecastQuery.data?.nodes ?? [];
+    return (
+      nodes.find((n) => n.node_id === selectedNodeId) ??
+      [...nodes].sort((a, b) => b.disruption_probability - a.disruption_probability)[0] ??
+      null
+    );
+  }, [forecastQuery.data, selectedNodeId]);
+  const windowsRisk = rerouteQuery.data?.risk_profile?.find((r) => r.node_id === windowsNode?.node_id) ?? null;
+  const liveShiftCm = effectiveFlowSnapshot?.isLiveOverride ? (effectiveFlowSnapshot.depthShiftCm ?? 0) : 0;
+  const overlayRight = dockVisible && wideViewport ? INSPECTOR_W + INSPECTOR_GAP : 0;
+  const flightsDelta =
+    execStrip.aviaFlights != null && execStrip.factFlights != null ? execStrip.aviaFlights - execStrip.factFlights : null;
+
   return (
     <div
-      className={`shell ${!dockVisible ? "dock-collapsed" : ""} ${globeView ? "globe-view" : ""} ${resizing ? "resizing" : ""}`}
-      style={{ ["--dock-width" as string]: `${dockWidth}px` }}
+      className={`shell hud-shell ${!dockVisible ? "dock-collapsed" : ""} ${globeView ? "globe-view" : ""}`}
+      style={{ ["--map-overlay-right" as string]: `${overlayRight}px` }}
     >
       <ArcticMap
         regions={regionsQuery.data ?? []}
@@ -572,7 +570,11 @@ export function App() {
         onSelectRegion={handleSelectRegion}
         forecast={forecastQuery.data ?? null}
         selectedNodeId={selectedNodeId}
-        onSelectNode={handleSelectNode}
+        onSelectNode={handleMapSelectNode}
+        onSelectVehicle={handleMapSelectVehicle}
+        horizonDay={horizonDay}
+        onHorizonDayChange={setHorizonDay}
+        overlayRight={overlayRight}
         mapMode={mapMode}
         onMapModeChange={setMapMode}
         seasonFilter={seasonFilter}
@@ -581,8 +583,6 @@ export function App() {
         onSeasonIndexChange={setSeasonIndex}
         theme={theme}
         onToggleTheme={toggleTheme}
-        dockOpen={dockVisible}
-        onToggleDock={handleToggleDock}
         onProjectionChange={handleProjectionChange}
         allowLighterage={request.allow_lighterage}
         allowWinterRoad={request.allow_winter_road}
@@ -619,19 +619,48 @@ export function App() {
         </div>
       )}
 
-      <aside
-        className="panel-dock"
-        aria-label="Рабочая панель аналитики"
-        inert={globeView && !dockVisible ? true : undefined}
-      >
-        <div className="panel-resizer" onPointerDown={onResizeStart} title="Перетащите для изменения ширины панели" />
+      {!dockVisible && (
+        <button
+          type="button"
+          className="dock-launcher kpi-pill floatingSurface"
+          onClick={handleToggleDock}
+          data-testid="inspector-kpi-pill"
+          aria-label="Открыть инспектор: экономия, авиарейсы и посадки на мель"
+        >
+          <span className={`kpi-pill-val readout ${(execStrip.savingVs2026 ?? 0) > 0 ? "is-good" : ""}`}>
+            {execStrip.savingVs2026 != null ? `${fmtSigned(execStrip.savingVs2026)} млн ₽` : "— млн ₽"}
+          </span>
+          <span className="kpi-pill-sep" aria-hidden="true" />
+          <span className="kpi-pill-val readout">
+            {flightsDelta != null ? `${fmtSigned(flightsDelta)} рейсов` : "— рейсов"}
+          </span>
+          <span className="kpi-pill-sep" aria-hidden="true" />
+          <span className="kpi-pill-val readout">{execStrip.groundings} мелей</span>
+          <ChevronLeft size={15} className="kpi-pill-chevron" aria-hidden="true" />
+        </button>
+      )}
 
+      <aside
+        className="panel-dock floatingSurface"
+        aria-label="Инспектор диспетчера"
+        aria-hidden={!dockVisible ? true : undefined}
+        inert={!dockVisible ? true : undefined}
+      >
         <div className="dock-header">
           <div className="dock-header-stack">
             <div className="dock-title-group">
               <span className="dock-region-title">
                 {activeRegionObj?.name ?? "Загрузка региона..."}
               </span>
+              <button
+                type="button"
+                className="insp-close"
+                onClick={handleToggleDock}
+                title="Свернуть панель"
+                aria-label="Свернуть панель"
+              >
+                <PanelRightClose size={16} aria-hidden="true" />
+              </button>
             </div>
             <div className="dock-meta-row">
               {activeRegionObj ? (
@@ -717,6 +746,17 @@ export function App() {
             onKeyDown={handleTabKeyDown}
           >
             <button
+              id="dock-tab-windows"
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "windows"}
+              data-tab="windows"
+              className={`dock-tab ${activeTab === "windows" ? "active" : ""}`}
+              onClick={() => handleSelectTab("windows")}
+            >
+              Окна
+            </button>
+            <button
               id="dock-tab-forecast"
               type="button"
               role="tab"
@@ -782,6 +822,43 @@ export function App() {
           aria-busy={dockRefreshing}
           data-refreshing={dockRefreshing ? "true" : undefined}
         >
+          {activeTab === "windows" &&
+            (forecastQuery.data && windowsNode && rerouteQuery.data ? (
+              <div className="insp-windows">
+                <div className="insp-node-chips" role="group" aria-label="Проблемный участок">
+                  {forecastQuery.data.nodes.map((n) => (
+                    <button
+                      key={n.node_id}
+                      type="button"
+                      className={`insp-chip ${n.node_id === windowsNode.node_id ? "is-active" : ""}`}
+                      aria-pressed={n.node_id === windowsNode.node_id}
+                      onClick={() => setSelectedNodeId(n.node_id)}
+                    >
+                      <span className={`insp-chip-dot risk-${n.risk_level}`} aria-hidden="true" />
+                      {n.node_name.split("/")[0].split("(")[0].trim()}
+                    </button>
+                  ))}
+                </div>
+                <PassabilityMatrix
+                  node={windowsNode}
+                  risk={windowsRisk}
+                  asOf={forecastQuery.data.as_of_date ?? null}
+                  day={horizonDay}
+                  shiftCm={liveShiftCm}
+                  onDayChange={setHorizonDay}
+                />
+                <DecisionPassport411 node={windowsNode} plan={rerouteQuery.data} forecast={forecastQuery.data} />
+              </div>
+            ) : forecastQuery.isError && !forecastQuery.data ? (
+              <PanelError
+                title="Не удалось загрузить гидропрогноз"
+                detail={forecastQuery.error instanceof Error ? forecastQuery.error.message : undefined}
+                onRetry={() => void forecastQuery.refetch()}
+              />
+            ) : (
+              <PanelSkeleton label="Загрузка окон навигации" />
+            ))}
+
           {activeTab === "forecast" &&
             (forecastQuery.isError && !forecastQuery.data ? (
               <PanelError

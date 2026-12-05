@@ -1,7 +1,7 @@
 /**
  * Animated transport models on the delivery routes (100% offline, no extra dependencies).
  *
- * - barge / lighter, An-26 (with a ground shadow) and winter-road tractor icons drawn on <canvas>
+ * - river vessel, lighter, An-26 (with a ground shadow) and 6×6 winter-road tractor drawn on <canvas> at 2×
  * - vehicles travel strictly along the route geometry and turn with the segment azimuth
  * - speed is constant in screen pixels, so motion stays calm at every zoom
  * - hidden over the globe; a single static frame under `prefers-reduced-motion`
@@ -23,6 +23,8 @@ const SPEED_PX: Record<VehicleKind, number> = { barge: 11, lighter: 8, truck: 12
 /** Emergency sorties drawn for the archived "as it was in 2026" season. */
 const FACT_PLANES = 7;
 const MAX_PLANES = 9;
+/** Share of a round trip a vessel covers per day of the forecast horizon. */
+const DAY_SHARE = 0.045;
 
 // ---------------------------------------------------------------------------
 // Fleet composition
@@ -181,12 +183,75 @@ export function shoalWindows(line: LngLat[], shoals: LngLat[], halfKm = 45): Rou
 }
 
 // ---------------------------------------------------------------------------
-// Icons
+// Icons — one engineering top-down series, bow / nose up
 // ---------------------------------------------------------------------------
 
-const RATIO = 3;
+/** Every model is rasterised at 2× and registered with pixelRatio 2, so it stays crisp on Retina. */
+const RATIO = 2;
+const HALO_PX = 1.5;
 
-function canvasIcon(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void): ImageData {
+export type HaloTone = "dark" | "light";
+const HALO_COLOR: Record<HaloTone, string> = { dark: "rgba(12, 12, 11, 0.9)", light: "rgba(250, 249, 247, 0.95)" };
+const LINE = "rgba(21, 21, 20, 0.62)";
+
+/** Icon name of each model kind in the sprite. */
+export const VEHICLE_ICON: Record<VehicleKind, string> = {
+  barge: "river_vessel",
+  lighter: "lighter",
+  truck: "winter_truck",
+  plane: "aircraft",
+};
+
+type Pass = "halo" | "body";
+type PathFn = (g: CanvasRenderingContext2D) => void;
+
+class Pen {
+  constructor(
+    readonly g: CanvasRenderingContext2D,
+    readonly pass: Pass,
+    readonly halo: string
+  ) {}
+
+  /** Halo pass: the outline grown by HALO_PX; body pass: the fill plus a hairline edge. */
+  shape(path: PathFn, fill: string, edge = 0.6): void {
+    const { g } = this;
+    g.beginPath();
+    path(g);
+    g.closePath();
+    if (this.pass === "halo") {
+      g.fillStyle = this.halo;
+      g.fill();
+      g.strokeStyle = this.halo;
+      g.lineWidth = HALO_PX * 2;
+      g.stroke();
+      return;
+    }
+    g.fillStyle = fill;
+    g.fill();
+    if (edge > 0) {
+      g.strokeStyle = LINE;
+      g.lineWidth = edge;
+      g.stroke();
+    }
+  }
+
+  rect(x: number, y: number, w: number, h: number, fill: string, r = 0.8, edge = 0.6): void {
+    this.shape((g) => g.roundRect(x, y, w, h, r), fill, edge);
+  }
+
+  /** Detail strokes exist only in the body pass. */
+  line(points: number[][], color: string, width: number): void {
+    if (this.pass === "halo") return;
+    const { g } = this;
+    g.beginPath();
+    points.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+    g.strokeStyle = color;
+    g.lineWidth = width;
+    g.stroke();
+  }
+}
+
+function canvasIcon(w: number, h: number, halo: string, draw: (p: Pen) => void): ImageData {
   const canvas = document.createElement("canvas");
   canvas.width = w * RATIO;
   canvas.height = h * RATIO;
@@ -196,95 +261,159 @@ function canvasIcon(w: number, h: number, draw: (g: CanvasRenderingContext2D) =>
   g.translate(w / 2, h / 2);
   g.lineJoin = "round";
   g.lineCap = "round";
-  draw(g);
+  draw(new Pen(g, "halo", halo));
+  draw(new Pen(g, "body", halo));
   return g.getImageData(0, 0, canvas.width, canvas.height);
 }
 
-function polygon(g: CanvasRenderingContext2D, points: number[][], fill: string, stroke = "#06131f", width = 1.1) {
-  g.beginPath();
-  points.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
-  g.closePath();
-  g.fillStyle = fill;
-  g.fill();
-  if (width > 0) {
-    g.strokeStyle = stroke;
-    g.lineWidth = width;
-    g.stroke();
-  }
-}
+const HULL = "#f2f1ee";
+const DECK_DARK = "#2b2e30";
 
-/** Top view, bow up: a pushed barge with hatch covers, its tug astern and a faint wake. */
-function drawVessel(g: CanvasRenderingContext2D, deck: string, hatch: string) {
+function wake(p: Pen, fromY: number, spread: number, length: number): void {
+  if (p.pass === "halo") return;
+  const { g } = p;
+  const grad = g.createLinearGradient(0, fromY, 0, fromY + length);
+  grad.addColorStop(0, "rgba(235, 246, 252, 0.7)");
+  grad.addColorStop(1, "rgba(235, 246, 252, 0)");
+  g.strokeStyle = grad;
+  g.lineWidth = 0.9;
   for (const side of [-1, 1]) {
-    const wake = g.createLinearGradient(0, 14, 0, 34);
-    wake.addColorStop(0, "rgba(236, 249, 255, 0.8)");
-    wake.addColorStop(1, "rgba(236, 249, 255, 0)");
-    g.strokeStyle = wake;
-    g.lineWidth = 1.3;
     g.beginPath();
-    g.moveTo(side * 3, 15);
-    g.quadraticCurveTo(side * 5, 23, side * 9.5, 33);
+    g.moveTo(side * 2.6, fromY);
+    g.quadraticCurveTo(side * (spread * 0.45), fromY + length * 0.5, side * spread, fromY + length);
     g.stroke();
   }
-  polygon(g, [[0, -21], [5.5, -14], [5.5, 6], [-5.5, 6], [-5.5, -14]], deck);
-  for (const y of [-12.5, -6.5, -0.5]) polygon(g, [[-3.4, y], [3.4, y], [3.4, y + 4.6], [-3.4, y + 4.6]], hatch, "#06131f", 0.5);
-  polygon(g, [[-4.6, 6.8], [4.6, 6.8], [4.6, 13], [2.8, 16], [-2.8, 16], [-4.6, 13]], "#f8fafc");
-  polygon(g, [[-2.6, 8.4], [2.6, 8.4], [2.6, 12], [-2.6, 12]], "#33475b", "#06131f", 0.5);
 }
 
-/** An-26 silhouette, nose up: straight high wing with two turboprops. */
-function drawPlane(g: CanvasRenderingContext2D, body: string, trim: string, stroke: string, width: number) {
-  polygon(g, [[-18, -1.6], [-4, -4.2], [4, -4.2], [18, -1.6], [18, 1], [4, 1.8], [-4, 1.8], [-18, 1]], body, stroke, width);
-  for (const x of [-7.5, 7.5]) {
-    polygon(g, [[x - 1.7, -7.6], [x + 1.7, -7.6], [x + 1.7, 3.2], [x - 1.7, 3.2]], trim, stroke, width * 0.7);
-    if (width > 0) {
-      g.strokeStyle = stroke;
-      g.lineWidth = 0.9;
-      g.beginPath();
-      g.moveTo(x - 4.2, -8.2);
-      g.lineTo(x + 4.2, -8.2);
-      g.stroke();
-    }
-  }
-  polygon(g, [[-8, 12], [-2, 10.4], [2, 10.4], [8, 12], [8, 14], [-8, 14]], body, stroke, width);
-  polygon(g, [[0, -17], [2.4, -13.5], [2.4, 8], [1, 16], [-1, 16], [-2.4, 8], [-2.4, -13.5]], body, stroke, width);
-  if (width > 0) polygon(g, [[-1.5, -13.4], [1.5, -13.4], [1.7, -11], [-1.7, -11]], trim, stroke, 0);
+/** Dry-cargo river vessel: pointed bow, long hold with hatch covers, wheelhouse aft, wake. */
+function drawRiverVessel(p: Pen): void {
+  wake(p, 19, 6.5, 13);
+  p.shape((g) => {
+    g.moveTo(0, -24);
+    g.bezierCurveTo(3.4, -20, 5.6, -15, 5.6, -9);
+    g.lineTo(5.6, 16);
+    g.quadraticCurveTo(5.6, 19.6, 2.6, 20);
+    g.lineTo(-2.6, 20);
+    g.quadraticCurveTo(-5.6, 19.6, -5.6, 16);
+    g.lineTo(-5.6, -9);
+    g.bezierCurveTo(-5.6, -15, -3.4, -20, 0, -24);
+  }, HULL, 0.7);
+  p.rect(-3.9, -14, 7.8, 21, "#1f6f9f", 0.6);
+  p.line([[-3.9, -7], [3.9, -7]], "rgba(255,255,255,0.55)", 0.5);
+  p.line([[-3.9, 0], [3.9, 0]], "rgba(255,255,255,0.55)", 0.5);
+  p.rect(-3.8, 9.5, 7.6, 7.2, "#ffffff", 0.8);
+  p.rect(-3, 10.6, 6, 1.6, DECK_DARK, 0.3, 0);
+  p.line([[0, -21.5], [0, -17]], "rgba(21,21,20,0.35)", 0.5);
 }
 
-/** Arctic tractor with a covered trailer, followed by the second vehicle of the convoy. */
-function drawConvoy(g: CanvasRenderingContext2D) {
-  for (const [dy, scale] of [[-8, 1], [12.5, 0.8]] as const) {
-    g.save();
-    g.translate(0, dy);
-    g.scale(scale, scale);
-    for (const y of [-8.5, -2.5, 5, 9]) {
-      for (const x of [-6, 4]) polygon(g, [[x, y], [x + 2, y], [x + 2, y + 3.2], [x, y + 3.2]], "#06131f", "#06131f", 0);
-    }
-    polygon(g, [[-4.6, -11], [4.6, -11], [4.6, -4.5], [-4.6, -4.5]], "#ff8a3d");
-    polygon(g, [[-3.3, -9.6], [3.3, -9.6], [3.3, -7.2], [-3.3, -7.2]], "#1f3447", "#06131f", 0.4);
-    polygon(g, [[-4.8, -3.2], [4.8, -3.2], [4.8, 13], [-4.8, 13]], "#d9e6ff");
-    for (const y of [1, 5.2, 9.4]) polygon(g, [[-4.4, y], [4.4, y], [4.4, y + 0.8], [-4.4, y + 0.8]], "#6f86b8", "#06131f", 0);
-    g.restore();
-  }
+/** Shallow-draft lighter: wide flat deck with a bow ramp, pushed by a compact tug astern. */
+function drawLighter(p: Pen): void {
+  wake(p, 23, 5.5, 10);
+  p.shape((g) => {
+    g.moveTo(-5.2, -23);
+    g.lineTo(5.2, -23);
+    g.lineTo(7.2, -19);
+    g.lineTo(-7.2, -19);
+  }, "#b9b4aa", 0.6);
+  p.rect(-7.2, -19, 14.4, 26, "#d9a24a", 0.9, 0.7);
+  p.rect(-5.4, -16.6, 10.8, 8.6, "#efe6d4", 0.5);
+  p.rect(-5.4, -6.4, 10.8, 8.6, "#efe6d4", 0.5);
+  p.line([[-7.2, 4.6], [7.2, 4.6]], "rgba(21,21,20,0.35)", 0.5);
+  p.shape((g) => {
+    g.moveTo(-4.4, 8.2);
+    g.lineTo(4.4, 8.2);
+    g.lineTo(4.4, 18.5);
+    g.quadraticCurveTo(4.4, 22.4, 0, 22.6);
+    g.quadraticCurveTo(-4.4, 22.4, -4.4, 18.5);
+  }, HULL, 0.7);
+  p.rect(-2.8, 11, 5.6, 5.4, "#ffffff", 0.7);
+  p.rect(-2.2, 11.8, 4.4, 1.3, DECK_DARK, 0.3, 0);
 }
+
+/** Arctic 6×6 tractor with a tank body and a semitrailer: cab ahead, axles to scale. */
+function drawWinterTruck(p: Pen): void {
+  const axle = (y: number, half: number) => {
+    p.rect(-half - 1.8, y - 1.6, 1.8, 3.2, DECK_DARK, 0.4, 0);
+    p.rect(half, y - 1.6, 1.8, 3.2, DECK_DARK, 0.4, 0);
+  };
+  for (const y of [-17.5, -6.5, -3]) axle(y, 4.6);
+  for (const y of [13, 16.6, 20.2]) axle(y, 4.8);
+  p.rect(-4.8, -22, 9.6, 7.4, "#d6542b", 1.2, 0.7);
+  p.rect(-3.8, -21.2, 7.6, 2.1, DECK_DARK, 0.5, 0);
+  p.rect(-4.6, -14.2, 9.2, 13, "#c9d1d8", 2.6, 0.7);
+  p.line([[-4.6, -9.8], [4.6, -9.8]], "rgba(21,21,20,0.3)", 0.5);
+  p.line([[-4.6, -5.4], [4.6, -5.4]], "rgba(21,21,20,0.3)", 0.5);
+  p.rect(-1, -0.6, 2, 2.4, DECK_DARK, 0.3, 0);
+  p.rect(-5, 2.2, 10, 20.6, HULL, 0.9, 0.7);
+  for (const y of [6.4, 10.6, 14.8, 19]) p.line([[-5, y], [5, y]], "rgba(21,21,20,0.22)", 0.5);
+}
+
+/** An-26 transport, nose up: straight high wing, two turboprops, tailplane. */
+function drawAircraft(p: Pen, body = HULL, detail = "#2b2e30"): void {
+  p.shape((g) => {
+    g.moveTo(-20, -2.4);
+    g.lineTo(-4, -4.6);
+    g.lineTo(4, -4.6);
+    g.lineTo(20, -2.4);
+    g.lineTo(20, 0.4);
+    g.lineTo(4, 1.6);
+    g.lineTo(-4, 1.6);
+    g.lineTo(-20, 0.4);
+  }, body, 0.7);
+  for (const x of [-7.6, 7.6]) {
+    p.rect(x - 1.7, -8.6, 3.4, 10, body, 1.4, 0.6);
+    p.line([[x - 4.4, -9.2], [x + 4.4, -9.2]], detail, 0.8);
+  }
+  p.shape((g) => {
+    g.moveTo(-8, 15.4);
+    g.lineTo(-1.6, 13.2);
+    g.lineTo(1.6, 13.2);
+    g.lineTo(8, 15.4);
+    g.lineTo(8, 17.4);
+    g.lineTo(-8, 17.4);
+  }, body, 0.7);
+  p.shape((g) => {
+    g.moveTo(0, -20);
+    g.bezierCurveTo(1.9, -19, 2.5, -16.5, 2.5, -13);
+    g.lineTo(2.5, 10);
+    g.lineTo(1.1, 19.5);
+    g.lineTo(-1.1, 19.5);
+    g.lineTo(-2.5, 10);
+    g.lineTo(-2.5, -13);
+    g.bezierCurveTo(-2.5, -16.5, -1.9, -19, 0, -20);
+  }, body, 0.7);
+  p.rect(-1.6, -17.2, 3.2, 1.8, detail, 0.6, 0);
+  p.line([[0, -12], [0, 9]], "rgba(0, 98, 255, 0.55)", 0.7);
+}
+
+interface IconSpec {
+  name: string;
+  w: number;
+  h: number;
+  draw: (p: Pen) => void;
+}
+
+const ICON_SPECS: IconSpec[] = [
+  { name: "river_vessel", w: 16, h: 66, draw: drawRiverVessel },
+  { name: "lighter", w: 20, h: 66, draw: drawLighter },
+  { name: "winter_truck", w: 16, h: 50, draw: drawWinterTruck },
+  { name: "aircraft", w: 46, h: 46, draw: (p) => drawAircraft(p) },
+];
 
 function registerIcons(map: maplibregl.Map): void {
-  const icons: [string, ImageData][] = [
-    ["veh-barge", canvasIcon(24, 72, (g) => drawVessel(g, "#e2e8f0", "#1f9ad6"))],
-    ["veh-lighter", canvasIcon(24, 72, (g) => drawVessel(g, "#ffe3a3", "#d97706"))],
-    ["veh-plane", canvasIcon(42, 42, (g) => drawPlane(g, "#ffffff", "#e11d48", "#2a0a12", 1))],
-    [
-      "veh-plane-shadow",
-      canvasIcon(42, 42, (g) => {
-        g.filter = "blur(1.4px)";
-        drawPlane(g, "#000000", "#000000", "#000000", 0);
-      }),
-    ],
-    ["veh-truck", canvasIcon(18, 48, drawConvoy)],
-  ];
-  for (const [name, data] of icons) {
-    if (!map.hasImage(name)) map.addImage(name, data, { pixelRatio: RATIO });
+  const add = (id: string, data: ImageData) => {
+    if (!map.hasImage(id)) map.addImage(id, data, { pixelRatio: RATIO });
+  };
+  for (const tone of ["dark", "light"] as const) {
+    for (const spec of ICON_SPECS) add(`veh-${spec.name}-${tone}`, canvasIcon(spec.w, spec.h, HALO_COLOR[tone], spec.draw));
   }
+  add(
+    "veh-aircraft-shadow",
+    canvasIcon(46, 46, "rgba(0,0,0,0)", (p) => {
+      p.g.filter = "blur(1.4px)";
+      if (p.pass === "body") drawAircraft(p, "#000000", "#000000");
+    })
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -295,7 +424,11 @@ export function fleetSource(): maplibregl.GeoJSONSourceSpecification {
   return { type: "geojson", data: { type: "FeatureCollection", features: [] } };
 }
 
-export function fleetLayers(): maplibregl.SymbolLayerSpecification[] {
+export const FLEET_LAYER_IDS = ["fleet-surface", "fleet-air"] as const;
+
+const iconExpr = (tone: HaloTone) => ["concat", "veh-", ["get", "icon"], "-", tone] as unknown as maplibregl.ExpressionSpecification;
+
+export function fleetLayers(tone: HaloTone = "dark"): maplibregl.SymbolLayerSpecification[] {
   const layer = (
     id: string,
     kinds: VehicleKind[],
@@ -309,7 +442,7 @@ export function fleetLayers(): maplibregl.SymbolLayerSpecification[] {
     filter: ["in", ["get", "kind"], ["literal", kinds]],
     layout: {
       "icon-image": icon as maplibregl.ExpressionSpecification,
-      "icon-size": ["interpolate", ["linear"], ["zoom"], 2.5, 0.6, 4.5, 0.85, 7, 1.05, 11, 1.35],
+      "icon-size": ["interpolate", ["linear"], ["zoom"], 2.5, 0.5, 4.5, 0.66, 7, 0.82, 10, 1, 12.5, 1.15],
       "icon-rotate": ["get", "bearing"],
       "icon-rotation-alignment": "map",
       "icon-pitch-alignment": "map",
@@ -319,15 +452,30 @@ export function fleetLayers(): maplibregl.SymbolLayerSpecification[] {
     paint,
   });
   return [
-    layer("fleet-surface", ["barge", "lighter", "truck"], ["concat", "veh-", ["get", "kind"]]),
+    layer("fleet-surface", ["barge", "lighter", "truck"], iconExpr(tone)),
     // The shadow falls down-right on screen, whatever the heading
-    layer("fleet-air-shadow", ["plane"], "veh-plane-shadow", {
-      "icon-opacity": 0.36,
+    layer("fleet-air-shadow", ["plane"], "veh-aircraft-shadow", {
+      "icon-opacity": 0.32,
       "icon-translate": [9, 12],
       "icon-translate-anchor": "viewport",
     }),
-    layer("fleet-air", ["plane"], "veh-plane"),
+    layer("fleet-air", ["plane"], iconExpr(tone)),
   ];
+}
+
+/** Switches the halo tone of every model (dark over imagery, light over the light scheme). */
+export function setFleetHalo(map: maplibregl.Map, tone: HaloTone): void {
+  for (const id of FLEET_LAYER_IDS) {
+    if (map.getLayer(id)) map.setLayoutProperty(id, "icon-image", iconExpr(tone));
+  }
+}
+
+/** A stretch of `line` of ±`halfKm` around the point nearest to `target` (within 30 km), or null. */
+export function segmentAround(line: LngLat[], target: LngLat, halfKm: number): LngLat[] | null {
+  const route = makeRoute(line);
+  const s = locate(route, target, 30);
+  if (s === null) return null;
+  return slice(route, Math.max(0, s - halfKm), Math.min(route.length, s + halfKm)).points;
 }
 
 // ---------------------------------------------------------------------------
@@ -348,6 +496,7 @@ export class FleetAnimator {
   private raf = 0;
   private last = 0;
   private cleared = false;
+  private day = 0;
 
   constructor(private readonly map: maplibregl.Map) {
     registerIcons(map);
@@ -378,6 +527,18 @@ export class FleetAnimator {
     } else {
       this.map.on("zoomend", this.draw);
     }
+  }
+
+  /** Moves the fleet to another day of the forecast horizon (a fixed share of the round trip per day). */
+  setDay(day: number): void {
+    const delta = day - this.day;
+    this.day = day;
+    if (!delta) return;
+    for (const v of this.vehicles) {
+      const cycle = v.leg.length * 2;
+      v.odo = (((v.odo + delta * cycle * DAY_SHARE) % cycle) + cycle) % cycle;
+    }
+    this.draw();
   }
 
   dispose(): void {
@@ -427,7 +588,7 @@ export class FleetAnimator {
         const azimuth = Math.atan2((b[0] - a[0]) * Math.cos(((a[1] + b[1]) / 2) * D2R), b[1] - a[1]) / D2R;
         return {
           type: "Feature",
-          properties: { kind: v.kind, bearing: Math.round((azimuth + (homebound ? 180 : 0) + 360) % 360) },
+          properties: { kind: v.kind, icon: VEHICLE_ICON[v.kind], bearing: Math.round((azimuth + (homebound ? 180 : 0) + 360) % 360) },
           geometry: { type: "Point", coordinates: pointOnRoute(v.leg, s) },
         };
       })

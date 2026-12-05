@@ -18,7 +18,7 @@ fetch:
 check: precompute test
 
 train:
-	.venv/bin/python -m ml.train --jobs -1 --optuna-trials 4
+	.venv/bin/python -m ml.train --jobs -1 --optuna-trials 30
 
 train-fast:
 	.venv/bin/python -m ml.train --fast --optuna-trials 0

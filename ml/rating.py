@@ -93,13 +93,9 @@ def fit_route_ratings(series: dict[str, PointSeries]) -> dict[str, dict[str, Any
         train = [(h, q) for day, h, q in pairs if "2026-06-01" <= day <= "2026-07-31"]
         if len(train) >= 5:
             rating = fit_rating(np.array([h for h, _ in train]), np.array([q for _, q in train]))
-            validation = [(h, q) for day, h, q in pairs if day >= "2026-08-01"]
-            rating["validation_mae_cm"] = float(np.mean([abs(synthetic_depth(q, rating) - h) for h, q in validation])) if validation else None
-            rating["validation_n"] = len(validation)
         else:
             rating = {**prior, "n": 0,
-                      "fit_window": None, "provenance": "ASSUMPTION", "validation_mae_cm": None,
-                      "validation_n": 0}
+                      "fit_window": None, "provenance": "ASSUMPTION"}
         rating["prior"] = prior
         rating["available_from"] = "2026-08-01" if len(train) >= 5 else None
         rating["point_id"] = ps.point_id

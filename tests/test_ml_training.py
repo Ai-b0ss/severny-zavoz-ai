@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
-from ml.bundle import calibrated_quantiles, rating_for_date
+from ml.bundle import (apply_depth_calibration, calibrated_quantiles,
+                       predict_freeze_up, rating_for_date)
 from ml.config import ALL_QUANTILES
 from ml.dataset import build_training_rows
 from ml.features import build_feature_matrix, fit_context
-from ml.metrics import independent_tail_episodes
+from ml.metrics import fit_depth_corrections, independent_tail_episodes
 from ml.rating import fit_rating, load_bulletin_depths
 from ml.series import PointSeries, load_point_series
-from ml.train import _conformal
+from ml.train import _conformal, _select_rating_exponents
 
 
 def test_future_changes_do_not_change_features() -> None:
@@ -84,3 +86,66 @@ def test_tail_episodes_merge_shared_cell_and_horizons() -> None:
         horizons=np.array([1, 2, 1, 2]),
     )
     assert count == 1
+
+
+def test_depth_calibration_coverage_and_monotonicity() -> None:
+    rng = np.random.default_rng(42)
+    training_actual = 250 * np.exp(rng.normal(0, 0.18, 140000))
+    training_prediction = np.full((len(training_actual), len(ALL_QUANTILES)), 250.0)
+    horizons = np.arange(len(training_actual)) % 14 + 1
+    corrections = fit_depth_corrections(training_actual, training_prediction, horizons)
+    test_actual = 250 * np.exp(rng.normal(0, 0.18, 140000))
+    for horizon in (2, 5, 11):
+        prediction = apply_depth_calibration(
+            {"depth_calibration": corrections}, np.full(len(ALL_QUANTILES), 250.0),
+            horizon, "2026-08-01", "yakutia")
+        assert np.all(np.diff(prediction) >= 0)
+        for i, tau in enumerate(ALL_QUANTILES):
+            assert abs(np.mean(test_actual <= prediction[i]) - tau) < 0.015
+
+
+def test_depth_calibration_is_unavailable_before_august_and_transfers_to_evenkia() -> None:
+    correction = {"correction_log": [np.log(0.7)] * len(ALL_QUANTILES)}
+    calibration = {"daily": {"1-3": correction}, "decade": {}}
+    original = np.full(len(ALL_QUANTILES), 200.0)
+    before = apply_depth_calibration({"depth_calibration": calibration}, original, 2,
+                                     "2026-07-31", "yakutia", water_drop_cm=10)
+    after = apply_depth_calibration({"depth_calibration": calibration}, original, 2,
+                                    "2026-08-01", "evenkia", water_drop_cm=10)
+    np.testing.assert_allclose(before, 190)
+    np.testing.assert_allclose(after, 130)
+
+
+def test_freeze_up_is_causal_and_returns_crossing_date() -> None:
+    ps = load_point_series("evenkia_tura_reach")
+    freeze = {ps.river: {"fdd_threshold": 40.0, "proxy": "FDD_since_September_40",
+                         "historical_freeze_doy": [290, 292, 295, 297, 300]}}
+    bundle = {"freeze": freeze}
+    issue_idx = ps.index_for("2026-09-15")
+    before = predict_freeze_up(bundle, ps.point_id, issue_idx, ps)
+    changed = PointSeries(**{**vars(ps), "fdd": ps.fdd.copy(), "temperature": ps.temperature.copy()})
+    changed.fdd[issue_idx + 1:] = 1e6
+    changed.temperature[issue_idx + 1:] = -100
+    assert predict_freeze_up(bundle, ps.point_id, issue_idx, changed) == before
+    assert before["source"] == "CLIMATOLOGY_CONDITIONAL"
+    crossing_idx = int(np.flatnonzero((ps.dates >= np.datetime64("2026-09-01")) & (ps.fdd >= 40))[0])
+    after = predict_freeze_up(bundle, ps.point_id, crossing_idx, ps)
+    assert after["source"] == "FDD_OBSERVED"
+    assert after["p10"] == after["p50"] == after["p90"] == str(ps.dates[crossing_idx])
+
+
+def test_rating_selection_can_choose_anchor(monkeypatch: pytest.MonkeyPatch) -> None:
+    ps = load_point_series("yana_bar")
+    bulletin = {(f"2026-06-{day:02d}", "Яна", "section"): 250.0 for day in range(1, 6)}
+    def fake_bulletin() -> dict[tuple[str, str, str], float]:
+        return bulletin
+
+    monkeypatch.setattr("ml.train.load_bulletin_depths", fake_bulletin)
+    rating = {"segment": {"point_id": ps.point_id, "bulletin_section": "section", "n": 5,
+                          "b": 0.3, "prior": {"b": 0.4}, "available_from": "2026-08-01"}}
+    records = [{"segment_id": "segment", "issue_date": "2026-06-10", "target_date": "2026-06-11",
+                "anchor_cm": 250.0, "actual_cm": 250.0,
+                "log_ratio_quantiles": np.linspace(0.1, 0.3, len(ALL_QUANTILES))}]
+    _select_rating_exponents(rating, records, {ps.point_id: ps})
+    assert rating["segment"]["b"] == 0.0
+    assert rating["segment"]["b_selection"]["selected"] == "anchor"

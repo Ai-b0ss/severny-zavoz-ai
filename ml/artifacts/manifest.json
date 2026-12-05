@@ -1,38 +1,38 @@
 {
   "seed": 42,
-  "training_seconds": 316.6741968750139,
-  "bundle_bytes": 1831179,
+  "training_seconds": 841.953147082997,
+  "bundle_bytes": 910610,
   "selected": {
     "daily": {
       "Яна": {
-        "name": "histgbr",
-        "mode": "by_river"
+        "name": "catboost",
+        "mode": "pooled",
+        "params": {
+          "max_depth": 5,
+          "learning_rate": 0.11324303705032276
+        }
       },
       "Индигирка": {
-        "name": "histgbr",
+        "name": "catboost",
         "mode": "by_river",
         "params": {
-          "max_depth": 4,
-          "learning_rate": 0.11292960803322165
+          "max_depth": 5,
+          "learning_rate": 0.11324303705032276
         }
       },
       "Нижняя Тунгуска": {
         "name": "catboost",
         "mode": "by_river",
         "params": {
-          "max_depth": 4,
-          "learning_rate": 0.11292960803322165
+          "max_depth": 5,
+          "learning_rate": 0.11324303705032276
         }
       }
     },
     "decade": {
       "Яна": {
-        "name": "catboost",
-        "mode": "pooled",
-        "params": {
-          "max_depth": 4,
-          "learning_rate": 0.11292960803322165
-        }
+        "name": "xgboost",
+        "mode": "pooled"
       },
       "Индигирка": {
         "name": "catboost",
@@ -42,8 +42,8 @@
         "name": "catboost",
         "mode": "by_river",
         "params": {
-          "max_depth": 4,
-          "learning_rate": 0.11292960803322165
+          "max_depth": 5,
+          "learning_rate": 0.11324303705032276
         }
       }
     }
@@ -90,6 +90,6 @@
     "raw_cache/lena_bulletins/index.csv": "2306a5f37fa62b6222f53aeb2fb9029a3d4b3008ee415bf19f0c720d737dd342",
     "raw_cache/lena_bulletins/levels_2026.csv": "f29a70dbb17e9bd4e5f5b1ba62cafd00ae4ded32c19a49fefd3cbadf8c50d8a8",
     "hydro_points.json": "8b55ce60184d575aa0cdd83d16eafc9b80ee80399f2c1f7529746d7235f44871",
-    "regions_2026.json": "dc9dc56516c8fc42061c6b11f2f3456c3e62e9863924d5c72703156a1596fdaa"
+    "regions_2026.json": "51673c923233e3205da50d8a25c945d166d1d00c5c349e4039027cb951fb4519"
   }
 }

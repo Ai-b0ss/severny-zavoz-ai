@@ -5,6 +5,9 @@ from __future__ import annotations
 import numpy as np
 from sklearn.metrics import average_precision_score, brier_score_loss, roc_auc_score
 
+from ml.config import (ALL_QUANTILES, DECADE_WINDOWS,
+                       DEPTH_CALIBRATION_HORIZON_BUCKETS, DEPTH_CALIBRATION_MIN_PAIRS)
+
 
 def pinball(y: np.ndarray, prediction: np.ndarray, tau: float) -> float:
     error = np.asarray(y) - np.asarray(prediction)
@@ -25,6 +28,44 @@ def dangerous_miss(actual_cm: np.ndarray, p05_cm: np.ndarray, draft_cm: float) -
 
 def false_alarm(actual_cm: np.ndarray, p05_cm: np.ndarray, draft_cm: float) -> float:
     return float(np.mean((np.asarray(p05_cm) < draft_cm) & (np.asarray(actual_cm) >= draft_cm)))
+
+
+def fit_depth_corrections(actual_cm: np.ndarray, predicted_cm: np.ndarray,
+                          horizons: np.ndarray,
+                          decade_residuals: dict[tuple[int, int], np.ndarray] | None = None
+                          ) -> dict[str, dict[str, dict[str, object]]]:
+    """Оценивает односторонние поправки по точным глубинам июня и июля."""
+    actual = np.asarray(actual_cm, dtype=float)
+    predicted = np.asarray(predicted_cm, dtype=float)
+    horizon = np.asarray(horizons, dtype=int)
+    if predicted.shape != (len(actual), len(ALL_QUANTILES)) or len(horizon) != len(actual):
+        raise ValueError("Размеры глубин, квантилей и горизонтов не совпадают")
+    if np.any(~np.isfinite(actual)) or np.any(actual <= 0) or np.any(~np.isfinite(predicted)) or np.any(predicted <= 0):
+        raise ValueError("Для логарифмической калибровки все глубины должны быть положительными")
+    residual = np.log(actual[:, None]) - np.log(predicted)
+    if len(actual) < DEPTH_CALIBRATION_MIN_PAIRS:
+        raise ValueError(f"Для калибровки глубины нужно минимум {DEPTH_CALIBRATION_MIN_PAIRS} пар, есть {len(actual)}")
+    result: dict[str, dict[str, dict[str, object]]] = {"daily": {}, "decade": {}}
+    for start, end in DEPTH_CALIBRATION_HORIZON_BUCKETS:
+        selected = (horizon >= start) & (horizon <= end)
+        # ASSUMPTION: при редких наблюдениях общая поправка устойчивее отдельной корзины.
+        used = selected if np.count_nonzero(selected) >= DEPTH_CALIBRATION_MIN_PAIRS else np.ones(len(actual), dtype=bool)
+        correction = [float(np.quantile(residual[used, i], tau, method="higher"))
+                      for i, tau in enumerate(ALL_QUANTILES)]
+        result["daily"][f"{start}-{end}"] = {
+            "correction_log": correction, "n": int(np.count_nonzero(used)),
+            "source": "own_bucket" if np.array_equal(used, selected) else "pooled_daily"}
+    for window in DECADE_WINDOWS:
+        values = None if decade_residuals is None else decade_residuals.get(window)
+        if values is not None and len(values) >= DEPTH_CALIBRATION_MIN_PAIRS:
+            correction = [float(np.quantile(values[:, i], tau, method="higher"))
+                          for i, tau in enumerate(ALL_QUANTILES)]
+            result["decade"][f"{window[0]}-{window[1]}"] = {
+                "correction_log": correction, "n": len(values), "source": "own_window"}
+        else:
+            result["decade"][f"{window[0]}-{window[1]}"] = {
+                **result["daily"]["8-14"], "source": "daily_8-14_fallback"}
+    return result
 
 
 def classification_metrics(actual: np.ndarray, probability: np.ndarray) -> dict[str, float | None]:

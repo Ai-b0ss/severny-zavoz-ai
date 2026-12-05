@@ -78,6 +78,186 @@ _VARS_PER_NODE_LP = 10
 # Serialize SciPy HiGHS C++ calls to prevent Windows threadpool deadlocks under concurrent FastAPI requests
 _HIGHS_LOCK = threading.Lock()
 
+# Steady-state shallow-water estuarine wind-setdown physical constants (Stage 2)
+WIND_DRAG_COEFF_CD: float = 2.6e-3
+AIR_DENSITY_KG_M3: float = 1.25
+ESTUARY_WATER_DENSITY_KG_M3: float = 1005.0
+GRAVITY_M_S2: float = 9.81
+MAX_WIND_SETDOWN_CM: int = 120
+
+ESTUARINE_BAR_PROFILES: dict[str, dict[str, float]] = {
+    "yana": {
+        "bar_fetch_km": 25.0,
+        "mean_bar_depth_m": 3.15,
+        "offshore_direction_deg": 180.0,
+    },
+    "indigirka": {
+        "bar_fetch_km": 28.0,
+        "mean_bar_depth_m": 2.85,
+        "offshore_direction_deg": 170.0,
+    },
+    "default_arctic_bar": {
+        "bar_fetch_km": 25.0,
+        "mean_bar_depth_m": 3.0,
+        "offshore_direction_deg": 180.0,
+    },
+}
+
+_NON_ESTUARINE_INLAND_RIVER_TOKENS: tuple[str, ...] = (
+    "тунгуск",
+    "tunguska",
+    "вилюй",
+    "vilyuy",
+    "алдан",
+    "aldan",
+    "витим",
+    "vitim",
+    "ангара",
+    "angara",
+)
+
+_BAR_RU_RE = re.compile(r"(?:^|[_\-\s/«\"(])бар(?:а|у|ом|е|ы)?(?:$|[_\-\s/»\",.)])")
+_BAR_EN_RE = re.compile(r"(?:^|[_\-\s/(])bar(?:$|[_\-\s/,.)])")
+_ESTUARY_EXTRA_TOKENS: tuple[str, ...] = (
+    "estuar",
+    "эстуар",
+    "нижнеянск",
+    "русское устье",
+    "табор",
+    "mouth",
+    "delta",
+    "дельт",
+)
+
+
+def _match_estuary_profile_key(
+    river: str,
+    node_id: str,
+    node_name: str = "",
+    limiting_shoal: str = "",
+) -> str:
+    combined = f"{river} {node_id} {node_name} {limiting_shoal}".lower()
+    if "яна" in combined or "yana" in combined:
+        return "yana"
+    if "индигирк" in combined or "indigirka" in combined:
+        return "indigirka"
+    return "default_arctic_bar"
+
+
+def is_estuarine_bar_node(
+    river: str,
+    node_id: str,
+    *,
+    node_name: str = "",
+    limiting_shoal: str = "",
+    explicit_flag: bool | None = None,
+    node_storm_surge_cm: int = 0,
+) -> bool:
+    """Determine whether a node is an Arctic estuarine bar subject to wind setdown."""
+    if explicit_flag is not None:
+        return bool(explicit_flag)
+    if node_storm_surge_cm > 0:
+        return True
+    river_l = str(river or "").lower()
+    if any(tok in river_l for tok in _NON_ESTUARINE_INLAND_RIVER_TOKENS):
+        return False
+    node_text = f"{node_id} {node_name} {limiting_shoal}".lower()
+    if _BAR_RU_RE.search(node_text) or _BAR_EN_RE.search(node_text):
+        return True
+    return any(tok in node_text for tok in _ESTUARY_EXTRA_TOKENS)
+
+
+def compute_wind_setdown_cm(
+    river: str,
+    node_id: str,
+    wind_speed_ms: float,
+    wind_direction_deg: float = 180.0,
+    bar_fetch_km: float | None = None,
+    mean_bar_depth_m: float | None = None,
+    *,
+    offshore_direction_deg: float | None = None,
+    is_estuary_bar: bool | None = None,
+    node_name: str = "",
+    limiting_shoal: str = "",
+    node_storm_surge_cm: int = 0,
+) -> int:
+    """Compute steady-state shallow-water estuarine wind setdown (cm).
+
+    Physics (1D steady-state shallow-water wind-stress balance):
+        Delta_h [m] = C_d * (rho_a / rho_w) * (L_fetch / (g * H)) * U^2
+                      * max(0, cos(theta - theta_offshore))
+
+    Offshore winds (southerly-to-southeasterly on Laptev / East Siberian Arctic estuaries)
+    blow water seawards and reduce bar depth. Onshore winds strictly return 0 cm so
+    navigable depth is NEVER artificially inflated. Non-estuarine inland rivers and calm
+    winds (wind_speed_ms <= 0) always return 0 cm. Clamped to [0, MAX_WIND_SETDOWN_CM].
+    """
+    if not math.isfinite(wind_speed_ms) or wind_speed_ms <= 0.0:
+        return 0
+    if not math.isfinite(wind_direction_deg):
+        return 0
+
+    estuarine = is_estuarine_bar_node(
+        river=river,
+        node_id=node_id,
+        node_name=node_name,
+        limiting_shoal=limiting_shoal,
+        explicit_flag=is_estuary_bar,
+        node_storm_surge_cm=node_storm_surge_cm,
+    )
+    if not estuarine:
+        return 0
+
+    profile_key = _match_estuary_profile_key(river, node_id, node_name, limiting_shoal)
+    profile = ESTUARINE_BAR_PROFILES[profile_key]
+
+    fetch_km = float(bar_fetch_km) if bar_fetch_km is not None else profile["bar_fetch_km"]
+    depth_m = float(mean_bar_depth_m) if mean_bar_depth_m is not None else profile["mean_bar_depth_m"]
+    theta_offshore = (
+        float(offshore_direction_deg)
+        if offshore_direction_deg is not None
+        else profile["offshore_direction_deg"]
+    )
+    if not (math.isfinite(fetch_km) and fetch_km > 0.0 and math.isfinite(depth_m) and depth_m > 0.0):
+        return 0
+
+    angle_rad = math.radians(float(wind_direction_deg) - theta_offshore)
+    offshore_cos = max(0.0, math.cos(angle_rad))
+    if offshore_cos <= 0.0:
+        return 0
+
+    fetch_m = fetch_km * 1000.0
+    delta_h_m = (
+        WIND_DRAG_COEFF_CD
+        * (AIR_DENSITY_KG_M3 / ESTUARY_WATER_DENSITY_KG_M3)
+        * (fetch_m / (GRAVITY_M_S2 * depth_m))
+        * (float(wind_speed_ms) ** 2)
+        * offshore_cos
+    )
+    delta_h_cm = int(round(delta_h_m * 100.0))
+    return max(0, min(MAX_WIND_SETDOWN_CM, delta_h_cm))
+
+
+def compute_nonhydro_capacity_factors(
+    region: dict[str, Any],
+    fuel_shortage_pct: float = 0.0,
+    vessel_breakdown_count: int = 0,
+) -> tuple[float, float, float]:
+    """Compute (vessel_factor, fuel_factor, water_capacity_factor) in [0.0, 1.0].
+
+    - vessel_factor = max(0, affected_vessels_count - vessel_breakdown_count) / affected_vessels_count
+    - fuel_factor   = 1.0 - clamp(fuel_shortage_pct, 0, 80) / 100.0
+    - water_capacity_factor = vessel_factor * fuel_factor
+    """
+    carrier_cfg = region.get("carrier", {})
+    n_vessels = max(1, int(carrier_cfg.get("affected_vessels_count", 15)))
+    bd = max(0, int(vessel_breakdown_count))
+    vessel_factor = max(0.0, float(n_vessels - bd) / float(n_vessels))
+    fuel_pct = min(80.0, max(0.0, float(fuel_shortage_pct)))
+    fuel_factor = 1.0 - (fuel_pct / 100.0)
+    water_factor = vessel_factor * fuel_factor
+    return vessel_factor, fuel_factor, water_factor
+
 
 def _fmt_num(val: float, decimals: int = 0) -> str:
     """Format numeric value with space thousands separator without mutating punctuation."""
@@ -212,6 +392,7 @@ class _NodeContext:
     lgt_eff_cap_tons: float
     theta_1: float
     theta_2: float
+    wind_setdown_cm: int = 0
 
 
 @dataclass(frozen=True)
@@ -387,6 +568,11 @@ def _prepare_node_contexts(
 
     hist = region.get("historical_2026", {})
     disruption_type = str(hist.get("disruption_type", "storm_shoaling"))
+    vessel_factor, fuel_factor, water_capacity_factor = compute_nonhydro_capacity_factors(
+        region,
+        fuel_shortage_pct=req.fuel_shortage_pct,
+        vessel_breakdown_count=req.vessel_breakdown_count,
+    )
 
     contexts: list[_NodeContext] = []
     rejected: list[RejectedMeasure] = []
@@ -407,9 +593,27 @@ def _prepare_node_contexts(
         shoal = str(node.get("limiting_shoal", ""))
         fc_node = fc_nodes.get(nid, {})
         ref_min_depth = int(node["fact_2026_min_depth_cm"])
-        eff_depth = int(
+        eff_depth_raw = int(
             fc_node.get("forecast_min_depth_cm", max(0, ref_min_depth - req.water_drop_cm))
         )
+        wind_setdown_cm = (
+            compute_wind_setdown_cm(
+                river=river,
+                node_id=nid,
+                wind_speed_ms=req.wind_speed_ms,
+                wind_direction_deg=req.wind_direction_deg,
+                bar_fetch_km=node.get("bar_fetch_km"),
+                mean_bar_depth_m=node.get("mean_bar_depth_m"),
+                offshore_direction_deg=node.get("offshore_direction_deg"),
+                is_estuary_bar=node.get("is_estuary_bar"),
+                node_name=nname,
+                limiting_shoal=shoal,
+                node_storm_surge_cm=int(node.get("storm_surge_cm", 0)),
+            )
+            if req.wind_speed_ms > 0.0
+            else 0
+        )
+        eff_depth = max(0, eff_depth_raw - wind_setdown_cm)
         normal_depth = int(node["normal_depth_cm"])
         dead_gap = int(node["dead_gap_days"])
         cutoff_gap = int(node.get("logistics_cutoff_gap_days", dead_gap))
@@ -424,7 +628,7 @@ def _prepare_node_contexts(
         tl = fc_node.get("timeline")
         tl_last = tl[-1] if isinstance(tl, list) and tl and isinstance(tl[-1], dict) else None
         orig_p50 = tl_last.get("depth_p50_cm") if tl_last else None
-        p50_shift = (eff_depth - int(orig_p50)) if orig_p50 is not None else 0
+        p50_shift = (eff_depth_raw - int(orig_p50)) if orig_p50 is not None else 0
 
         raw_p10 = fc_node.get("forecast_depth_p10_cm")
         raw_p05 = fc_node.get("forecast_depth_p05_cm", fc_node.get("depth_p05_cm"))
@@ -438,27 +642,32 @@ def _prepare_node_contexts(
             if raw_p02 is not None and tl_last.get("depth_p02_cm") == raw_p02:
                 raw_p02 = max(0, int(raw_p02) + p50_shift)
 
-        if raw_p10 is not None and 0 <= int(raw_p10) <= eff_depth:
-            p10_spread = (eff_depth - int(raw_p10)) * dzz_sigma_mult
-            depth_p10 = max(0, int(round(eff_depth - p10_spread)))
-            sigma_fallback = max(4.0, (eff_depth - int(raw_p10)) / 1.28155)
+        if raw_p10 is not None and 0 <= int(raw_p10) <= eff_depth_raw:
+            p10_spread = (eff_depth_raw - int(raw_p10)) * dzz_sigma_mult
+            depth_p10 = max(0, int(round(eff_depth_raw - p10_spread)))
+            sigma_fallback = max(4.0, (eff_depth_raw - int(raw_p10)) / 1.28155)
         else:
-            sigma_fallback = max(4.0, eff_depth * 0.10)
-            depth_p10 = max(0, int(round(eff_depth - 1.28155 * sigma_fallback * dzz_sigma_mult)))
+            sigma_fallback = max(4.0, eff_depth_raw * 0.10)
+            depth_p10 = max(0, int(round(eff_depth_raw - 1.28155 * sigma_fallback * dzz_sigma_mult)))
 
-        if raw_p05 is not None and 0 <= int(raw_p05) <= eff_depth:
-            spread_p05 = (eff_depth - int(raw_p05)) * dzz_sigma_mult
-            depth_p05 = max(0, int(round(eff_depth - spread_p05)))
+        if raw_p05 is not None and 0 <= int(raw_p05) <= eff_depth_raw:
+            spread_p05 = (eff_depth_raw - int(raw_p05)) * dzz_sigma_mult
+            depth_p05 = max(0, int(round(eff_depth_raw - spread_p05)))
             return_depth_basis = "p05_conformal"
         else:
-            depth_p05 = max(0, int(round(eff_depth - 1.64485 * sigma_fallback * dzz_sigma_mult)))
+            depth_p05 = max(0, int(round(eff_depth_raw - 1.64485 * sigma_fallback * dzz_sigma_mult)))
             return_depth_basis = "p10_fallback"
 
-        if raw_p02 is not None and 0 <= int(raw_p02) <= eff_depth:
-            spread_p02 = (eff_depth - int(raw_p02)) * dzz_sigma_mult
-            depth_p02 = max(0, min(depth_p05, int(round(eff_depth - spread_p02))))
+        if raw_p02 is not None and 0 <= int(raw_p02) <= eff_depth_raw:
+            spread_p02 = (eff_depth_raw - int(raw_p02)) * dzz_sigma_mult
+            depth_p02 = max(0, min(depth_p05, int(round(eff_depth_raw - spread_p02))))
         else:
-            depth_p02 = max(0, min(depth_p05, int(round(eff_depth - 2.05375 * sigma_fallback * dzz_sigma_mult))))
+            depth_p02 = max(0, min(depth_p05, int(round(eff_depth_raw - 2.05375 * sigma_fallback * dzz_sigma_mult))))
+
+        if wind_setdown_cm > 0:
+            depth_p10 = max(0, min(eff_depth, depth_p10 - wind_setdown_cm))
+            depth_p05 = max(0, min(depth_p10, depth_p05 - wind_setdown_cm))
+            depth_p02 = max(0, min(depth_p05, depth_p02 - wind_setdown_cm))
 
         # Region-agnostic estuary bar wind storm-surge drawdown (only on storm-shoaling bars)
         is_estuary_bar = (
@@ -518,7 +727,7 @@ def _prepare_node_contexts(
         ref_deficit = max(0, std_draft - ref_min_depth)
         ref_window = max(12, int(68 - ref_deficit * 0.45))
         nav_window = int(fc_node.get("navigable_window_days", ref_window))
-        anchor_depth = max(ref_min_depth, eff_depth + req.water_drop_cm)
+        anchor_depth = max(ref_min_depth, eff_depth_raw + req.water_drop_cm)
 
         if eff_depth < anchor_depth:
             depth_drop = anchor_depth - eff_depth
@@ -609,7 +818,7 @@ def _prepare_node_contexts(
                     )
                 )
             elif not lgt_return_ok:
-                rc = "STORM_SURGE_BLOCKED" if storm_surge_cm > 0 else "EMPTY_RETURN_DRAFT_BLOCKED"
+                rc = "STORM_SURGE_BLOCKED" if (storm_surge_cm > 0 or wind_setdown_cm > 0) else "EMPTY_RETURN_DRAFT_BLOCKED"
                 rejected.append(
                     RejectedMeasure(
                         node_id=nid,
@@ -621,8 +830,25 @@ def _prepare_node_contexts(
                         reason_ru=(
                             f"Лихтеровка заблокирована по возврату порожнём на «{shoal}»: "
                             f"нижняя граница p05 ({lgt_return_depth} см"
-                            f"{f', сгон −{storm_surge_cm} см' if storm_surge_cm > 0 else ''}) "
+                            f"{f', сгон −{storm_surge_cm} см' if storm_surge_cm > 0 else ''}"
+                            f"{f', ветровой сгон −{wind_setdown_cm} см' if wind_setdown_cm > 0 else ''}) "
                             f"< порожней осадки баржи с УКЦ {lgt_empty_req} см."
+                        ),
+                    )
+                )
+
+            if water_capacity_factor <= 1e-9 and (req.vessel_breakdown_count > 0 or req.fuel_shortage_pct > 0.0):
+                rejected.append(
+                    RejectedMeasure(
+                        node_id=nid,
+                        node_name=nname,
+                        measure_type="LIGHTERAGE",
+                        reason_code="CAPACITY_EXHAUSTED",
+                        available_depth_cm=eff_depth,
+                        required_depth_cm=lgt_draft,
+                        reason_ru=(
+                            f"Активный водный флот полностью выведен из строя "
+                            f"(поломка {req.vessel_breakdown_count} судов, дефицит ГСМ {req.fuel_shortage_pct:.0f}%)."
                         ),
                     )
                 )
@@ -665,6 +891,7 @@ def _prepare_node_contexts(
                 lgt_eff_cap_tons=lgt_eff_cap,
                 theta_1=round(lgt_c1_share * tpc_load_ratio, 4) if lgt_ok else 0.0,
                 theta_2=round(lgt_c2_share * tpc_load_ratio, 4) if lgt_ok else 0.0,
+                wind_setdown_cm=wind_setdown_cm,
             )
         )
 
@@ -689,6 +916,9 @@ def _prepare_node_contexts(
         "avia_daily_cap": max(1, int(aviation.get("max_daily_flights", 3))),
         "std_cap": max(100.0, float(river_std.get("capacity_tons", 1000.0))),
         "lgt_cap": max(50.0, float(lighterage.get("capacity_tons", 500.0))),
+        "vessel_factor": vessel_factor,
+        "fuel_factor": fuel_factor,
+        "water_capacity_factor": water_capacity_factor,
     }
     return contexts, rejected, params
 
@@ -730,6 +960,11 @@ def _solve_milp_and_duals(
     lgt_seasonal_cap = params["lgt_seasonal_cap"]
     if policy_overrides is not None and policy_overrides.lgt_seasonal_cap_scale != 1.0:
         lgt_seasonal_cap = round(lgt_seasonal_cap * policy_overrides.lgt_seasonal_cap_scale, 4)
+    fuel_factor = float(params.get("fuel_factor", 1.0))
+    water_factor = float(params.get("water_capacity_factor", 1.0))
+    if water_factor < 1.0:
+        lgt_seasonal_cap = round(lgt_seasonal_cap * water_factor, 4)
+        accel_share_cap = accel_share_cap * water_factor
     avia_cap = params["avia_cap"]
     std_cap = params["std_cap"]
     lgt_cap = params["lgt_cap"]
@@ -756,6 +991,8 @@ def _solve_milp_and_duals(
     n_vessels = max(1, int(carrier_cfg.get("affected_vessels_count", 15)))
     max_nav_win = max((ctx.nav_window for ctx in contexts), default=30)
     max_std_vessel_days = float(n_vessels) * max(float(req.early_warning_days) * 2.0, float(max_nav_win))
+    if water_factor < 1.0:
+        max_std_vessel_days = max_std_vessel_days * water_factor
 
     n_vars = n_nodes * _VARS_PER_NODE_MILP
     c_vec = np.zeros(n_vars, dtype=np.float64)
@@ -813,15 +1050,21 @@ def _solve_milp_and_duals(
             if (policy_overrides is not None and policy_overrides.lgt_cat2_cap_scale != 1.0)
             else ctx.theta_2
         )
-        ub[b + _V_ACC_STD] = s1 if (ctx.std_accel_ok and acc_cap_tons > 0) else 0.0
+        if water_factor < 1.0:
+            theta_2_eff = round(theta_2_eff * water_factor, 4)
+        ub[b + _V_ACC_STD] = s1 if (ctx.std_accel_ok and acc_cap_tons > 0 and water_factor > 0.0) else 0.0
         ub[b + _V_ACC_SH] = (
             min(s1, lgt_seasonal_cap * 0.50)
-            if (ctx.sh_accel_ok and acc_cap_tons > 0)
+            if (ctx.sh_accel_ok and acc_cap_tons > 0 and water_factor > 0.0)
             else 0.0
         )
-        ub[b + _V_REALLOC] = s1 if ctx.realloc_ok else 0.0
-        ub[b + _V_LGT_1] = s1 if ctx.lgt_ok else 0.0
-        ub[b + _V_LGT_2] = round(s2 * theta_2_eff, 4) if ctx.lgt_ok else 0.0
+        ub[b + _V_REALLOC] = (
+            (round(s1 * water_factor, 4) if water_factor < 1.0 else s1)
+            if (ctx.realloc_ok and water_factor > 0.0)
+            else 0.0
+        )
+        ub[b + _V_LGT_1] = s1 if (ctx.lgt_ok and water_factor > 0.0) else 0.0
+        ub[b + _V_LGT_2] = round(s2 * theta_2_eff, 4) if (ctx.lgt_ok and water_factor > 0.0) else 0.0
         ub[b + _V_WIN_1] = s1 if req.allow_winter_road else 0.0
         ub[b + _V_WIN_2] = s2 if req.allow_winter_road else 0.0
         ub[b + _V_AV_1] = s1
@@ -945,16 +1188,28 @@ def _solve_milp_and_duals(
             if (policy_overrides is not None and policy_overrides.theta1_scale != 1.0)
             else ctx.theta_1
         )
-        if ctx.lgt_ok and not cat1_lgt_priority and theta_1_eff > 0.0:
+        if water_factor < 1.0:
+            theta_1_eff = round(theta_1_eff * water_factor, 4)
+        if ctx.lgt_ok and not cat1_lgt_priority:
+            if theta_1_eff > 0.0:
+                _add_row(
+                    {
+                        b + _V_LGT_1: 1.0,
+                        b + _V_ACC_STD: theta_1_eff,
+                        b + _V_ACC_SH: theta_1_eff,
+                        b + _V_REALLOC: theta_1_eff,
+                    },
+                    -np.inf,
+                    theta_1_eff * s1,
+                )
+            else:
+                ub[b + _V_LGT_1] = 0.0
+        # 5a. Non-hydrological fuel rationing motorized winter-road throughput cap (only when fuel_shortage_pct > 0)
+        if fuel_factor < 1.0 and req.allow_winter_road:
             _add_row(
-                {
-                    b + _V_LGT_1: 1.0,
-                    b + _V_ACC_STD: theta_1_eff,
-                    b + _V_ACC_SH: theta_1_eff,
-                    b + _V_REALLOC: theta_1_eff,
-                },
+                {b + _V_WIN_1: 1.0, b + _V_WIN_2: 1.0},
                 -np.inf,
-                theta_1_eff * s1,
+                round((s1 + s2) * fuel_factor, 4),
             )
         # 5b. Combined node-level measure caps (only added when node_caps specifies uncategorized measure)
         if ncap:
@@ -1104,6 +1359,11 @@ def _extract_lp_shadow_prices(
     lgt_seasonal_cap = params["lgt_seasonal_cap"]
     if policy_overrides is not None and policy_overrides.lgt_seasonal_cap_scale != 1.0:
         lgt_seasonal_cap = round(lgt_seasonal_cap * policy_overrides.lgt_seasonal_cap_scale, 4)
+    fuel_factor = float(params.get("fuel_factor", 1.0))
+    water_factor = float(params.get("water_capacity_factor", 1.0))
+    if water_factor < 1.0:
+        lgt_seasonal_cap = round(lgt_seasonal_cap * water_factor, 4)
+        accel_share_cap = accel_share_cap * water_factor
     std_cap = params["std_cap"]
 
     excluded_specs = _parse_excluded_actions(req.excluded_actions)
@@ -1147,11 +1407,21 @@ def _extract_lp_shadow_prices(
             if (policy_overrides is not None and policy_overrides.lgt_cat2_cap_scale != 1.0)
             else ctx.theta_2
         )
-        u_acc_std = s1 if (ctx.std_accel_ok and acc_cap_tons > 0) else 0.0
-        u_acc_sh = min(s1, lgt_seasonal_cap * 0.50) if (ctx.sh_accel_ok and acc_cap_tons > 0) else 0.0
-        u_realloc = s1 if ctx.realloc_ok else 0.0
-        u_lgt_1 = s1 if ctx.lgt_ok else 0.0
-        u_lgt_2 = round(s2 * theta_2_eff, 4) if ctx.lgt_ok else 0.0
+        if water_factor < 1.0:
+            theta_2_eff = round(theta_2_eff * water_factor, 4)
+        u_acc_std = s1 if (ctx.std_accel_ok and acc_cap_tons > 0 and water_factor > 0.0) else 0.0
+        u_acc_sh = (
+            min(s1, lgt_seasonal_cap * 0.50)
+            if (ctx.sh_accel_ok and acc_cap_tons > 0 and water_factor > 0.0)
+            else 0.0
+        )
+        u_realloc = (
+            (round(s1 * water_factor, 4) if water_factor < 1.0 else s1)
+            if (ctx.realloc_ok and water_factor > 0.0)
+            else 0.0
+        )
+        u_lgt_1 = s1 if (ctx.lgt_ok and water_factor > 0.0) else 0.0
+        u_lgt_2 = round(s2 * theta_2_eff, 4) if (ctx.lgt_ok and water_factor > 0.0) else 0.0
         u_win_1 = s1 if req.allow_winter_road else 0.0
         u_win_2 = s2 if req.allow_winter_road else 0.0
         u_av_1 = s1
@@ -1244,15 +1514,28 @@ def _extract_lp_shadow_prices(
             if (policy_overrides is not None and policy_overrides.theta1_scale != 1.0)
             else ctx.theta_1
         )
-        if ctx.lgt_ok and not cat1_lgt_priority and theta_1_eff > 0.0:
-            r_lgt1 = np.zeros(n_vars, dtype=np.float64)
-            r_lgt1[b + _V_LGT_1] = 1.0
-            r_lgt1[b + _V_ACC_STD] = theta_1_eff
-            r_lgt1[b + _V_ACC_SH] = theta_1_eff
-            r_lgt1[b + _V_REALLOC] = theta_1_eff
-            ub_rows.append(r_lgt1)
-            ub_rhs.append(theta_1_eff * s1)
-            ub_meta.append(("lgt1_cap", i))
+        if water_factor < 1.0:
+            theta_1_eff = round(theta_1_eff * water_factor, 4)
+        if ctx.lgt_ok and not cat1_lgt_priority:
+            if theta_1_eff > 0.0:
+                r_lgt1 = np.zeros(n_vars, dtype=np.float64)
+                r_lgt1[b + _V_LGT_1] = 1.0
+                r_lgt1[b + _V_ACC_STD] = theta_1_eff
+                r_lgt1[b + _V_ACC_SH] = theta_1_eff
+                r_lgt1[b + _V_REALLOC] = theta_1_eff
+                ub_rows.append(r_lgt1)
+                ub_rhs.append(theta_1_eff * s1)
+                ub_meta.append(("lgt1_cap", i))
+            else:
+                bounds_lp[b + _V_LGT_1] = (0.0, 0.0)
+
+        if fuel_factor < 1.0 and req.allow_winter_road:
+            r_fuel_win = np.zeros(n_vars, dtype=np.float64)
+            r_fuel_win[b + _V_WIN_1] = 1.0
+            r_fuel_win[b + _V_WIN_2] = 1.0
+            ub_rows.append(r_fuel_win)
+            ub_rhs.append(round((s1 + s2) * fuel_factor, 4))
+            ub_meta.append(("fuel_win_cap", i))
 
         if ncap:
             if ("LIGHTERAGE", None) in ncap:
@@ -1383,9 +1666,11 @@ def _deterministic_fallback_allocations(
     params: dict[str, Any],
 ) -> list[dict[str, float]]:
     """Fail-safe deterministic cascade used only if MILP solver fails to converge."""
-    rem_lgt = params["lgt_seasonal_cap"]
+    fuel_factor = float(params.get("fuel_factor", 1.0))
+    water_factor = float(params.get("water_capacity_factor", 1.0))
+    rem_lgt = round(params["lgt_seasonal_cap"] * water_factor, 4) if water_factor < 1.0 else params["lgt_seasonal_cap"]
     alpha = params["cat1_avia_share"]
-    accel_cap = params["accel_share_cap"]
+    accel_cap = params["accel_share_cap"] * water_factor if water_factor < 1.0 else params["accel_share_cap"]
     avia_cap = params["avia_cap"]
     std_cap = params["std_cap"]
     lgt_cap = params["lgt_cap"]
@@ -1396,7 +1681,7 @@ def _deterministic_fallback_allocations(
         c2_rem = ctx.c2_sf
         acc_std = acc_sh = lgt_1 = lgt_2 = win_1 = win_2 = av_1 = unmet_2 = 0.0
 
-        if c1_rem > 0 and accel_cap > 0:
+        if c1_rem > 0 and accel_cap > 0 and water_factor > 0.0:
             want = c1_rem * accel_cap
             if ctx.std_accel_ok:
                 acc_std = want
@@ -1405,26 +1690,32 @@ def _deterministic_fallback_allocations(
                 rem_lgt = max(0.0, rem_lgt - acc_sh)
             c1_rem = max(0.0, c1_rem - acc_std - acc_sh)
 
-        if ctx.lgt_ok and rem_lgt > 0:
-            if c1_rem > 0:
-                lgt_1 = min(c1_rem, rem_lgt, c1_rem * ctx.theta_1)
+        if ctx.lgt_ok and rem_lgt > 0 and water_factor > 0.0:
+            t1 = round(ctx.theta_1 * water_factor, 4) if water_factor < 1.0 else ctx.theta_1
+            t2 = round(ctx.theta_2 * water_factor, 4) if water_factor < 1.0 else ctx.theta_2
+            if c1_rem > 0 and t1 > 0.0:
+                lgt_1 = min(c1_rem, rem_lgt, c1_rem * t1)
                 rem_lgt = max(0.0, rem_lgt - lgt_1)
                 c1_rem = max(0.0, c1_rem - lgt_1)
-            if c2_rem > 0 and rem_lgt > 0:
-                lgt_2 = min(c2_rem, rem_lgt, c2_rem * ctx.theta_2)
+            if c2_rem > 0 and rem_lgt > 0 and t2 > 0.0:
+                lgt_2 = min(c2_rem, rem_lgt, c2_rem * t2)
                 rem_lgt = max(0.0, rem_lgt - lgt_2)
                 c2_rem = max(0.0, c2_rem - lgt_2)
 
+        win_cap_rem = round((ctx.c1_sf + ctx.c2_sf) * fuel_factor, 4) if fuel_factor < 1.0 else (ctx.c1_sf + ctx.c2_sf)
         if c1_rem > 0:
-            if req.allow_winter_road:
-                av_1 = c1_rem * alpha
-                win_1 = c1_rem - av_1
+            if req.allow_winter_road and win_cap_rem > 0.0:
+                max_win1 = min(c1_rem * (1.0 - alpha), win_cap_rem)
+                win_1 = max_win1
+                av_1 = c1_rem - win_1
+                win_cap_rem = max(0.0, win_cap_rem - win_1)
             else:
                 av_1 = c1_rem
 
         if c2_rem > 0:
-            if req.allow_winter_road:
-                win_2 = c2_rem
+            if req.allow_winter_road and win_cap_rem > 0.0:
+                win_2 = min(c2_rem, win_cap_rem)
+                unmet_2 = max(0.0, c2_rem - win_2)
             else:
                 unmet_2 = c2_rem
 
@@ -1497,7 +1788,12 @@ def _run_mandate_guard(
                 return_checks_passed += 1
 
     # 4. Regional shallow-draft barge seasonal capacity check (lighterage + shallow-draft expedite)
-    lgt_cap = params["lgt_seasonal_cap"]
+    water_factor = float(params.get("water_capacity_factor", 1.0))
+    lgt_cap = (
+        round(params["lgt_seasonal_cap"] * water_factor, 4)
+        if water_factor < 1.0
+        else params["lgt_seasonal_cap"]
+    )
     shallow_barge_total = round(summary.lighterage_tons + max(0.0, float(acc_shallow_tons)), 1)
     if shallow_barge_total > lgt_cap + 1.0:
         breaches.append(f"lighterage_cap_exceeded:{shallow_barge_total}>{lgt_cap}")
@@ -2014,13 +2310,29 @@ def _compute_plan_core(
             unmet_penalty_c += penalty
             tot_unmet = round(tot_unmet + unm_c2, 1)
             unmet_c2 = round(unmet_c2 + unm_c2, 1)
+            unmet_c2_label = (
+                "Недопоставка 2-й кат. (запрет зимника — штраф/экстренная замена)"
+                if not req.allow_winter_road
+                else "Недопоставка 2-й кат. (дефицит ГСМ / провозной способности)"
+            )
+            unmet_c2_expl = (
+                f"При запрете автозимника {_fmt_num(unm_c2)} т грузов 2-й категории "
+                f"остаются недовезёнными рекой; расчётный ущерб и экстренное замещение "
+                f"составляют {_fmt_num(penalty, 1)} млн ₽ ({_fmt_num(unmet_cat2_penalty)} ₽/т)."
+                if not req.allow_winter_road
+                else (
+                    f"При ограничении провозной способности (дефицит ГСМ {req.fuel_shortage_pct:.0f}% / "
+                    f"лимит автозимника) {_fmt_num(unm_c2)} т грузов 2-й категории остаются "
+                    f"недовезёнными; расчётный ущерб {_fmt_num(penalty, 1)} млн ₽ ({_fmt_num(unmet_cat2_penalty)} ₽/т)."
+                )
+            )
             actions.append(
                 RerouteAction(
                     node_id=ctx.node_id,
                     node_name=ctx.node_name,
                     river=ctx.river,
                     measure_type="UNMET_DEMAND",
-                    measure_label_ru="Недопоставка 2-й кат. (запрет зимника — штраф/экстренная замена)",
+                    measure_label_ru=unmet_c2_label,
                     cargo_category=2,
                     tons=unm_c2,
                     cost_mln_rub=penalty,
@@ -2031,11 +2343,7 @@ def _compute_plan_core(
                     return_depth_cm=0,
                     required_empty_draft_cm=0,
                     voyages_count=0,
-                    explanation_ru=(
-                        f"При запрете автозимника {_fmt_num(unm_c2)} т грузов 2-й категории "
-                        f"остаются недовезёнными рекой; расчётный ущерб и экстренное замещение "
-                        f"составляют {_fmt_num(penalty, 1)} млн ₽ ({_fmt_num(unmet_cat2_penalty)} ₽/т)."
-                    ),
+                    explanation_ru=unmet_c2_expl,
                 )
             )
 
@@ -2339,6 +2647,10 @@ def compute_hitl_quote(
         excluded_actions=list(excluded_actions or []),
         node_caps={k: dict(v) for k, v in (node_caps or {}).items()},
         pareto_mode=False,
+        wind_speed_ms=base_req.wind_speed_ms,
+        wind_direction_deg=base_req.wind_direction_deg,
+        fuel_shortage_pct=base_req.fuel_shortage_pct,
+        vessel_breakdown_count=base_req.vessel_breakdown_count,
     )
     fc = (
         forecast
@@ -2786,12 +3098,17 @@ def compare_2026_retrospective(region: dict[str, Any]) -> dict[str, Any]:
 
 
 __all__ = [
+    "ESTUARINE_BAR_PROFILES",
+    "MAX_WIND_SETDOWN_CM",
     "compare_2026_retrospective",
     "compute_counterfactuals",
     "compute_hitl_quote",
+    "compute_nonhydro_capacity_factors",
     "compute_pareto_portfolio",
     "compute_plan_sha256",
     "compute_shadow_prices",
+    "compute_wind_setdown_cm",
     "evaluate_slo_411fz",
+    "is_estuarine_bar_node",
     "solve_reroute",
 ]

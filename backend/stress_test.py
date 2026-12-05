@@ -19,7 +19,14 @@ from pydantic import BaseModel, Field
 
 from ml.forecast_model import build_region_forecast
 from solver.models import MeasureType, Provenance, RejectedMeasure, ReroutePlan, RerouteRequest
-from solver.optimizer import _compute_plan_core
+from solver.optimizer import (
+    ESTUARINE_BAR_PROFILES,
+    MAX_WIND_SETDOWN_CM,
+    _compute_plan_core,
+    compute_nonhydro_capacity_factors,
+    compute_wind_setdown_cm,
+    is_estuarine_bar_node,
+)
 
 _CACHE_LOCK = threading.RLock()
 _FORECAST_CACHE: dict[str, dict[str, Any]] = {}
@@ -46,6 +53,30 @@ class StressTestRequest(BaseModel):
         ge=-20.0,
         le=40.0,
         description="Изменение тарифа авиации, % (−20..+40)",
+    )
+    wind_speed_ms: float = Field(
+        default=0.0,
+        ge=0.0,
+        le=35.0,
+        description="Скорость ветра на устьевом баре, м/с (0..35; сгонный эффект на Яне/Индигирке)",
+    )
+    wind_direction_deg: float = Field(
+        default=180.0,
+        ge=0.0,
+        lt=360.0,
+        description="Метеонаправление ветра, град (180° = южный сгонный ветер на арктических устьях)",
+    )
+    fuel_shortage_pct: float = Field(
+        default=0.0,
+        ge=0.0,
+        le=80.0,
+        description="Дефицит бункера / нормирование ГСМ, % (0..80)",
+    )
+    vessel_breakdown_count: int = Field(
+        default=0,
+        ge=0,
+        le=20,
+        description="Выход из строя судов активного речного/лихтерного флота, ед. (0..20)",
     )
     scenario: Literal["baseline", "optimistic"] = Field(default="baseline")
 
@@ -82,6 +113,7 @@ class StressShoalProfileNode(BaseModel):
     depth_p05_cm: int = Field(ge=0)
     depth_p02_cm: int = Field(ge=0)
     storm_surge_cm: int = Field(ge=0)
+    wind_setdown_cm: int = Field(default=0, ge=0)
     effective_trough_p05_cm: int = Field(ge=0)
     effective_trough_p02_cm: int = Field(ge=0)
     std_loaded_req_cm: int = Field(ge=0)
@@ -139,6 +171,9 @@ class StressTestResponse(BaseModel):
     deficit_tons: float = Field(ge=0.0)
     navigable_days: int = Field(ge=0)
     groundings_count: int = Field(ge=0)
+    max_wind_setdown_cm: int = Field(default=0, ge=0)
+    water_fleet_capacity_factor: float = Field(default=1.0, ge=0.0, le=1.0)
+    motorized_fuel_capacity_factor: float = Field(default=1.0, ge=0.0, le=1.0)
     baseline: StressKpiSnapshot
     stressed: StressKpiSnapshot
     draft_cross_section: list[StressShoalProfileNode]
@@ -419,8 +454,26 @@ def _apply_perturbations(
             fc_nd["depth_deficit_cm"] = max(0, std_draft_cm - p50)
 
             orig_nav = int(fc_nd.get("navigable_window_days", 45))
+            ws_cm = (
+                compute_wind_setdown_cm(
+                    river=str(nd["river"]),
+                    node_id=nid,
+                    wind_speed_ms=req.wind_speed_ms,
+                    wind_direction_deg=req.wind_direction_deg,
+                    bar_fetch_km=nd.get("bar_fetch_km"),
+                    mean_bar_depth_m=nd.get("mean_bar_depth_m"),
+                    offshore_direction_deg=nd.get("offshore_direction_deg"),
+                    is_estuary_bar=nd.get("is_estuary_bar"),
+                    node_name=str(nd["name"]),
+                    limiting_shoal=str(nd.get("limiting_shoal", "")),
+                    node_storm_surge_cm=int(nd.get("storm_surge_cm", 0)),
+                )
+                if req.wind_speed_ms > 0.0
+                else 0
+            )
+            nav_wind_penalty = int(round(ws_cm * 0.25)) if ws_cm > 0 else 0
             fc_nd["navigable_window_days"] = max(
-                0, min(160, orig_nav + int(round(shift_cm * 0.45)) + freeze_shift)
+                0, min(160, orig_nav + int(round(shift_cm * 0.45)) + freeze_shift - nav_wind_penalty)
             )
             tl = fc_nd.get("timeline")
             if isinstance(tl, list) and tl and isinstance(tl[-1], dict):
@@ -440,6 +493,10 @@ def _apply_perturbations(
         allow_lighterage=True,
         allow_winter_road=True,
         scenario=req.scenario,
+        wind_speed_ms=req.wind_speed_ms,
+        wind_direction_deg=req.wind_direction_deg,
+        fuel_shortage_pct=req.fuel_shortage_pct,
+        vessel_breakdown_count=req.vessel_breakdown_count,
     )
     return reg, fc, stressed_req, new_freeze_str, new_dead_gap
 
@@ -496,7 +553,24 @@ def run_stress_test(region: dict[str, Any], req: StressTestRequest) -> StressTes
         bf = base_fc_by_id.get(nid, {})
         sf = stressed_fc_by_id.get(nid, {})
         rp = risk_by_id.get(nid)
-        stressed_depth = int(sf.get("forecast_min_depth_cm", rp.depth_p50_cm if rp else 0))
+        ws_cm = (
+            compute_wind_setdown_cm(
+                river=str(nd["river"]),
+                node_id=nid,
+                wind_speed_ms=req.wind_speed_ms,
+                wind_direction_deg=req.wind_direction_deg,
+                bar_fetch_km=nd.get("bar_fetch_km"),
+                mean_bar_depth_m=nd.get("mean_bar_depth_m"),
+                offshore_direction_deg=nd.get("offshore_direction_deg"),
+                is_estuary_bar=nd.get("is_estuary_bar"),
+                node_name=str(nd["name"]),
+                limiting_shoal=str(nd.get("limiting_shoal", "")),
+                node_storm_surge_cm=int(nd.get("storm_surge_cm", 0)),
+            )
+            if req.wind_speed_ms > 0.0
+            else 0
+        )
+        stressed_depth = rp.depth_p50_cm if rp is not None else int(sf.get("forecast_min_depth_cm", 0))
         base_depth = int(bf.get("forecast_min_depth_cm", stressed_depth))
         std_req = rp.std_loaded_req_cm if rp else int(sf.get("required_loaded_draft_cm", 250))
         lgt_req = rp.lgt_loaded_req_cm if rp else int(sf.get("lighterage_draft_cm", 150))
@@ -516,6 +590,7 @@ def run_stress_test(region: dict[str, Any], req: StressTestRequest) -> StressTes
                 depth_p05_cm=rp.depth_p05_cm if rp else int(sf.get("forecast_depth_p05_cm", stressed_depth)),
                 depth_p02_cm=rp.depth_p02_cm if rp else int(sf.get("forecast_depth_p02_cm", stressed_depth)),
                 storm_surge_cm=rp.storm_surge_cm if rp else 0,
+                wind_setdown_cm=ws_cm,
                 effective_trough_p05_cm=rp.effective_trough_p05_cm if rp else stressed_depth,
                 effective_trough_p02_cm=rp.effective_trough_p02_cm if rp else stressed_depth,
                 std_loaded_req_cm=std_req,
@@ -530,6 +605,13 @@ def run_stress_test(region: dict[str, Any], req: StressTestRequest) -> StressTes
                 depth_deficit_cm=max(0, std_req - stressed_depth),
             )
         )
+
+    max_wind_setdown_cm = max((c.wind_setdown_cm for c in cross_sections), default=0)
+    _vessel_factor, fuel_factor, water_factor = compute_nonhydro_capacity_factors(
+        stressed_reg,
+        fuel_shortage_pct=req.fuel_shortage_pct,
+        vessel_breakdown_count=req.vessel_breakdown_count,
+    )
 
     critical_shoal = max(
         cross_sections,
@@ -564,7 +646,15 @@ def run_stress_test(region: dict[str, Any], req: StressTestRequest) -> StressTes
     elif delta_cost_pct >= 5.0 or avia_delta_fl >= 10:
         status_badge = "HIGH_STRESS"
         status_label_ru = "Высокий стресс: пересбалансировка на зимник и авиамост"
-    elif abs(delta_cost_mln) > 0.1 or req.depth_shift_cm != 0 or req.freeze_shift_days != 0 or req.aviation_tariff_pct != 0:
+    elif (
+        abs(delta_cost_mln) > 0.1
+        or req.depth_shift_cm != 0
+        or req.freeze_shift_days != 0
+        or req.aviation_tariff_pct != 0
+        or req.wind_speed_ms > 0.0
+        or req.fuel_shortage_pct > 0.0
+        or req.vessel_breakdown_count > 0
+    ):
         status_badge = "ADAPTED"
         status_label_ru = "План адаптирован HiGHS MILP (0 посадок на мель, 100% Кат. 1)"
     else:
@@ -583,6 +673,14 @@ def run_stress_test(region: dict[str, Any], req: StressTestRequest) -> StressTes
     if req.aviation_tariff_pct != 0:
         a_sign = "+" if req.aviation_tariff_pct > 0 else "−"
         shift_parts.append(f"тариф авиации {a_sign}{_fmt_num(abs(req.aviation_tariff_pct), 0)}%")
+    if req.wind_speed_ms > 0.0:
+        shift_parts.append(
+            f"ветер {_fmt_num(req.wind_speed_ms, 1)} м/с ({_fmt_num(req.wind_direction_deg, 0)}°, сгон −{max_wind_setdown_cm} см)"
+        )
+    if req.fuel_shortage_pct > 0.0:
+        shift_parts.append(f"дефицит ГСМ {_fmt_num(req.fuel_shortage_pct, 0)}%")
+    if req.vessel_breakdown_count > 0:
+        shift_parts.append(f"поломка {req.vessel_breakdown_count} судов")
     perturbation_summary = ", ".join(shift_parts) if shift_parts else "штатные условия без шоков"
 
     explanation_ru = (
@@ -622,6 +720,9 @@ def run_stress_test(region: dict[str, Any], req: StressTestRequest) -> StressTes
         deficit_tons=stressed_snap.deficit_tons,
         navigable_days=stressed_snap.navigable_days,
         groundings_count=stressed_snap.groundings_count,
+        max_wind_setdown_cm=max_wind_setdown_cm,
+        water_fleet_capacity_factor=round(water_factor, 4),
+        motorized_fuel_capacity_factor=round(fuel_factor, 4),
         baseline=base_snap,
         stressed=stressed_snap,
         draft_cross_section=cross_sections,

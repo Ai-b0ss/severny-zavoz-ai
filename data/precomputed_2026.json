@@ -11,7 +11,63 @@
       "predicted_freeze_up_date": "2026-10-06",
       "predicted_winter_road_open_date": "2026-12-14",
       "predicted_dead_gap_days": 69,
-      "ice_calendar_method": "CLIMATOLOGY_ERA5_STEFAN",
+      "probabilistic_freeze_up_date": "2026-10-08",
+      "ice_closure_prob": {
+        "7d": 0.0002,
+        "14d": 0.0005,
+        "21d": 0.0013,
+        "30d": 0.1516
+      },
+      "ice_closure_curve": [
+        {
+          "horizon_days": 7,
+          "target_date": "2026-09-10",
+          "prob_ice_closure": 0.0002,
+          "climatology_prob": 0.001,
+          "delta_vs_climatology": -0.0008
+        },
+        {
+          "horizon_days": 14,
+          "target_date": "2026-09-17",
+          "prob_ice_closure": 0.0005,
+          "climatology_prob": 0.001,
+          "delta_vs_climatology": -0.0005
+        },
+        {
+          "horizon_days": 21,
+          "target_date": "2026-09-24",
+          "prob_ice_closure": 0.0013,
+          "climatology_prob": 0.0013,
+          "delta_vs_climatology": 0.0
+        },
+        {
+          "horizon_days": 30,
+          "target_date": "2026-10-03",
+          "prob_ice_closure": 0.1516,
+          "climatology_prob": 0.1791,
+          "delta_vs_climatology": -0.0275
+        }
+      ],
+      "ice_closure_thermal_drivers": {
+        "fdd_cum_h": 0.0,
+        "temp_min_7d_c": 5.25,
+        "temp_mean_14d_c": 9.03
+      },
+      "ice_closure_calibration": {
+        "model_method": "PROBABILISTIC_ERA5_FDD_THERMAL_LOGREG",
+        "cv_2021_2025_brier": 0.0603,
+        "cv_2021_2025_bss_vs_climatology": 0.0258,
+        "cv_2021_2025_bss_vs_static_calendar": 0.2902,
+        "cv_2021_2025_ece": 0.0247,
+        "cv_2021_2025_roc_auc": 0.9759,
+        "holdout_2026_brier": 0.0213,
+        "holdout_2026_bss_vs_climatology": 0.0264,
+        "holdout_2026_bss_vs_static_calendar": 0.2135,
+        "holdout_2026_ece": 0.0471,
+        "holdout_2026_roc_auc": 0.9979,
+        "provenance": "MODEL"
+      },
+      "ice_calendar_method": "PROBABILISTIC_ERA5_FDD_THERMAL_STEFAN",
       "freeze_up_error_days": 3,
       "winter_road_error_days": -37,
       "ice_calendar_note_ru": "Климатология ERA5/Стефан (2015–2024, речной лёд 40 см): ледостав 2026-10-06 (ошибка +3 сут к факту 2026-10-03), речная переправа 40 см — 2026-12-14 (разница -37 сут к официальному магистральному тундровому автозимнику 2027-01-20).",
@@ -2098,7 +2154,63 @@
       "predicted_freeze_up_date": "2026-10-13",
       "predicted_winter_road_open_date": "2026-12-25",
       "predicted_dead_gap_days": 73,
-      "ice_calendar_method": "CLIMATOLOGY_ERA5_STEFAN",
+      "probabilistic_freeze_up_date": "2026-10-13",
+      "ice_closure_prob": {
+        "7d": 0.0106,
+        "14d": 0.0728,
+        "21d": 0.2996,
+        "30d": 0.762
+      },
+      "ice_closure_curve": [
+        {
+          "horizon_days": 7,
+          "target_date": "2026-09-25",
+          "prob_ice_closure": 0.0106,
+          "climatology_prob": 0.0138,
+          "delta_vs_climatology": -0.0032
+        },
+        {
+          "horizon_days": 14,
+          "target_date": "2026-10-02",
+          "prob_ice_closure": 0.0728,
+          "climatology_prob": 0.0771,
+          "delta_vs_climatology": -0.0043
+        },
+        {
+          "horizon_days": 21,
+          "target_date": "2026-10-09",
+          "prob_ice_closure": 0.2996,
+          "climatology_prob": 0.2491,
+          "delta_vs_climatology": 0.0505
+        },
+        {
+          "horizon_days": 30,
+          "target_date": "2026-10-18",
+          "prob_ice_closure": 0.762,
+          "climatology_prob": 0.609,
+          "delta_vs_climatology": 0.153
+        }
+      ],
+      "ice_closure_thermal_drivers": {
+        "fdd_cum_h": 0.0,
+        "temp_min_7d_c": 2.3,
+        "temp_mean_14d_c": 7.71
+      },
+      "ice_closure_calibration": {
+        "model_method": "PROBABILISTIC_ERA5_FDD_THERMAL_LOGREG",
+        "cv_2021_2025_brier": 0.0603,
+        "cv_2021_2025_bss_vs_climatology": 0.0258,
+        "cv_2021_2025_bss_vs_static_calendar": 0.2902,
+        "cv_2021_2025_ece": 0.0247,
+        "cv_2021_2025_roc_auc": 0.9759,
+        "holdout_2026_brier": 0.0213,
+        "holdout_2026_bss_vs_climatology": 0.0264,
+        "holdout_2026_bss_vs_static_calendar": 0.2135,
+        "holdout_2026_ece": 0.0471,
+        "holdout_2026_roc_auc": 0.9979,
+        "provenance": "MODEL"
+      },
+      "ice_calendar_method": "PROBABILISTIC_ERA5_FDD_THERMAL_STEFAN",
       "freeze_up_error_days": -5,
       "winter_road_error_days": 0,
       "ice_calendar_note_ru": "Климатология ERA5/Стефан (2015–2024, речной лёд 40 см): ледостав 2026-10-13 (ошибка -5 сут к факту 2026-10-18), открытие автозимника — 2026-12-25 (ошибка +0 сут к факту 2026-12-25).",

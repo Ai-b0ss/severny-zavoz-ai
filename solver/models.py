@@ -35,6 +35,10 @@ class RerouteRequest(BaseModel):
     excluded_actions: list[str] = Field(default_factory=list)
     node_caps: dict[str, dict[str, float]] = Field(default_factory=dict)
     pareto_mode: bool = Field(default=False)
+    wind_speed_ms: float = Field(default=0.0, ge=0.0, le=35.0)
+    wind_direction_deg: float = Field(default=180.0, ge=0.0, lt=360.0)
+    fuel_shortage_pct: float = Field(default=0.0, ge=0.0, le=80.0)
+    vessel_breakdown_count: int = Field(default=0, ge=0, le=20)
 
     @model_validator(mode="after")
     def _validate_opt_in_overrides(self) -> "RerouteRequest":
@@ -76,6 +80,14 @@ class RerouteRequest(BaseModel):
             data.pop("node_caps", None)
         if not self.pareto_mode:
             data.pop("pareto_mode", None)
+        if self.wind_speed_ms == 0.0:
+            data.pop("wind_speed_ms", None)
+            if self.wind_direction_deg == 180.0:
+                data.pop("wind_direction_deg", None)
+        if self.fuel_shortage_pct == 0.0:
+            data.pop("fuel_shortage_pct", None)
+        if self.vessel_breakdown_count == 0:
+            data.pop("vessel_breakdown_count", None)
         return data
 
 
@@ -332,6 +344,14 @@ class ReroutePlan(BaseModel):
                 req_data.pop("node_caps", None)
             if not self.request.pareto_mode:
                 req_data.pop("pareto_mode", None)
+            if self.request.wind_speed_ms == 0.0:
+                req_data.pop("wind_speed_ms", None)
+                if self.request.wind_direction_deg == 180.0:
+                    req_data.pop("wind_direction_deg", None)
+            if self.request.fuel_shortage_pct == 0.0:
+                req_data.pop("fuel_shortage_pct", None)
+            if self.request.vessel_breakdown_count == 0:
+                req_data.pop("vessel_breakdown_count", None)
         if self.plan_sha256 is None:
             data.pop("plan_sha256", None)
         if self.pareto_portfolio is None:

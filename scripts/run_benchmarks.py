@@ -1,13 +1,28 @@
-"""Comprehensive reproducible ML, HiGHS MILP Solver, and Live API Benchmark Runner.
+"""Comprehensive reproducible ML, Ice, DZZ, Physics Stress, HiGHS MILP Solver, and Live API Benchmark Runner.
 
-Runs three deterministic, real-measurement benchmark suites for ``severny-zavoz-ai``:
+Runs six deterministic, real-measurement benchmark suites for ``severny-zavoz-ai``:
 1. ML Benchmark (strict leak-free Walk-Forward Test 2026 + CV 2021-2025):
-   - Compares production ensemble against honest baselines (Persistence, Seasonal
-     Climatology, Ridge/LogReg, HistGBDT, GBR/GBC, RandomForest) separately on
-     Yakutia and Evenkia with MAE, RMSE, NSE, ROC-AUC, Brier, and p05 coverage.
+   - Compares production ensemble against Gaussian Process Regressor (GPR,
+     ConstantKernel * RBF + WhiteKernel, mu +/- 1.96*sigma) and 6 honest
+     baselines (Persistence, Seasonal Climatology, Ridge/LogReg, HistGBDT,
+     GBR/GBC, RandomForest) separately on Yakutia and Evenkia with MAE, RMSE,
+     NSE, ROC-AUC, Brier, p05 coverage, and fit/predict latency.
    - Evaluates leak-free hydrological modeling candidates (designed strictly on
      2015-2025 walk-forward CV) for Evenkia NSE and cross-basin CQR calibration.
-2. Solver Benchmark (HiGHS MILP):
+2. Probabilistic Ice Closure Model Benchmark (``ml.ice_model``):
+   - Strict chronological walk-forward CV 2021-2025 + Val 2025 + Holdout 2026
+     evaluation of ``P(ice_closure <= t)`` with Brier score, BSS vs climatology
+     & static calendar, ECE, 10-bin calibration curve, and ROC-AUC.
+3. Sentinel DZZ Analytical Assimilation Ablation (``ml.dzz_assimilation``):
+   - Strict causal ablation (WITH DZZ vs WITHOUT DZZ) at 14-day horizon on
+     archived/unmonitored corridors (Evenkia), tagged with real provenance
+     ``FACT_SENTINEL1_SAR`` / ``FACT_SENTINEL2_STAC`` and non-empty
+     ``sentinel_features_in_ml``.
+4. Estuarine Wind Setdown & Non-Hydrological Disruption Stress Sweep:
+   - Yana/Indigirka offshore wind setdown + ``fuel_shortage_pct`` +
+     ``vessel_breakdown_count`` stress sweep via ``backend.stress_test``,
+     verifying 0 groundings, 411-FZ mass conservation, and HiGHS MILP latency.
+5. Solver Benchmark (HiGHS MILP):
    - 100 real HiGHS MILP runs per region (200 total) measuring latency
      (min/p50/p95/p99/max ms), optimality, determinism, and 411-FZ invariants.
    - 2D Stress Grid: depth shift -50..+30 cm (step 10 cm) x tariff shift
@@ -15,7 +30,7 @@ Runs three deterministic, real-measurement benchmark suites for ``severny-zavoz-
      zero groundings, and extreme-stress refusal/warning handling.
    - Unseen 3rd region ``kolyma_2026`` generalization + multi-node scalability
      benchmark (2, 10, 25, 50 nodes).
-3. Live API Load Benchmark:
+6. Live API Load Benchmark:
    - Spawns a temporary local ``uvicorn backend.main:app`` on an OS-assigned
      free port (never 8000; clean shutdown in ``finally``).
    - Executes concurrent HTTP requests across all 18 key endpoints, measuring
@@ -61,6 +76,12 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from backend.stress_test import StressTestRequest, compute_wind_setdown_cm, run_stress_test
+from ml.dzz_assimilation import (
+    PROVENANCE_SENTINEL1_SAR,
+    PROVENANCE_SENTINEL2_STAC,
+    run_dzz_ablation_benchmark,
+)
 from ml.features import (
     FEATURE_NAMES,
     HORIZON_DAYS,
@@ -73,6 +94,8 @@ from ml.features import (
     resolve_station_for_node,
 )
 from ml.forecast_model import build_region_forecast
+from ml.gpr_benchmark import run_gpr_benchmark
+from ml.ice_model import run_ice_model_benchmark
 from ml.train_forecast import (
     OPEN_WATER_MONTHS,
     TEST_YEAR,
@@ -434,10 +457,19 @@ def run_ml_benchmark() -> dict[str, Any]:
     X_val, yr_val, yc_val, meta_val = eval_splits[VAL_YEAR]
     X_test, yr_test, yc_test, meta_test = eval_splits[TEST_YEAR]
 
-    reg_models = {k: m.fit(X_tr, yr_tr) for k, m in _make_reg_candidates().items()}
-    cls_models = {k: m.fit(X_tr, yc_tr) for k, m in _make_cls_candidates().items()}
+    reg_models: dict[str, Any] = {}
+    reg_fit_ms: dict[str, float] = {}
+    for k, m in _make_reg_candidates().items():
+        t_fit0 = time.perf_counter()
+        reg_models[k] = m.fit(X_tr, yr_tr)
+        reg_fit_ms[k] = round((time.perf_counter() - t_fit0) * 1000.0, 2)
+
+    cls_models: dict[str, Any] = {}
+    for k, m in _make_cls_candidates().items():
+        cls_models[k] = m.fit(X_tr, yc_tr)
 
     # Extra strong non-boosting baseline: RandomForest (strictly fit on <= 2024)
+    t_fit0 = time.perf_counter()
     rf_reg = RandomForestRegressor(
         n_estimators=200,
         max_depth=8,
@@ -445,6 +477,7 @@ def run_ml_benchmark() -> dict[str, Any]:
         random_state=42,
         n_jobs=1,
     ).fit(X_tr, yr_tr)
+    reg_fit_ms["random_forest"] = round((time.perf_counter() - t_fit0) * 1000.0, 2)
     rf_cls = RandomForestClassifier(
         n_estimators=200,
         max_depth=8,
@@ -454,6 +487,7 @@ def run_ml_benchmark() -> dict[str, Any]:
     ).fit(X_tr, yc_tr)
 
     # Production Quantile GBDT + Split-Conformal p05 calibrated strictly on Val 2025
+    t_q0 = time.perf_counter()
     q10_model = HistGradientBoostingRegressor(
         loss="quantile",
         quantile=0.10,
@@ -474,14 +508,17 @@ def run_ml_benchmark() -> dict[str, Any]:
         l2_regularization=2.0,
         random_state=42,
     ).fit(X_tr, yr_tr)
+    cqr_fit_ms = round((time.perf_counter() - t_q0) * 1000.0, 2)
 
     val_q10 = q10_model.predict(X_val)
     val_q90 = q90_model.predict(X_val)
     val_lo = np.minimum(val_q10, val_q90)
     cqr_shift_p05 = _calibrate_split_conformal_lower(val_lo, yr_val, alpha=0.05)
 
+    t_qp0 = time.perf_counter()
     test_q10 = q10_model.predict(X_test)
     test_q90 = q90_model.predict(X_test)
+    cqr_predict_ms = round((time.perf_counter() - t_qp0) * 1000.0, 3)
     test_lo = np.minimum(test_q10, test_q90)
     test_cqr_p05 = test_lo - cqr_shift_p05
 
@@ -489,8 +526,27 @@ def run_ml_benchmark() -> dict[str, Any]:
     val_reg_all = {**val_reg_base, **_predict_reg_bundle(reg_models, X_val), "random_forest": rf_reg.predict(X_val)}
     val_cls_all = {**val_cls_base, **_predict_cls_bundle(cls_models, X_val), "random_forest": rf_cls.predict_proba(X_val)[:, 1]}
 
+    t_bp0 = time.perf_counter()
     test_reg_base, test_cls_base = _baseline_predictions(X_test)
-    test_reg_all = {**test_reg_base, **_predict_reg_bundle(reg_models, X_test), "random_forest": rf_reg.predict(X_test)}
+    base_pred_ms = round((time.perf_counter() - t_bp0) * 1000.0, 3)
+
+    reg_pred_ms: dict[str, float] = {
+        "naive_persistence": base_pred_ms,
+        "seasonal_climatology": base_pred_ms,
+    }
+    test_reg_bundle: dict[str, np.ndarray] = {}
+    for k, m in reg_models.items():
+        tp0 = time.perf_counter()
+        test_reg_bundle[k] = m.predict(X_test)
+        reg_pred_ms[k] = round((time.perf_counter() - tp0) * 1000.0, 3)
+    test_reg_bundle["ensemble_ridge_hist_gbr"] = 0.5 * test_reg_bundle["ridge"] + 0.5 * test_reg_bundle["hist_gbr"]
+    reg_pred_ms["ensemble_ridge_hist_gbr"] = round(reg_pred_ms["ridge"] + reg_pred_ms["hist_gbr"], 3)
+
+    tp0 = time.perf_counter()
+    rf_test_pred = rf_reg.predict(X_test)
+    reg_pred_ms["random_forest"] = round((time.perf_counter() - tp0) * 1000.0, 3)
+
+    test_reg_all = {**test_reg_base, **test_reg_bundle, "random_forest": rf_test_pred}
     test_cls_all = {**test_cls_base, **_predict_cls_bundle(cls_models, X_test), "random_forest": rf_cls.predict_proba(X_test)[:, 1]}
 
     model_specs: list[tuple[str, str, str, str, bool]] = [
@@ -502,6 +558,25 @@ def run_ml_benchmark() -> dict[str, Any]:
         ("random_forest", "RandomForest (200 trees, depth 8)", "random_forest", "random_forest", False),
         ("production_ensemble", "Production Ensemble (Ridge+HGBR + CQR)", "ensemble_ridge_hist_gbr", "ensemble_logreg_hist_gbc", True),
     ]
+
+    model_fit_ms_map: dict[str, float] = {
+        "persistence": 0.0,
+        "seasonal_climatology": 0.0,
+        "ridge_logreg": reg_fit_ms["ridge"],
+        "hist_gbdt": round(reg_fit_ms["hist_gbr"] + cqr_fit_ms, 2),
+        "gbr_gbc": reg_fit_ms["gbr"],
+        "random_forest": reg_fit_ms["random_forest"],
+        "production_ensemble": round(reg_fit_ms["ridge"] + reg_fit_ms["hist_gbr"] + cqr_fit_ms, 2),
+    }
+    model_pred_ms_map: dict[str, float] = {
+        "persistence": reg_pred_ms["naive_persistence"],
+        "seasonal_climatology": reg_pred_ms["seasonal_climatology"],
+        "ridge_logreg": reg_pred_ms["ridge"],
+        "hist_gbdt": round(reg_pred_ms["hist_gbr"] + cqr_predict_ms, 3),
+        "gbr_gbc": reg_pred_ms["gbr"],
+        "random_forest": reg_pred_ms["random_forest"],
+        "production_ensemble": round(reg_pred_ms["ensemble_ridge_hist_gbr"] + cqr_predict_ms, 3),
+    }
 
     baselines_test_2026: dict[str, Any] = {}
     for key, label, r_key, c_key, use_cqr in model_specs:
@@ -516,6 +591,9 @@ def run_ml_benchmark() -> dict[str, Any]:
         baselines_test_2026[key] = {
             "label": label,
             "conformal_method": "split_cqr_q10" if use_cqr else "split_conformal_point_residual",
+            "fit_ms": model_fit_ms_map[key],
+            "predict_ms": model_pred_ms_map[key],
+            "latency_ms_per_sample": round(model_pred_ms_map[key] / max(1, len(meta_test)), 4),
             "regions": _region_slice_metrics(
                 pred_rel=test_reg_all[r_key],
                 yreg=yr_test,
@@ -528,6 +606,39 @@ def run_ml_benchmark() -> dict[str, Any]:
                 q90_rel=q90_use,
             ),
         }
+
+    # Gaussian Process Regressor (ConstantKernel * RBF + WhiteKernel) side-by-side benchmark
+    gpr_res = run_gpr_benchmark()
+    gpr_regions_entry: dict[str, Any] = {}
+    for gname in ("yakutia_2026", "evenkia_2026", "overall"):
+        gr = gpr_res["regions"][gname]
+        gpr_regions_entry[gname] = {
+            "n_samples": gr["n_samples"],
+            "mae_depth_cm": gr["mae_depth_cm"],
+            "rmse_depth_cm": gr["rmse_depth_cm"],
+            "mae_log_q": gr["mae_log_q"],
+            "rmse_log_q": gr["rmse_log_q"],
+            "nse_depth": gr["nse_depth"],
+            "roc_auc": None,
+            "brier_score": None,
+            "ece_disruption": None,
+            "p05_coverage": gr["p05_coverage"],
+            "conformalized_p05_coverage": gr.get("conformalized_p05_coverage"),
+            "pi95_coverage": gr["pi95_coverage"],
+            "mean_sigma": gr["mean_sigma"],
+            "mean_pi95_width_depth_cm": gr["mean_pi95_width_depth_cm"],
+        }
+    baselines_test_2026["gpr_rbf_white"] = {
+        "label": "GPR (Constant*RBF + WhiteKernel, mu+-1.96s)",
+        "conformal_method": "gaussian_mu_minus_1.645_sigma",
+        "fit_ms": gpr_res["fit_ms"],
+        "predict_ms": gpr_res["predict_ms"],
+        "latency_ms_per_sample": gpr_res["latency_ms_per_sample"],
+        "fitted_kernel_str": gpr_res["fitted_kernel_str"],
+        "n_train_used": gpr_res["n_train_used"],
+        "n_train_total": gpr_res["n_train_total"],
+        "regions": gpr_regions_entry,
+    }
 
     # Verify exact match with committed ml/artifacts/metrics_walkforward.json
     artifact_match: dict[str, Any] = {"checked": False}
@@ -842,7 +953,177 @@ def run_ml_benchmark() -> dict[str, Any]:
         "artifact_reproduction": artifact_match,
         "basin_hydrology_train_diagnostics": hydro_diagnostics,
         "baselines_test_2026": baselines_test_2026,
+        "gpr_benchmark": gpr_res,
         "evenkia_nse_candidates": evenkia_candidates,
+    }
+
+
+# =============================================================================
+# SUITE 1B: PROBABILISTIC ICE CLOSURE MODEL BENCHMARK (ml.ice_model)
+# =============================================================================
+
+
+def run_ice_closure_benchmark() -> dict[str, Any]:
+    """Run chronological walk-forward probabilistic ice closure P(ice_closure <= t) benchmark."""
+    res = run_ice_model_benchmark()
+    if _has_non_finite(res):
+        raise AssertionError("Non-finite value detected in run_ice_model_benchmark() output")
+    for split_key in ("walk_forward_cv_2021_2025", "val_2025_train_le_2024", "holdout_2026_train_le_2025"):
+        blk = res[split_key]
+        assert 0.0 <= float(blk["brier_score"]) <= 1.0
+        assert 0.0 <= float(blk["ece"]) <= 1.0
+        assert 0.0 <= float(blk["roc_auc"]) <= 1.0
+    return res
+
+
+# =============================================================================
+# SUITE 1C: SENTINEL DZZ ANALYTICAL ASSIMILATION ABLATION (ml.dzz_assimilation)
+# =============================================================================
+
+
+def run_dzz_assimilation_benchmark() -> dict[str, Any]:
+    """Run strictly causal Sentinel-1 SAR + Sentinel-2 MNDWI DZZ 14-day ablation study."""
+    res = run_dzz_ablation_benchmark()
+    if _has_non_finite(res):
+        raise AssertionError("Non-finite value detected in run_dzz_ablation_benchmark() output")
+    assert res["temporal_causality_enforced"] is True
+    assert len(res["sentinel_features_in_ml"]) > 0, "sentinel_features_in_ml must be non-empty"
+    prov_set = set(res["provenance_tags"])
+    assert PROVENANCE_SENTINEL1_SAR in prov_set or PROVENANCE_SENTINEL2_STAC in prov_set
+    assert res["gating_verification"]["yakutia_live_monitored_14d_applied"] is False
+    assert res["gating_verification"]["evenkia_archived_7d_applied"] is False
+    return res
+
+
+# =============================================================================
+# SUITE 1D: ESTUARINE WIND SETDOWN & NON-HYDROLOGICAL DISRUPTION STRESS SWEEP
+# =============================================================================
+
+
+def run_wind_nonhydro_stress_benchmark() -> dict[str, Any]:
+    """Run estuarine wind-setdown physics sweep + non-hydrological disruption MILP stress sweep."""
+    t_start = time.perf_counter()
+    raw = json.loads(REGIONS_PATH.read_text(encoding="utf-8"))
+    regions_by_id = {str(r["region_id"]): r for r in raw["regions"]}
+
+    # Part A: Shallow-water estuarine wind-setdown response curve
+    wind_speeds_ms = [0.0, 5.0, 10.0, 15.0, 20.0, 25.0]
+    bar_profiles = [
+        ("yana_bar", "Яна", "yakutia_2026"),
+        ("indigirka_bar", "Индигирка", "yakutia_2026"),
+        ("evenkia_tura", "Нижняя Тунгуска", "evenkia_2026"),
+    ]
+    wind_physics_table: list[dict[str, Any]] = []
+    for node_id, river, rid in bar_profiles:
+        offshore_curve: dict[str, int] = {}
+        prev = -1
+        for u in wind_speeds_ms:
+            ws = int(compute_wind_setdown_cm(river=river, node_id=node_id, wind_speed_ms=u, wind_direction_deg=180.0))
+            assert 0 <= ws <= 120, f"Unexpected setdown {ws} cm for {node_id} at {u} m/s"
+            assert ws >= prev, f"Non-monotone wind setdown for {node_id}: {ws} < {prev}"
+            prev = ws
+            offshore_curve[f"{int(u)}ms"] = ws
+        onshore_20 = int(compute_wind_setdown_cm(river=river, node_id=node_id, wind_speed_ms=20.0, wind_direction_deg=0.0))
+        assert onshore_20 == 0, f"Onshore wind must yield 0 cm setdown, got {onshore_20}"
+        if rid == "evenkia_2026":
+            assert all(v == 0 for v in offshore_curve.values()), "Inland Evenkia river must have 0 cm estuarine setdown"
+        wind_physics_table.append(
+            {
+                "region_id": rid,
+                "node_id": node_id,
+                "river": river,
+                "offshore_180deg_cm": offshore_curve,
+                "onshore_0deg_20ms_cm": onshore_20,
+            }
+        )
+
+    # Part B: Compact HiGHS MILP stress sweep across Yakutia & Evenkia
+    scenario_defs: list[tuple[str, str, dict[str, Any]]] = [
+        ("baseline_0", "Baseline (0 stress)", {"wind_speed_ms": 0.0, "wind_direction_deg": 180.0, "fuel_shortage_pct": 0.0, "vessel_breakdown_count": 0}),
+        ("offshore_wind_10ms", "Offshore wind 10 m/s (180 deg)", {"wind_speed_ms": 10.0, "wind_direction_deg": 180.0, "fuel_shortage_pct": 0.0, "vessel_breakdown_count": 0}),
+        ("offshore_wind_15ms", "Offshore wind 15 m/s (180 deg)", {"wind_speed_ms": 15.0, "wind_direction_deg": 180.0, "fuel_shortage_pct": 0.0, "vessel_breakdown_count": 0}),
+        ("offshore_wind_20ms", "Offshore wind 20 m/s (180 deg)", {"wind_speed_ms": 20.0, "wind_direction_deg": 180.0, "fuel_shortage_pct": 0.0, "vessel_breakdown_count": 0}),
+        ("onshore_wind_20ms", "Onshore wind 20 m/s (0 deg, 0 setdown)", {"wind_speed_ms": 20.0, "wind_direction_deg": 0.0, "fuel_shortage_pct": 0.0, "vessel_breakdown_count": 0}),
+        ("fuel_shortage_30pct", "Fuel shortage 30%", {"wind_speed_ms": 0.0, "wind_direction_deg": 180.0, "fuel_shortage_pct": 30.0, "vessel_breakdown_count": 0}),
+        ("fuel_shortage_60pct", "Fuel shortage 60%", {"wind_speed_ms": 0.0, "wind_direction_deg": 180.0, "fuel_shortage_pct": 60.0, "vessel_breakdown_count": 0}),
+        ("vessel_breakdown_5", "Vessel breakdown (5 vessels)", {"wind_speed_ms": 0.0, "wind_direction_deg": 180.0, "fuel_shortage_pct": 0.0, "vessel_breakdown_count": 5}),
+        ("vessel_breakdown_10", "Vessel breakdown (10 vessels)", {"wind_speed_ms": 0.0, "wind_direction_deg": 180.0, "fuel_shortage_pct": 0.0, "vessel_breakdown_count": 10}),
+        ("combined_15ms_fuel30_bd5", "Combined: 15 m/s + 30% fuel + 5 vessels", {"wind_speed_ms": 15.0, "wind_direction_deg": 180.0, "fuel_shortage_pct": 30.0, "vessel_breakdown_count": 5}),
+        ("combined_20ms_fuel60_bd10", "Combined extreme: 20 m/s + 60% fuel + 10 vessels", {"wind_speed_ms": 20.0, "wind_direction_deg": 180.0, "fuel_shortage_pct": 60.0, "vessel_breakdown_count": 10}),
+    ]
+
+    scenarios_by_region: dict[str, list[dict[str, Any]]] = {}
+    all_solve_ms: list[float] = []
+    max_mass_err_tons = 0.0
+    total_cases = 0
+
+    for rid in ("yakutia_2026", "evenkia_2026"):
+        region = regions_by_id[rid]
+        planned_tons = float(region["planned_tons"])
+        rows: list[dict[str, Any]] = []
+        for sid, label, kwargs in scenario_defs:
+            req = StressTestRequest(region_id=rid, scenario="baseline", **kwargs)
+            res = run_stress_test(region, req)
+            total_cases += 1
+            all_solve_ms.append(float(res.solve_time_ms))
+
+            # Hard physical & 411-FZ invariants on EVERY stress case
+            assert res.solver_status == "OPTIMAL", f"{rid}/{sid}: solver_status={res.solver_status}"
+            assert res.groundings_count == 0, f"{rid}/{sid}: groundings={res.groundings_count}"
+            assert res.stressed.cat1_completion_pct == 100.0, (
+                f"{rid}/{sid}: cat1_completion_pct={res.stressed.cat1_completion_pct}"
+            )
+            for v in res.voyages:
+                if v.measure_type in WATER_VESSEL_MEASURES:
+                    assert v.physical_depth_cm >= v.required_draft_cm, (
+                        f"{rid}/{sid}: draft breach on {v.node_id} ({v.physical_depth_cm} < {v.required_draft_cm})"
+                    )
+            accounted_tons = res.river_tons + res.winter_road_tons + res.aviation_tons + res.deficit_tons
+            mass_err = abs(accounted_tons - planned_tons)
+            max_mass_err_tons = max(max_mass_err_tons, mass_err)
+            assert mass_err <= 0.5, f"{rid}/{sid}: mass balance error {mass_err:.3f} t > 0.5 t"
+
+            rows.append(
+                {
+                    "scenario_id": sid,
+                    "label": label,
+                    "wind_speed_ms": kwargs["wind_speed_ms"],
+                    "wind_direction_deg": kwargs["wind_direction_deg"],
+                    "fuel_shortage_pct": kwargs["fuel_shortage_pct"],
+                    "vessel_breakdown_count": kwargs["vessel_breakdown_count"],
+                    "max_wind_setdown_cm": int(res.max_wind_setdown_cm),
+                    "water_fleet_capacity_factor": float(res.water_fleet_capacity_factor),
+                    "motorized_fuel_capacity_factor": float(res.motorized_fuel_capacity_factor),
+                    "total_cost_mln_rub": round(float(res.total_cost_mln_rub), 1),
+                    "delta_cost_mln_rub": round(float(res.delta_cost_mln_rub), 1),
+                    "river_tons": round(float(res.river_tons), 1),
+                    "lighterage_tons": round(float(res.lighterage_tons), 1),
+                    "winter_road_tons": round(float(res.winter_road_tons), 1),
+                    "aviation_tons": round(float(res.aviation_tons), 1),
+                    "aviation_flights": int(res.aviation_flights),
+                    "deficit_tons": round(float(res.deficit_tons), 1),
+                    "cat1_completion_pct": round(float(res.stressed.cat1_completion_pct), 1),
+                    "groundings": int(res.groundings_count),
+                    "mass_balance_error_tons": round(mass_err, 3),
+                    "solver_status": res.solver_status,
+                    "status_badge": res.status_badge,
+                    "solve_time_ms": float(res.solve_time_ms),
+                    "total_time_ms": float(res.total_time_ms),
+                }
+            )
+        scenarios_by_region[rid] = rows
+
+    return {
+        "runtime_sec": round(time.perf_counter() - t_start, 3),
+        "total_scenarios_verified": total_cases,
+        "all_optimal": True,
+        "zero_groundings": True,
+        "all_cat1_100pct": True,
+        "max_mass_balance_error_tons": round(max_mass_err_tons, 3),
+        "solve_latency": _pct_stats(all_solve_ms),
+        "wind_setdown_physics": wind_physics_table,
+        "by_region": scenarios_by_region,
+        "provenance": "MODEL",
     }
 
 
@@ -1580,9 +1861,9 @@ def run_api_load_benchmark(concurrency: int = 8, rounds: int = 15) -> dict[str, 
 
 
 def _print_summary(report: dict[str, Any]) -> None:
-    print("=" * 96)
-    print("SEVERNY-ZAVOZ-AI — REPRODUCIBLE ML, HiGHS MILP SOLVER & LIVE API BENCHMARK SUMMARY")
-    print("=" * 96)
+    print("=" * 108)
+    print("SEVERNY-ZAVOZ-AI — REPRODUCIBLE ML, ICE, DZZ, PHYSICS STRESS, HiGHS MILP SOLVER & LIVE API BENCHMARK")
+    print("=" * 108)
 
     if "ml_benchmark" in report:
         ml = report["ml_benchmark"]
@@ -1594,13 +1875,37 @@ def _print_summary(report: dict[str, Any]) -> None:
         )
         for rid, title in (("yakutia_2026", "YAKUTIA (Test 2026)"), ("evenkia_2026", "EVENKIA (Test 2026)")):
             print(f"\n    --- {title} ---")
-            print(f"    {'Model':40s} | {'MAE(cm)':>7s} | {'RMSE(cm)':>8s} | {'NSE':>8s} | {'ROC-AUC':>7s} | {'Brier':>6s} | {'p05 cov':>7s}")
-            print("    " + "-" * 96)
+            print(
+                f"    {'Model':42s} | {'MAE(cm)':>7s} | {'RMSE(cm)':>8s} | {'NSE':>8s} | "
+                f"{'ROC-AUC':>7s} | {'Brier':>6s} | {'p05 cov':>7s} | {'fit(ms)':>8s} | {'pred(ms)':>8s}"
+            )
+            print("    " + "-" * 118)
             for item in ml["baselines_test_2026"].values():
                 r = item["regions"][rid]
+                roc_s = f"{r['roc_auc']:7.4f}" if r.get("roc_auc") is not None else f"{'n/a':>7s}"
+                br_s = f"{r['brier_score']:6.4f}" if r.get("brier_score") is not None else f"{'n/a':>6s}"
+                fit_s = f"{item.get('fit_ms', 0.0):8.1f}"
+                pred_s = f"{item.get('predict_ms', 0.0):8.2f}"
                 print(
-                    f"    {item['label'][:40]:40s} | {r['mae_depth_cm']:7.2f} | {r['rmse_depth_cm']:8.2f} | "
-                    f"{r['nse_depth']:+8.4f} | {r['roc_auc']:7.4f} | {r['brier_score']:6.4f} | {r['p05_coverage']:7.4f}"
+                    f"    {item['label'][:42]:42s} | {r['mae_depth_cm']:7.2f} | {r['rmse_depth_cm']:8.2f} | "
+                    f"{r['nse_depth']:+8.4f} | {roc_s} | {br_s} | {r['p05_coverage']:7.4f} | {fit_s} | {pred_s}"
+                )
+
+        if "gpr_benchmark" in ml:
+            gpr = ml["gpr_benchmark"]
+            print(
+                f"\n    --- GPR (Constant*RBF + WhiteKernel) Details ---\n"
+                f"    Kernel fitted: {gpr['fitted_kernel_str']} | LML={gpr['log_marginal_likelihood']} | "
+                f"n_train={gpr['n_train_used']}/{gpr['n_train_total']} | "
+                f"fit={gpr['fit_ms']}ms | predict={gpr['predict_ms']}ms ({gpr['latency_ms_per_sample']} ms/sample)"
+            )
+            for gname in ("yakutia_2026", "evenkia_2026", "overall"):
+                gr = gpr["regions"][gname]
+                print(
+                    f"    - {gname:14s}: MAE={gr['mae_depth_cm']:.2f}cm | RMSE={gr['rmse_depth_cm']:.2f}cm | "
+                    f"NSE={gr['nse_depth']:+.4f} | p05_cov={gr['p05_coverage']:.4f} "
+                    f"(conformal={gr.get('conformalized_p05_coverage')}) | "
+                    f"PI95_cov={gr['pi95_coverage']:.4f} | mean_sigma={gr['mean_sigma']:.4f}"
                 )
 
         print("\n    --- EVENKIA NSE INVESTIGATION (CV 2021-2025 -> Val 2025 -> Honest Test 2026) ---")
@@ -1618,9 +1923,85 @@ def _print_summary(report: dict[str, Any]) -> None:
                 f"{te['nse_depth']:+11.4f} | {te['mae_depth_cm']:9.2f}cm | {ty['nse_depth']:+11.4f} | {te['p05_coverage']:11.4f}"
             )
 
+    if "ice_closure_benchmark" in report:
+        ice = report["ice_closure_benchmark"]
+        print(f"\n[2] PROBABILISTIC ICE CLOSURE MODEL P(ice_closure <= t) (latency={ice['latency_ms']}ms)")
+        print(
+            f"    {'Split':30s} | {'N':>5s} | {'Brier':>7s} | {'Clim Br':>7s} | {'BSS Clim':>8s} | "
+            f"{'Stat Br':>7s} | {'BSS Stat':>8s} | {'ECE':>7s} | {'ROC-AUC':>7s}"
+        )
+        print("    " + "-" * 108)
+        for key, lbl in (
+            ("walk_forward_cv_2021_2025", "Walk-Forward CV 2021-2025"),
+            ("val_2025_train_le_2024", "Val 2025 (train <= 2024)"),
+            ("holdout_2026_train_le_2024", "Holdout 2026 (train <= 2024)"),
+            ("holdout_2026_train_le_2025", "Holdout 2026 (train <= 2025)"),
+        ):
+            s = ice[key]
+            print(
+                f"    {lbl:30s} | {s['n_samples']:5d} | {s['brier_score']:7.4f} | {s['climatology_brier_score']:7.4f} | "
+                f"{s['bss_vs_climatology']:+8.4f} | {s['static_calendar_brier_score']:7.4f} | "
+                f"{s['bss_vs_static_calendar']:+8.4f} | {s['ece']:7.4f} | {s['roc_auc']:7.4f}"
+            )
+
+    if "dzz_assimilation_benchmark" in report:
+        dzz = report["dzz_assimilation_benchmark"]
+        wo = dzz["without_dzz"]
+        wi = dzz["with_dzz"]
+        dl = dzz["delta"]
+        print(
+            f"\n[3] SENTINEL DZZ ANALYTICAL ASSIMILATION ABLATION ({dzz['region_id']}, {dzz['horizon_days']}d horizon | "
+            f"latency={dzz['latency_ms']}ms)"
+        )
+        print(
+            f"    Provenance: {dzz['provenance_tags']} | Scenes used: {dzz['n_scenes_used']} | "
+            f"Eval points: {dzz['n_eval_points']} ({dzz['n_assimilated_points']} assimilated) | "
+            f"Features in ML: {len(dzz['sentinel_features_in_ml'])}"
+        )
+        print(
+            f"    - WITHOUT DZZ: MAE={wo['mae_depth_cm']:.3f}cm | RMSE={wo['rmse_depth_cm']:.3f}cm | "
+            f"NSE={wo['nse_depth']:+.4f} | p05_cov={wo['p05_coverage']:.4f} | bias={wo['depth_bias_cm']:+.3f}cm"
+        )
+        print(
+            f"    - WITH DZZ:    MAE={wi['mae_depth_cm']:.3f}cm | RMSE={wi['rmse_depth_cm']:.3f}cm | "
+            f"NSE={wi['nse_depth']:+.4f} | p05_cov={wi['p05_coverage']:.4f} | bias={wi['depth_bias_cm']:+.3f}cm"
+        )
+        print(
+            f"    - DELTA:       MAE={dl['mae_depth_cm']:+.3f}cm | RMSE={dl['rmse_depth_cm']:+.3f}cm | "
+            f"NSE={dl['nse_depth']:+.4f} | p05_cov={dl['p05_coverage']:+.4f}"
+        )
+
+    if "wind_nonhydro_stress_benchmark" in report:
+        wn = report["wind_nonhydro_stress_benchmark"]
+        sl = wn["solve_latency"]
+        print(
+            f"\n[4] ESTUARINE WIND SETDOWN & NON-HYDROLOGICAL STRESS SWEEP "
+            f"({wn['total_scenarios_verified']} scenarios | runtime={wn['runtime_sec']}s)"
+        )
+        print(
+            f"    Invariants: OPTIMAL={wn['all_optimal']} | 0-groundings={wn['zero_groundings']} | "
+            f"Cat1=100%={wn['all_cat1_100pct']} | max_mass_err={wn['max_mass_balance_error_tons']}t | "
+            f"solve p50={sl['p50_ms']}ms p95={sl['p95_ms']}ms max={sl['max_ms']}ms"
+        )
+        for rid, rows in wn["by_region"].items():
+            print(f"    --- {rid} ---")
+            print(
+                f"    {'Scenario':38s} | {'WS(cm)':>6s} | {'Cost(M)':>8s} | {'Delta(M)':>8s} | "
+                f"{'River(t)':>9s} | {'Win(t)':>8s} | {'AvFl':>4s} | {'Unmet(t)':>8s} | {'Gnd':>3s} | {'ms':>5s}"
+            )
+            print("    " + "-" * 116)
+            for row in rows:
+                print(
+                    f"    {row['label'][:38]:38s} | {row['max_wind_setdown_cm']:6d} | "
+                    f"{row['total_cost_mln_rub']:8.1f} | {row['delta_cost_mln_rub']:+8.1f} | "
+                    f"{row['river_tons']:9.1f} | {row['winter_road_tons']:8.1f} | "
+                    f"{row['aviation_flights']:4d} | {row['deficit_tons']:8.1f} | "
+                    f"{row['groundings']:3d} | {row['solve_time_ms']:5.2f}"
+                )
+
     if "solver_benchmark" in report:
         sb = report["solver_benchmark"]
-        print(f"\n[2] SOLVER BENCHMARK (HiGHS MILP | runtime={sb['runtime_sec']}s)")
+        print(f"\n[5] SOLVER BENCHMARK (HiGHS MILP | runtime={sb['runtime_sec']}s)")
         ov = sb["overall_core_milp_latency"]
         print(
             f"    Core MILP ({sb['total_timed_core_runs']} runs): "
@@ -1658,7 +2039,7 @@ def _print_summary(report: dict[str, Any]) -> None:
         ab = report["api_load_benchmark"]
         ag = ab["aggregate_latency"]
         print(
-            f"\n[3] LIVE API LOAD BENCHMARK (127.0.0.1:{ab['port_used']} | concurrency={ab['concurrency']} | "
+            f"\n[6] LIVE API LOAD BENCHMARK (127.0.0.1:{ab['port_used']} | concurrency={ab['concurrency']} | "
             f"requests={ab['total_requests']} | errors={ab['total_errors']} | 5xx={ab['total_http_5xx']})"
         )
         print(
@@ -1675,25 +2056,34 @@ def _print_summary(report: dict[str, Any]) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Run ML, HiGHS MILP Solver, and Live API benchmarks.")
+    parser = argparse.ArgumentParser(description="Run ML, Ice, DZZ, Physics Stress, HiGHS MILP Solver, and Live API benchmarks.")
     parser.add_argument("--json-out", type=Path, default=None, help="Optional path to write full JSON benchmark report.")
     parser.add_argument("--solver-runs", type=int, default=100, help="Number of timed HiGHS MILP runs per region (default: 100).")
     parser.add_argument("--api-concurrency", type=int, default=8, help="Concurrent HTTP workers for API load test (default: 8).")
     parser.add_argument("--api-rounds", type=int, default=15, help="Rounds across all 18 endpoints (default: 15 -> 270 requests).")
-    parser.add_argument("--skip-ml", action="store_true", help="Skip Suite 1 (ML benchmark).")
-    parser.add_argument("--skip-solver", action="store_true", help="Skip Suite 2 (HiGHS MILP solver benchmark).")
-    parser.add_argument("--skip-api", action="store_true", help="Skip Suite 3 (Live API load benchmark).")
+    parser.add_argument("--skip-ml", action="store_true", help="Skip Suite 1 (ML + GPR benchmark).")
+    parser.add_argument("--skip-ice", action="store_true", help="Skip Suite 2 (Probabilistic Ice Closure benchmark).")
+    parser.add_argument("--skip-dzz", action="store_true", help="Skip Suite 3 (Sentinel DZZ Assimilation ablation).")
+    parser.add_argument("--skip-physics", action="store_true", help="Skip Suite 4 (Estuarine Wind Setdown & Non-Hydro stress sweep).")
+    parser.add_argument("--skip-solver", action="store_true", help="Skip Suite 5 (HiGHS MILP solver benchmark).")
+    parser.add_argument("--skip-api", action="store_true", help="Skip Suite 6 (Live API load benchmark).")
     args = parser.parse_args(argv)
 
     t_all = time.perf_counter()
     report: dict[str, Any] = {
-        "schema_version": "1.0.0",
+        "schema_version": "2.0.0",
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "python_version": sys.version.split()[0],
     }
 
     if not args.skip_ml:
         report["ml_benchmark"] = run_ml_benchmark()
+    if not args.skip_ice:
+        report["ice_closure_benchmark"] = run_ice_closure_benchmark()
+    if not args.skip_dzz:
+        report["dzz_assimilation_benchmark"] = run_dzz_assimilation_benchmark()
+    if not args.skip_physics:
+        report["wind_nonhydro_stress_benchmark"] = run_wind_nonhydro_stress_benchmark()
     if not args.skip_solver:
         report["solver_benchmark"] = run_solver_benchmark(n_runs_per_region=max(1, args.solver_runs))
     if not args.skip_api:

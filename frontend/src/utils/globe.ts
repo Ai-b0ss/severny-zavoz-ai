@@ -47,7 +47,7 @@ export const GLOBE_SPIN_RESUME_MS = 7000;
 /** Cubic Hermite smoothstep — no rubber-band tail at the end of a camera flight. */
 export const smoothstep = (t: number): number => t * t * (3 - 2 * t);
 
-/** Globe → basin descent timings (blueprint §D: 380–520 ms, curve 1.25, speed 1.85). */
+/** Globe → basin descent timings (380–520 ms, curve 1.25, speed 1.85). */
 export const GLOBE_DESCENT = { duration: 520, curve: 1.25, speed: 1.85 } as const;
 
 /**

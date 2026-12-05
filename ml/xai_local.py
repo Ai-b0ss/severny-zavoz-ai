@@ -36,13 +36,13 @@ from typing import Any
 
 import numpy as np
 
-from ml.features import FEATURE_NAMES
+from ml.features import V3_FEATURE_NAMES as FEATURE_NAMES
 
 SCHEMA_VERSION = "1.0.0"
 METHOD_ID = "additive_monotonic_hydrometeo_xai_0_100"
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-DEFAULT_BUNDLE_PATH = ROOT_DIR / "ml" / "artifacts" / "hydro_forecast_bundle.joblib"
+DEFAULT_BUNDLE_PATH = ROOT_DIR / "ml" / "artifacts" / "forecast_bundle_v3.joblib"
 
 # Numerical safety ceiling for extreme / +Inf adverse signals before saturation.
 MAX_FINITE_SIGNAL = 1e9

@@ -173,13 +173,15 @@ export const ComparePanel = memo(function ComparePanel({
   const f = compare.as_was_2026;
   const b = compare.baseline_scenario.summary;
   const d = compare.deltas;
+  const sq = compare.status_quo_2026 ?? null;
 
+  const baseRefCost = sq ? sq.total_cost_mln_rub : f.estimated_total_cost_mln_rub;
   const stressSavingMln = Number((d.baseline_cost_saving_mln_rub * 0.8).toFixed(1));
-  const stressCostMln = Number((f.estimated_total_cost_mln_rub - stressSavingMln).toFixed(1));
+  const stressCostMln = Number((baseRefCost - stressSavingMln).toFixed(1));
 
   // Memoized waterfall chart bars & axis scale (<= 14d baseline + -20% stress)
   const waterfall = useMemo(() => {
-    const factCost = f.estimated_total_cost_mln_rub;
+    const factCost = baseRefCost;
     const baseCost = b.total_cost_mln_rub;
     const stressCost = stressCostMln;
     const baseDelta = Number((factCost - baseCost).toFixed(1));
@@ -187,7 +189,7 @@ export const ComparePanel = memo(function ComparePanel({
 
     const cols = [
       {
-        label: "Оценка 2026",
+        label: sq ? "Статус-кво" : "Оценка 2026",
         base: 0,
         val: factCost,
         signedDelta: 0,
@@ -260,9 +262,9 @@ export const ComparePanel = memo(function ComparePanel({
       stressCost,
       bars,
       tickPositions,
-      ariaLabel: `Водопад затрат 2026: факт ${fmt(factCost)} млн ₽, осторожный (14 сут) ${fmt(baseCost)} млн ₽, стресс −20% ${fmt(stressCost)} млн ₽`,
+      ariaLabel: `Водопад затрат 2026: ${sq ? "статус-кво" : "факт"} ${fmt(factCost)} млн ₽, осторожный (14 сут) ${fmt(baseCost)} млн ₽, стресс −20% ${fmt(stressCost)} млн ₽`,
     };
-  }, [f.estimated_total_cost_mln_rub, b.total_cost_mln_rub, stressCostMln]);
+  }, [sq, baseRefCost, b.total_cost_mln_rub, stressCostMln]);
 
   // Memoized comparison table rows & provenance
   const compareTable = useMemo(() => {
@@ -270,7 +272,9 @@ export const ComparePanel = memo(function ComparePanel({
     const provOf = (key: string, fallback: Provenance): Provenance => fp[key] ?? fallback;
     const aviaFactProv = provOf("emergency_aviation_flights", f.provenance);
     const fleetProv: Provenance = compare.baseline_scenario.fleet_metrics?.provenance ?? "MODEL";
-    const idleSaving = d.demurrage_saving_baseline_mln_rub ?? 0;
+    const idleSaving =
+      d.carrier_k1_saving_baseline_mln_rub ?? d.demurrage_saving_baseline_mln_rub ?? 0;
+    const budgetK2Saving = d.budget_k2_saving_baseline_mln_rub ?? null;
 
     const cat1TimelyCons = b.cat1_timely_pre_freeze_pct ?? d.cat1_timely_baseline_pct ?? null;
     const flightsText = `${d.baseline_avia_flights_avoided}`;
@@ -290,9 +294,9 @@ export const ComparePanel = memo(function ComparePanel({
         bestCol: waterfall.baseCost <= waterfall.stressCost ? "base" : "stress",
       },
       {
-        metric: "Экономия vs факт 2026",
+        metric: sq ? "Экономия vs статус-кво 2026" : "Экономия vs факт 2026",
         fact: "0,0 млн ₽",
-        factSub: "база факта" as string | undefined,
+        factSub: (sq ? "база статус-кво" : "база факта") as string | undefined,
         base: `${fmtSigned(d.baseline_cost_saving_mln_rub)} млн ₽`,
         baseSub: "14 сут" as string | undefined,
         stress: `${fmtSigned(stressSavingMln)} млн ₽`,
@@ -373,8 +377,8 @@ export const ComparePanel = memo(function ComparePanel({
       },
     ];
 
-    return { aviaFactProv, fleetProv, idleSaving, flightsText, allRows };
-  }, [compare, f, b, d, waterfall.factCost, waterfall.baseCost, waterfall.stressCost, stressSavingMln]);
+    return { aviaFactProv, fleetProv, idleSaving, budgetK2Saving, flightsText, allRows };
+  }, [compare, sq, f, b, d, waterfall.factCost, waterfall.baseCost, waterfall.stressCost, stressSavingMln]);
 
   const visibleCompareRows = useMemo(
     () => (onlyDiff ? compareTable.allRows.filter((r) => r.differs) : compareTable.allRows),
@@ -441,7 +445,11 @@ export const ComparePanel = memo(function ComparePanel({
             {fmtSigned(d.baseline_cost_saving_mln_rub)} млн ₽
           </div>
           <div className="kpi-sub">
-            <span className={`badge badge-${d.provenance}`}>{d.provenance}</span> против факта 2026
+            <span className={`badge badge-${d.provenance}`}>{d.provenance}</span>{" "}
+            {sq ? "против статус-кво 2026" : "против факта 2026"}
+            {compareTable.budgetK2Saving != null && (
+              <> · К2: {fmtSigned(compareTable.budgetK2Saving)} млн</>
+            )}
           </div>
         </div>
         <div className="kpi-card">
@@ -589,6 +597,13 @@ export const ComparePanel = memo(function ComparePanel({
           </button>
         </div>
 
+        {d.cost_comparison_basis_ru && (
+          <div className="card-sub" data-testid="cost-basis-note" style={{ marginBottom: 8 }}>
+            {d.cost_comparison_basis_ru}
+            {sq?.calibration_vs_fact_ru ? ` ${sq.calibration_vs_fact_ru}` : ""}
+          </div>
+        )}
+
         <div
           className="table-wrap"
           tabIndex={0}
@@ -602,7 +617,7 @@ export const ComparePanel = memo(function ComparePanel({
                   Показатель
                 </th>
                 <th scope="col" className="num-col" style={COMPACT_CELL_PAD}>
-                  Факт
+                  {sq ? "Статус-кво" : "Факт"}
                   <span style={TH_SUB_STYLE}>2026</span>
                 </th>
                 <th
@@ -701,6 +716,17 @@ export const ComparePanel = memo(function ComparePanel({
             </span>
           )}
         </div>
+
+        {compare.baseline_scenario.explain_basis === "decision_point_plan" && (
+          <div className="card-sub" data-testid="explain-basis-note" style={{ marginBottom: 8 }}>
+            Объяснения (контрфактуалы, устойчивость тарифов, теневые цены) посчитаны для разового плана на{" "}
+            {compare.baseline_scenario.explain_as_of_date ?? "дату решения"}
+            {compare.baseline_scenario.explain_base_cost_mln_rub != null
+              ? ` стоимостью ${compare.baseline_scenario.explain_base_cost_mln_rub.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} млн ₽`
+              : ""}
+            , а не для итога ежедневной ретроспективы.
+          </div>
+        )}
 
         <div
           className="table-wrap"

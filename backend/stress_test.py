@@ -18,15 +18,18 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from ml.forecast_model import build_region_forecast
+from solver.forecast_stub import build_stub_forecast
 from solver.models import MeasureType, Provenance, RejectedMeasure, ReroutePlan, RerouteRequest
 from solver.optimizer import (
     ESTUARINE_BAR_PROFILES,
     MAX_WIND_SETDOWN_CM,
     _compute_plan_core,
+    _decision_date,
     compute_nonhydro_capacity_factors,
     compute_wind_setdown_cm,
     is_estuarine_bar_node,
 )
+from solver.rolling import status_quo_outcome
 
 _CACHE_LOCK = threading.RLock()
 _FORECAST_CACHE: dict[str, dict[str, Any]] = {}
@@ -78,7 +81,7 @@ class StressTestRequest(BaseModel):
         le=20,
         description="Выход из строя судов активного речного/лихтерного флота, ед. (0..20)",
     )
-    scenario: Literal["baseline", "optimistic"] = Field(default="baseline")
+    scenario: Literal["baseline"] = Field(default="baseline")
 
 
 class StressKpiSnapshot(BaseModel):
@@ -92,6 +95,7 @@ class StressKpiSnapshot(BaseModel):
     aviation_tons: float = Field(ge=0.0)
     aviation_flights: int = Field(ge=0)
     deficit_tons: float = Field(ge=0.0)
+    deferred_tons: float = Field(default=0.0, ge=0.0)
     cat1_completion_pct: float = Field(ge=0.0, le=100.0)
     cat1_timely_pre_freeze_pct: float = Field(ge=0.0, le=100.0)
     navigable_days: int = Field(ge=0)
@@ -147,7 +151,7 @@ class StressVoyageBreakdown(BaseModel):
 class StressTestResponse(BaseModel):
     region_id: str
     region_name: str
-    scenario: Literal["baseline", "optimistic"]
+    scenario: Literal["baseline"]
     inputs: StressTestRequest
     solver_backend: Literal["scipy_highs_milp", "deterministic_fallback"]
     solver_status: Literal["OPTIMAL", "FEASIBLE_FALLBACK", "INFEASIBLE_REFUSAL"]
@@ -158,6 +162,8 @@ class StressTestResponse(BaseModel):
     baseline_cost_rub: float = Field(ge=0.0)
     baseline_cost_mln_rub: float = Field(ge=0.0)
     as_was_2026_cost_rub: float = Field(ge=0.0)
+    comparison_base_cost_rub: float = Field(ge=0.0)
+    comparison_base: Literal["status_quo_2026", "as_was_2026"]
     delta_cost_rub: float
     delta_cost_mln_rub: float
     delta_cost_pct: float
@@ -169,6 +175,7 @@ class StressTestResponse(BaseModel):
     winter_road_tons: float = Field(ge=0.0)
     lighterage_tons: float = Field(ge=0.0)
     deficit_tons: float = Field(ge=0.0)
+    deferred_tons: float = Field(default=0.0, ge=0.0)
     navigable_days: int = Field(ge=0)
     groundings_count: int = Field(ge=0)
     max_wind_setdown_cm: int = Field(default=0, ge=0)
@@ -201,23 +208,43 @@ def invalidate_stress_caches() -> None:
         _BASELINE_PLAN_CACHE.clear()
 
 
-def _get_cached_baseline_forecast(region: dict[str, Any], fp: str) -> dict[str, Any]:
+def _get_cached_baseline_forecast(
+    region: dict[str, Any],
+    fp: str,
+    scenario: Literal["baseline"] = "baseline",
+) -> dict[str, Any]:
+    key = f"{fp}:{scenario}"
     with _CACHE_LOCK:
-        cached = _FORECAST_CACHE.get(fp)
+        cached = _FORECAST_CACHE.get(key)
     if cached is not None:
         return cached
-    fc = build_region_forecast(region, water_drop_cm=0)
+    base_ew = 14
+    base_req = RerouteRequest(water_drop_cm=0, early_warning_days=base_ew, scenario=scenario)
+    decision = _decision_date(region, base_req)
+    try:
+        ml_fc = build_region_forecast(region, water_drop_cm=0, as_of_date=decision.isoformat())
+    except ValueError:
+        ml_fc = build_region_forecast(region, water_drop_cm=0)
+    if all(isinstance(n, dict) and n.get("route") for n in ml_fc.get("nodes", [])) and ml_fc.get("nodes"):
+        fc = ml_fc
+    else:
+        fc = build_stub_forecast(region, water_drop_cm=0, as_of_date=decision.isoformat())
+        ml_by_id = {str(n["node_id"]): n for n in ml_fc.get("nodes", []) if isinstance(n, dict)}
+        for nd in fc.get("nodes", []):
+            ml_nd = ml_by_id.get(str(nd["node_id"]))
+            if ml_nd and "timeline" in ml_nd and "timeline" not in nd:
+                nd["timeline"] = ml_nd["timeline"]
     with _CACHE_LOCK:
         if len(_FORECAST_CACHE) >= _MAX_CACHE_ENTRIES:
             _FORECAST_CACHE.clear()
-        _FORECAST_CACHE[fp] = fc
+        _FORECAST_CACHE[key] = fc
     return fc
 
 
 def _get_cached_baseline_plan(
     region: dict[str, Any],
     fp: str,
-    scenario: Literal["baseline", "optimistic"],
+    scenario: Literal["baseline"],
     fc_base: dict[str, Any],
 ) -> ReroutePlan:
     key = (fp, scenario)
@@ -225,7 +252,7 @@ def _get_cached_baseline_plan(
         cached = _BASELINE_PLAN_CACHE.get(key)
     if cached is not None:
         return cached
-    base_ew = 14 if scenario == "baseline" else 21
+    base_ew = 14
     base_req = RerouteRequest(
         water_drop_cm=0,
         early_warning_days=base_ew,
@@ -281,7 +308,8 @@ def _snapshot_from_plan(
             - s.reallocated_vessel_tons
             - s.lighterage_tons
             - s.winter_road_tons
-            - s.aviation_tons,
+            - s.aviation_tons
+            - s.deferred_tons,
             1,
         ),
     )
@@ -303,6 +331,7 @@ def _snapshot_from_plan(
         aviation_tons=round(s.aviation_tons, 1),
         aviation_flights=int(s.aviation_flights_count),
         deficit_tons=round(s.unmet_tons, 1),
+        deferred_tons=round(s.deferred_tons, 1),
         cat1_completion_pct=round(s.cat1_completion_pct, 1),
         cat1_timely_pre_freeze_pct=round(s.cat1_timely_pre_freeze_pct, 1),
         navigable_days=max(0, eff_nav_days),
@@ -324,7 +353,7 @@ def _apply_perturbations(
     shift_cm = int(round(float(req.depth_shift_cm)))
     freeze_shift = int(req.freeze_shift_days)
     avia_pct = float(req.aviation_tariff_pct)
-    base_ew = 14 if req.scenario == "baseline" else 21
+    base_ew = 14
 
     hist = reg.setdefault("historical_2026", {})
     orig_freeze_str = str(hist.get("freeze_up_date") or fc.get("freeze_up_date") or "2026-10-08")
@@ -352,6 +381,11 @@ def _apply_perturbations(
     hist["logistics_cutoff_gap_days"] = new_cutoff
     fc["freeze_up_date"] = new_freeze_str
     fc["dead_gap_days"] = new_dead_gap
+    for freeze_forecast in (fc.get("freeze_up_forecast"), *(fc.get("freeze_up_by_river") or {}).values()):
+        if isinstance(freeze_forecast, dict):
+            for quantile in ("p10", "p50", "p90"):
+                baseline_day = date.fromisoformat(freeze_forecast[quantile])
+                freeze_forecast[quantile] = (baseline_day + timedelta(days=freeze_shift)).isoformat()
 
     # 1. Freeze-up date shift effects on navigation constraints, fleet throughput & river delivery
     nav_constraints = reg.setdefault("navigation_constraints", {})
@@ -424,7 +458,6 @@ def _apply_perturbations(
             depth_gain = min(0.35, (shift_cm / max(40.0, float(orig_normal - ref_min_depth))) * 0.35)
             dc1 = round(min(c1, dc1 + (c1 - dc1) * depth_gain), 1)
             dc2 = round(min(c2, dc2 + (c2 - dc2) * depth_gain), 1)
-            nd["normal_depth_cm"] = max(orig_normal, orig_normal + int(round(shift_cm * 0.5)))
 
         nd["delivered_fact_cat1_tons"] = dc1
         nd["delivered_fact_cat2_tons"] = dc2
@@ -442,7 +475,7 @@ def _apply_perturbations(
             p10 = max(0, min(p50, int(p10_raw) + shift_cm)) if p10_raw is not None else max(0, p50 - 25)
             p05 = max(0, min(p10, int(p05_raw) + shift_cm)) if p05_raw is not None else max(0, p50 - 38)
             p02 = max(0, min(p05, int(p02_raw) + shift_cm)) if p02_raw is not None else max(0, p50 - 50)
-            p90 = max(p50, int(p90_raw) + shift_cm) if p90_raw is not None else p50 + 25
+            p90 = max(p50, int(p90_raw) + shift_cm) if p90_raw is not None else None
 
             fc_nd["forecast_min_depth_cm"] = p50
             fc_nd["forecast_depth_p10_cm"] = p10
@@ -453,7 +486,7 @@ def _apply_perturbations(
             fc_nd["forecast_depth_p90_cm"] = p90
             fc_nd["depth_deficit_cm"] = max(0, std_draft_cm - p50)
 
-            orig_nav = int(fc_nd.get("navigable_window_days", 45))
+            orig_nav = int(fc_nd.get("navigable_window_days", 14))
             ws_cm = (
                 compute_wind_setdown_cm(
                     river=str(nd["river"]),
@@ -466,14 +499,14 @@ def _apply_perturbations(
                     is_estuary_bar=nd.get("is_estuary_bar"),
                     node_name=str(nd["name"]),
                     limiting_shoal=str(nd.get("limiting_shoal", "")),
-                    node_storm_surge_cm=int(nd.get("storm_surge_cm", 0)),
+                    node_storm_surge_cm=int(nd.get("storm_surge_cm", 0) or 0),
                 )
                 if req.wind_speed_ms > 0.0
                 else 0
             )
             nav_wind_penalty = int(round(ws_cm * 0.25)) if ws_cm > 0 else 0
             fc_nd["navigable_window_days"] = max(
-                0, min(160, orig_nav + int(round(shift_cm * 0.45)) + freeze_shift - nav_wind_penalty)
+                0, min(14, orig_nav + int(round(shift_cm * 0.45)) - nav_wind_penalty)
             )
             tl = fc_nd.get("timeline")
             if isinstance(tl, list) and tl and isinstance(tl[-1], dict):
@@ -483,12 +516,15 @@ def _apply_perturbations(
                 tl[-1]["depth_p05_cm"] = p05
                 tl[-1]["depth_p02_cm"] = p02
                 tl[-1]["depth_p90_cm"] = p90
-
+            for seg in fc_nd.get("route", []):
+                for row in seg.get("days", []):
+                    for k in ("depth_p50_cm", "depth_p10_cm", "depth_p05_cm", "depth_p02_cm", "depth_p01_cm"):
+                        if row.get(k) is not None:
+                            row[k] = round(max(0.0, float(row[k]) + shift_cm), 2)
     req_water_drop = min(120, abs(shift_cm)) if shift_cm < 0 else 0
-    stressed_ew = max(3, min(35, base_ew + int(round(freeze_shift * 0.7))))
     stressed_req = RerouteRequest(
         water_drop_cm=req_water_drop,
-        early_warning_days=stressed_ew,
+        early_warning_days=base_ew,
         storm_disruption=True,
         allow_lighterage=True,
         allow_winter_road=True,
@@ -505,7 +541,7 @@ def run_stress_test(region: dict[str, Any], req: StressTestRequest) -> StressTes
     """Execute deterministic live HiGHS MILP stress-test on any built-in or dynamic region."""
     t_total_start = time.perf_counter()
     fp = _region_fingerprint(region)
-    fc_base = _get_cached_baseline_forecast(region, fp)
+    fc_base = _get_cached_baseline_forecast(region, fp, req.scenario)
     base_plan = _get_cached_baseline_plan(region, fp, req.scenario, fc_base)
 
     hist_base = region.get("historical_2026", {})
@@ -529,8 +565,15 @@ def run_stress_test(region: dict[str, Any], req: StressTestRequest) -> StressTes
 
     stressed_snap = _snapshot_from_plan(stressed_plan, fc_stressed, new_freeze_str, new_dead_gap)
 
-    as_was_cost_mln = _compute_as_was_2026_cost_mln(region)
-    as_was_cost_rub = round(as_was_cost_mln * 1_000_000.0, 0)
+    # Для региона без рядов статус-кво базой остаётся оценка затрат из исторической сводки.
+    as_was_cost_rub = round(_compute_as_was_2026_cost_mln(region) * 1_000_000.0)
+    comparison_base: Literal["status_quo_2026", "as_was_2026"]
+    if fc_base.get("provenance") == "MODEL":
+        comparison_base = "status_quo_2026"
+        comparison_cost_rub = float(status_quo_outcome(region).result.objective_rub)
+    else:
+        comparison_base = "as_was_2026"
+        comparison_cost_rub = float(as_was_cost_rub)
 
     delta_cost_mln = round(stressed_snap.total_cost_mln_rub - base_snap.total_cost_mln_rub, 1)
     delta_cost_rub = round(stressed_snap.total_cost_rub - base_snap.total_cost_rub, 0)
@@ -539,12 +582,13 @@ def run_stress_test(region: dict[str, Any], req: StressTestRequest) -> StressTes
         if base_snap.total_cost_mln_rub > 0
         else 0.0
     )
-    savings_vs_baseline_mln = round(as_was_cost_mln - stressed_snap.total_cost_mln_rub, 1)
-    savings_vs_baseline_rub = round(as_was_cost_rub - stressed_snap.total_cost_rub, 0)
+    savings_vs_baseline_rub = round(comparison_cost_rub - stressed_snap.total_cost_rub, 0)
+    savings_vs_baseline_mln = round(savings_vs_baseline_rub / 1_000_000.0, 1)
 
     # Build live draft cross-section payload per node
     base_fc_by_id = {str(n["node_id"]): n for n in fc_base.get("nodes", [])}
     stressed_fc_by_id = {str(n["node_id"]): n for n in fc_stressed.get("nodes", [])}
+    base_risk_by_id = {rp.node_id: rp for rp in base_plan.risk_profile}
     risk_by_id = {rp.node_id: rp for rp in stressed_plan.risk_profile}
     cross_sections: list[StressShoalProfileNode] = []
 
@@ -552,6 +596,7 @@ def run_stress_test(region: dict[str, Any], req: StressTestRequest) -> StressTes
         nid = str(nd["id"])
         bf = base_fc_by_id.get(nid, {})
         sf = stressed_fc_by_id.get(nid, {})
+        base_rp = base_risk_by_id.get(nid)
         rp = risk_by_id.get(nid)
         ws_cm = (
             compute_wind_setdown_cm(
@@ -565,13 +610,13 @@ def run_stress_test(region: dict[str, Any], req: StressTestRequest) -> StressTes
                 is_estuary_bar=nd.get("is_estuary_bar"),
                 node_name=str(nd["name"]),
                 limiting_shoal=str(nd.get("limiting_shoal", "")),
-                node_storm_surge_cm=int(nd.get("storm_surge_cm", 0)),
+                node_storm_surge_cm=int(nd.get("storm_surge_cm", 0) or 0),
             )
             if req.wind_speed_ms > 0.0
             else 0
         )
-        stressed_depth = rp.depth_p50_cm if rp is not None else int(sf.get("forecast_min_depth_cm", 0))
-        base_depth = int(bf.get("forecast_min_depth_cm", stressed_depth))
+        stressed_depth = rp.depth_p50_cm if rp is not None else max(0, int(sf.get("forecast_min_depth_cm", 0)) - ws_cm)
+        base_depth = base_rp.depth_p50_cm if base_rp is not None else int(bf.get("forecast_min_depth_cm", stressed_depth))
         std_req = rp.std_loaded_req_cm if rp else int(sf.get("required_loaded_draft_cm", 250))
         lgt_req = rp.lgt_loaded_req_cm if rp else int(sf.get("lighterage_draft_cm", 150))
         lgt_empty_req = rp.lgt_empty_req_cm if rp else 95
@@ -707,6 +752,8 @@ def run_stress_test(region: dict[str, Any], req: StressTestRequest) -> StressTes
         baseline_cost_rub=base_snap.total_cost_rub,
         baseline_cost_mln_rub=base_snap.total_cost_mln_rub,
         as_was_2026_cost_rub=as_was_cost_rub,
+        comparison_base_cost_rub=round(comparison_cost_rub, 0),
+        comparison_base=comparison_base,
         delta_cost_rub=delta_cost_rub,
         delta_cost_mln_rub=delta_cost_mln,
         delta_cost_pct=delta_cost_pct,
@@ -718,6 +765,7 @@ def run_stress_test(region: dict[str, Any], req: StressTestRequest) -> StressTes
         winter_road_tons=stressed_snap.winter_road_tons,
         lighterage_tons=stressed_snap.lighterage_tons,
         deficit_tons=stressed_snap.deficit_tons,
+        deferred_tons=stressed_snap.deferred_tons,
         navigable_days=stressed_snap.navigable_days,
         groundings_count=stressed_snap.groundings_count,
         max_wind_setdown_cm=max_wind_setdown_cm,

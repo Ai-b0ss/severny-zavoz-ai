@@ -423,7 +423,7 @@ export function DraftCrossSection({
 
         {/* Honest Physics Engineering Footer from MILP NodeRiskProfile — one quiet telemetry line */}
         <div className="draft-physics-footer telemetry-line" data-testid="draft-physics-footer">
-          <span>Груж. ход p50 (+ТПС) · порожний возврат p05</span>
+          <span>Солвер проверяет гружёный ход и порожний возврат по защитному квантилю на дату прохода участка</span>
           {riskProfile && (
             <>
               <span className={returnPassed ? "" : "telemetry-danger"}>

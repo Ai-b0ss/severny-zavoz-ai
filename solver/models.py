@@ -1,21 +1,25 @@
 from __future__ import annotations
 
+from datetime import date
 import math
 from typing import Any, Literal
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 Provenance = Literal["FACT_2026", "MODEL", "ASSUMPTION"]
 MeasureType = Literal[
     "ACCELERATE_RIVER",
+    "PARTIAL_LOAD",
     "LIGHTERAGE",
     "REALLOCATE_VESSEL",
     "WINTER_ROAD",
     "AVIATION_LAST_RESORT",
     "UNMET_DEMAND",
+    "DEFERRED",
 ]
 
 WATER_VESSEL_MEASURES: tuple[str, ...] = (
     "ACCELERATE_RIVER",
+    "PARTIAL_LOAD",
     "LIGHTERAGE",
     "REALLOCATE_VESSEL",
 )
@@ -26,12 +30,13 @@ HitlRiskTier = Literal["green", "red"]
 
 
 class RerouteRequest(BaseModel):
+    as_of_date: str | None = None
     water_drop_cm: int = Field(default=0, ge=0, le=120)
-    early_warning_days: int = Field(default=14, ge=3, le=35)
+    early_warning_days: int = Field(default=14, ge=3, le=14)
     storm_disruption: bool = Field(default=True)
     allow_lighterage: bool = Field(default=True)
     allow_winter_road: bool = Field(default=True)
-    scenario: Literal["baseline", "optimistic"] = Field(default="baseline")
+    scenario: Literal["baseline"] = Field(default="baseline")
     excluded_actions: list[str] = Field(default_factory=list)
     node_caps: dict[str, dict[str, float]] = Field(default_factory=dict)
     pareto_mode: bool = Field(default=False)
@@ -90,8 +95,20 @@ class RerouteRequest(BaseModel):
             data.pop("vessel_breakdown_count", None)
         return data
 
+    @field_validator("as_of_date")
+    @classmethod
+    def _validate_date(cls, value: str | None) -> str | None:
+        if value is not None:
+            date.fromisoformat(value)
+        return value
+
 
 class RerouteAction(BaseModel):
+    departure_date: str | None = None
+    arrival_date: str | None = None
+    load_fraction: float = Field(default=1.0, ge=0.0, le=1.0, allow_inf_nan=False)
+    passage_checks: list[dict[str, bool | str | int | float]] = Field(default_factory=list)
+    return_passage_checks: list[dict[str, bool | str | int | float]] = Field(default_factory=list)
     node_id: str
     node_name: str
     river: str
@@ -124,6 +141,19 @@ class RerouteAction(BaseModel):
                     f"required_draft_cm={self.required_draft_cm} "
                     f"(incl. UKC {self.under_keel_clearance_cm} cm)"
                 )
+            for check in self.passage_checks:
+                if check.get("binding") is False:
+                    continue
+                if float(check.get("depth_cm", check["depth_p05_cm"])) + 1e-6 < float(check["required_cm"]):
+                    raise ValueError(f"Недостаточная глубина участка {check['segment_id']} на {check['date']}")
+            for check in self.return_passage_checks:
+                # Beyond the 14-day horizon a passage is advisory (priced risk, re-checked daily).
+                if check.get("binding") is False:
+                    continue
+                if float(check.get("depth_cm", check["depth_p05_cm"])) + 1e-6 < float(check["required_cm"]):
+                    raise ValueError(
+                        f"Недостаточная глубина порожнего возврата на участке {check['segment_id']} на {check['date']}"
+                    )
             if self.required_empty_draft_cm <= 0:
                 raise ValueError(
                     f"Water measure {self.measure_type} requires required_empty_draft_cm > 0"
@@ -193,7 +223,7 @@ class NodeRiskProfile(BaseModel):
     lgt_empty_req_cm: int = Field(ge=0)
     tpc_load_ratio: float = Field(ge=0.0, le=1.0, allow_inf_nan=False)
     tpc_derated_loaded_draft_cm: int = Field(default=0, ge=0)
-    outbound_depth_basis: Literal["p50_with_tpc_derate", "p05_conformal"] = "p50_with_tpc_derate"
+    outbound_depth_basis: Literal["p50_with_tpc_derate", "p05_conformal"] = "p05_conformal"
     return_depth_basis: Literal["p05_conformal", "p10_fallback"] = "p05_conformal"
     dead_gap_protected_cat1_pct: float = Field(ge=0.0, le=100.0, allow_inf_nan=False)
     provenance: Provenance = "MODEL"
@@ -251,8 +281,9 @@ class CounterfactualImpact(BaseModel):
 class CorporateFleetMetrics(BaseModel):
     carrier_name: str
     demurrage_rate_rub_per_day: int = Field(ge=0)
-    saved_vessel_days: float = Field(ge=0.0, allow_inf_nan=False)
-    demurrage_saving_mln_rub: float = Field(ge=0.0, allow_inf_nan=False)
+    # Idle vessel-days avoided vs. the status quo; negative = the plan idles more than the status quo.
+    saved_vessel_days: float = Field(allow_inf_nan=False)
+    demurrage_saving_mln_rub: float = Field(allow_inf_nan=False)
     fleet_load_factor_pct: float = Field(ge=0.0, le=100.0, allow_inf_nan=False)
     cost_basis_ru: str = ""
     provenance: Provenance = "MODEL"
@@ -263,14 +294,17 @@ class RerouteSummary(BaseModel):
     delivered_tons: float = Field(ge=0.0, allow_inf_nan=False)
     completion_pct: float = Field(ge=0.0, le=100.0, allow_inf_nan=False)
     unmet_tons: float = Field(default=0.0, ge=0.0, allow_inf_nan=False)
+    deferred_tons: float = Field(default=0.0, ge=0.0, allow_inf_nan=False)
     unmet_cat2_tons: float = Field(default=0.0, ge=0.0, allow_inf_nan=False)
     cat1_planned_tons: float = Field(ge=0.0, allow_inf_nan=False)
     cat1_delivered_tons: float = Field(ge=0.0, allow_inf_nan=False)
+    cat1_deferred_tons: float = Field(default=0.0, ge=0.0, allow_inf_nan=False)
     cat1_completion_pct: float = Field(ge=0.0, le=100.0, allow_inf_nan=False)
     cat1_timely_pre_freeze_tons: float = Field(default=0.0, ge=0.0, allow_inf_nan=False)
     cat1_timely_pre_freeze_pct: float = Field(default=0.0, ge=0.0, le=100.0, allow_inf_nan=False)
     transport_cost_mln_rub: float = Field(default=0.0, ge=0.0, allow_inf_nan=False)
     unmet_penalty_mln_rub: float = Field(default=0.0, ge=0.0, allow_inf_nan=False)
+    risk_penalty_mln_rub: float = Field(default=0.0, ge=0.0, allow_inf_nan=False)
     total_cost_mln_rub: float = Field(ge=0.0, allow_inf_nan=False)
     accelerated_river_tons: float = Field(default=0.0, ge=0.0, allow_inf_nan=False)
     reallocated_vessel_tons: float = Field(default=0.0, ge=0.0, allow_inf_nan=False)
@@ -329,7 +363,12 @@ class ReroutePlan(BaseModel):
     rejected_measures: list[RejectedMeasure] = Field(default_factory=list)
     risk_profile: list[NodeRiskProfile] = Field(default_factory=list)
     robustness: RobustnessSummary | None = None
+    explain_basis: str | None = None
+    explain_as_of_date: str | None = None
+    explain_base_cost_mln_rub: float | None = None
     solver_diagnostics: SolverDiagnostics | None = None
+    already_delivered_tons: dict[str, float] = Field(default_factory=dict)
+    remaining_demand_tons: dict[str, float] = Field(default_factory=dict)
     actions: list[RerouteAction] = Field(default_factory=list)
     plan_sha256: str | None = Field(default=None)
     pareto_portfolio: list[ParetoStrategy] | None = Field(default=None)

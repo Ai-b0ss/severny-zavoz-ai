@@ -108,6 +108,7 @@ export function App() {
   const [seasonFilter, setSeasonFilter] = useState<SeasonFilter>("all");
   const [seasonIndex, setSeasonIndex] = useState<number>(5);
   const [request, setRequest] = useState<RerouteRequest>(DEFAULT_REQUEST);
+  const [forecastDate, setForecastDate] = useState<string | null>(null);
   const [activeStressFlow, setActiveStressFlow] = useState<MapFlowSnapshot | null>(null);
   const [stressResetNonce, setStressResetNonce] = useState<number>(0);
   const [dockOpen, setDockOpen] = useState<boolean>(true);
@@ -236,8 +237,8 @@ export function App() {
     prevQuery?.queryKey?.[1] === currentRegion ? prev : undefined;
 
   const forecastQuery = useQuery({
-    queryKey: ["forecast", currentRegion, request.water_drop_cm, seasonFilter],
-    queryFn: () => api.forecast(currentRegion, request.water_drop_cm, seasonFilter),
+    queryKey: ["forecast", currentRegion, request.water_drop_cm, seasonFilter, forecastDate],
+    queryFn: () => api.forecast(currentRegion, request.water_drop_cm, seasonFilter, forecastDate),
     placeholderData: sameRegionPlaceholder,
   });
 
@@ -296,7 +297,7 @@ export function App() {
     }
     const standardRiver = Math.max(
       0,
-      s.delivered_tons - s.lighterage_tons - s.winter_road_tons - s.aviation_tons
+      s.delivered_tons - s.lighterage_tons - s.winter_road_tons - s.aviation_tons - (s.deferred_tons ?? 0)
     );
     return {
       source: "baseline",
@@ -321,6 +322,7 @@ export function App() {
   const handleSelectRegion = useCallback((rid: string) => {
     setCurrentRegion(rid);
     setSelectedNodeId(null);
+    setForecastDate(null);
     setActiveStressFlow((prev) => (prev && prev.regionId === rid ? prev : null));
   }, []);
 
@@ -362,9 +364,9 @@ export function App() {
         });
       }
       if (res.forecast) {
-        queryClient.setQueryData(["forecast", res.region_id, 0, "all"], res.forecast);
+        queryClient.setQueryData(["forecast", res.region_id, 0, "all", null], res.forecast);
         if (request.water_drop_cm === 0) {
-          queryClient.setQueryData(["forecast", res.region_id, request.water_drop_cm, seasonFilter], res.forecast);
+          queryClient.setQueryData(["forecast", res.region_id, request.water_drop_cm, seasonFilter, null], res.forecast);
         }
       }
       if (res.plan) {
@@ -383,6 +385,7 @@ export function App() {
       }
       void queryClient.invalidateQueries({ queryKey: ["regions"] });
       setCurrentRegion(res.region_id);
+      setForecastDate(null);
       setActiveTab("forecast");
       setSelectedNodeId(null);
       setDockOpen(true);
@@ -399,6 +402,7 @@ export function App() {
       void queryClient.invalidateQueries({ queryKey: ["regions"] });
       if (currentRegion === rid) {
         setCurrentRegion("yakutia_2026");
+        setForecastDate(null);
         setSelectedNodeId(null);
       }
       setDropInToast(null);
@@ -800,6 +804,8 @@ export function App() {
                 seasonIndex={safeSeasonIndex}
                 onSeasonIndexChange={setSeasonIndex}
                 waterDropCm={request.water_drop_cm}
+                selectedDate={forecastDate}
+                onSelectDate={setForecastDate}
               />
               </>
             ) : (

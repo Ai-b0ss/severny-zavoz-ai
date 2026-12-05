@@ -32,10 +32,22 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.ensemble import (
+    GradientBoostingClassifier,
+    GradientBoostingRegressor,
+    HistGradientBoostingClassifier,
+    HistGradientBoostingRegressor,
+)
 from sklearn.gaussian_process import GaussianProcessRegressor
 from sklearn.gaussian_process.kernels import ConstantKernel, RBF, WhiteKernel
-from sklearn.linear_model import Ridge
+from sklearn.linear_model import LogisticRegression, Ridge
+from sklearn.metrics import (
+    average_precision_score,
+    brier_score_loss,
+    mean_absolute_error,
+    roc_auc_score,
+    root_mean_squared_error,
+)
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
@@ -43,21 +55,397 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from ml.features import discharge_to_depth_cm, resolve_station_for_node
-from ml.train_forecast import (
-    TEST_YEAR,
-    TRAIN_MAX_YEAR,
-    VAL_YEAR,
-    _build_split_matrices,
-    _calibrate_split_conformal_lower,
-    _discover_stations_and_regions,
-    _eval_regression,
+from ml.features import (
+    FEATURE_NAMES,
+    HORIZON_DAYS,
+    LOW_WATER_QUANTILE,
+    StationSeries,
+    compute_future_min_discharge,
+    discharge_to_depth_cm,
+    extract_feature_vector,
+    fit_station_climatology,
+    load_station_series,
+    resolve_station_for_node,
 )
+from ml.fetch_open_data import STATIONS
+
+RAW_CACHE_DIR = ROOT_DIR / "data" / "raw_cache"
+REGIONS_PATH = ROOT_DIR / "data" / "regions_2026.json"
+ARTIFACTS_DIR = ROOT_DIR / "ml" / "artifacts"
+
+TRAIN_MIN_YEAR = 2015
+TRAIN_MAX_YEAR = 2024
+VAL_YEAR = 2025
+TEST_YEAR = 2026
+WALK_FORWARD_VAL_YEARS = [2021, 2022, 2023, 2024, 2025]
+OPEN_WATER_MONTHS = (6, 7, 8, 9)
 
 Z_95_TWO_SIDED = 1.959963984540054
 Z_05_ONE_SIDED = 1.6448536269514722
 DEFAULT_MAX_TRAIN_SAMPLES = 900
 RANDOM_SEED = 42
+
+
+def _discover_stations_and_regions() -> tuple[
+    dict[str, StationSeries],
+    dict[str, tuple[float, float]],
+    dict[str, float],
+    list[dict[str, Any]],
+]:
+    """Dynamically load cached 2015-2026 station series and region registry."""
+    csv_files = sorted(RAW_CACHE_DIR.glob("*_2015_2026.csv"))
+    if not csv_files:
+        raise FileNotFoundError(f"No *_2015_2026.csv caches found in {RAW_CACHE_DIR}")
+
+    regions_payload = json.loads(REGIONS_PATH.read_text(encoding="utf-8"))
+    regions = regions_payload.get("regions", [])
+
+    station_coords: dict[str, tuple[float, float]] = {}
+    for sid, cfg in STATIONS.items():
+        station_coords[sid] = tuple(cfg["weather_coords"])  # type: ignore[assignment]
+    for reg in regions:
+        for node in reg.get("nodes", []):
+            nid = node["id"]
+            if nid not in station_coords:
+                station_coords[nid] = (float(node["lat"]), float(node["lon"]))
+
+    stations: dict[str, StationSeries] = {}
+    for csv_path in csv_files:
+        series = load_station_series(csv_path)
+        stations[series.station_id] = series
+
+    cached_coords = {sid: station_coords[sid] for sid in stations if sid in station_coords}
+
+    station_normal_depth: dict[str, float] = {}
+    station_best_dist: dict[str, float] = {}
+    for reg in regions:
+        for node in reg.get("nodes", []):
+            sid, _, dist = resolve_station_for_node(node, cached_coords)
+            if sid is not None and dist is not None:
+                if sid not in station_best_dist or dist < station_best_dist[sid]:
+                    station_best_dist[sid] = dist
+                    station_normal_depth[sid] = float(node["normal_depth_cm"])
+    for sid in stations:
+        station_normal_depth.setdefault(sid, 250.0)
+
+    return stations, cached_coords, station_normal_depth, regions
+
+
+def _build_split_matrices(
+    stations: dict[str, StationSeries],
+    station_normal_depth: dict[str, float],
+    max_train_year: int,
+    eval_years: list[int],
+) -> tuple[
+    dict[str, dict[str, Any]],
+    np.ndarray,
+    np.ndarray,
+    np.ndarray,
+    list[dict[str, Any]],
+    dict[int, tuple[np.ndarray, np.ndarray, np.ndarray, list[dict[str, Any]]]],
+]:
+    """Construct strictly causal feature matrices for train (<= max_train_year) and eval years."""
+    clims: dict[str, dict[str, Any]] = {}
+    X_tr: list[list[float]] = []
+    yreg_tr: list[float] = []
+    ycls_tr: list[int] = []
+    meta_tr: list[dict[str, Any]] = []
+
+    eval_buckets: dict[int, tuple[list[list[float]], list[float], list[int], list[dict[str, Any]]]] = {
+        yr: ([], [], [], []) for yr in eval_years
+    }
+
+    for sid, series in sorted(stations.items()):
+        clim = fit_station_climatology(
+            series,
+            max_train_year=max_train_year,
+            min_train_year=TRAIN_MIN_YEAR,
+            horizon_days=HORIZON_DAYS,
+            low_water_quantile=LOW_WATER_QUANTILE,
+        )
+        clims[sid] = clim
+        fut_min_q = compute_future_min_discharge(series.q, horizon_days=HORIZON_DAYS)
+        log_q_p50 = float(clim["log_q_p50_train"])
+        q_p50 = float(clim["q_p50_train"])
+        q_crit = float(clim["q_crit_train"])
+        norm_depth = float(station_normal_depth[sid])
+
+        n = len(series.dates)
+        for i in range(30, n - HORIZON_DAYS):
+            if int(series.months[i]) not in OPEN_WATER_MONTHS:
+                continue
+            yr = int(series.years[i])
+            if np.isnan(fut_min_q[i]):
+                continue
+            is_train = TRAIN_MIN_YEAR <= yr <= max_train_year and int(series.years[i + HORIZON_DAYS]) <= max_train_year
+            is_eval = yr in eval_buckets
+            if not (is_train or is_eval):
+                continue
+
+            feats = extract_feature_vector(series, i, clim)
+            yreg = math.log1p(float(fut_min_q[i])) - log_q_p50
+            ycls = 1 if float(fut_min_q[i]) < q_crit else 0
+            meta = {
+                "station_id": sid,
+                "date": series.dates[i].isoformat(),
+                "year": yr,
+                "q_current": float(series.q[i]),
+                "q_future_min_14d": float(fut_min_q[i]),
+                "q_p50_train": q_p50,
+                "q_crit_train": q_crit,
+                "normal_depth_cm": norm_depth,
+            }
+            if is_train:
+                X_tr.append(feats)
+                yreg_tr.append(yreg)
+                ycls_tr.append(ycls)
+                meta_tr.append(meta)
+            elif is_eval:
+                bx, byr, byc, bm = eval_buckets[yr]
+                bx.append(feats)
+                byr.append(yreg)
+                byc.append(ycls)
+                bm.append(meta)
+
+    eval_out: dict[int, tuple[np.ndarray, np.ndarray, np.ndarray, list[dict[str, Any]]]] = {
+        yr: (
+            np.asarray(bx, dtype=np.float64),
+            np.asarray(byr, dtype=np.float64),
+            np.asarray(byc, dtype=np.int32),
+            bm,
+        )
+        for yr, (bx, byr, byc, bm) in eval_buckets.items()
+    }
+    return (
+        clims,
+        np.asarray(X_tr, dtype=np.float64),
+        np.asarray(yreg_tr, dtype=np.float64),
+        np.asarray(ycls_tr, dtype=np.int32),
+        meta_tr,
+        eval_out,
+    )
+
+
+def _make_reg_candidates() -> dict[str, Any]:
+    return {
+        "ridge": Pipeline([("scaler", StandardScaler()), ("model", Ridge(alpha=25.0))]),
+        "gbr": GradientBoostingRegressor(
+            max_depth=3,
+            learning_rate=0.04,
+            n_estimators=150,
+            subsample=0.8,
+            min_samples_leaf=20,
+            random_state=RANDOM_SEED,
+        ),
+        "hist_gbr": HistGradientBoostingRegressor(
+            max_depth=4,
+            learning_rate=0.04,
+            max_iter=150,
+            min_samples_leaf=20,
+            l2_regularization=2.0,
+            random_state=RANDOM_SEED,
+        ),
+    }
+
+
+def _make_cls_candidates() -> dict[str, Any]:
+    return {
+        "logistic_regression": Pipeline(
+            [("scaler", StandardScaler()), ("model", LogisticRegression(C=0.3, max_iter=1000))]
+        ),
+        "gbc": GradientBoostingClassifier(
+            max_depth=3,
+            learning_rate=0.04,
+            n_estimators=120,
+            subsample=0.8,
+            min_samples_leaf=20,
+            random_state=RANDOM_SEED,
+        ),
+        "hist_gbc": HistGradientBoostingClassifier(
+            max_depth=3,
+            learning_rate=0.04,
+            max_iter=120,
+            min_samples_leaf=20,
+            l2_regularization=2.0,
+            random_state=RANDOM_SEED,
+        ),
+    }
+
+
+def _pinball_loss(y_true: np.ndarray, y_pred: np.ndarray, tau: float) -> float:
+    diff = y_true - y_pred
+    return float(np.mean(np.maximum(tau * diff, (tau - 1.0) * diff)))
+
+
+def _expected_calibration_error(y_true: np.ndarray, prob: np.ndarray, n_bins: int = 10) -> float:
+    edges = np.linspace(0.0, 1.0, n_bins + 1)
+    total = 0.0
+    for b in range(n_bins):
+        if b < n_bins - 1:
+            mask = (prob >= edges[b]) & (prob < edges[b + 1])
+        else:
+            mask = (prob >= edges[b]) & (prob <= edges[b + 1])
+        if np.any(mask):
+            total += float(np.mean(mask)) * abs(float(np.mean(y_true[mask])) - float(np.mean(prob[mask])))
+    return float(total)
+
+
+def _calibrate_split_conformal_lower(
+    q_lo_val: np.ndarray,
+    y_val: np.ndarray,
+    alpha: float,
+) -> float:
+    """Finite-sample split-conformal one-sided lower-bound shift calibrated STRICTLY on Val 2025."""
+    scores = np.asarray(q_lo_val, dtype=np.float64) - np.asarray(y_val, dtype=np.float64)
+    n = int(scores.size)
+    if n == 0:
+        return 0.0
+    k = min(n, max(1, int(math.ceil((n + 1) * (1.0 - alpha)))))
+    return float(np.sort(scores)[k - 1])
+
+
+def _eval_regression(
+    pred_rel: np.ndarray,
+    y_true_rel: np.ndarray,
+    metas: list[dict[str, Any]],
+    q10_rel: np.ndarray | None = None,
+    q90_rel: np.ndarray | None = None,
+    p05_rel: np.ndarray | None = None,
+    p02_rel: np.ndarray | None = None,
+) -> dict[str, Any]:
+    mae_log = float(mean_absolute_error(y_true_rel, pred_rel))
+    rmse_log = float(root_mean_squared_error(y_true_rel, pred_rel))
+
+    pred_q = np.empty(len(metas), dtype=np.float64)
+    true_q = np.empty(len(metas), dtype=np.float64)
+    pred_h = np.empty(len(metas), dtype=np.float64)
+    true_h = np.empty(len(metas), dtype=np.float64)
+
+    for idx, (pr, m) in enumerate(zip(pred_rel, metas)):
+        q_p50 = m["q_p50_train"]
+        lq_p50 = math.log1p(q_p50)
+        pq = max(0.0, math.expm1(float(pr) + lq_p50))
+        tq = float(m["q_future_min_14d"])
+        pred_q[idx] = pq
+        true_q[idx] = tq
+        pred_h[idx] = discharge_to_depth_cm(pq, m["normal_depth_cm"], q_p50)
+        true_h[idx] = discharge_to_depth_cm(tq, m["normal_depth_cm"], q_p50)
+
+    denom_nse = float(np.sum((true_h - float(np.mean(true_h))) ** 2))
+    nse_depth = (
+        1.0 - float(np.sum((true_h - pred_h) ** 2)) / denom_nse
+        if denom_nse > 1e-9
+        else 0.0
+    )
+
+    out: dict[str, Any] = {
+        "n_samples": len(metas),
+        "mae_log_q": round(mae_log, 4),
+        "rmse_log_q": round(rmse_log, 4),
+        "mae_discharge_m3s": round(float(mean_absolute_error(true_q, pred_q)), 2),
+        "rmse_discharge_m3s": round(float(root_mean_squared_error(true_q, pred_q)), 2),
+        "mae_depth_cm": round(float(mean_absolute_error(true_h, pred_h)), 2),
+        "rmse_depth_cm": round(float(root_mean_squared_error(true_h, pred_h)), 2),
+        "nse_depth": round(nse_depth, 4),
+        "pinball_p50": round(_pinball_loss(true_h, pred_h, 0.50), 2),
+    }
+    if q10_rel is not None and q90_rel is not None:
+        lo = np.minimum(q10_rel, q90_rel)
+        hi = np.maximum(q10_rel, q90_rel)
+        cov = float(np.mean((y_true_rel >= lo) & (y_true_rel <= hi)))
+        out["coverage_p10_p90"] = round(cov, 4)
+
+        h_lo = np.empty(len(metas), dtype=np.float64)
+        h_hi = np.empty(len(metas), dtype=np.float64)
+        for idx, (lr, hr, m) in enumerate(zip(lo, hi, metas)):
+            q_p50 = m["q_p50_train"]
+            lq_p50 = math.log1p(q_p50)
+            q_l = max(0.0, math.expm1(float(lr) + lq_p50))
+            q_u = max(0.0, math.expm1(float(hr) + lq_p50))
+            h_lo[idx] = discharge_to_depth_cm(q_l, m["normal_depth_cm"], q_p50)
+            h_hi[idx] = discharge_to_depth_cm(q_u, m["normal_depth_cm"], q_p50)
+        out["pinball_p10"] = round(_pinball_loss(true_h, h_lo, 0.10), 2)
+        out["pinball_p90"] = round(_pinball_loss(true_h, h_hi, 0.90), 2)
+
+    if p05_rel is not None:
+        out["coverage_p05_lower"] = round(float(np.mean(y_true_rel >= p05_rel)), 4)
+    if p02_rel is not None:
+        out["coverage_p02_lower"] = round(float(np.mean(y_true_rel >= p02_rel)), 4)
+    return out
+
+
+def _eval_classification(prob: np.ndarray, y_true: np.ndarray) -> dict[str, Any]:
+    prob_clipped = np.clip(prob, 1e-6, 1.0 - 1e-6)
+    pos_rate = float(np.mean(y_true))
+    has_both = len(np.unique(y_true)) == 2
+    return {
+        "n_samples": int(len(y_true)),
+        "positive_rate": round(pos_rate, 4),
+        "roc_auc": round(float(roc_auc_score(y_true, prob_clipped)), 4) if has_both else None,
+        "pr_auc": round(float(average_precision_score(y_true, prob_clipped)), 4) if has_both else None,
+        "brier_score": round(float(brier_score_loss(y_true, prob_clipped)), 4),
+        "ece_disruption": round(_expected_calibration_error(y_true, prob_clipped), 4),
+    }
+
+
+def _baseline_predictions(X: np.ndarray) -> tuple[dict[str, np.ndarray], dict[str, np.ndarray]]:
+    """Compute naive persistence & seasonal climatology predictions from causal features."""
+    idx_lq0 = FEATURE_NAMES.index("log_q_rel_0")
+    idx_doy_med = FEATURE_NAMES.index("doy_fut14_med_rel")
+    idx_margin = FEATURE_NAMES.index("log_q_margin_to_crit")
+    idx_doy_prior = FEATURE_NAMES.index("doy_disruption_prior")
+
+    reg_base = {
+        "naive_persistence": X[:, idx_lq0],
+        "seasonal_climatology": X[:, idx_doy_med],
+    }
+    cls_base = {
+        "naive_persistence": 1.0 / (1.0 + np.exp(2.0 * np.clip(X[:, idx_margin], -10.0, 10.0))),
+        "seasonal_climatology": np.clip(X[:, idx_doy_prior], 0.01, 0.99),
+    }
+    return reg_base, cls_base
+
+
+def _predict_reg_bundle(models: dict[str, Any], X: np.ndarray) -> dict[str, np.ndarray]:
+    preds = {name: m.predict(X) for name, m in models.items()}
+    preds["ensemble_ridge_hist_gbr"] = 0.5 * preds["ridge"] + 0.5 * preds["hist_gbr"]
+    return preds
+
+
+def _predict_cls_bundle(models: dict[str, Any], X: np.ndarray) -> dict[str, np.ndarray]:
+    preds = {name: m.predict_proba(X)[:, 1] for name, m in models.items()}
+    preds["ensemble_logreg_hist_gbc"] = 0.5 * preds["logistic_regression"] + 0.5 * preds["hist_gbc"]
+    return preds
+
+
+def _load_ml_v3_reference_summary() -> dict[str, Any] | None:
+    """Load compact ML v3 serving & GloFAS 2026 metrics for side-by-side comparison."""
+    metrics_path = ARTIFACTS_DIR / "metrics_report.json"
+    serving_path = ARTIFACTS_DIR / "serving_eval_2026.json"
+    if not metrics_path.is_file():
+        return None
+    rep = json.loads(metrics_path.read_text(encoding="utf-8"))
+    daily = (rep.get("layers") or {}).get("daily") or {}
+    t26 = daily.get("test_2026_glofas") or {}
+    out: dict[str, Any] = {
+        "model_name": "ML v3 (pure-sklearn HistGBR by_river + causal per-segment quantile calibration)",
+        "test_2026_glofas_n": t26.get("n"),
+        "test_2026_glofas_pinball_mean_log_q": round(float(t26["pinball_mean"]), 4) if "pinball_mean" in t26 else None,
+        "test_2026_glofas_mae_p50_log_q": round(float(t26["mae_p50"]), 4) if "mae_p50" in t26 else None,
+        "test_2026_glofas_coverage_p05": round(float(t26["coverage"]["0.05"]), 4) if "coverage" in t26 else None,
+        "test_2026_glofas_coverage_p10": round(float(t26["coverage"]["0.1"]), 4) if "coverage" in t26 else None,
+    }
+    if serving_path.is_file():
+        srv = json.loads(serving_path.read_text(encoding="utf-8"))
+        aug = srv.get("aug_sep") or {}
+        if aug:
+            out["serving_aug_sep_n"] = aug.get("n")
+            out["serving_aug_sep_mae_p50_cm"] = aug.get("mae_p50_cm")
+            out["serving_aug_sep_bias_p50_cm"] = aug.get("bias_p50_cm")
+            out["serving_aug_sep_coverage_p05"] = (aug.get("coverage") or {}).get("p05")
+            out["serving_aug_sep_coverage_p10"] = (aug.get("coverage") or {}).get("p10")
+            out["serving_aug_sep_pinball_p10_cm"] = (aug.get("pinball_cm") or {}).get("p10")
+    return out
 
 
 def _subsample_chronological_deterministic(
@@ -429,10 +817,11 @@ def run_gpr_benchmark(max_train_samples: int = DEFAULT_MAX_TRAIN_SAMPLES) -> dic
         "regions": primary["regions"],
         **{rid: primary["regions"].get(rid) for rid in region_groups},
         "overall": primary["overall"],
-        # Full breakdown for both chronological splits + production ensemble reference
+        # Full breakdown for both chronological splits + production ensemble reference + ML v3 summary
         "primary_split_train_le_2024": primary,
         "expanding_split_train_le_2025": expanding,
         "production_ensemble_reference_2026": prod_ref,
+        "ml_v3_reference_2026": _load_ml_v3_reference_summary(),
         "zero_leakage_guarantees": [
             "All station climatologies (Q_p50, Q_crit, DOY stats) and StandardScaler fitted strictly on train years only.",
             "34 causal features use observations <= t; target is 14-day future minimum discharge over [t+1..t+14].",

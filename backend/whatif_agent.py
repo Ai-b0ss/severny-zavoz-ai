@@ -122,8 +122,8 @@ RUN_STRESS_TEST_TOOL_SCHEMA: dict[str, Any] = {
                 },
                 "scenario": {
                     "type": "string",
-                    "enum": ["baseline", "optimistic"],
-                    "description": "Lead-warning scenario: baseline (<= 14d) or legacy extended (optimistic).",
+                    "enum": ["baseline"],
+                    "description": "Forecast scenario: only the 14-day baseline.",
                 },
             },
             "required": ["region_id", "depth_shift_cm", "freeze_shift_days", "aviation_tariff_pct"],
@@ -172,8 +172,8 @@ FIND_BREAKING_POINT_TOOL_SCHEMA: dict[str, Any] = {
                 },
                 "scenario": {
                     "type": "string",
-                    "enum": ["baseline", "optimistic"],
-                    "description": "Lead-warning scenario: baseline or optimistic.",
+                    "enum": ["baseline"],
+                    "description": "Forecast scenario: only the 14-day baseline.",
                 },
             },
             "required": ["region_id"],
@@ -199,7 +199,7 @@ EXPLAIN_DECISION_TOOL_SCHEMA: dict[str, Any] = {
                 },
                 "scenario": {
                     "type": "string",
-                    "enum": ["baseline", "optimistic"],
+                    "enum": ["baseline"],
                     "description": "Lead-warning scenario.",
                 },
                 "focus": {
@@ -254,7 +254,7 @@ COMPARE_COUNTERFACTUALS_TOOL_SCHEMA: dict[str, Any] = {
                         "depth_shift_cm": {"type": "number", "minimum": -50, "maximum": 30},
                         "freeze_shift_days": {"type": "integer", "minimum": -14, "maximum": 14},
                         "aviation_tariff_pct": {"type": "number", "minimum": -20, "maximum": 40},
-                        "scenario": {"type": "string", "enum": ["baseline", "optimistic"]},
+                        "scenario": {"type": "string", "enum": ["baseline"]},
                     },
                     "additionalProperties": False,
                 },
@@ -265,7 +265,7 @@ COMPARE_COUNTERFACTUALS_TOOL_SCHEMA: dict[str, Any] = {
                         "depth_shift_cm": {"type": "number", "minimum": -50, "maximum": 30},
                         "freeze_shift_days": {"type": "integer", "minimum": -14, "maximum": 14},
                         "aviation_tariff_pct": {"type": "number", "minimum": -20, "maximum": 40},
-                        "scenario": {"type": "string", "enum": ["baseline", "optimistic"]},
+                        "scenario": {"type": "string", "enum": ["baseline"]},
                     },
                     "additionalProperties": False,
                 },
@@ -335,7 +335,7 @@ AGENT_TOOL_SCHEMAS: list[dict[str, Any]] = [
 class WhatIfAgentRequest(BaseModel):
     region_id: str = Field(min_length=1, max_length=64)
     query: str = Field(min_length=1, max_length=800)
-    scenario: Literal["baseline", "optimistic"] = Field(default="baseline")
+    scenario: Literal["baseline"] = Field(default="baseline")
 
 
 class WhatIfParsedParams(BaseModel):
@@ -343,7 +343,7 @@ class WhatIfParsedParams(BaseModel):
     depth_shift_cm: float = Field(ge=-50.0, le=30.0)
     freeze_shift_days: int = Field(ge=-14, le=14)
     aviation_tariff_pct: float = Field(ge=-20.0, le=40.0)
-    scenario: Literal["baseline", "optimistic"] = "baseline"
+    scenario: Literal["baseline"] = "baseline"
     region_switched: bool = False
     matched_rules: list[str] = Field(default_factory=list)
 
@@ -1018,7 +1018,7 @@ def parse_whatif_query_offline(
     query: str,
     default_region_id: str,
     available_regions: dict[str, dict[str, Any]],
-    default_scenario: Literal["baseline", "optimistic"] = "baseline",
+    default_scenario: Literal["baseline"] = "baseline",
 ) -> tuple[WhatIfParsedParams, str | None]:
     """Deterministic Russian + English NLU parser for What-If dispatcher queries."""
     norm = _normalize_query(query)
@@ -1038,13 +1038,9 @@ def parse_whatif_query_offline(
         unloaded_region_hint = unloaded_rid
         matched_rules.append(f"region_mentioned_unloaded:{unloaded_rid}")
 
-    # 2. Scenario detection
-    scenario: Literal["baseline", "optimistic"] = default_scenario
-    if any(tok in norm for tok in ("оптимистич", "21 сут", "21 дн", "с дзз", "optimistic")):
-        scenario = "optimistic"
-        matched_rules.append("scenario=optimistic")
-    elif any(tok in norm for tok in ("осторожн", "14 сут", "14 дн", "baseline")):
-        scenario = "baseline"
+    # 2. Scenario detection: единственный сценарий — прогноз на 14 суток
+    scenario: Literal["baseline"] = default_scenario
+    if any(tok in norm for tok in ("осторожн", "14 сут", "14 дн", "baseline")):
         matched_rules.append("scenario=baseline")
 
     # 3. Depth shift extraction (cm or m -> cm)
@@ -1379,7 +1375,7 @@ def _scenario_label(
     depth_cm: float,
     freeze_days: int,
     avia_pct: float,
-    scenario: Literal["baseline", "optimistic"],
+    scenario: Literal["baseline"],
 ) -> str:
     parts: list[str] = []
     if depth_cm != 0:
@@ -1391,7 +1387,7 @@ def _scenario_label(
     if avia_pct != 0:
         a_s = "+" if avia_pct > 0 else "−"
         parts.append(f"авиа {a_s}{abs(avia_pct):.0f}%")
-    scen_ru = "Расширенный с ДЗЗ (≤ 14 сут)" if scenario == "optimistic" else "Осторожный (≤ 14 сут)"
+    scen_ru = "Базовый (14с)"
     if parts:
         return f"{scen_ru}: {', '.join(parts)}"
     return scen_ru
@@ -1405,8 +1401,6 @@ def _extract_compare_args(
 ) -> dict[str, Any]:
     """Parse Scenario A vs Scenario B for `compare_counterfactuals`."""
     rid = base_parsed.region_id
-    mentions_base = bool(re.search(r"(?:базов\w*|осторожн\w*|14\s*(?:сут|дн)|штатн\w*|норм\w*|baseline)", norm))
-    mentions_opt = bool(re.search(r"(?:оптимистич\w*|21\s*(?:сут|дн)|с\s+дзз|optimistic)", norm))
 
     # Split query on explicit comparison separators
     split_parts = re.split(r"\b(?:vs\.?|versus|против)\b|\s+и\s+|\s+со\s+|\s+с\s+", norm, maxsplit=1)
@@ -1428,7 +1422,7 @@ def _extract_compare_args(
         # If one side is baseline/nominal and the other has perturbation, ensure clean A=nominal, B=stressed
         a_zero = (p_a.depth_shift_cm == 0 and p_a.freeze_shift_days == 0 and p_a.aviation_tariff_pct == 0)
         b_zero = (p_b.depth_shift_cm == 0 and p_b.freeze_shift_days == 0 and p_b.aviation_tariff_pct == 0)
-        if not (a_zero and b_zero) or (p_a.scenario != p_b.scenario):
+        if not (a_zero and b_zero):
             # If query said "Сравни идеальный шторм со штатным планом", put nominal first as Scenario A
             if not a_zero and b_zero and re.search(r"(?:штатн|базов|норм|baseline)", right_txt):
                 p_a, p_b = p_b, p_a
@@ -1449,26 +1443,6 @@ def _extract_compare_args(
                     "scenario": p_b.scenario,
                 },
             }
-
-    # Policy scenario comparison (baseline <= 14d vs legacy optimistic routing)
-    if mentions_opt and (mentions_base or base_parsed.depth_shift_cm == 0):
-        return {
-            "region_id": rid,
-            "scenario_a": {
-                "label_ru": "Осторожный (≤ 14 сут)",
-                "depth_shift_cm": base_parsed.depth_shift_cm,
-                "freeze_shift_days": base_parsed.freeze_shift_days,
-                "aviation_tariff_pct": base_parsed.aviation_tariff_pct,
-                "scenario": "baseline",
-            },
-            "scenario_b": {
-                "label_ru": "Расширенный с ДЗЗ (≤ 14 сут)",
-                "depth_shift_cm": base_parsed.depth_shift_cm,
-                "freeze_shift_days": base_parsed.freeze_shift_days,
-                "aviation_tariff_pct": base_parsed.aviation_tariff_pct,
-                "scenario": "optimistic",
-            },
-        }
 
     # Single perturbation mentioned -> compare nominal vs perturbed
     if base_parsed.depth_shift_cm != 0 or base_parsed.freeze_shift_days != 0 or base_parsed.aviation_tariff_pct != 0:
@@ -1495,18 +1469,18 @@ def _extract_compare_args(
             },
         }
 
-    # Default comparison: Осторожный (<= 14d) vs Стресс (−20% / −20 см)
+    # Default comparison: nominal forecast vs 20 cm shallower
     return {
         "region_id": rid,
         "scenario_a": {
-            "label_ru": "Осторожный (≤ 14 сут)",
+            "label_ru": _scenario_label(0.0, 0, 0.0, "baseline"),
             "depth_shift_cm": 0.0,
             "freeze_shift_days": 0,
             "aviation_tariff_pct": 0.0,
             "scenario": "baseline",
         },
         "scenario_b": {
-            "label_ru": "Стресс (−20% / −20 см)",
+            "label_ru": _scenario_label(-20.0, 0, 0.0, "baseline"),
             "depth_shift_cm": -20.0,
             "freeze_shift_days": 0,
             "aviation_tariff_pct": 0.0,
@@ -1519,7 +1493,7 @@ def route_whatif_query_offline(
     query: str,
     default_region_id: str,
     available_regions: dict[str, dict[str, Any]],
-    default_scenario: Literal["baseline", "optimistic"] = "baseline",
+    default_scenario: Literal["baseline"] = "baseline",
 ) -> tuple[ToolName, dict[str, Any], WhatIfParsedParams, str | None]:
     """Deterministic 5-tool router with fail-closed containment gate."""
     norm = _normalize_query(query)
@@ -1731,7 +1705,7 @@ def _build_apply_action_widget(
     depth_shift_cm: float,
     freeze_shift_days: int,
     aviation_tariff_pct: float,
-    scenario: Literal["baseline", "optimistic"],
+    scenario: Literal["baseline"],
     label_ru: str = "Показать на карте",
     action_id: Literal["apply_stress_to_map", "reset_baseline"] = "apply_stress_to_map",
 ) -> dict[str, Any]:
@@ -1760,7 +1734,7 @@ def execute_stress_test_tool(
     depth_shift_cm: float = 0.0,
     freeze_shift_days: int = 0,
     aviation_tariff_pct: float = 0.0,
-    scenario: Literal["baseline", "optimistic"] = "baseline",
+    scenario: Literal["baseline"] = "baseline",
 ) -> dict[str, Any]:
     """Tool 1: Run deterministic HiGHS MILP stress test + CoE provenance + A2UI widgets."""
     t0 = time.perf_counter()
@@ -1864,7 +1838,7 @@ def execute_find_breaking_point_tool(
     max_aviation_flights: int = 40,
     freeze_shift_days: int = 0,
     aviation_tariff_pct: float = 0.0,
-    scenario: Literal["baseline", "optimistic"] = "baseline",
+    scenario: Literal["baseline"] = "baseline",
 ) -> dict[str, Any]:
     """Tool 2 (Search as Code): Binary search over depth_shift_cm (<=8 HiGHS iterations, <35 ms solver)."""
     t_total = time.perf_counter()
@@ -2133,8 +2107,8 @@ def execute_find_breaking_point_tool(
             ]
         )
         action_ru = (
-            f"Снизить базовую нагрузку на авиамост ({stress_res.baseline.aviation_flights} рейс.) за счёт "
-            f"раннего предупреждения (≤ 14 сут) и приоритизации речной паузки на «{stress_res.critical_shoal.limiting_shoal}»."
+            f"Снизить базовую нагрузку на авиамост ({stress_res.baseline.aviation_flights} рейс.) за счёт перехода "
+            f"на раннее решение по 14-суточному прогнозу и приоритизации речной паузки на «{stress_res.critical_shoal.limiting_shoal}»."
         )
     else:
         title_card = f"Устойчивость подтверждена до −50 см ({metric_label_ru})"
@@ -2230,7 +2204,7 @@ def _invoke_optional_resolver(
 def execute_explain_decision_tool(
     region: dict[str, Any],
     *,
-    scenario: Literal["baseline", "optimistic"] = "baseline",
+    scenario: Literal["baseline"] = "baseline",
     focus: ExplainFocus = "all",
     depth_shift_cm: float = 0.0,
     freeze_shift_days: int = 0,
@@ -2269,10 +2243,9 @@ def execute_explain_decision_tool(
     ):
         plan = baseline_plan
     else:
-        ew = 14 if scenario == "baseline" else 21
         plan_req = RerouteRequest(
             water_drop_cm=water_drop,
-            early_warning_days=max(3, min(35, ew + int(round(f_days * 0.7)))),
+            early_warning_days=max(3, min(14, 14 + int(round(f_days * 0.7)))),
             storm_disruption=True,
             allow_lighterage=True,
             allow_winter_road=True,
@@ -2504,13 +2477,12 @@ def execute_explain_decision_tool(
 def _normalize_compare_side(
     rid: str,
     raw_side: dict[str, Any],
-    default_scenario: Literal["baseline", "optimistic"],
+    default_scenario: Literal["baseline"],
 ) -> tuple[StressTestRequest, str]:
     d_cm = round(_clamp(float(raw_side.get("depth_shift_cm", 0.0)), -50.0, 30.0), 1)
     f_days = int(_clamp(int(round(float(raw_side.get("freeze_shift_days", 0)))), -14, 14))
     a_pct = round(_clamp(float(raw_side.get("aviation_tariff_pct", 0.0)), -20.0, 40.0), 1)
-    scen_raw = str(raw_side.get("scenario") or default_scenario).strip().lower()
-    scen: Literal["baseline", "optimistic"] = "optimistic" if scen_raw == "optimistic" else "baseline"
+    scen: Literal["baseline"] = "baseline"
     label = str(raw_side.get("label_ru") or _scenario_label(d_cm, f_days, a_pct, scen))
     return (
         StressTestRequest(
@@ -2529,7 +2501,7 @@ def execute_compare_counterfactuals_tool(
     *,
     scenario_a: dict[str, Any],
     scenario_b: dict[str, Any],
-    default_scenario: Literal["baseline", "optimistic"] = "baseline",
+    default_scenario: Literal["baseline"] = "baseline",
 ) -> dict[str, Any]:
     """Tool 4: Side-by-side deterministic HiGHS MILP comparison of 2 scenarios."""
     t0 = time.perf_counter()
@@ -2794,7 +2766,7 @@ def _call_llm_tool_parser(
     query: str,
     default_region_id: str,
     available_regions: dict[str, dict[str, Any]],
-    default_scenario: Literal["baseline", "optimistic"],
+    default_scenario: Literal["baseline"],
 ) -> tuple[ToolName, dict[str, Any], str, Literal["local_slm", "remote_llm"]] | None:
     """Optional OpenAI-compatible multi-tool extraction. Never runs without explicit config or in offline remote mode."""
     cfg = _resolve_llm_config()
@@ -2885,7 +2857,7 @@ def build_suggested_queries(region: dict[str, Any]) -> list[str]:
         f"Что если {shoal_short} просядет на 30 см и авиа подорожает на 20%?",
         f"На какой отметке падения уровня воды ({short_name}) лихтеровка исчерпается и авиация превысит 40 рейсов?",
         f"Почему выбрана такая схема завоза на р. {river} и какие теневые цены узких мест?",
-        f"Сравни осторожный (≤ 14 сут) и стресс-сценарий (глубина −20 см) для {short_name}",
+        f"Сравни штатный план и падение глубины на 20 см для {short_name}",
     ]
 
 
@@ -2929,17 +2901,27 @@ def _format_executive_answer(
             f"снизить затраты на {_fmt_num(abs(res.delta_cost_mln_rub), 1)} млн ₽ и минимизировать авиарейсы до {res.aviation_flights}."
         )
     else:
+        vs_sq_phrase = (
+            f"при экономии {_fmt_num(res.savings_vs_baseline_mln_rub, 1)} млн ₽ к статус-кво 2026"
+            if res.savings_vs_baseline_mln_rub >= 0
+            else f"при перерасходе {_fmt_num(abs(res.savings_vs_baseline_mln_rub), 1)} млн ₽ к статус-кво 2026"
+        )
         action_ru = (
             f"Сохранять штатный оптимальный план HiGHS MILP: речной завоз и паузка ({_fmt_num(res.river_tons)} т) "
-            f"закрывают критичные объёмы без посадок на мель при экономии {_fmt_num(res.savings_vs_baseline_mln_rub, 1)} млн ₽ к факту 2026."
+            f"закрывают критичные объёмы без посадок на мель {vs_sq_phrase}."
         )
 
     mode_label = "LLM Tool Calling → HiGHS MILP" if mode == "llm_tool_calling" else "Офлайн NLU → HiGHS MILP"
+    vs_sq_short = (
+        f"экономия к статус-кво 2026: {_fmt_num(res.savings_vs_baseline_mln_rub, 1)} млн ₽"
+        if res.savings_vs_baseline_mln_rub >= 0
+        else f"перерасход к статус-кво 2026: {_fmt_num(abs(res.savings_vs_baseline_mln_rub), 1)} млн ₽"
+    )
     answer_lines = [
         f"[{mode_label} · {res.solve_time_ms:.2f} мс] Расчёт для «{region.get('short_name', res.region_name)}»:",
         (
             f"• Итоговая стоимость плана: {_fmt_num(res.total_cost_mln_rub, 1)} млн ₽ "
-            f"(Δ к штатному MILP: {delta_cost_txt}; экономия к факту 2026: {_fmt_num(res.savings_vs_baseline_mln_rub, 1)} млн ₽)."
+            f"(Δ к штатному MILP: {delta_cost_txt}; {vs_sq_short})."
         ),
         (
             f"• Модальный баланс: река и паузка {_fmt_num(res.river_tons)} т (паузка {_fmt_num(res.lighterage_tons)} т), "
@@ -3044,8 +3026,7 @@ def run_whatif_agent(
             mode = "llm_tool_calling"
             cand_rid = str(tool_args_raw.get("region_id") or req.region_id)
             target_rid = cand_rid if cand_rid in regions_map else req.region_id
-            scen_raw = str(tool_args_raw.get("scenario") or req.scenario).strip().lower()
-            scen_val: Literal["baseline", "optimistic"] = "optimistic" if scen_raw == "optimistic" else "baseline"
+            scen_val: Literal["baseline"] = "baseline"
             parsed = WhatIfParsedParams(
                 region_id=target_rid,
                 depth_shift_cm=round(_clamp(float(tool_args_raw.get("depth_shift_cm", 0.0)), -50.0, 30.0), 1),
@@ -3202,11 +3183,7 @@ def run_whatif_agent(
 
     if selected_tool == "compare_counterfactuals":
         scen_a = tool_args_raw.get("scenario_a") if isinstance(tool_args_raw.get("scenario_a"), dict) else {"scenario": "baseline"}
-        scen_b = (
-            tool_args_raw.get("scenario_b")
-            if isinstance(tool_args_raw.get("scenario_b"), dict)
-            else {"label_ru": "Стресс (−20% / −20 см)", "depth_shift_cm": -20.0, "scenario": "baseline"}
-        )
+        scen_b = tool_args_raw.get("scenario_b") if isinstance(tool_args_raw.get("scenario_b"), dict) else {"scenario": "baseline", "depth_shift_cm": -20.0}
         cmp_out = execute_compare_counterfactuals_tool(
             target_region,
             scenario_a=scen_a,

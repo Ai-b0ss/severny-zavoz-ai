@@ -317,9 +317,20 @@ def test_assimilate_evenkia_region_forecast_preserves_invariants_and_pydantic_sc
         p05 = node["forecast_depth_p05_cm"]
         p02 = node["forecast_depth_p02_cm"]
         p90 = node["forecast_depth_p90_cm"]
-        assert 0 <= p02 <= p05 <= p10 <= h <= p90
+        assert 0 <= p02 <= p05 <= p10 <= h
+        if p90 is not None:
+            assert h <= p90
         assert node["depth_p05_cm"] == p05
         assert node["depth_p02_cm"] == p02
+        for day_pt in node.get("days") or []:
+            assert (
+                0.0
+                <= day_pt["depth_p01_cm"]
+                <= day_pt["depth_p02_cm"]
+                <= day_pt["depth_p05_cm"]
+                <= day_pt["depth_p10_cm"]
+                <= day_pt["depth_p50_cm"]
+            )
         # Synchronized 14d timeline point
         last_pt = node["timeline"][-1]
         assert last_pt["depth_cm"] == h

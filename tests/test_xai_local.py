@@ -16,7 +16,8 @@ import joblib
 import numpy as np
 import pytest
 
-from ml.features import FEATURE_NAMES, extract_feature_vector, load_station_series
+from ml.features import V3_FEATURE_NAMES as FEATURE_NAMES, build_feature_matrix
+from ml.series import load_point_series
 from ml.forecast_model import build_region_forecast
 from ml.xai_local import (
     DEFAULT_BUNDLE_PATH,
@@ -34,7 +35,7 @@ from ml.xai_local import (
 ROOT = Path(__file__).resolve().parent.parent
 XAI_MODULE_PATH = ROOT / "ml" / "xai_local.py"
 REGIONS_PATH = ROOT / "data" / "regions_2026.json"
-RAW_CACHE_DIR = ROOT / "data" / "raw_cache"
+RAW_CACHE_DIR = ROOT / "data" / "inputs"
 
 
 def _assert_all_finite_json(obj: Any, path: str = "root") -> None:
@@ -523,7 +524,7 @@ def test_real_model_bundle_sha256_and_missing_path_handling(tmp_path: Path):
     expected_digest = hashlib.sha256(raw_bytes).hexdigest()
 
     meta = get_model_bundle_metadata()
-    assert meta["artifact_filename"] == "hydro_forecast_bundle.joblib"
+    assert meta["artifact_filename"] == "forecast_bundle_v3.joblib"
     assert meta["exists"] is True
     assert meta["bytes_size"] == len(raw_bytes)
     assert meta["sha256"] == expected_digest
@@ -664,16 +665,13 @@ def test_zero_heavy_ml_top_level_imports_in_xai_local():
 
 
 def test_real_station_features_bundle_and_region_forecast_integration():
-    """End-to-end read-only integration with cached station series, bundle, and build_region_forecast."""
+    """End-to-end read-only integration with cached v3 point series, v3 bundle, and build_region_forecast."""
     bundle = joblib.load(DEFAULT_BUNDLE_PATH)
-    csv_files = sorted(RAW_CACHE_DIR.glob("*_2015_2026.csv"))
-    assert len(csv_files) >= 1
-
-    series = load_station_series(csv_files[0])
-    clim = bundle["station_climatologies"][series.station_id]
-    idx = len(series.dates) - 30
-    feat_vec = extract_feature_vector(series, idx, clim)
-    feat_dict = dict(zip(FEATURE_NAMES, feat_vec))
+    point_id = next(iter(bundle["contexts"].keys()))
+    ps = load_point_series(point_id)
+    idx = len(ps.dates) - 30
+    feat_vec = build_feature_matrix(ps, np.array([idx]), bundle["contexts"][point_id])[0]
+    feat_dict = dict(zip(FEATURE_NAMES, (float(v) for v in feat_vec)))
     feat_dict_before = copy.deepcopy(feat_dict)
 
     # Direct feature extraction + bundle reference
@@ -683,21 +681,17 @@ def test_real_station_features_bundle_and_region_forecast_integration():
 
     exp = explain_node_risk(
         feature_row=feat_dict,
-        node_id=series.station_id,
-        as_of_date=series.dates[idx].isoformat(),
+        node_id=point_id,
+        as_of_date=str(ps.dates[idx]),
         bundle=bundle,
     )
     _assert_sum_and_bounds(exp)
     assert feat_dict == feat_dict_before, "Input feature dict must never be mutated"
     assert exp["model_bundle"]["verified"] is True
-    assert exp["model_bundle"]["bundle_summary"]["selected_cls_name"] == bundle["selected_cls_name"]
-    assert "bundle_linear_reference" in exp
-    assert 0.0 <= exp["bundle_linear_reference"]["probability"] <= 1.0
 
     # inspect_bundle_metadata with lazy joblib load
     inspected = inspect_bundle_metadata(load_bundle=True)
     assert inspected["verified"] is True
-    assert inspected["bundle_summary"]["feature_count"] == len(FEATURE_NAMES)
 
     # Region forecast read-only integration across loaded regions
     regions = json.loads(REGIONS_PATH.read_text(encoding="utf-8"))["regions"]

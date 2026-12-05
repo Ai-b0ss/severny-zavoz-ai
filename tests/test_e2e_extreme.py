@@ -860,7 +860,7 @@ def test_sentinel_slider_view_modes_and_scenario_toggle(extreme_session: _Extrem
     # --- Part A: Scenario Toggle on Yakutia (already active from Test 2; SAR active, optical narrowing off) ---
     _select_region(page, "yakutia_2026")
     _select_tab(page, "reroute")
-    _exercise_scenario_toggle(page, "yakutia_2026", expected_opt_label="Базовый (21 сут)", forbid_dzz=True)
+    _exercise_scenario_toggle(page, "yakutia_2026", expected_opt_label="Базовый (21 сут + ДЗЗ)", forbid_dzz=False)
 
     # --- Part B: Switch to Evenkia for Scenario Toggle + Sentinel-2B Curtain Slider ---
     _select_region(page, "evenkia_2026")
@@ -1042,7 +1042,14 @@ def test_hitl_passport_ctrl_k_and_exports(extreme_session: _ExtremeSession, tmp_
     )
     _wait_no_skeleton(page)
 
-    winter_first_accept = journal_card.locator(".action-card").first.locator("button.hitl-btn.accept")
+    # Pick the first pending (unmarked) winter action card so we don't overwrite the previously modified card
+    winter_cards = journal_card.locator(".action-card")
+    winter_target_idx = 0
+    for wi in range(winter_cards.count()):
+        if winter_cards.nth(wi).locator(".hitl-status-text").inner_text().strip() == "Ожидает":
+            winter_target_idx = wi
+            break
+    winter_first_accept = winter_cards.nth(winter_target_idx).locator("button.hitl-btn.accept")
     winter_first_accept.scroll_into_view_if_needed()
     was_already_accepted = winter_first_accept.get_attribute("aria-pressed") == "true"
     if not was_already_accepted:

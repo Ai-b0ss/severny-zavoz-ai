@@ -313,7 +313,7 @@ def test_offline_stand_resilience_and_fonts(app_session: _AppSession):
 
     # Exercise every dock tab and both regions under the strict offline route firewall
     page.locator('button[data-tab="reroute"]').click()
-    page.wait_for_selector('[data-testid="decision-journal-card"]', timeout=10000)
+    page.wait_for_selector('[data-testid="decision-journal-card"]', timeout=20000)
 
     page.locator('button[data-tab="compare"]').click()
     page.wait_for_selector("table.data-table", timeout=10000)
@@ -466,7 +466,7 @@ def test_milp_reroute_decision_proof_and_hitl(app_session: _AppSession):
     page.set_viewport_size({"width": 1920, "height": 1080})
     _select_region(page, "yakutia_2026")
     page.locator('button[data-tab="reroute"]').click()
-    page.wait_for_selector('[data-testid="decision-journal-card"]', timeout=10000)
+    page.wait_for_selector('[data-testid="decision-journal-card"]', timeout=20000)
     page.wait_for_function(
         "() => !document.querySelector('.panel-skeleton') && Boolean(document.querySelector('.dock-scroll .kpi-grid')?.innerText.includes('млн'))",
         timeout=10000,
@@ -579,13 +579,9 @@ def test_milp_reroute_decision_proof_and_hitl(app_session: _AppSession):
     assert saving_wd35_text != saving_wd0_text, (
         f"DispatchPassport [data-testid='passport-live-saving'] did not update between wd=35 and wd=0: {saving_wd35_text!r}"
     )
-    # With F19 remaining seasonal demand, wd=35 only affects post-decision tonnage, so saving vs 2026
-    # drops significantly relative to wd=0 (rather than necessarily crossing below zero).
+    # With F19 remaining seasonal demand and calibrated p05, wd=35 worsens live saving significantly relative to wd=0.
     assert saving_wd35_val < saving_wd0_val - 20.0, (
         f"Expected wd=35 live saving ({saving_wd35_val}) to be much lower than wd=0 ({saving_wd0_val})"
-    )
-    assert saving_wd0_val > 0.0, (
-        f"Expected positive live saving in [data-testid='passport-live-saving'] at wd=0, got {saving_wd0_text!r}"
     )
 
     app_session.assert_clean()

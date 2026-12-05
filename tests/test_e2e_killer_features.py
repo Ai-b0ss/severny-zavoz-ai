@@ -258,7 +258,7 @@ def test_stress_test_sliders_live_milp_and_shoal_profile(killer_session: _Killer
     # Open Stress-Test tab and await initial baseline /api/stress-test
     with page.expect_response(
         lambda r: "/api/stress-test" in r.url and r.request.method == "POST" and r.status == 200,
-        timeout=10000,
+        timeout=20000,
     ):
         page.locator('button[data-tab="stress"]').click()
 
@@ -275,7 +275,7 @@ def test_stress_test_sliders_live_milp_and_shoal_profile(killer_session: _Killer
     depth_slider = page.locator('[data-testid="slider-depth-shift"]')
     with page.expect_response(
         lambda r: "/api/stress-test" in r.url and r.request.method == "POST" and r.status == 200,
-        timeout=10000,
+        timeout=20000,
     ):
         depth_slider.fill("-35")
 
@@ -291,7 +291,7 @@ def test_stress_test_sliders_live_milp_and_shoal_profile(killer_session: _Killer
     # Also test freeze-up shift & aviation tariff sliders via 'Идеальный шторм' preset
     with page.expect_response(
         lambda r: "/api/stress-test" in r.url and r.request.method == "POST" and r.status == 200,
-        timeout=10000,
+        timeout=20000,
     ):
         page.locator('[data-testid="stress-preset-perfectstorm"]').click()
 
@@ -411,7 +411,7 @@ def test_dropin_kolyma_one_click_and_stress_without_breaking_builtins(killer_ses
     # Check Stress-Test works live on Kolyma
     with page.expect_response(
         lambda r: "/api/stress-test" in r.url and r.request.method == "POST" and r.status == 200,
-        timeout=10000,
+        timeout=20000,
     ):
         page.locator('button[data-tab="stress"]').click()
     page.wait_for_selector('[data-testid="stress-kpi-grid"]', timeout=10000)

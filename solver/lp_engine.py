@@ -299,6 +299,8 @@ def optimize(
     permit_partial: bool = True,
     demand_override: dict[tuple[str, int], float] | None = None,
     lighterage_cap_override: float | None = None,
+    excluded_actions: list[str] | None = None,
+    node_caps: dict[str, dict[str, float]] | None = None,
 ) -> LPResult:
     """Solve the multi-day LP.
 
@@ -622,6 +624,52 @@ def optimize(
                 }
             )
 
+    # Optional HITL overrides (excluded_actions & node_caps)
+    def _var_measure(v: dict[str, Any]) -> str:
+        m = v["mode"]
+        if m == "RIVER_STANDARD":
+            return "PARTIAL_LOAD" if float(v.get("fraction", 1.0)) < 1.0 - 1e-6 else "ACCELERATE_RIVER"
+        if m == "LIGHTERAGE_BARGE":
+            return "LIGHTERAGE"
+        if m == "WINTER_ROAD":
+            return "WINTER_ROAD"
+        if m == "AVIATION_AN26":
+            return "AVIATION_LAST_RESORT"
+        return "UNMET_DEMAND"
+
+    if excluded_actions:
+        excl_set = {str(x).strip().upper() for x in excluded_actions if str(x).strip()}
+        node_names_by_id = {str(n["id"]): str(n["name"]) for n in region["nodes"]}
+        recorded_rej: set[tuple[str, str]] = set()
+        for v in variables:
+            if v["mode"] == "UNMET_DEMAND":
+                continue
+            meas = _var_measure(v)
+            nid_u = str(v["node"]).upper()
+            cat_s = str(v["category"])
+            meas_aliases = {meas, "ACCELERATE_RIVER"} if meas == "PARTIAL_LOAD" else {meas}
+            if nid_u in excl_set or any(
+                key in excl_set
+                for m_name in meas_aliases
+                for key in (m_name, f"{nid_u}:{m_name}", f"{nid_u}:{m_name}:{cat_s}")
+            ):
+                v["upper"] = 0.0
+                rk = (str(v["node"]), str(v["mode"]))
+                if rk not in recorded_rej and (nid_u in excl_set or any(
+                    key in excl_set for m_name in meas_aliases for key in (m_name, f"{nid_u}:{m_name}")
+                )):
+                    recorded_rej.add(rk)
+                    rejected_modes.append(
+                        {
+                            "node_id": str(v["node"]),
+                            "node_name": node_names_by_id.get(str(v["node"]), str(v["node"])),
+                            "mode": str(v["mode"]),
+                            "reason_code": "DISABLED_BY_REQUEST",
+                            "available_depth_cm": 0,
+                            "required_depth_cm": 0,
+                        }
+                    )
+
     row_keys = list(demand_rows)
     row_key_idx = {key: idx for idx, key in enumerate(row_keys)}
     eq = lil_matrix((len(row_keys), len(variables)), dtype=float)
@@ -630,12 +678,20 @@ def optimize(
 
     upper_rows: list[tuple[str, Any]] = [("daily", key) for key in daily_rows]
     upper_rows.extend(("season", mode) for mode in ("LIGHTERAGE_BARGE", "WINTER_ROAD", "AVIATION_AN26"))
+    cap_specs: list[tuple[str, str, float]] = []
+    if node_caps:
+        for nid, measures in node_caps.items():
+            for m_key, cap_val in measures.items():
+                cap_specs.append((str(nid), str(m_key).strip().upper(), max(0.0, float(cap_val))))
+                upper_rows.append(("node_cap", (str(nid), str(m_key).strip().upper())))
     upper_row_idx = {row: idx for idx, row in enumerate(upper_rows)}
     upper = lil_matrix((len(upper_rows), len(variables)), dtype=float)
     bounds = [0.0] * len(upper_rows)
     for row_index, (kind, key) in enumerate(upper_rows):
         if kind == "daily":
             bounds[row_index] = daily_rows[key]
+        elif kind == "node_cap":
+            bounds[row_index] = next(c for n_id, mk, c in cap_specs if (n_id, mk) == key)
         elif key == "LIGHTERAGE_BARGE":
             lgt_cap = float(fleet[key].get("max_seasonal_capacity_tons", 0.0))
             if lighterage_cap_override is not None:
@@ -653,6 +709,13 @@ def optimize(
             bounds[row_index] = max(0, flights - len(region["nodes"])) * float(fleet[key]["capacity_tons"])
 
     for column, variable in enumerate(variables):
+        if cap_specs and variable["mode"] != "UNMET_DEMAND":
+            meas = _var_measure(variable)
+            meas_aliases = {meas, "ACCELERATE_RIVER"} if meas == "PARTIAL_LOAD" else {meas}
+            for m_name in meas_aliases:
+                cap_row = upper_row_idx.get(("node_cap", (str(variable["node"]), m_name)))
+                if cap_row is not None:
+                    upper[cap_row, column] = 1.0
         mode = variable["mode"]
         if mode in ("RIVER_STANDARD", "LIGHTERAGE_BARGE"):
             d_idx = upper_row_idx.get(("daily", (mode, variable["date"])))

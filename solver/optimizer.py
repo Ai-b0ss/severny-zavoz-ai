@@ -714,6 +714,7 @@ def _compute_plan_core(
     req: RerouteRequest,
     forecast: dict[str, Any] | None = None,
     include_explain: bool = True,
+    extract_lp_duals_only: bool = False,
 ) -> ReroutePlan:
     """Core unified LP solver + diagnostics + optional explain layer (shadow prices & robustness)."""
     decision = _decision_date(region, req)
@@ -755,6 +756,8 @@ def _compute_plan_core(
         permit_partial=True,
         demand_override=remaining_demand,
         lighterage_cap_override=lgt_cap_override,
+        excluded_actions=req.excluded_actions or None,
+        node_caps=req.node_caps or None,
     )
     actions = [_action(region, item, decision) for item in lp_result.shipments]
     summary = _summary(region, lp_result, already_delivered=already_delivered, already_cost_rub=already_cost_rub)
@@ -815,6 +818,8 @@ def _compute_plan_core(
                 "robustness": robustness,
             }
         )
+    elif extract_lp_duals_only:
+        plan = plan.model_copy(update={"shadow_prices": extract_lp_dual_items(lp_result.duals)})
 
     return plan
 
@@ -894,16 +899,13 @@ def compute_hitl_quote(
     t0 = time.perf_counter()
     base_req = baseline_plan.request
     eff_scenario = "optimistic" if scenario == "optimistic" else "baseline"
-    excl_set = {str(x).upper() for x in (excluded_actions or [])}
-    allow_lgt = base_req.allow_lighterage and not any("LIGHTERAGE" in x for x in excl_set)
-    allow_win = base_req.allow_winter_road and not any("WINTER_ROAD" in x for x in excl_set)
     override_req = RerouteRequest(
         as_of_date=base_req.as_of_date,
         water_drop_cm=base_req.water_drop_cm,
         early_warning_days=base_req.early_warning_days,
         storm_disruption=base_req.storm_disruption,
-        allow_lighterage=allow_lgt,
-        allow_winter_road=allow_win,
+        allow_lighterage=base_req.allow_lighterage,
+        allow_winter_road=base_req.allow_winter_road,
         scenario=eff_scenario,
         excluded_actions=list(excluded_actions or []),
         node_caps={k: dict(v) for k, v in (node_caps or {}).items()},
@@ -1022,7 +1024,9 @@ def compute_pareto_portfolio(
     decision = _decision_date(region, clean_req)
     fc = _ensure_route_forecast(region, clean_req, forecast, decision)
 
-    plan_min_budget = _compute_plan_core(region, clean_req, forecast=fc, include_explain=True)
+    plan_min_budget = _compute_plan_core(
+        region, clean_req, forecast=fc, include_explain=False, extract_lp_duals_only=True
+    )
     base_shadow_prices = list(plan_min_budget.shadow_prices)
 
     reg_cat1 = _region_with_fleet_mults(region, {"WINTER_ROAD": 1.35})
@@ -1127,7 +1131,12 @@ def solve_reroute(
     if with_counterfactuals:
         cf_report = compute_counterfactuals(region, req, forecast=fc, base_plan=plan)
         plan = plan.model_copy(update={"counterfactuals": cf_report.levers})
-    return plan.model_copy(update={"plan_sha256": compute_plan_sha256(plan)})
+    updates: dict[str, Any] = {"plan_sha256": compute_plan_sha256(plan)}
+    if req.pareto_mode:
+        updates["pareto_portfolio"] = [
+            ParetoStrategy(**item) for item in compute_pareto_portfolio(region, req, forecast=fc)
+        ]
+    return plan.model_copy(update=updates)
 
 
 def compute_counterfactuals(

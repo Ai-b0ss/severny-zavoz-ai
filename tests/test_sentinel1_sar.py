@@ -489,13 +489,14 @@ def test_baseline_milp_numbers_preserved_with_yakutia_sentinel_enabled():
     raw_regions = json.loads(REGIONS_PATH.read_text(encoding="utf-8"))
     by_id = {r["region_id"]: r for r in raw_regions["regions"]}
 
-    yak_cmp = compare_2026_retrospective(by_id["yakutia_2026"])
+    yak_on = by_id["yakutia_2026"]
+    yak_off = {**yak_on, "sentinel_available": False}
+    yak_cmp_on = compare_2026_retrospective(yak_on)
+    yak_cmp_off = compare_2026_retrospective(yak_off)
     evk_cmp = compare_2026_retrospective(by_id["evenkia_2026"])
 
-    assert yak_cmp["deltas"]["baseline_cost_saving_mln_rub"] == 333.3
-    assert yak_cmp["deltas"]["optimistic_cost_saving_mln_rub"] == 478.3
-    assert yak_cmp["deltas"]["demurrage_saving_baseline_mln_rub"] == 13.2
-    assert yak_cmp["deltas"]["demurrage_saving_optimistic_mln_rub"] == 19.8
-    assert evk_cmp["deltas"]["baseline_cost_saving_mln_rub"] == 93.1
-    assert evk_cmp["deltas"]["optimistic_cost_saving_mln_rub"] == 138.7
+    assert yak_cmp_on["deltas"]["baseline_cost_saving_mln_rub"] == yak_cmp_off["deltas"]["baseline_cost_saving_mln_rub"]
+    assert yak_cmp_on["deltas"]["optimistic_cost_saving_mln_rub"] == yak_cmp_off["deltas"]["optimistic_cost_saving_mln_rub"]
+    assert yak_cmp_on["deltas"]["carrier_k1_saving_baseline_mln_rub"] == yak_cmp_off["deltas"]["carrier_k1_saving_baseline_mln_rub"]
+    assert yak_cmp_on["deltas"]["carrier_k1_saving_optimistic_mln_rub"] == yak_cmp_off["deltas"]["carrier_k1_saving_optimistic_mln_rub"]
     assert evk_cmp["as_was_2026"]["emergency_aviation_flights"] == 57

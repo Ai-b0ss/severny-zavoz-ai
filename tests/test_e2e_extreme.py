@@ -1087,7 +1087,7 @@ def test_hitl_passport_ctrl_k_and_exports(extreme_session: _ExtremeSession, tmp_
             "() => (document.querySelector('[data-testid=\"decision-journal-card\"]')?.innerText || '').includes('Сезон: Автозимник')",
             timeout=10000,
         )
-        journal_card.locator(".action-card").first.locator("button.hitl-btn.accept").click()
+        winter_first_accept.click()
         season_select.select_option("all")
         page.wait_for_function(
             "() => !(document.querySelector('[data-testid=\"decision-journal-card\"]')?.innerText || '').includes('Сезон:')",

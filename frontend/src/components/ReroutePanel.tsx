@@ -817,6 +817,7 @@ export function ReroutePanel({
                 <div
                   key={`${a.node_id}-${a.measure_type}-${origIdx}`}
                   className={`action-card disp-${dispStatus.toLowerCase()}`}
+                  data-action-key={makeSolverActionKey(a)}
                 >
                   <div className="row-between">
                     <strong style={{ fontSize: 12.5 }} title={a.measure_type === "PARTIAL_LOAD" ? "Недогруз: судно берёт часть груза, чтобы уменьшить осадку и пройти мелкие участки" : undefined}>{a.measure_type === "PARTIAL_LOAD" ? "Недогруз" : a.measure_label_ru}</strong>

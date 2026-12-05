@@ -47,6 +47,37 @@ from solver.rolling import get_already_delivered
 def _fleet_map(region: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {f["type"]: f for f in region["fleet"]}
 
+
+def _unmet_cat1_without_cat2(
+    region: dict[str, Any], request: RerouteRequest, forecast: dict[str, Any]
+) -> float:
+    """Проверяет доступную мощность с тем же прогнозом и остатком спроса кат. 1."""
+    from solver.lp_engine import optimize
+    from solver.optimizer import _ensure_route_forecast
+    from solver.rolling import get_already_used_lighterage_tons
+
+    decision = _decision_date(region, request)
+    dated_forecast = _ensure_route_forecast(region, request, forecast, decision)
+    delivered, _ = get_already_delivered(region, decision)
+    residual = {
+        (node["id"], 1): max(0.0, float(node["demand_cat1_tons"]) - delivered.get((node["id"], 1), 0.0))
+        for node in region["nodes"]
+    }
+    residual.update({(node["id"], 2): 0.0 for node in region["nodes"]})
+    lighterage = _fleet_map(region)["LIGHTERAGE_BARGE"].get("max_seasonal_capacity_tons")
+    lighterage_remaining = (
+        max(0.0, float(lighterage) - get_already_used_lighterage_tons(region, decision))
+        if lighterage is not None else None
+    )
+    result = optimize(
+        region, dated_forecast, decision, allow_lighterage=request.allow_lighterage,
+        allow_winter_road=request.allow_winter_road, demand_override=residual,
+        lighterage_cap_override=lighterage_remaining,
+        excluded_actions=request.excluded_actions, node_caps=request.node_caps,
+    )
+    return sum(shipment.tons for shipment in result.shipments if shipment.mode == "UNMET_DEMAND")
+
+
 ROOT = Path(__file__).resolve().parent.parent
 REGIONS_PATH = ROOT / "data" / "regions_2026.json"
 PROPERTY_SEED = 20260411
@@ -211,22 +242,20 @@ def verify_plan_invariants(
         if s.winter_road_tons > 0.0 or any(a.measure_type == "WINTER_ROAD" for a in plan.actions):
             violations.append(f"disabled_winter_road_used:{s.winter_road_tons}")
 
-    # 5. Zero unmet Cat-1 demand (411-FZ vital cargo guarantee whenever feasible under mode capacity)
-    winter_cap = float(fleet["WINTER_ROAD"].get("max_seasonal_capacity_tons", 1e9))
-    winter_cap_hit = s.winter_road_tons >= winter_cap - 1.0
-    mode_starved = (
-        (not req.allow_winter_road)
-        or (not req.allow_lighterage and winter_cap_hit)
-        or (winter_cap_hit and s.unmet_tons > 0.0 and 99.0 <= s.cat1_completion_pct < 99.9)
-    )
-    if s.cat1_planned_tons > 0.0 and not mode_starved:
-        if s.cat1_completion_pct < 99.9 or s.cat1_completion_pct > 100.0:
-            violations.append(f"cat1_incomplete:{s.cat1_completion_pct}%")
-        if abs(s.cat1_delivered_tons - s.cat1_planned_tons) > 0.5:
-            violations.append(f"cat1_tons_short:{s.cat1_delivered_tons}!={s.cat1_planned_tons}")
-        unmet_cat1 = [a for a in plan.actions if a.measure_type == "UNMET_DEMAND" and a.cargo_category == 1]
-        if unmet_cat1:
-            violations.append(f"unmet_cat1_actions_present:{len(unmet_cat1)}")
+    # Свободная ёмкость зимника не заменяет авиацию для скоропортящейся части кат. 1.
+    unmet_cat1 = sum(a.tons for a in plan.actions if a.measure_type == "UNMET_DEMAND" and a.cargo_category == 1)
+    if s.cat1_planned_tons > 0.0:
+        expected_pct = 100.0 * s.cat1_delivered_tons / s.cat1_planned_tons
+        if abs(s.cat1_completion_pct - expected_pct) > 0.01 or s.cat1_completion_pct > 100.0:
+            violations.append(f"cat1_completion_mismatch:{s.cat1_completion_pct}!={expected_pct}")
+        if abs(s.cat1_delivered_tons + unmet_cat1 - s.cat1_planned_tons) > 0.5:
+            violations.append(f"cat1_tons_short:{s.cat1_delivered_tons}+{unmet_cat1}!={s.cat1_planned_tons}")
+        if unmet_cat1 > 0.5:
+            if plan.solver_diagnostics.dead_gap_cat1_protected:
+                violations.append(f"cat1_shortage_marked_protected:{unmet_cat1}")
+            without_cat2 = _unmet_cat1_without_cat2(region, req, forecast)
+            if unmet_cat1 > without_cat2 + 0.5:
+                violations.append(f"cat1_priority_breach:{unmet_cat1}>{without_cat2}")
 
     # 6. Conservation of mass (global, mode sums, seasonal cap, and per-node per-category)
     expected_planned = round(
@@ -850,7 +879,7 @@ def test_mutation_suite_plan_invariants_100pct_kill_rate():
     # M9: Violate Cat-1 completion percentage
     p = _clone_plan()
     p.summary = p.summary.model_copy(update={"cat1_completion_pct": 87.5, "cat1_delivered_tons": p.summary.cat1_planned_tons - 5000.0})
-    mutants.append(("violate_cat1_completion", p, req, "cat1_incomplete"))
+    mutants.append(("violate_cat1_completion", p, req, "cat1_completion_mismatch"))
 
     # M10: Inject UNMET_DEMAND action for Cat-1
     p = _clone_plan()
@@ -867,7 +896,7 @@ def test_mutation_suite_plan_invariants_100pct_kill_rate():
         explanation_ru="Синтетическая мутация нарушения 411-ФЗ.",
     )
     p.actions.append(unmet_c1)
-    mutants.append(("inject_unmet_cat1_action", p, req, "unmet_cat1_actions_present"))
+    mutants.append(("inject_unmet_cat1_action", p, req, "cat1_priority_breach"))
 
     # M11: Violate outbound loaded draft safety on river action
     p = _clone_plan()

@@ -134,17 +134,23 @@ def test_opt_in_excluded_actions_and_node_caps_change_highs_allocation(client: T
         - plan_ex_node.summary.total_planned_tons
     ) <= 0.2
 
-    # 4. Per-node tonnage cap: clamp total LIGHTERAGE on yana_bar <= 2500 t
+    # Лимит должен ограничивать текущий план, объём лихтеровки зависит от калибровки прогноза.
+    base_lighterage_tons = sum(
+        action.tons for action in base_plan.actions
+        if action.node_id == "yana_bar" and action.measure_type == "LIGHTERAGE"
+    )
+    assert base_lighterage_tons > 1.0
+    cap_tons = round(base_lighterage_tons / 2.0, 3)
     req_cap = RerouteRequest(
         early_warning_days=14,
         scenario="baseline",
-        node_caps={"yana_bar": {"LIGHTERAGE": 2500.0}},
+        node_caps={"yana_bar": {"LIGHTERAGE": cap_tons}},
     )
     plan_cap = solve_reroute(yakutia, req_cap, forecast=fc, with_counterfactuals=False)
     yana_lgt_tons = sum(
         a.tons for a in plan_cap.actions if a.node_id == "yana_bar" and a.measure_type == "LIGHTERAGE"
     )
-    assert yana_lgt_tons <= 2500.1
+    assert yana_lgt_tons <= cap_tons + 0.1
     assert plan_cap.summary.lighterage_tons < base_plan.summary.lighterage_tons
     assert plan_cap.summary.groundings_count == 0
 
@@ -155,7 +161,7 @@ def test_opt_in_excluded_actions_and_node_caps_change_highs_allocation(client: T
             "water_drop_cm": 0,
             "early_warning_days": 14,
             "scenario": "baseline",
-            "node_caps": {"yana_bar": {"LIGHTERAGE": 2500.0}},
+            "node_caps": {"yana_bar": {"LIGHTERAGE": cap_tons}},
             "pareto_mode": True,
         },
     )

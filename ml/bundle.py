@@ -1,7 +1,8 @@
-import sys
 """Быстрый интерфейс бандла для сервиса прогноза."""
 
 from __future__ import annotations
+
+import sys
 
 import math
 from datetime import date

@@ -420,6 +420,94 @@
         }
       }
     },
+    "/api/regions/{region_id}/sensitivity": {
+      "get": {
+        "summary": "Get Region Sensitivity",
+        "operationId": "get_region_sensitivity_api_regions__region_id__sensitivity_get",
+        "parameters": [
+          {
+            "name": "region_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Region Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegionSensitivityResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Регион или сетка чувствительности не найдены",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/simulate-region": {
+      "post": {
+        "summary": "Post Simulate Region",
+        "description": "Universal region-agnostic simulation endpoint for arbitrary / unseen Arctic river regions.",
+        "operationId": "post_simulate_region_api_simulate_region_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimulateRegionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimulateRegionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Некорректная конфигурация произвольного региона",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/regions/{region_id}/export-contract": {
       "get": {
         "summary": "Get Export Contract",
@@ -1428,11 +1516,61 @@
             "minimum": 0.0,
             "title": "Overall Disruption Probability"
           },
+          "solver_backend": {
+            "type": "string",
+            "enum": [
+              "scipy_highs_milp",
+              "deterministic_fallback"
+            ],
+            "title": "Solver Backend",
+            "default": "scipy_highs_milp"
+          },
+          "cat1_timely_pre_freeze_pct": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Cat1 Timely Pre Freeze Pct",
+            "default": 0.0
+          },
           "fleet_metrics": {
             "$ref": "#/components/schemas/CorporateFleetMetrics"
           },
           "recommended_summary": {
             "$ref": "#/components/schemas/RerouteSummary"
+          },
+          "solver_diagnostics": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SolverDiagnostics"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "shadow_prices": {
+            "items": {
+              "$ref": "#/components/schemas/ShadowPriceItem"
+            },
+            "type": "array",
+            "title": "Shadow Prices"
+          },
+          "rejected_measures": {
+            "items": {
+              "$ref": "#/components/schemas/RejectedMeasure"
+            },
+            "type": "array",
+            "title": "Rejected Measures"
+          },
+          "robustness": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RobustnessSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "counterfactuals": {
             "items": {
@@ -1440,6 +1578,13 @@
             },
             "type": "array",
             "title": "Counterfactuals"
+          },
+          "data_sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Data Sources"
           },
           "recommended_actions_count": {
             "type": "integer",
@@ -1467,6 +1612,42 @@
         ],
         "title": "ExportOutputPayload"
       },
+      "ForecastBiasSensitivityRow": {
+        "properties": {
+          "bias_cm": {
+            "type": "integer",
+            "title": "Bias Cm"
+          },
+          "total_cost_mln_rub": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Total Cost Mln Rub"
+          },
+          "delta_cost_mln_rub": {
+            "type": "number",
+            "title": "Delta Cost Mln Rub"
+          },
+          "aviation_flights": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Aviation Flights"
+          },
+          "groundings": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Groundings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bias_cm",
+          "total_cost_mln_rub",
+          "delta_cost_mln_rub",
+          "aviation_flights",
+          "groundings"
+        ],
+        "title": "ForecastBiasSensitivityRow"
+      },
       "ForecastMetrics": {
         "properties": {
           "model_type": {
@@ -1476,6 +1657,11 @@
           "horizon_days": {
             "type": "integer",
             "title": "Horizon Days"
+          },
+          "alert_threshold": {
+            "type": "number",
+            "title": "Alert Threshold",
+            "default": 0.45
           },
           "mae_depth_cm": {
             "anyOf": [
@@ -1532,6 +1718,50 @@
             ],
             "title": "Mae Discharge M3S"
           },
+          "nse_depth": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nse Depth"
+          },
+          "pinball_p10": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinball P10"
+          },
+          "pinball_p50": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinball P50"
+          },
+          "pinball_p90": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinball P90"
+          },
           "roc_auc_disruption": {
             "anyOf": [
               {
@@ -1565,6 +1795,17 @@
             ],
             "title": "Brier Score"
           },
+          "ece_disruption": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ece Disruption"
+          },
           "coverage_p10_p90": {
             "anyOf": [
               {
@@ -1575,6 +1816,40 @@
               }
             ],
             "title": "Coverage P10 P90"
+          },
+          "coverage_p05_lower": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverage P05 Lower"
+          },
+          "coverage_p02_lower": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverage P02 Lower"
+          },
+          "conformal_calibration": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conformal Calibration"
           },
           "data_sources": {
             "items": {
@@ -1730,6 +2005,50 @@
             ],
             "title": "Forecast Depth P90 Cm"
           },
+          "forecast_depth_p05_cm": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forecast Depth P05 Cm"
+          },
+          "forecast_depth_p02_cm": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forecast Depth P02 Cm"
+          },
+          "depth_p05_cm": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depth P05 Cm"
+          },
+          "depth_p02_cm": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depth P02 Cm"
+          },
           "forecast_min_discharge_m3s": {
             "anyOf": [
               {
@@ -1851,6 +2170,16 @@
             "type": "array",
             "title": "Timeline"
           },
+          "sensor_health": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SensorHealthInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "provenance": {
             "type": "string",
             "enum": [
@@ -1917,6 +2246,268 @@
             "type": "integer",
             "title": "Dead Gap Days"
           },
+          "predicted_breakup_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Predicted Breakup Date"
+          },
+          "predicted_freeze_up_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Predicted Freeze Up Date"
+          },
+          "predicted_winter_road_open_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Predicted Winter Road Open Date"
+          },
+          "predicted_dead_gap_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Predicted Dead Gap Days"
+          },
+          "ice_forecast_provenance": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "FACT_2026",
+                  "MODEL",
+                  "ASSUMPTION"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ice Forecast Provenance"
+          },
+          "fact_freeze_up_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fact Freeze Up Date"
+          },
+          "fact_winter_road_open_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fact Winter Road Open Date"
+          },
+          "fact_dates_provenance": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "FACT_2026",
+                  "MODEL",
+                  "ASSUMPTION"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fact Dates Provenance"
+          },
+          "storm_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Storm Date"
+          },
+          "disruption_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disruption Type"
+          },
+          "disruption_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disruption Date"
+          },
+          "disruption_label_ru": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disruption Label Ru"
+          },
+          "sentinel_available": {
+            "type": "boolean",
+            "title": "Sentinel Available",
+            "default": false
+          },
+          "alert_threshold": {
+            "type": "number",
+            "title": "Alert Threshold",
+            "default": 0.45
+          },
+          "first_alert_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Alert Date"
+          },
+          "crisis_peak_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Crisis Peak Date"
+          },
+          "hydro_onset_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hydro Onset Date"
+          },
+          "hydro_trough_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hydro Trough Date"
+          },
+          "historical_disruption_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Historical Disruption Date"
+          },
+          "computed_lead_warning_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Computed Lead Warning Days"
+          },
+          "lead_days_to_hydro_onset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lead Days To Hydro Onset"
+          },
+          "lead_days_to_historical_disruption": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lead Days To Historical Disruption"
+          },
+          "summer_false_alarm_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summer False Alarm Rate"
+          },
+          "lead_warning_note_ru": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lead Warning Note Ru"
+          },
           "overall_disruption_probability": {
             "type": "number",
             "maximum": 1.0,
@@ -1978,6 +2569,28 @@
           "depth_cm": {
             "type": "number",
             "title": "Depth Cm"
+          },
+          "depth_p02_cm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depth P02 Cm"
+          },
+          "depth_p05_cm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depth P05 Cm"
           },
           "depth_p10_cm": {
             "anyOf": [
@@ -2450,6 +3063,33 @@
             "type": "number",
             "title": "Fact Completion Pct"
           },
+          "sentinel_available": {
+            "type": "boolean",
+            "title": "Sentinel Available",
+            "default": false
+          },
+          "total_arctic_fleet_vessels": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Arctic Fleet Vessels"
+          },
+          "affected_vessels_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Affected Vessels Count"
+          },
           "provenance": {
             "type": "string",
             "enum": [
@@ -2498,6 +3138,121 @@
           "season_filter"
         ],
         "title": "RegionListItem"
+      },
+      "RegionSensitivityResponse": {
+        "properties": {
+          "region_id": {
+            "type": "string",
+            "title": "Region Id"
+          },
+          "generated_at": {
+            "type": "string",
+            "title": "Generated At"
+          },
+          "water_drop_values": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Water Drop Values"
+          },
+          "lead_days_values": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Lead Days Values"
+          },
+          "grid": {
+            "items": {
+              "$ref": "#/components/schemas/SensitivityGridCell"
+            },
+            "type": "array",
+            "title": "Grid"
+          },
+          "forecast_bias_sensitivity": {
+            "items": {
+              "$ref": "#/components/schemas/ForecastBiasSensitivityRow"
+            },
+            "type": "array",
+            "title": "Forecast Bias Sensitivity"
+          },
+          "latency_p50_ms": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Latency P50 Ms"
+          },
+          "latency_p95_ms": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Latency P95 Ms"
+          },
+          "computed_lead_warning_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Computed Lead Warning Days"
+          },
+          "first_alert_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Alert Date"
+          },
+          "crisis_peak_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Crisis Peak Date"
+          },
+          "summer_false_alarm_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summer False Alarm Rate"
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance",
+            "default": "MODEL"
+          }
+        },
+        "type": "object",
+        "required": [
+          "region_id",
+          "generated_at",
+          "water_drop_values",
+          "lead_days_values",
+          "grid",
+          "latency_p50_ms",
+          "latency_p95_ms"
+        ],
+        "title": "RegionSensitivityResponse"
       },
       "RejectedMeasure": {
         "properties": {
@@ -3081,6 +3836,148 @@
         ],
         "title": "SecurityBoundaries"
       },
+      "SensitivityGridCell": {
+        "properties": {
+          "water_drop_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Water Drop Cm"
+          },
+          "early_warning_days": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Early Warning Days"
+          },
+          "total_cost_mln_rub": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Total Cost Mln Rub"
+          },
+          "aviation_flights": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Aviation Flights"
+          },
+          "lighterage_tons": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Lighterage Tons"
+          },
+          "cat1_timely_pre_freeze_pct": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Cat1 Timely Pre Freeze Pct"
+          },
+          "groundings": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Groundings"
+          },
+          "solve_ms": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Solve Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "water_drop_cm",
+          "early_warning_days",
+          "total_cost_mln_rub",
+          "aviation_flights",
+          "lighterage_tons",
+          "cat1_timely_pre_freeze_pct",
+          "groundings",
+          "solve_ms"
+        ],
+        "title": "SensitivityGridCell"
+      },
+      "SensorHealthInfo": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "LIVE_HYDROPOST",
+              "ARCHIVED_USE_SENTINEL_AND_OPENMETEO",
+              "DEGRADED_FLATLINE"
+            ],
+            "title": "Status"
+          },
+          "data_health_score": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Data Health Score"
+          },
+          "flatline_detected": {
+            "type": "boolean",
+            "title": "Flatline Detected",
+            "default": false
+          },
+          "flatline_max_run_days": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Flatline Max Run Days",
+            "default": 0
+          },
+          "active_source_chain": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Active Source Chain"
+          },
+          "cusum_early_drop_signal": {
+            "type": "boolean",
+            "title": "Cusum Early Drop Signal",
+            "default": false
+          },
+          "cusum_trigger_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cusum Trigger Date"
+          },
+          "cusum_drop_stat": {
+            "type": "number",
+            "title": "Cusum Drop Stat",
+            "default": 0.0
+          },
+          "cusum_rise_stat": {
+            "type": "number",
+            "title": "Cusum Rise Stat",
+            "default": 0.0
+          },
+          "summary_ru": {
+            "type": "string",
+            "title": "Summary Ru",
+            "default": ""
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance",
+            "default": "MODEL"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "status",
+          "data_health_score"
+        ],
+        "title": "SensorHealthInfo"
+      },
       "SentinelDelta": {
         "properties": {
           "water_area_change_pct": {
@@ -3342,6 +4239,65 @@
           "explanation_ru"
         ],
         "title": "ShadowPriceItem"
+      },
+      "SimulateRegionRequest": {
+        "properties": {
+          "region": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Region",
+            "description": "Полная конфигурация произвольного арктического региона (формат элемента data/regions_2026.json)"
+          },
+          "request": {
+            "$ref": "#/components/schemas/RerouteRequest"
+          },
+          "with_counterfactuals": {
+            "type": "boolean",
+            "title": "With Counterfactuals",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "region"
+        ],
+        "title": "SimulateRegionRequest"
+      },
+      "SimulateRegionResponse": {
+        "properties": {
+          "region_id": {
+            "type": "string",
+            "title": "Region Id"
+          },
+          "region_name": {
+            "type": "string",
+            "title": "Region Name"
+          },
+          "forecast": {
+            "$ref": "#/components/schemas/ForecastResponse"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/ReroutePlan"
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance",
+            "default": "MODEL"
+          }
+        },
+        "type": "object",
+        "required": [
+          "region_id",
+          "region_name",
+          "forecast",
+          "plan"
+        ],
+        "title": "SimulateRegionResponse"
       },
       "SolverDiagnostics": {
         "properties": {

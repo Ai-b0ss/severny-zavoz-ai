@@ -17,16 +17,22 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
+from ml.features import ALERT_THRESHOLD
 from ml.forecast_model import build_region_forecast
 from solver.models import (
     CorporateFleetMetrics,
     CounterfactualImpact,
     CounterfactualReport,
+    NodeRiskProfile,
     Provenance,
+    RejectedMeasure,
     RerouteAction,
     ReroutePlan,
     RerouteRequest,
     RerouteSummary,
+    RobustnessSummary,
+    ShadowPriceItem,
+    SolverDiagnostics,
     to_dict,
 )
 from solver.optimizer import compare_2026_retrospective, compute_counterfactuals, solve_reroute
@@ -34,6 +40,7 @@ from solver.optimizer import compare_2026_retrospective, compute_counterfactuals
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_PATH = ROOT_DIR / "data" / "regions_2026.json"
 PRECOMPUTED_PATH = ROOT_DIR / "data" / "precomputed_2026.json"
+SENSITIVITY_PATH = ROOT_DIR / "data" / "sensitivity_grid_2026.json"
 SENTINEL_EVENKIA_DATA_PATH = ROOT_DIR / "data" / "sentinel_evenkia_2026.json"
 SENTINEL_EVENKIA_IMAGE_PATH = ROOT_DIR / "docs" / "assets" / "sentinel_evenkia_compare.png"
 GEO_DIR = ROOT_DIR / "data" / "geo"
@@ -134,31 +141,58 @@ _MAX_ERROR_DETAILS = 20
 
 SHADOW_MODE_ROADMAP = [
     {
-        "stage": "Этап 1 — Калибровка",
+        "stage": "Этап 1 — Калибровка открытых данных",
         "period": "Май 2027",
         "mode": "Offline Calibration",
         "fgis_write": False,
         "pdn_152fz": False,
-        "deliverable": "Загрузка открытой гидрометео-базы (Open-Meteo Flood / GloFAS, Open-Meteo Archive, AllRivers) и сверка с планом завоза 411-ФЗ.",
-        "kpi": "Walk-forward валидация прогноза (MAE / RMSE / ROC-AUC лучше сезонного бейзлайна)",
+        "deliverable": (
+            "Загрузка открытой гидрометео- и спутниковой базы (Open-Meteo Flood / GloFAS v4, ERA5, "
+            "AllRivers, Sentinel-2 L2A STAC MNDWI 20 м) и сверка с планом завоза 411-ФЗ как внешняя "
+            "оболочка, органично дополняющая существующую ФГИС «Северный завоз»."
+        ),
+        "kpi": "Walk-forward валидация прогноза: MAE и ROC-AUC лучше сезонного бейзлайна, conformal p05 ≥ 95%",
     },
     {
-        "stage": "Этап 2 — Shadow Mode (пилот)",
+        "stage": "Этап 2 — Режим параллельного расчёта (советчик диспетчера / Shadow Mode)",
         "period": "Июнь – Сентябрь 2027",
-        "mode": "Read-Only Shadow Mode",
+        "mode": "Parallel Advisor / Read-Only Shadow Mode",
         "fgis_write": False,
         "pdn_152fz": False,
-        "deliverable": "Ежедневные прогнозы (06:00 UTC) и штабные пакеты JSON/CSV по триггеру P(срыва) ≥ 0.50 (уровень HIGH) параллельно работе штаба без вмешательства во ФГИС.",
-        "kpi": "Заблаговременность ≥ 14–21 сут, 100% исполнение 1-й категории",
+        "deliverable": (
+            "Ежедневные прогнозы (06:00 UTC) и штабные пакеты JSON/CSV по откалиброванному триггеру "
+            "P(срыва) ≥ 0.45 (уровень HIGH) + журнал решений диспетчера («Принято / Изменено / Отклонено») "
+            "параллельно штатной работе без вмешательства во ФГИС. Раздельный учёт 2 кошельков: "
+            "К1 (P&L перевозчика ПАО «ЛОРП» / АО «ЕРП» — себестоимость простоя флота) и К2 (бюджет региона / 411-ФЗ)."
+        ),
+        "kpi": "Заблаговременность ≥ 14–21 сут, 0 посадок на мель, 100% исполнение 1-й категории 411-ФЗ",
     },
     {
-        "stage": "Этап 3 — Фиксация эффекта и тиражирование",
-        "period": "Октябрь – Ноябрь 2027",
-        "mode": "Audit & Scale",
+        "stage": "Этап 3 — Фиксация эффекта, опция автозимников 2027–2028 и тиражирование",
+        "period": "Октябрь 2027 – Март 2028",
+        "mode": "Audit, Winter Roads & Scale",
         "fgis_write": False,
         "pdn_152fz": False,
-        "deliverable": "Акт сверки экономии бюджета (снижение аварийных авиарейсов Ан-26/Ми-8 и демереджа ЛОРП/ЕРП), подключение новых речных бассейнов через data/regions_2026.json.",
-        "kpi": "Снижение затрат на экстренный дозавоз и простои флота",
+        "deliverable": (
+            "Акт сверки экономии по двум контурам: К1 (снижение себестоимости простоя флота ПАО «ЛОРП» / АО «ЕРП») "
+            "и К2 (снижение аварийных авиарейсов Ан-26/Ми-8 и бюджета региона). "
+            "Опция подключения контура автозимников 2027–2028 (прогноз ледостава и толщины льда по закону Стефана) "
+            "и подключение новых бассейнов через JSON-конфигурацию без доработки кода."
+        ),
+        "kpi": "Подтверждённая экономия по К1 и К2, готовность к тиражированию на 2-й и 3-й регионы",
+    },
+    {
+        "stage": "No-Go план (критерий выхода при неподтверждении гипотезы пилота)",
+        "period": "Октябрь 2027 (Gate Review)",
+        "mode": "Fail-Safe Exit / Zero Lock-In",
+        "fgis_write": False,
+        "pdn_152fz": False,
+        "deliverable": (
+            "Если по итогам навигации 2027 точность прогноза не превосходит сезонный бейзлайн (MAE/ROC-AUC) "
+            "или подтверждённый эффект К1+К2 ниже порога окупаемости — пилот останавливается без капитальных "
+            "затрат на интеграцию во ФГИС; исторические ряды и открытый контракт остаются у заказчика."
+        ),
+        "kpi": "Нулевой риск срыва навигации и нулевые невозвратные затраты на доработку ФГИС",
     },
 ]
 
@@ -216,6 +250,9 @@ class RegionListItem(BaseModel):
     planned_tons: float
     delivered_fact_tons: float
     fact_completion_pct: float
+    sentinel_available: bool = False
+    total_arctic_fleet_vessels: int | None = None
+    affected_vessels_count: int | None = None
     provenance: Provenance
     season_filter: SeasonFilter
     season_meta: dict[str, Any] | None = None
@@ -245,9 +282,31 @@ class ForecastTimelinePoint(BaseModel):
 
     period: str
     depth_cm: float
+    depth_p02_cm: float | None = None
+    depth_p05_cm: float | None = None
     depth_p10_cm: float | None = None
     depth_p50_cm: float | None = None
     depth_p90_cm: float | None = None
+
+
+class SensorHealthInfo(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    status: Literal[
+        "LIVE_HYDROPOST",
+        "ARCHIVED_USE_SENTINEL_AND_OPENMETEO",
+        "DEGRADED_FLATLINE",
+    ]
+    data_health_score: int = Field(ge=0, le=100)
+    flatline_detected: bool = False
+    flatline_max_run_days: int = Field(default=0, ge=0)
+    active_source_chain: list[str] = Field(default_factory=list)
+    cusum_early_drop_signal: bool = False
+    cusum_trigger_date: str | None = None
+    cusum_drop_stat: float = 0.0
+    cusum_rise_stat: float = 0.0
+    summary_ru: str = ""
+    provenance: Provenance = "MODEL"
 
 
 class ForecastNode(BaseModel):
@@ -264,6 +323,10 @@ class ForecastNode(BaseModel):
     forecast_min_depth_cm: int
     forecast_depth_p10_cm: int | None = None
     forecast_depth_p90_cm: int | None = None
+    forecast_depth_p05_cm: int | None = None
+    forecast_depth_p02_cm: int | None = None
+    depth_p05_cm: int | None = None
+    depth_p02_cm: int | None = None
     forecast_min_discharge_m3s: float | None = None
     forecast_discharge_p10_m3s: float | None = None
     forecast_discharge_p90_m3s: float | None = None
@@ -278,6 +341,7 @@ class ForecastNode(BaseModel):
     disruption_probability: float = Field(ge=0.0, le=1.0)
     risk_level: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
     timeline: list[ForecastTimelinePoint]
+    sensor_health: SensorHealthInfo | None = None
     provenance: Provenance
 
 
@@ -286,15 +350,24 @@ class ForecastMetrics(BaseModel):
 
     model_type: str
     horizon_days: int
+    alert_threshold: float = ALERT_THRESHOLD
     mae_depth_cm: float | None = None
     rmse_depth_cm: float | None = None
     mae_log_q: float | None = None
     rmse_log_q: float | None = None
     mae_discharge_m3s: float | None = None
+    nse_depth: float | None = None
+    pinball_p10: float | None = None
+    pinball_p50: float | None = None
+    pinball_p90: float | None = None
     roc_auc_disruption: float | None = None
     pr_auc_disruption: float | None = None
     brier_score: float | None = None
+    ece_disruption: float | None = None
     coverage_p10_p90: float | None = None
+    coverage_p05_lower: float | None = None
+    coverage_p02_lower: float | None = None
+    conformal_calibration: dict[str, Any] | None = None
     data_sources: list[str]
     planned_integrations: list[str] = Field(default_factory=list)
     val_2025: dict[str, Any] | None = None
@@ -314,6 +387,30 @@ class ForecastResponse(BaseModel):
     freeze_up_date: str
     winter_road_open_date: str
     dead_gap_days: int
+    predicted_breakup_date: str | None = None
+    predicted_freeze_up_date: str | None = None
+    predicted_winter_road_open_date: str | None = None
+    predicted_dead_gap_days: int | None = None
+    ice_forecast_provenance: Provenance | None = None
+    fact_freeze_up_date: str | None = None
+    fact_winter_road_open_date: str | None = None
+    fact_dates_provenance: Provenance | None = None
+    storm_date: str | None = None
+    disruption_type: str | None = None
+    disruption_date: str | None = None
+    disruption_label_ru: str | None = None
+    sentinel_available: bool = False
+    alert_threshold: float = ALERT_THRESHOLD
+    first_alert_date: str | None = None
+    crisis_peak_date: str | None = None
+    hydro_onset_date: str | None = None
+    hydro_trough_date: str | None = None
+    historical_disruption_date: str | None = None
+    computed_lead_warning_days: int | None = None
+    lead_days_to_hydro_onset: int | None = None
+    lead_days_to_historical_disruption: int | None = None
+    summer_false_alarm_rate: float | None = None
+    lead_warning_note_ru: str | None = None
     overall_disruption_probability: float = Field(ge=0.0, le=1.0)
     overall_risk_level: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
     nodes: list[ForecastNode]
@@ -403,11 +500,69 @@ class ExportOutputPayload(BaseModel):
     region_id: str
     overall_risk_level: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
     overall_disruption_probability: float = Field(ge=0.0, le=1.0)
+    solver_backend: Literal["scipy_highs_milp", "deterministic_fallback"] = "scipy_highs_milp"
+    cat1_timely_pre_freeze_pct: float = Field(default=0.0, ge=0.0, le=100.0)
     fleet_metrics: CorporateFleetMetrics
     recommended_summary: RerouteSummary
+    solver_diagnostics: SolverDiagnostics | None = None
+    shadow_prices: list[ShadowPriceItem] = Field(default_factory=list)
+    rejected_measures: list[RejectedMeasure] = Field(default_factory=list)
+    robustness: RobustnessSummary | None = None
     counterfactuals: list[CounterfactualImpact]
+    data_sources: list[str] = Field(default_factory=list)
     recommended_actions_count: int = Field(ge=0)
     recommended_actions: list[RerouteAction]
+
+
+class SensitivityGridCell(BaseModel):
+    water_drop_cm: int = Field(ge=0)
+    early_warning_days: int = Field(ge=1)
+    total_cost_mln_rub: float = Field(ge=0.0)
+    aviation_flights: int = Field(ge=0)
+    lighterage_tons: float = Field(ge=0.0)
+    cat1_timely_pre_freeze_pct: float = Field(ge=0.0, le=100.0)
+    groundings: int = Field(ge=0)
+    solve_ms: float = Field(ge=0.0)
+
+
+class ForecastBiasSensitivityRow(BaseModel):
+    bias_cm: int
+    total_cost_mln_rub: float = Field(ge=0.0)
+    delta_cost_mln_rub: float
+    aviation_flights: int = Field(ge=0)
+    groundings: int = Field(ge=0)
+
+
+class RegionSensitivityResponse(BaseModel):
+    region_id: str
+    generated_at: str
+    water_drop_values: list[int]
+    lead_days_values: list[int]
+    grid: list[SensitivityGridCell]
+    forecast_bias_sensitivity: list[ForecastBiasSensitivityRow] = Field(default_factory=list)
+    latency_p50_ms: float = Field(ge=0.0)
+    latency_p95_ms: float = Field(ge=0.0)
+    computed_lead_warning_days: int | None = None
+    first_alert_date: str | None = None
+    crisis_peak_date: str | None = None
+    summer_false_alarm_rate: float | None = None
+    provenance: Provenance = "MODEL"
+
+
+class SimulateRegionRequest(BaseModel):
+    region: dict[str, Any] = Field(
+        description="Полная конфигурация произвольного арктического региона (формат элемента data/regions_2026.json)"
+    )
+    request: RerouteRequest = Field(default_factory=RerouteRequest)
+    with_counterfactuals: bool = Field(default=True)
+
+
+class SimulateRegionResponse(BaseModel):
+    region_id: str
+    region_name: str
+    forecast: ForecastResponse
+    plan: ReroutePlan
+    provenance: Provenance = "MODEL"
 
 
 class ExportContractResponse(BaseModel):
@@ -614,6 +769,29 @@ def _find_non_finite_paths(obj: Any, path: str = "$", depth: int = 0, out: list[
     return out
 
 
+_SENSITIVITY_CACHE_KEY: tuple[int, int] | None = None
+_SENSITIVITY_CACHE: dict[str, Any] | None = None
+
+
+def _load_sensitivity_payload() -> dict[str, Any] | None:
+    global _SENSITIVITY_CACHE_KEY, _SENSITIVITY_CACHE
+    if not SENSITIVITY_PATH.is_file():
+        return None
+    try:
+        st = SENSITIVITY_PATH.stat()
+        key = (st.st_mtime_ns, st.st_size)
+        if _SENSITIVITY_CACHE is not None and _SENSITIVITY_CACHE_KEY == key:
+            return _SENSITIVITY_CACHE
+        parsed = json.loads(SENSITIVITY_PATH.read_text(encoding="utf-8"))
+        if not isinstance(parsed, dict) or not isinstance(parsed.get("regions"), dict):
+            return None
+        _SENSITIVITY_CACHE_KEY = key
+        _SENSITIVITY_CACHE = parsed
+        return parsed
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
 def _load_precomputed_status() -> dict[str, Any]:
     if not PRECOMPUTED_PATH.is_file():
         return {"available": False, "sha256": None, "regions": [], "valid_json": False}
@@ -739,6 +917,10 @@ def list_regions(
                 "provenance",
             )
         }
+        carrier = r.get("carrier") or {}
+        row["sentinel_available"] = bool(r.get("sentinel_available", False))
+        row["total_arctic_fleet_vessels"] = carrier.get("total_arctic_fleet_vessels")
+        row["affected_vessels_count"] = carrier.get("affected_vessels_count")
         row["season_filter"] = season
         row["season_meta"] = _season_meta(r, season)
         items.append(row)
@@ -841,6 +1023,62 @@ def get_compare_2026(region_id: str) -> dict[str, Any]:
 
 
 @app.get(
+    "/api/regions/{region_id}/sensitivity",
+    response_model=RegionSensitivityResponse,
+    responses={404: {"model": ErrorResponse, "description": "Регион или сетка чувствительности не найдены"}},
+)
+def get_region_sensitivity(region_id: str) -> dict[str, Any]:
+    region = _get(region_id)
+    cached = _load_sensitivity_payload()
+    if cached is not None and region_id in cached.get("regions", {}):
+        entry = dict(cached["regions"][region_id])
+        entry.setdefault("region_id", region_id)
+        entry.setdefault("generated_at", str(cached.get("generated_at", datetime.now(timezone.utc).isoformat())))
+        entry.setdefault("provenance", "MODEL")
+        return entry
+
+    # Universal on-the-fly fallback for any new region added to data/regions_2026.json
+    from scripts.benchmark_solver import run_benchmark_for_region
+
+    entry = run_benchmark_for_region(region)
+    entry["generated_at"] = datetime.now(timezone.utc).isoformat()
+    return entry
+
+
+@app.post(
+    "/api/simulate-region",
+    response_model=SimulateRegionResponse,
+    responses={422: {"model": ErrorResponse, "description": "Некорректная конфигурация произвольного региона"}},
+)
+def post_simulate_region(payload: SimulateRegionRequest) -> dict[str, Any]:
+    """Universal region-agnostic simulation endpoint for arbitrary / unseen Arctic river regions."""
+    region = payload.region
+    if not isinstance(region, dict):
+        raise HTTPException(status_code=422, detail="Поле region должно быть JSON-объектом")
+    for req_key in ("region_id", "name", "nodes", "fleet"):
+        if not region.get(req_key):
+            raise HTTPException(status_code=422, detail=f"В конфигурации региона отсутствует обязательное поле '{req_key}'")
+    try:
+        fc = build_region_forecast(region, water_drop_cm=payload.request.water_drop_cm)
+        plan = solve_reroute(
+            region,
+            payload.request,
+            forecast=fc,
+            with_counterfactuals=payload.with_counterfactuals,
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=f"Ошибка конфигурации региона: {exc}") from exc
+
+    return {
+        "region_id": str(region["region_id"]),
+        "region_name": str(region["name"]),
+        "forecast": fc,
+        "plan": plan,
+        "provenance": "MODEL",
+    }
+
+
+@app.get(
     "/api/regions/{region_id}/export-contract",
     response_model=ExportContractResponse,
     responses={404: {"model": ErrorResponse, "description": "Регион не найден"}},
@@ -880,9 +1118,9 @@ def get_export_contract(
             "offline_capable": True,
         },
         "update_schedule": {
-            "hydrometeo_ingest": "Ежедневно 06:00 UTC (Open-Meteo Flood / GloFAS + AllRivers)",
-            "satellite_dzz_ingest": "Каждые 3–5 суток (опциональный открытый ДЗЗ-контур)",
-            "reroute_trigger": "Пересчёт при disruption_probability >= 0.50 (уровень HIGH)",
+            "hydrometeo_ingest": "Ежедневно 06:00 UTC (Open-Meteo Flood / GloFAS v4 + ERA5 + AllRivers)",
+            "satellite_dzz_ingest": "Каждые 3–5 суток (Sentinel-2 L2A STAC Microsoft Planetary Computer — активный ДЗЗ-контур MNDWI 20 м для архивных постов)",
+            "reroute_trigger": f"Пересчёт при disruption_probability >= {ALERT_THRESHOLD:.2f} (откалиброванный порог HIGH)",
         },
         "input_contract": {
             "required_fields": [
@@ -899,9 +1137,16 @@ def get_export_contract(
             "region_id": region_id,
             "overall_risk_level": fc["overall_risk_level"],
             "overall_disruption_probability": fc["overall_disruption_probability"],
+            "solver_backend": pl.solver_backend,
+            "cat1_timely_pre_freeze_pct": pl.summary.cat1_timely_pre_freeze_pct,
             "fleet_metrics": to_dict(pl.fleet_metrics),
             "recommended_summary": to_dict(pl.summary),
+            "solver_diagnostics": to_dict(pl.solver_diagnostics) if pl.solver_diagnostics is not None else None,
+            "shadow_prices": [to_dict(sp) for sp in pl.shadow_prices],
+            "rejected_measures": [to_dict(rm) for rm in pl.rejected_measures],
+            "robustness": to_dict(pl.robustness) if pl.robustness is not None else None,
             "counterfactuals": [to_dict(c) for c in pl.counterfactuals],
+            "data_sources": list(fc.get("metrics", {}).get("data_sources", [])),
             "recommended_actions_count": len(pl.actions),
             "recommended_actions": [to_dict(a) for a in pl.actions],
         },

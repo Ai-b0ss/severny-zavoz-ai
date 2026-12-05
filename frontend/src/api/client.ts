@@ -6,7 +6,19 @@ export type MeasureType =
   | "LIGHTERAGE"
   | "REALLOCATE_VESSEL"
   | "WINTER_ROAD"
-  | "AVIATION_LAST_RESORT";
+  | "AVIATION_LAST_RESORT"
+  | "UNMET_DEMAND";
+
+export interface HealthResponse {
+  status: "ok" | "degraded";
+  version: string;
+  regions_loaded: number;
+  geo_files_ready: boolean;
+  frontend_ready: boolean;
+  precomputed_loaded?: boolean;
+  precomputed_sha256?: string | null;
+  precomputed_regions?: string[];
+}
 
 export interface RegionItem {
   region_id: string;
@@ -24,6 +36,19 @@ export interface RegionItem {
 export interface TimelinePoint {
   period: string;
   depth_cm: number;
+  depth_p10_cm?: number | null;
+  depth_p50_cm?: number | null;
+  depth_p90_cm?: number | null;
+}
+
+export interface SensorHealthInfo {
+  status: string;
+  data_health_score?: number;
+  flatline_detected?: boolean;
+  active_source_chain?: string[];
+  cusum_early_drop_signal?: boolean;
+  cusum_trigger_date?: string | null;
+  summary_ru?: string;
 }
 
 export interface ForecastNode {
@@ -38,6 +63,16 @@ export interface ForecastNode {
   forecast_min_depth_cm: number;
   forecast_depth_p10_cm?: number | null;
   forecast_depth_p90_cm?: number | null;
+  forecast_depth_p05_cm?: number | null;
+  forecast_depth_p02_cm?: number | null;
+  depth_p05_cm?: number | null;
+  depth_p02_cm?: number | null;
+  forecast_min_discharge_m3s?: number | null;
+  forecast_discharge_p10_m3s?: number | null;
+  forecast_discharge_p90_m3s?: number | null;
+  station_id?: string | null;
+  station_match_method?: string | null;
+  station_distance_km?: number | null;
   depth_provenance?: Provenance | null;
   required_loaded_draft_cm: number;
   lighterage_draft_cm: number;
@@ -46,6 +81,59 @@ export interface ForecastNode {
   disruption_probability: number;
   risk_level: RiskLevel;
   timeline: TimelinePoint[];
+  sensor_health?: SensorHealthInfo | null;
+  provenance: Provenance;
+}
+
+export interface ValidationSplitMetrics {
+  mae_depth_cm?: number | null;
+  rmse_depth_cm?: number | null;
+  mae_log_q?: number | null;
+  rmse_log_q?: number | null;
+  mae_discharge_m3s?: number | null;
+  roc_auc_disruption?: number | null;
+  pr_auc_disruption?: number | null;
+  brier_score?: number | null;
+  coverage_p10_p90?: number | null;
+  coverage_p05_lower?: number | null;
+  coverage_p02_lower?: number | null;
+  nse_depth?: number | null;
+  pinball_p10?: number | null;
+  pinball_p50?: number | null;
+  pinball_p90?: number | null;
+  ece_disruption?: number | null;
+  naive_persistence_mae_depth_cm_overall?: number | null;
+  naive_persistence_roc_auc_overall?: number | null;
+  vs_naive_persistence_mae_depth_gain_pct?: number | null;
+}
+
+export interface ForecastMetrics {
+  model_type: string;
+  selected_regression_model?: string;
+  selected_classification_model?: string;
+  horizon_days: number;
+  mae_depth_cm: number | null;
+  rmse_depth_cm?: number | null;
+  mae_log_q?: number | null;
+  rmse_log_q?: number | null;
+  mae_discharge_m3s?: number | null;
+  roc_auc_disruption: number | null;
+  pr_auc_disruption?: number | null;
+  brier_score?: number | null;
+  coverage_p10_p90?: number | null;
+  coverage_p05_lower?: number | null;
+  coverage_p02_lower?: number | null;
+  nse_depth?: number | null;
+  pinball_p10?: number | null;
+  pinball_p50?: number | null;
+  pinball_p90?: number | null;
+  ece_disruption?: number | null;
+  data_sources: string[];
+  planned_integrations?: string[];
+  val_2025?: ValidationSplitMetrics | null;
+  test_2026?: ValidationSplitMetrics | null;
+  overall_val_2025?: ValidationSplitMetrics | null;
+  overall_test_2026?: ValidationSplitMetrics | null;
   provenance: Provenance;
 }
 
@@ -56,6 +144,21 @@ export interface RegionForecast {
   freeze_up_date: string;
   winter_road_open_date: string;
   dead_gap_days: number;
+  storm_date?: string | null;
+  disruption_type?: string | null;
+  disruption_date?: string | null;
+  disruption_label_ru?: string | null;
+  sentinel_available?: boolean;
+  computed_lead_warning_days?: number | null;
+  first_alert_date?: string | null;
+  crisis_peak_date?: string | null;
+  alert_threshold?: number | null;
+  summer_false_alarm_rate?: number | null;
+  predicted_breakup_date?: string | null;
+  predicted_freeze_up_date?: string | null;
+  predicted_winter_road_open_date?: string | null;
+  fact_freeze_up_date?: string | null;
+  fact_winter_road_open_date?: string | null;
   overall_disruption_probability: number;
   overall_risk_level: RiskLevel;
   nodes: ForecastNode[];
@@ -65,14 +168,7 @@ export interface RegionForecast {
     label_ru: string;
     corridor_kinds?: string[];
   } | null;
-  metrics: {
-    model_type: string;
-    horizon_days: number;
-    mae_depth_cm: number | null;
-    roc_auc_disruption: number | null;
-    data_sources: string[];
-    provenance: Provenance;
-  };
+  metrics: ForecastMetrics;
 }
 
 export interface RerouteRequest {
@@ -90,13 +186,100 @@ export interface RerouteAction {
   river: string;
   measure_type: MeasureType;
   measure_label_ru: string;
-  cargo_category: 1 | 2;
+  cargo_category: 1 | 2 | 3;
   tons: number;
   cost_mln_rub: number;
   lead_time_days: number;
   physical_depth_cm?: number;
   required_draft_cm?: number;
+  under_keel_clearance_cm?: number;
+  return_depth_cm?: number;
+  required_empty_draft_cm?: number;
+  voyages_count?: number;
   explanation_ru: string;
+  provenance: Provenance;
+}
+
+export interface ShadowPriceItem {
+  constraint_id: string;
+  category:
+    | "fleet_capacity"
+    | "expedite_window"
+    | "dead_gap_411fz"
+    | "node_cat1_marginal"
+    | "shoal_draft_bottleneck";
+  node_id?: string | null;
+  label_ru: string;
+  shadow_price_rub_per_unit: number;
+  unit: string;
+  is_binding: boolean;
+  slack_value: number;
+  explanation_ru: string;
+  provenance: Provenance;
+}
+
+export interface RejectedMeasure {
+  node_id: string;
+  node_name: string;
+  measure_type: MeasureType;
+  reason_code:
+    | "LOADED_DRAFT_BLOCKED"
+    | "EMPTY_RETURN_DRAFT_BLOCKED"
+    | "STORM_SURGE_BLOCKED"
+    | "DISABLED_BY_REQUEST"
+    | "CAPACITY_EXHAUSTED";
+  available_depth_cm: number;
+  required_depth_cm: number;
+  reason_ru: string;
+  provenance: Provenance;
+}
+
+export interface NodeRiskProfile {
+  node_id: string;
+  node_name: string;
+  normal_depth_cm: number;
+  depth_p50_cm: number;
+  depth_p10_cm: number;
+  depth_p05_cm: number;
+  depth_p02_cm: number;
+  storm_surge_cm: number;
+  effective_trough_p05_cm: number;
+  effective_trough_p02_cm: number;
+  accel_return_depth_cm: number;
+  lgt_return_depth_cm: number;
+  std_loaded_req_cm: number;
+  std_empty_req_cm: number;
+  lgt_loaded_req_cm: number;
+  lgt_empty_req_cm: number;
+  tpc_load_ratio: number;
+  dead_gap_protected_cat1_pct: number;
+  provenance: Provenance;
+}
+
+export interface RobustnessSummary {
+  tariff_shift_pct: number;
+  cost_minus_shift_mln_rub: number;
+  cost_base_mln_rub: number;
+  cost_plus_shift_mln_rub: number;
+  allocation_invariant: boolean;
+  status: "ROBUST" | "SENSITIVE";
+  summary_ru: string;
+  provenance: Provenance;
+}
+
+export interface SolverDiagnostics {
+  backend: "scipy_highs_milp" | "deterministic_fallback";
+  status: "OPTIMAL" | "FEASIBLE_FALLBACK" | "INFEASIBLE_REFUSAL";
+  milp_variables_count: number;
+  milp_integer_variables_count: number;
+  milp_constraints_count: number;
+  mip_gap: number;
+  groundings_count: number;
+  empty_return_checks_passed: number;
+  dead_gap_cat1_protected: boolean;
+  mass_balance_error_tons: number;
+  mandate_guard_passed: boolean;
+  mandate_guard_breaches: string[];
   provenance: Provenance;
 }
 
@@ -106,6 +289,7 @@ export interface CorporateFleetMetrics {
   saved_vessel_days: number;
   demurrage_saving_mln_rub: number;
   fleet_load_factor_pct: number;
+  cost_basis_ru?: string;
   provenance: Provenance;
 }
 
@@ -113,16 +297,23 @@ export interface RerouteSummary {
   total_planned_tons: number;
   delivered_tons: number;
   completion_pct: number;
+  unmet_tons?: number;
+  unmet_cat2_tons?: number;
   cat1_planned_tons: number;
   cat1_delivered_tons: number;
   cat1_completion_pct: number;
   cat1_timely_pre_freeze_tons?: number;
   cat1_timely_pre_freeze_pct?: number;
+  transport_cost_mln_rub?: number;
+  unmet_penalty_mln_rub?: number;
   total_cost_mln_rub: number;
+  accelerated_river_tons?: number;
+  reallocated_vessel_tons?: number;
   lighterage_tons: number;
   winter_road_tons: number;
   aviation_tons: number;
   aviation_flights_count: number;
+  groundings_count?: number;
   provenance: Provenance;
 }
 
@@ -131,9 +322,17 @@ export interface ReroutePlan {
   region_name: string;
   scenario: string;
   forecast_coupled?: boolean;
+  solver_backend?: "scipy_highs_milp" | "deterministic_fallback";
+  solver_status?: "OPTIMAL" | "FEASIBLE_FALLBACK" | "INFEASIBLE_REFUSAL";
   request: RerouteRequest;
   summary: RerouteSummary;
   fleet_metrics?: CorporateFleetMetrics;
+  counterfactuals?: CounterfactualLever[];
+  shadow_prices?: ShadowPriceItem[];
+  rejected_measures?: RejectedMeasure[];
+  risk_profile?: NodeRiskProfile[];
+  robustness?: RobustnessSummary | null;
+  solver_diagnostics?: SolverDiagnostics | null;
   actions: RerouteAction[];
 }
 
@@ -161,6 +360,7 @@ export interface CounterfactualResponse {
   base_summary: RerouteSummary;
   fleet_metrics?: CorporateFleetMetrics;
   levers: CounterfactualLever[];
+  shadow_prices?: ShadowPriceItem[];
   provenance: Provenance;
 }
 
@@ -203,11 +403,46 @@ export interface Compare2026Response {
   };
 }
 
+export interface SensitivityGridCell {
+  water_drop_cm: number;
+  early_warning_days: number;
+  total_cost_mln_rub: number;
+  aviation_flights: number;
+  lighterage_tons?: number;
+  cat1_timely_pre_freeze_pct?: number;
+  groundings?: number;
+  solve_ms?: number;
+}
+
+export interface ForecastBiasSensitivityRow {
+  bias_cm: number;
+  total_cost_mln_rub: number;
+  delta_cost_mln_rub: number;
+  aviation_flights: number;
+  groundings?: number;
+}
+
+export interface RegionSensitivityResponse {
+  region_id?: string;
+  generated_at?: string;
+  water_drop_values: number[];
+  lead_days_values: number[];
+  grid: SensitivityGridCell[];
+  forecast_bias_sensitivity?: ForecastBiasSensitivityRow[];
+  latency_p50_ms?: number;
+  latency_p95_ms?: number;
+  computed_lead_warning_days?: number | null;
+  first_alert_date?: string | null;
+  provenance?: Provenance;
+}
+
 export interface SentinelSceneMeta {
   stac_id: string;
   date: string;
   cloud_cover_pct: number;
+  bbox_cloud_cover_pct?: number;
   water_pixel_ratio: number;
+  water_area_km2?: number;
   water_width_proxy_m: number;
   phase: string;
 }
@@ -215,6 +450,7 @@ export interface SentinelSceneMeta {
 export interface SentinelDeltaMeta {
   water_area_change_pct: number;
   width_change_pct: number;
+  exposed_shoals_km2?: number;
   days_between: number;
   summary_ru: string;
 }
@@ -226,6 +462,9 @@ export interface SentinelEvenkiaResponse {
   bbox: number[];
   asset_image: string;
   repo_image_path?: string;
+  mgrs_tile?: string;
+  bbox_area_km2?: number;
+  transects_count?: number;
   high_water: SentinelSceneMeta;
   low_water: SentinelSceneMeta;
   delta: SentinelDeltaMeta;
@@ -250,6 +489,13 @@ export interface ExportContractResponse {
   deployment_mode: string;
   fgis_modification_required: boolean;
   standards?: string[];
+  security_boundaries?: {
+    pdn_152fz_processed: boolean;
+    fgis_write_back: boolean;
+    fstec_17_required_for_pilot: boolean;
+    closed_government_data_required: boolean;
+    offline_capable: boolean;
+  };
   update_schedule: {
     hydrometeo_ingest: string;
     satellite_dzz_ingest: string;
@@ -288,6 +534,7 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
 }
 
 export const api = {
+  health: () => getJson<HealthResponse>("/api/health"),
   regions: (season: SeasonFilter = "all") =>
     getJson<RegionItem[]>(`/api/regions?season=${season}`),
   forecast: (rid: string, waterDropCm: number, season: SeasonFilter = "all") =>
@@ -300,6 +547,17 @@ export const api = {
     postJson<CounterfactualResponse>(`/api/regions/${rid}/counterfactuals`, req),
   compare2026: (rid: string) =>
     getJson<Compare2026Response>(`/api/regions/${rid}/compare-2026`),
+  sensitivity: async (rid: string): Promise<RegionSensitivityResponse | null> => {
+    try {
+      const r = await fetch(`/api/regions/${rid}/sensitivity`);
+      if (!r.ok) return null;
+      const data = (await r.json()) as RegionSensitivityResponse;
+      if (!data || !Array.isArray(data.grid) || data.grid.length === 0) return null;
+      return data;
+    } catch {
+      return null;
+    }
+  },
   exportContract: (rid: string) =>
     getJson<ExportContractResponse>(`/api/regions/${rid}/export-contract`),
   validateContract: (payload: unknown) =>
@@ -330,6 +588,9 @@ export const api = {
 export const fmt = (n: number) =>
   new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 }).format(n);
 
+export const fmtInt = (n: number) =>
+  new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 }).format(n);
+
 export const fmt2 = (n: number) =>
   new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(n);
 
@@ -340,6 +601,16 @@ export const fmtSigned = (n: number): string => {
   return "0";
 };
 
+export const fmtWaterDrop = (cm: number): string => (cm > 0 ? `−${cm} см` : "0 см");
+
+export const fmtShadowPrice = (rub: number, unit: string): string => {
+  const abs = Math.abs(rub);
+  if (abs >= 1_000_000) {
+    return `${fmt2(rub / 1_000_000)} млн ${unit}`;
+  }
+  return `${fmtInt(Math.round(rub))} ${unit}`;
+};
+
 export const formatPeriodShort = (period: string): string =>
   period
     .replace(" (нач.)", "")
@@ -348,6 +619,16 @@ export const formatPeriodShort = (period: string): string =>
     .replace(" (1-15)", " I")
     .replace(" (16-31)", " II")
     .replace("Прогноз (14 сут)", "Прогн. 14с");
+
+export const SCENARIO_LABEL_RU: Record<"baseline" | "optimistic", string> = {
+  baseline: "Осторожный (14 сут)",
+  optimistic: "Базовый (21 сут + ДЗЗ)",
+};
+
+export const SCENARIO_SHORT_RU: Record<"baseline" | "optimistic", string> = {
+  baseline: "Осторожный (14с)",
+  optimistic: "Базовый (21с+ДЗЗ)",
+};
 
 export const SEASON_LABEL_RU: Record<SeasonFilter, string> = {
   all: "Весь сезон",

@@ -61,7 +61,7 @@ JURY_SHOTS: list[ShotSpec] = [
         tab="forecast",
         map_mode="План 411-ФЗ",
         scroll_top=0,
-        wait_selector=".kpi-grid",
+        wait_selector='[data-testid="draft-cross-section"]',
         description="Якутия: ГИС-карта, прогноз глубин и профиль осадки",
         legacy_marker="[ЭКРАН 1 — Вставить скрин 1920×1080 к Сб вечер]",
     ),
@@ -72,8 +72,8 @@ JURY_SHOTS: list[ShotSpec] = [
         tab="forecast",
         map_mode="Факт 2026",
         scroll_selector='[data-testid="sentinel-evenkia-card"]',
-        wait_selector='[data-testid="sentinel-evenkia-card"] img',
-        description="Эвенкия: карта Нижней Тунгуски и реальный ДЗЗ Sentinel-2",
+        wait_selector='[data-testid="sentinel-evenkia-card"]',
+        description="Эвенкия: карта Нижней Тунгуски и интерактивный ДЗЗ Sentinel-2",
         legacy_marker="[ЭКРАН 2 — Вставить скрин 1920×1080 к Сб вечер]",
     ),
     ShotSpec(
@@ -83,8 +83,8 @@ JURY_SHOTS: list[ShotSpec] = [
         tab="reroute",
         map_mode="План 411-ФЗ",
         scroll_top=0,
-        wait_selector=".cf-cards",
-        description="MILP-солвер 411-ФЗ: лихтеровка, контрфакты и объяснимость",
+        wait_selector=".kpi-grid",
+        description="MILP-солвер 411-ФЗ: DecisionProof, теневые цены, контрфакты и HITL",
         legacy_marker="[ЭКРАН 3 — Вставить скрин 1920×1080 к Сб вечер]",
     ),
     ShotSpec(
@@ -325,6 +325,12 @@ def _capture_with_playwright(
                 mode_btn = page.locator("div[aria-label='Режим карты'] button", has_text=spec.map_mode)
                 if mode_btn.count() > 0:
                     mode_btn.first.click()
+
+            # Ensure any PanelSkeleton loading placeholder has disappeared before capturing
+            page.wait_for_function(
+                "() => !document.querySelector('.panel-skeleton')",
+                timeout=15000,
+            )
 
             if spec.wait_selector:
                 try:

@@ -11,15 +11,17 @@
       "planned_tons": 199000,
       "delivered_fact_tons": 143000,
       "fact_completion_pct": 71.9,
+      "sentinel_available": false,
       "provenance": "FACT_2026",
       "carrier": {
         "name": "ПАО «ЛОРП»",
         "daily_operating_cost_rub": 247000,
         "demurrage_rate_rub_per_day": 247000,
+        "total_arctic_fleet_vessels": 88,
         "affected_vessels_count": 25,
         "base_load_factor_pct": 85.0,
         "lighterage_load_factor_pct": 64.0,
-        "notes_ru": "Расчётная себестоимость содержания судна ПАО «ЛОРП»: 8,7 млрд ₽ / 207 судов / 170 сут ≈ 247 тыс. ₽/судо-сут; проблемная группировка Яны и Индигирки ~25 судов.",
+        "notes_ru": "Расчётная себестоимость содержания судна ПАО «ЛОРП»: 8,7 млрд ₽ / 207 судов / 170 сут ≈ 247 тыс. ₽/судо-сут; арктическая группировка 88 судов, проблемная группировка Яны и Индигирки ~25 судов.",
         "provenance": "ASSUMPTION"
       },
       "navigation_constraints": {
@@ -181,15 +183,17 @@
       "planned_tons": 14500,
       "delivered_fact_tons": 11200,
       "fact_completion_pct": 77.2,
+      "sentinel_available": true,
       "provenance": "ASSUMPTION",
       "carrier": {
         "name": "АО «ЕРП»",
         "daily_operating_cost_rub": 210000,
         "demurrage_rate_rub_per_day": 210000,
+        "total_arctic_fleet_vessels": 18,
         "affected_vessels_count": 12,
         "base_load_factor_pct": 82.0,
         "lighterage_load_factor_pct": 60.0,
-        "notes_ru": "Оценочная себестоимость содержания речной группировки на Нижней Тунгуске (~12 ед. флота в паводковое окно).",
+        "notes_ru": "Оценочная себестоимость содержания речной группировки АО «ЕРП» на Нижней Тунгуске (всего 18 ед. арктического флота, проблемная группировка ~12 ед. в паводковое окно).",
         "provenance": "ASSUMPTION"
       },
       "navigation_constraints": {

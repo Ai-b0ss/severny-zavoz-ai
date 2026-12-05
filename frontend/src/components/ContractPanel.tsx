@@ -1,31 +1,57 @@
 import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   Check,
   Copy,
   Download,
   ExternalLink,
+  Printer,
   X,
 } from "lucide-react";
 import {
   api,
+  type Compare2026Response,
   type ContractValidationResponse,
   type ExportContractResponse,
+  type RegionForecast,
+  type ReroutePlan,
   type RerouteRequest,
   type SeasonFilter,
 } from "../api/client";
+import { DispatchPassport } from "./DispatchPassport";
 
 interface ContractPanelProps {
   regionId: string;
+  regionName: string;
   request: RerouteRequest;
   seasonFilter: SeasonFilter;
   contract: ExportContractResponse;
+  plan: ReroutePlan | null;
+  compare: Compare2026Response | null;
+  forecast: RegionForecast | null;
 }
 
-export function ContractPanel({ regionId, request, seasonFilter, contract }: ContractPanelProps) {
+export function ContractPanel({
+  regionId,
+  regionName,
+  request,
+  seasonFilter,
+  contract,
+  plan,
+  compare,
+  forecast,
+}: ContractPanelProps) {
   const [editorText, setEditorText] = useState("");
   const [validation, setValidation] = useState<ContractValidationResponse | null>(null);
   const [syntaxErr, setSyntaxErr] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+
+  const healthQuery = useQuery({
+    queryKey: ["health"],
+    queryFn: () => api.health(),
+    staleTime: 60_000,
+    retry: false,
+  });
 
   const runValidation = async (raw: string) => {
     setSyntaxErr(null);
@@ -46,6 +72,17 @@ export function ContractPanel({ regionId, request, seasonFilter, contract }: Con
     setEditorText(pretty);
     void runValidation(pretty);
   }, [contract]);
+
+  const handlePrintPassport = () => {
+    const cleanup = () => {
+      delete document.documentElement.dataset.print;
+      window.removeEventListener("afterprint", cleanup);
+    };
+    document.documentElement.dataset.print = "dispatch-passport";
+    window.addEventListener("afterprint", cleanup);
+    window.print();
+    setTimeout(cleanup, 2500);
+  };
 
   const handleCopy = async () => {
     try {
@@ -83,15 +120,28 @@ export function ContractPanel({ regionId, request, seasonFilter, contract }: Con
 
   return (
     <>
-      {/* Exports */}
+      {/* Exports & Printable Dispatch Passport */}
       <div className="card">
         <div className="card-head">
-          <h3 className="card-title">Выгрузка для штаба и API</h3>
+          <div>
+            <h3 className="card-title">Выгрузка для штаба и API</h3>
+            <div className="card-sub">
+              Режим параллельного расчёта (советчик диспетчера / Shadow Mode)
+            </div>
+          </div>
           <span className="badge badge-quiet mono">v{contract.contract_version}</span>
         </div>
 
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <a className="btn btn-primary" href={api.exportCsvUrl(regionId, request, seasonFilter)}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={handlePrintPassport}
+            data-testid="print-dispatch-passport-btn"
+          >
+            <Printer size={13} /> Паспорт решения (Печать / PDF)
+          </button>
+          <a className="btn" href={api.exportCsvUrl(regionId, request, seasonFilter)}>
             <Download size={13} /> Штабной CSV (Excel)
           </a>
           <button type="button" className="btn" onClick={handleDownloadJson}>
@@ -106,12 +156,27 @@ export function ContractPanel({ regionId, request, seasonFilter, contract }: Con
         </div>
       </div>
 
-      {/* Shadow Mode Pilot Table */}
+      {/* Killer Feature #4: One-Click Printable A4 Dispatch Passport */}
+      <DispatchPassport
+        regionId={regionId}
+        regionName={regionName}
+        request={request}
+        contract={contract}
+        health={healthQuery.data ?? null}
+        plan={plan}
+        compare={compare}
+        forecast={forecast}
+        onPrint={handlePrintPassport}
+      />
+
+      {/* Shadow Mode Pilot Table (Russian framing) */}
       <div className="card">
         <div className="card-head">
           <div>
-            <h3 className="card-title">План пилота Shadow Mode</h3>
-            <div className="card-sub">0 ПДн (152-ФЗ), без write-back во ФГИС, без ФСТЭК № 17 на пилоте</div>
+            <h3 className="card-title">План пилота: режим параллельного расчёта (советчик диспетчера / Shadow Mode)</h3>
+            <div className="card-sub">
+              Внешняя оболочка, органично дополняющая ФГИС: 0 ПДн (152-ФЗ), fgis_write_back = FALSE, без ФСТЭК № 17 на пилоте
+            </div>
           </div>
         </div>
         <div className="table-wrap">
@@ -121,7 +186,7 @@ export function ContractPanel({ regionId, request, seasonFilter, contract }: Con
                 <th style={{ width: "26%" }}>Этап</th>
                 <th style={{ width: "22%" }}>Режим</th>
                 <th style={{ width: "18%" }}>ФГИС</th>
-                <th style={{ width: "34%" }}>KPI</th>
+                <th style={{ width: "34%" }}>KPI и результат</th>
               </tr>
             </thead>
             <tbody>

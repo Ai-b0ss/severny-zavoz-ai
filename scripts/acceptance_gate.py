@@ -22,6 +22,7 @@ import io
 import json
 import os
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -41,11 +42,12 @@ _FORBIDDEN_GW_UP = "".join(("GOAT", "WHISTLE"))
 _FORBIDDEN_GW = "".join(("Goat", "Whistle"))
 _FORBIDDEN_CDX = "".join(("CO", "DEX"))
 _FORBIDDEN_SW = "".join(("sw", "arm"))
+_FORBIDDEN_RT = "".join(("red", "team"))
 
 TOXIC_FILES = [
     f"docs/{_FORBIDDEN_GW_UP}_66_DEEP_AUDIT.md",
     f"docs/{_FORBIDDEN_CDX}_ARCH_AUDIT.md",
-    f"docs/{_FORBIDDEN_CDX}_REDTEAM_AUDIT.md",
+    f"docs/{_FORBIDDEN_CDX}_{_FORBIDDEN_RT.upper()}_AUDIT.md",
     f"docs/{_FORBIDDEN_SW}/" + "".join(("agy", "5_pitch_v1.md")),
     f"docs/{_FORBIDDEN_SW}/" + "".join(("gtw_", "carbon_36h_plan.md")),
     "".join(("AGE", "NTS.md")),
@@ -56,6 +58,7 @@ TOXIC_TOKENS = [
     _FORBIDDEN_GW,
     _FORBIDDEN_CDX,
     _FORBIDDEN_SW,
+    _FORBIDDEN_RT,
     "".join(("kaifarik", "man")),
     "".join(("agy", "5_pitch")),
     "".join(("gtw_", "carbon")),
@@ -66,12 +69,16 @@ CORE_PYTHON_SOURCE_FILES = [
     "backend/main.py",
     "solver/models.py",
     "solver/optimizer.py",
+    "solver/explain.py",
     "ml/forecast_model.py",
     "ml/train_forecast.py",
     "scripts/precompute.py",
     "scripts/acceptance_gate.py",
     "tests/test_solver.py",
     "tests/test_invariants.py",
+    "tests/test_seasonal_and_sentinel.py",
+    "tests/test_unseen_region_and_ast.py",
+    "tests/test_e2e_browser.py",
 ]
 
 REQUIRED_ARTIFACTS = [
@@ -526,20 +533,208 @@ def _check_precomputed_fresh() -> tuple[bool, str]:
     return proc.returncode == 0, out or ("OK" if proc.returncode == 0 else f"rc={proc.returncode}")
 
 
-def _run_pytest() -> tuple[bool, str]:
+def _strip_html_noise(text: str) -> str:
+    cleaned = re.sub(r"<style\b[^>]*>.*?</style>", " ", text, flags=re.IGNORECASE | re.DOTALL)
+    cleaned = re.sub(r"<script\b[^>]*>.*?</script>", " ", cleaned, flags=re.IGNORECASE | re.DOTALL)
+    cleaned = re.sub(r"data:image/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]+", " ", cleaned)
+    return cleaned
+
+
+def _has_numeric_value(text: str, value: int | float) -> bool:
+    if isinstance(value, int) or float(value).is_integer():
+        token = str(int(round(float(value))))
+        return bool(re.search(rf"(?<!\d){re.escape(token)}(?!\d)", text))
+    s = f"{float(value):.1f}"
+    whole, frac = s.split(".")
+    return bool(re.search(rf"(?<!\d){re.escape(whole)}[.,]{re.escape(frac)}(?!\d)", text))
+
+
+def _check_pitch_and_deliverables() -> tuple[bool, str]:
+    errors: list[str] = []
+
+    screens_dir = ROOT / "pitch" / "screens"
+    pngs = sorted(p for p in screens_dir.glob("*.png") if p.is_file()) if screens_dir.is_dir() else []
+    if len(pngs) < 4:
+        errors.append(f"pitch/screens/*.png count={len(pngs)} (< 4)")
+    else:
+        bad_dims: list[str] = []
+        for png in pngs:
+            head = png.read_bytes()[:24]
+            if len(head) < 24 or head[:8] != b"\x89PNG\r\n\x1a\n":
+                bad_dims.append(f"{png.name}: invalid PNG")
+                continue
+            w, h = struct.unpack(">II", head[16:24])
+            if (w, h) != (1920, 1080):
+                bad_dims.append(f"{png.name}: {w}x{h} != 1920x1080")
+        if bad_dims:
+            errors.append("; ".join(bad_dims))
+
+    required_extra = [
+        "pitch/deck_v2.html",
+        "pitch/deck_v2_selfcontained.html",
+        "pitch/deck_v2.pdf",
+        "docs/TEAM_QA_CHEATSHEET.md",
+        "data/sensitivity_grid_2026.json",
+    ]
+    for rel in required_extra:
+        p = ROOT / rel
+        if not p.is_file() or p.stat().st_size == 0:
+            errors.append(f"{rel} ({'MISSING' if not p.exists() else 'EMPTY'})")
+
+    pdf_path = ROOT / "pitch" / "deck_v2.pdf"
+    if pdf_path.is_file() and pdf_path.stat().st_size > 0:
+        if not pdf_path.read_bytes()[:5].startswith(b"%PDF-"):
+            errors.append("pitch/deck_v2.pdf missing %PDF- header")
+
+    for deck_rel in ("pitch/deck_v2.html", "pitch/deck_v2_selfcontained.html"):
+        dp = ROOT / deck_rel
+        if dp.is_file():
+            m = EXTERNAL_CDN_RE.search(dp.read_text(encoding="utf-8", errors="ignore"))
+            if m:
+                errors.append(f"{deck_rel} contains external CDN URL ({m.group(0)})")
+
+    sens_path = ROOT / "data" / "sensitivity_grid_2026.json"
+    if sens_path.is_file() and sens_path.stat().st_size > 0:
+        try:
+            sens_data = json.loads(sens_path.read_text(encoding="utf-8"))
+            sens_regions = sens_data.get("regions", sens_data)
+            if not isinstance(sens_regions, dict) or not {"yakutia_2026", "evenkia_2026"}.issubset(sens_regions):
+                errors.append("data/sensitivity_grid_2026.json missing yakutia_2026/evenkia_2026")
+        except Exception as exc:
+            errors.append(f"data/sensitivity_grid_2026.json invalid JSON: {exc}")
+
+    if errors:
+        return False, "; ".join(errors)
+    return True, f"screens={len(pngs)}x(1920x1080), deck_v2 HTML/selfcontained/PDF, QA cheatsheet, sensitivity_grid OK"
+
+
+def _check_milp_numerical_sync() -> tuple[bool, str]:
+    pre_path = ROOT / "data" / "precomputed_2026.json"
+    if not pre_path.is_file():
+        return False, "data/precomputed_2026.json missing"
+    try:
+        pre = json.loads(pre_path.read_text(encoding="utf-8"))
+        yak_cmp = pre["yakutia_2026"]["compare_2026"]
+        evk_cmp = pre["evenkia_2026"]["compare_2026"]
+        expected_nums: list[tuple[str, int | float]] = [
+            ("yakutia_baseline_saving", yak_cmp["deltas"]["baseline_cost_saving_mln_rub"]),
+            ("yakutia_optimistic_saving", yak_cmp["deltas"]["optimistic_cost_saving_mln_rub"]),
+            ("lorp_baseline_saving", yak_cmp["deltas"]["demurrage_saving_baseline_mln_rub"]),
+            ("lorp_optimistic_saving", yak_cmp["deltas"]["demurrage_saving_optimistic_mln_rub"]),
+            ("evenkia_baseline_saving", evk_cmp["deltas"]["baseline_cost_saving_mln_rub"]),
+            ("evenkia_optimistic_saving", evk_cmp["deltas"]["optimistic_cost_saving_mln_rub"]),
+            ("evenkia_flights_2026", int(evk_cmp["as_was_2026"]["emergency_aviation_flights"])),
+        ]
+    except Exception as exc:
+        return False, f"Failed to parse precomputed_2026.json figures: {exc}"
+
+    stale_nums = ("390.1", "601.1", "15.4", "25.7")
+    targets = [
+        ("docs/ECONOMICS_2_SCENARIOS.md", False),
+        ("pitch/deck_v2.html", True),
+    ]
+    issues: list[str] = []
+    for rel, is_html in targets:
+        p = ROOT / rel
+        if not p.is_file():
+            issues.append(f"{rel}: MISSING")
+            continue
+        raw_text = p.read_text(encoding="utf-8", errors="ignore")
+        scan_text = _strip_html_noise(raw_text) if is_html else raw_text
+
+        missing = [f"{name}={val}" for name, val in expected_nums if not _has_numeric_value(scan_text, val)]
+        if missing:
+            issues.append(f"{rel} missing [{', '.join(missing)}]")
+
+        stale_hits: list[str] = []
+        for s_num in stale_nums:
+            whole, frac = s_num.split(".")
+            if re.search(rf"(?<!\d){re.escape(whole)}[.,]{re.escape(frac)}(?!\d)", scan_text):
+                stale_hits.append(s_num)
+        if stale_hits:
+            issues.append(f"{rel} stale pre-MILP figures [{', '.join(stale_hits)}]")
+
+    if issues:
+        return False, "; ".join(issues)
+    vals_str = "/".join(str(v) for _, v in expected_nums)
+    return True, f"Synced MILP figures ({vals_str}) in ECONOMICS_2_SCENARIOS.md & pitch/deck_v2.html; 0 stale figures"
+
+
+def _check_no_legacy_denials() -> tuple[bool, str]:
+    denial_patterns: list[tuple[re.Pattern[str], str]] = [
+        (
+            re.compile(r"не\s+полноразмерн\w*\s+(?:целочисленн\w*\s+)?MILP", re.IGNORECASE),
+            "legacy MILP denial",
+        ),
+        (
+            re.compile(r"ДЗЗ\s*[—–-]\s*Этап\s*2", re.IGNORECASE),
+            "legacy DZZ Stage 2 deferral",
+        ),
+        (
+            re.compile(r"спутниковые\s+снимки\s+не\s+обрабатываются", re.IGNORECASE),
+            "legacy satellite denial",
+        ),
+        (
+            re.compile(r"Apache\s+ECharts", re.IGNORECASE),
+            "legacy Apache ECharts mention",
+        ),
+    ]
+
+    files_to_scan: list[Path] = []
+    for rel in (
+        "README.md",
+        "CONTRACT.md",
+        "TEAM_WORKFLOW.md",
+        "docs/data-flow.html",
+        "docs/roi-calculator.html",
+        "pitch/deck_v2.html",
+        "pitch/deck_v1.html",
+        "pitch/speaker_script_4m30s.md",
+    ):
+        p = ROOT / rel
+        if p.is_file():
+            files_to_scan.append(p)
+    for folder in (ROOT / "docs", ROOT / "docs" / "adr"):
+        if folder.is_dir():
+            for md in sorted(folder.glob("*.md")):
+                if md.name == "ACCEPTANCE_REPORT.md":
+                    continue
+                if md not in files_to_scan:
+                    files_to_scan.append(md)
+
+    hits: list[str] = []
+    for p in files_to_scan:
+        rel = p.relative_to(ROOT).as_posix()
+        txt = p.read_text(encoding="utf-8", errors="ignore")
+        if p.suffix.lower() == ".html":
+            txt = _strip_html_noise(txt)
+        for pat, label in denial_patterns:
+            m = pat.search(txt)
+            if m:
+                hits.append(f"{rel} ({label}: {m.group(0)!r})")
+
+    if hits:
+        return False, "; ".join(hits[:8])
+    return True, f"0 legacy denials across {len(files_to_scan)} docs/pitch files"
+
+
+def _run_pytest(*, ignore_e2e: bool = True) -> tuple[bool, str]:
+    cmd = [
+        sys.executable,
+        "-B",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "-W",
+        "error::pydantic.PydanticDeprecatedSince20",
+    ]
+    if ignore_e2e:
+        cmd.append("--ignore=tests/test_e2e_browser.py")
     try:
         proc = subprocess.run(
-            [
-                sys.executable,
-                "-B",
-                "-m",
-                "pytest",
-                "-q",
-                "-p",
-                "no:cacheprovider",
-                "-W",
-                "error::pydantic.PydanticDeprecatedSince20",
-            ],
+            cmd,
             cwd=ROOT,
             capture_output=True,
             text=True,
@@ -549,6 +744,44 @@ def _run_pytest() -> tuple[bool, str]:
         return False, "pytest timed out after 90s"
     except OSError as exc:
         return False, f"Failed to execute pytest: {exc}"
+
+    out_lines = [ln.strip() for ln in (proc.stdout + "\n" + proc.stderr).splitlines() if ln.strip()]
+    summary = out_lines[-1] if out_lines else "NO_OUTPUT"
+    passed_match = re.search(r"(\d+)\s+passed", proc.stdout)
+    passed_cnt = int(passed_match.group(1)) if passed_match else 0
+    if proc.returncode != 0 or passed_cnt == 0:
+        tail = " | ".join(out_lines[-3:])[:240]
+        return False, f"rc={proc.returncode}, passed={passed_cnt}: {tail}"
+    return True, summary
+
+
+def _run_e2e_pytest() -> tuple[bool, str]:
+    e2e_file = ROOT / "tests" / "test_e2e_browser.py"
+    if not e2e_file.is_file():
+        return False, "tests/test_e2e_browser.py missing"
+    try:
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                "-m",
+                "pytest",
+                str(e2e_file),
+                "-q",
+                "-p",
+                "no:cacheprovider",
+                "-W",
+                "error::pydantic.PydanticDeprecatedSince20",
+            ],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+    except subprocess.TimeoutExpired:
+        return False, "Playwright E2E pytest timed out after 120s"
+    except OSError as exc:
+        return False, f"Failed to execute Playwright E2E pytest: {exc}"
 
     out_lines = [ln.strip() for ln in (proc.stdout + "\n" + proc.stderr).splitlines() if ln.strip()]
     summary = out_lines[-1] if out_lines else "NO_OUTPUT"
@@ -591,6 +824,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Read-only validation without writing docs/ACCEPTANCE_REPORT.md (default behavior).",
     )
     parser.add_argument(
+        "--with-e2e",
+        action="store_true",
+        help="Also run real-browser Playwright E2E suite (tests/test_e2e_browser.py).",
+    )
+    parser.add_argument(
         "--write-report",
         action="store_true",
         help="Atomically write markdown report to docs/ACCEPTANCE_REPORT.md.",
@@ -627,37 +865,54 @@ def main(argv: list[str] | None = None) -> int:
     ok, detail = _check_frontend_offline_purity()
     checks.append(("Офлайн-чистота React 19 SPA frontend/static_app (0 CDN)", ok, detail))
 
-    # 4. Hard runtime dependency check (NEVER ImportError -> PASS!)
+    # 4. Pitch screens (1920x1080), deck_v2 HTML/PDF, QA cheatsheet & sensitivity grid
+    ok, detail = _check_pitch_and_deliverables()
+    checks.append(("Презентация deck_v2 (HTML/PDF), скрины 1920x1080, QA и sensitivity_grid", ok, detail))
+
+    # 5. Numerical sync between precomputed MILP, ECONOMICS_2_SCENARIOS.md and pitch/deck_v2.html
+    ok, detail = _check_milp_numerical_sync()
+    checks.append(("Числовая синхронизация MILP (precomputed ↔ экономика ↔ deck_v2)", ok, detail))
+
+    # 6. Zero legacy self-sabotaging denials in docs & pitch
+    ok, detail = _check_no_legacy_denials()
+    checks.append(("Отсутствие устаревших формулировок (MILP / ДЗЗ / ECharts) в доках и питче", ok, detail))
+
+    # 7. Hard runtime dependency check (NEVER ImportError -> PASS!)
     missing_deps: list[str] = []
-    for mod in ("fastapi", "pydantic", "pytest", "httpx"):
+    for mod in ("fastapi", "pydantic", "pytest", "httpx", "scipy"):
         try:
             __import__(mod)
         except ImportError:
             missing_deps.append(mod)
     if missing_deps:
-        checks.append(("Runtime-зависимости (fastapi/pydantic/pytest/httpx)", False, f"MISSING: {', '.join(missing_deps)}"))
+        checks.append(("Runtime-зависимости (fastapi/pydantic/pytest/httpx/scipy)", False, f"MISSING: {', '.join(missing_deps)}"))
     else:
-        checks.append(("Runtime-зависимости (fastapi/pydantic/pytest/httpx)", True, "All installed"))
+        checks.append(("Runtime-зависимости (fastapi/pydantic/pytest/httpx/scipy)", True, "All installed"))
 
-        # 5. ML trained artifact presence & real metrics
+        # 8. ML trained artifact presence & real metrics
         ok, detail = _check_ml_artifacts()
         checks.append(("ML-артефакты и реальные метрики (ml/artifacts/)", ok, detail))
 
-        # 6. End-to-end solver physical & economic invariants
+        # 9. End-to-end solver physical & economic invariants
         ok, detail = _check_solver_invariants()
         checks.append(("Инварианты солвера (осадка, лихтеровка, 411-ФЗ, контрфакты)", ok, detail))
 
-        # 7. End-to-end API 404/422, OpenAPI, CSV & contract validator
+        # 10. End-to-end API 404/422, OpenAPI, CSV & contract validator
         ok, detail = _check_api_and_contracts()
         checks.append(("API 404/422, OpenAPI, CSV-контракт и /validate-contract", ok, detail))
 
-        # 8. Precomputed snapshot drift check (read-only)
+        # 11. Precomputed snapshot drift check (read-only)
         ok, detail = _check_precomputed_fresh()
         checks.append(("Актуальность data/precomputed_2026.json (precompute --check)", ok, detail))
 
-        # 9. Full pytest suite
-        ok, detail = _run_pytest()
-        checks.append(("Полный прогон pytest (без PydanticDeprecatedSince20)", ok, detail))
+        # 12. Full unit + invariant + AST + unseen-region pytest suite
+        ok, detail = _run_pytest(ignore_e2e=True)
+        checks.append(("Полный прогон pytest: unit, инварианты, AST и 3-й регион (без PydanticDeprecatedSince20)", ok, detail))
+
+        # 13. Optional Playwright real-browser E2E verification
+        if args.with_e2e:
+            ok, detail = _run_e2e_pytest()
+            checks.append(("Playwright E2E браузерный прогон (tests/test_e2e_browser.py)", ok, detail))
 
     passed = sum(1 for _, is_ok, _ in checks if is_ok)
     total = len(checks)

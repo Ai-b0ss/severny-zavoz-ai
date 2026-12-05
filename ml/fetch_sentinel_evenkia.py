@@ -1,10 +1,10 @@
-"""Offline Sentinel-2 L2A remote sensing precomputation for Evenkia (Lower Tunguska, Tura).
+"""Offline Sentinel-2 L2A remote sensing precomputation for archived Arctic river corridors.
 
 Queries the live Microsoft Planetary Computer STAC API for cloud-free Sentinel-2 L2A scenes
 covering the Tura / Lower Tunguska river corridor (bbox=[99.8, 64.15, 100.5, 64.40]), signs
 STAC asset URLs via the Planetary Computer SAS API, computes MNDWI + SWIR open-water masks
 and orthogonal navigable fairway widths at 20 m ground sampling distance, and outputs:
-  - data/sentinel_evenkia_2026.json
+  - data/sentinel_<region_id>.json
   - docs/assets/sentinel_evenkia_compare.png
 
 Strictly an offline precomputation script (never invoked at runtime by FastAPI).
@@ -32,8 +32,29 @@ from scipy import ndimage
 from scipy.spatial import cKDTree
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT_JSON = ROOT / "data" / "sentinel_evenkia_2026.json"
+REGIONS_PATH = ROOT / "data" / "regions_2026.json"
 OUT_PNG = ROOT / "docs" / "assets" / "sentinel_evenkia_compare.png"
+
+
+def _resolve_default_sentinel_region_id() -> str:
+    """Resolve the target region_id dynamically from data/regions_2026.json (zero hardcoded IDs)."""
+    if REGIONS_PATH.is_file():
+        payload = json.loads(REGIONS_PATH.read_text(encoding="utf-8"))
+        regions = payload.get("regions", [])
+        for reg in regions:
+            if reg.get("sentinel_available"):
+                return str(reg["region_id"])
+        for reg in regions:
+            for node in reg.get("nodes", []):
+                if "SENTINEL" in str(node.get("hydropost_status", "")).upper():
+                    return str(reg["region_id"])
+        if regions:
+            return str(regions[-1]["region_id"])
+    return "sentinel_target"
+
+
+def _default_out_json(region_id: str) -> Path:
+    return ROOT / "data" / f"sentinel_{region_id}.json"
 
 STAC_SEARCH_URL = "https://planetarycomputer.microsoft.com/api/stac/v1/search"
 STAC_ITEM_URL = "https://planetarycomputer.microsoft.com/api/stac/v1/collections/sentinel-2-l2a/items/{item_id}"
@@ -904,10 +925,13 @@ def write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
 def run_pipeline(
     high_id: str | None = None,
     low_id: str | None = None,
-    out_json: Path = OUT_JSON,
+    region_id: str | None = None,
+    out_json: Path | None = None,
     out_png: Path = OUT_PNG,
 ) -> dict[str, Any]:
     """Execute end-to-end live Planetary Computer STAC query, MNDWI analysis, and artifact build."""
+    target_region_id = region_id or _resolve_default_sentinel_region_id()
+    target_out_json = out_json or _default_out_json(target_region_id)
     grid = compute_grid_spec(BBOX, target_gsd_m=20.0)
     zoom_grid = compute_grid_spec(ZOOM_BBOX, target_gsd_m=15.0)
 
@@ -995,11 +1019,11 @@ def run_pipeline(
     )
 
     payload: dict[str, Any] = {
-        "region_id": "evenkia_2026",
+        "region_id": target_region_id,
         "location": "Tura / Lower Tunguska (Нижняя Тунгуска, п. Тура)",
         "source": "Sentinel-2 L2A (Microsoft Planetary Computer STAC)",
         "bbox": list(BBOX),
-        "asset_image": "/api/sentinel/evenkia_2026/image",
+        "asset_image": f"/api/sentinel/{target_region_id}/image",
         "repo_image_path": "docs/assets/sentinel_evenkia_compare.png",
         "mgrs_tile": mgrs_tile,
         "bbox_area_km2": round(grid.area_km2, 2),
@@ -1037,18 +1061,26 @@ def run_pipeline(
     }
 
     compose_comparison_figure(vis_hi, vis_lo, vis_zoom_lo, w_hi, w_lo, grid, payload, out_png)
-    write_json_atomic(out_json, payload)
+    write_json_atomic(target_out_json, payload)
     return payload
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Precompute verified Sentinel-2 L2A Evenkia DZZ artifacts.")
+    parser = argparse.ArgumentParser(description="Precompute verified Sentinel-2 L2A Arctic river DZZ artifacts.")
+    parser.add_argument("--region-id", default=None, help="Target region_id from data/regions_2026.json.")
     parser.add_argument("--high-id", default=None, help="Optional explicit high-water STAC item ID.")
     parser.add_argument("--low-id", default=None, help="Optional explicit low-water STAC item ID.")
     args = parser.parse_args(argv)
 
-    result = run_pipeline(high_id=args.high_id, low_id=args.low_id)
-    print(f"[SENTINEL] Saved metadata: {OUT_JSON}")
+    target_region_id = args.region_id or _resolve_default_sentinel_region_id()
+    out_json = _default_out_json(target_region_id)
+    result = run_pipeline(
+        high_id=args.high_id,
+        low_id=args.low_id,
+        region_id=target_region_id,
+        out_json=out_json,
+    )
+    print(f"[SENTINEL] Saved metadata: {out_json}")
     print(f"[SENTINEL] Saved figure  : {OUT_PNG} ({OUT_PNG.stat().st_size:,} bytes)")
     print(f"[SENTINEL] High water    : {result['high_water']['date']} | {result['high_water']['stac_id']} | cloud={result['high_water']['cloud_cover_pct']}% | area={result['high_water']['water_area_km2']} km2 | width={result['high_water']['water_width_proxy_m']} m")
     print(f"[SENTINEL] Low water     : {result['low_water']['date']} | {result['low_water']['stac_id']} | cloud={result['low_water']['cloud_cover_pct']}% | area={result['low_water']['water_area_km2']} km2 | width={result['low_water']['water_width_proxy_m']} m")

@@ -31,6 +31,19 @@ const REGION_CAMERAS: Record<string, { center: [number, number]; zoom: number; p
   evenkia_2026: { center: [101.6, 63.95], zoom: 5.15, pitch: 22, bearing: 4 },
 };
 
+const CORRIDOR_KIND_RU: Record<string, string> = {
+  smp: "Севморпуть (подвод)",
+  winter_road: "Автозимник",
+  aviation: "Экстренный авиамост",
+};
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)
+  );
+}
+
 interface FallbackGeoFeature {
   properties?: Record<string, unknown>;
   geometry?: {
@@ -268,28 +281,70 @@ export function ArcticMap({
   const [fallbackZoomDelta, setFallbackZoomDelta] = useState(0);
   const [legendOpen, setLegendOpen] = useState(true);
   const [is3D, setIs3D] = useState(true);
+  const [hoverText, setHoverText] = useState<string | null>(null);
+
+  const resolveCamera = (rid: string) => {
+    if (REGION_CAMERAS[rid]) return REGION_CAMERAS[rid];
+    const r = regions.find((item) => item.region_id === rid);
+    if (r) {
+      return {
+        center: [r.center.lon, r.center.lat] as [number, number],
+        zoom: r.center.zoom,
+        pitch: 20,
+        bearing: 0,
+      };
+    }
+    return REGION_CAMERAS.yakutia_2026;
+  };
+
+  const initialCam = resolveCamera(currentRegion);
+  const [telemetry, setTelemetry] = useState<{ zoom: string; center: string }>(() => ({
+    zoom: initialCam.zoom.toFixed(2),
+    center: `${initialCam.center[0].toFixed(2)},${initialCam.center[1].toFixed(2)}`,
+  }));
 
   const periods = useMemo(
-    () => forecast?.nodes[0]?.timeline.map((t) => t.period) ?? ["Июн", "Июл", "Авг (1-15)", "Авг (16-31)", "Сен (1-15)", "Прогноз (14 сут)"],
+    () =>
+      forecast?.nodes[0]?.timeline.map((t) => t.period) ?? [
+        "Июн",
+        "Июл",
+        "Авг (1-15)",
+        "Авг (16-31)",
+        "Сен (1-15)",
+        "Прогноз (14 сут)",
+      ],
     [forecast]
   );
 
-  // Initialize MapLibre once (with proactive non-WebGL fallback)
+  // Initialize MapLibre once (with proactive non-WebGL fallback + rAF hover telemetry)
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
     if (!isWebGLSupported()) {
       setWebglUnavailable(true);
       return;
     }
-    const cam = REGION_CAMERAS[currentRegion] ?? REGION_CAMERAS.yakutia_2026;
+    const cam = resolveCamera(currentRegion);
     let map: maplibregl.Map | null = null;
+    let hoverRaf = 0;
+    let pendingPt: maplibregl.Point | null = null;
+    let moving = false;
+
+    const syncTelemetry = () => {
+      if (!map) return;
+      const c = map.getCenter();
+      setTelemetry({
+        zoom: map.getZoom().toFixed(2),
+        center: `${c.lng.toFixed(2)},${c.lat.toFixed(2)}`,
+      });
+    };
+
     try {
       map = new maplibregl.Map({
         container: containerRef.current,
         style: buildStyleFromTokens(),
         center: cam.center,
         zoom: cam.zoom,
-        pitch: cam.pitch,
+        pitch: prefersReducedMotion() ? 0 : cam.pitch,
         bearing: cam.bearing,
         attributionControl: false,
         minZoom: 2.8,
@@ -299,6 +354,59 @@ export function ArcticMap({
       map.on("load", () => {
         loadedRef.current = true;
         setLoaded(true);
+        syncTelemetry();
+      });
+      map.on("movestart", () => {
+        moving = true;
+        setHoverText(null);
+      });
+      map.on("moveend", () => {
+        moving = false;
+        syncTelemetry();
+      });
+      map.on("mousemove", (ev) => {
+        if (moving || !loadedRef.current) return;
+        pendingPt = ev.point;
+        if (hoverRaf) return;
+        hoverRaf = requestAnimationFrame(() => {
+          hoverRaf = 0;
+          if (!map || !pendingPt || moving) return;
+          const pt = pendingPt;
+          pendingPt = null;
+          const queryLayers = [
+            "rivers-target-core",
+            "corridor-smp",
+            "corridor-winter_road",
+            "corridor-aviation",
+          ].filter((lid) => Boolean(map?.getLayer(lid)));
+          if (!queryLayers.length) return;
+          const feats = map.queryRenderedFeatures(
+            [
+              [pt.x - 5, pt.y - 5],
+              [pt.x + 5, pt.y + 5],
+            ],
+            { layers: queryLayers }
+          );
+          if (!feats.length) {
+            setHoverText(null);
+            map.getCanvas().style.cursor = "";
+            return;
+          }
+          map.getCanvas().style.cursor = "pointer";
+          const props = (feats[0].properties ?? {}) as Record<string, unknown>;
+          const kind = String(props.kind ?? "");
+          const name = String(props.name ?? props.river ?? "");
+          if (kind && CORRIDOR_KIND_RU[kind]) {
+            setHoverText(name ? `${CORRIDOR_KIND_RU[kind]} · ${name}` : CORRIDOR_KIND_RU[kind]);
+          } else if (name) {
+            setHoverText(`Речной коридор · ${name}`);
+          } else {
+            setHoverText("Целевой арктический коридор");
+          }
+        });
+      });
+      map.on("mouseout", () => {
+        setHoverText(null);
       });
       map.on("webglcontextlost", () => {
         setWebglUnavailable(true);
@@ -313,6 +421,7 @@ export function ArcticMap({
       setWebglUnavailable(true);
     }
     return () => {
+      if (hoverRaf) cancelAnimationFrame(hoverRaf);
       markersRef.current.forEach((m) => m.remove());
       markersRef.current = [];
       map?.remove();
@@ -367,13 +476,13 @@ export function ArcticMap({
     map.setPaintProperty("rivers-target-glow", "line-color", mapMode === "plan" ? c.rescued : c.riverGlow);
   }, [theme, loaded, mapMode]);
 
-  // Apply active region filters, compare mode styling, and animated line reveal
+  // Apply active region filters, compare mode styling, and reduced-motion-safe line reveal
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !loaded) return;
     const c = readMapColors();
 
-    const activeColor = mapMode === "plan" ? c.rescued : mapMode === "diff" ? c.riverActive : c.riverActive;
+    const activeColor = mapMode === "plan" ? c.rescued : c.riverActive;
     map.setPaintProperty("rivers-target-core", "line-color", [
       "case",
       ["==", ["get", "region_id"], currentRegion],
@@ -393,7 +502,6 @@ export function ArcticMap({
       0.06,
     ]);
 
-    // Corridor filters & visual semantics for Fact 2026 vs Plan 411-FZ vs Diff
     for (const kind of ["smp", "winter_road", "aviation"] as const) {
       const lid = `corridor-${kind}`;
       map.setFilter(lid, ["all", ["==", ["get", "kind"], kind], ["==", ["get", "region_id"], currentRegion]]);
@@ -429,7 +537,6 @@ export function ArcticMap({
       map.setPaintProperty("corridor-winter_road", "line-opacity", allowWinterRoad ? 0.92 : 0.15);
       map.setPaintProperty("corridor-winter_road", "line-width", allowWinterRoad ? 2.8 : 1.2);
     } else {
-      // Diff mode: show baseline aviation dashed + rescued river/winter strong
       map.setPaintProperty("corridor-smp", "line-opacity", 0.8);
       map.setPaintProperty("corridor-aviation", "line-opacity", 0.65);
       map.setPaintProperty("corridor-aviation", "line-width", 2.0);
@@ -437,10 +544,16 @@ export function ArcticMap({
       map.setPaintProperty("corridor-winter_road", "line-width", 2.6);
     }
 
-    // Subtle animated route pulse on mode/region switch
+    const targetRiverOpacity = seasonFilter === "winter" ? 0.35 : 0.97;
+    if (prefersReducedMotion()) {
+      if (map.getLayer("rivers-target-core")) {
+        map.setPaintProperty("rivers-target-core", "line-opacity", targetRiverOpacity);
+      }
+      return;
+    }
+
     let frame = 0;
     const start = performance.now();
-    const targetRiverOpacity = seasonFilter === "winter" ? 0.35 : 0.97;
     const animate = (now: number) => {
       const t = Math.min(1, (now - start) / 420);
       const eased = 1 - Math.pow(1 - t, 3);
@@ -453,20 +566,33 @@ export function ArcticMap({
     return () => cancelAnimationFrame(frame);
   }, [currentRegion, mapMode, seasonFilter, loaded, allowLighterage, allowWinterRoad]);
 
-  // Fly to region when currentRegion changes
+  // Fly to region when currentRegion changes (respects prefers-reduced-motion)
   useEffect(() => {
+    const cam = resolveCamera(currentRegion);
+    setTelemetry({
+      zoom: cam.zoom.toFixed(2),
+      center: `${cam.center[0].toFixed(2)},${cam.center[1].toFixed(2)}`,
+    });
     const map = mapRef.current;
     if (!map || !loaded) return;
-    const cam = REGION_CAMERAS[currentRegion] ?? REGION_CAMERAS.yakutia_2026;
-    map.flyTo({
-      center: cam.center,
-      zoom: cam.zoom,
-      pitch: is3D ? cam.pitch : 0,
-      bearing: cam.bearing,
-      speed: 1.15,
-      curve: 1.35,
-      essential: true,
-    });
+    if (prefersReducedMotion()) {
+      map.jumpTo({
+        center: cam.center,
+        zoom: cam.zoom,
+        pitch: is3D ? cam.pitch : 0,
+        bearing: cam.bearing,
+      });
+    } else {
+      map.flyTo({
+        center: cam.center,
+        zoom: cam.zoom,
+        pitch: is3D ? cam.pitch : 0,
+        bearing: cam.bearing,
+        speed: 1.15,
+        curve: 1.35,
+        essential: true,
+      });
+    }
   }, [currentRegion, loaded]);
 
   // Resize MapLibre smoothly when dock width/state changes
@@ -503,10 +629,9 @@ export function ArcticMap({
         </span>
       `;
 
-      const hydroLabel =
-        n.hydropost_status === "ARCHIVED_USE_SENTINEL_AND_OPENMETEO"
-          ? "Спутник Sentinel-2 / SAR (пост в архиве)"
-          : "Гидропост AllRivers + GloFAS";
+      const hydroLabel = n.hydropost_status.includes("SENTINEL")
+        ? "Спутник Sentinel-2 / SAR (пост в архиве)"
+        : "Гидропост AllRivers + GloFAS";
 
       const popup = new maplibregl.Popup({ offset: 18, closeOnClick: false }).setHTML(`
         <div style="min-width:225px">
@@ -526,7 +651,11 @@ export function ArcticMap({
 
       el.addEventListener("click", () => {
         onSelectNode(n);
-        map.flyTo({ center: [n.lon, n.lat], zoom: 6.1, pitch: is3D ? 30 : 0, speed: 1.2, essential: true });
+        if (prefersReducedMotion()) {
+          map.jumpTo({ center: [n.lon, n.lat], zoom: 6.1, pitch: is3D ? 30 : 0 });
+        } else {
+          map.flyTo({ center: [n.lon, n.lat], zoom: 6.1, pitch: is3D ? 30 : 0, speed: 1.2, essential: true });
+        }
       });
 
       markersRef.current.push(marker);
@@ -540,8 +669,12 @@ export function ArcticMap({
     }
     const map = mapRef.current;
     if (!map) return;
-    const cam = REGION_CAMERAS[currentRegion] ?? REGION_CAMERAS.yakutia_2026;
-    map.flyTo({ center: cam.center, zoom: cam.zoom, pitch: is3D ? cam.pitch : 0, bearing: cam.bearing, speed: 1.15 });
+    const cam = resolveCamera(currentRegion);
+    if (prefersReducedMotion()) {
+      map.jumpTo({ center: cam.center, zoom: cam.zoom, pitch: is3D ? cam.pitch : 0, bearing: cam.bearing });
+    } else {
+      map.flyTo({ center: cam.center, zoom: cam.zoom, pitch: is3D ? cam.pitch : 0, bearing: cam.bearing, speed: 1.15 });
+    }
   };
 
   const handleZoomIn = () => {
@@ -549,7 +682,7 @@ export function ArcticMap({
       setFallbackZoomDelta((z) => Math.min(2.0, Number((z + 0.45).toFixed(2))));
       return;
     }
-    mapRef.current?.zoomIn({ duration: 220 });
+    mapRef.current?.zoomIn({ duration: prefersReducedMotion() ? 0 : 220 });
   };
 
   const handleZoomOut = () => {
@@ -557,19 +690,24 @@ export function ArcticMap({
       setFallbackZoomDelta((z) => Math.max(-1.2, Number((z - 0.45).toFixed(2))));
       return;
     }
-    mapRef.current?.zoomOut({ duration: 220 });
+    mapRef.current?.zoomOut({ duration: prefersReducedMotion() ? 0 : 220 });
   };
 
   const handleToggle3D = () => {
     const next = !is3D;
     setIs3D(next);
-    mapRef.current?.easeTo({ pitch: next ? 24 : 0, duration: 350 });
+    mapRef.current?.easeTo({ pitch: next ? 24 : 0, duration: prefersReducedMotion() ? 0 : 350 });
   };
 
-  const fbCam = REGION_CAMERAS[currentRegion] ?? REGION_CAMERAS.yakutia_2026;
+  const fbCam = resolveCamera(currentRegion);
   const fbW = 960;
   const fbH = 640;
   const fbZoom = fbCam.zoom - 0.25 + fallbackZoomDelta;
+
+  const zoomAttr = webglUnavailable ? fbZoom.toFixed(2) : telemetry.zoom;
+  const centerAttr = webglUnavailable
+    ? `${fbCam.center[0].toFixed(2)},${fbCam.center[1].toFixed(2)}`
+    : telemetry.center;
 
   const corridorOpacity = (kind: string): number => {
     if (seasonFilter === "navigation") return kind === "smp" ? 0.92 : 0.16;
@@ -585,7 +723,14 @@ export function ArcticMap({
   };
 
   return (
-    <div className="map-stage">
+    <div
+      className="map-stage"
+      data-map-surface="true"
+      data-region={currentRegion}
+      data-mode={mapMode}
+      data-zoom={zoomAttr}
+      data-center={centerAttr}
+    >
       <div ref={containerRef} className="map-canvas" />
       {webglUnavailable && (
         <div className="map-fallback" role="region" aria-label="Офлайн-карта арктического бассейна (SVG-режим)">
@@ -744,7 +889,7 @@ export function ArcticMap({
           </span>
           <div className="brand-text">
             <span className="brand-name">Северный завоз</span>
-            <span className="brand-meta">411-ФЗ, арктическая навигация</span>
+            <span className="brand-meta">411-ФЗ · Советчик диспетчера (Shadow Mode)</span>
           </div>
         </div>
 
@@ -788,24 +933,37 @@ export function ArcticMap({
         </div>
       </div>
 
+      {/* Subtle rAF-throttled corridor hover telemetry chip */}
+      {hoverText && (
+        <div className="map-hover-chip" role="status" aria-live="polite">
+          {hoverText}
+        </div>
+      )}
+
       {/* Top-right controls: Theme (View Transitions), Dock toggle, Zoom, 3D, Reset */}
       <div className="map-controls-tr">
-        <button type="button" className="icon-btn" onClick={onToggleTheme} title="Сменить тему">
+        <button type="button" className="icon-btn" onClick={onToggleTheme} title="Сменить тему" aria-label="Сменить тему">
           {theme === "light" ? <Moon size={16} /> : <Sun size={16} />}
         </button>
-        <button type="button" className="icon-btn" onClick={onToggleDock} title={dockOpen ? "Свернуть панель" : "Открыть панель"}>
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={onToggleDock}
+          title={dockOpen ? "Свернуть панель" : "Открыть панель"}
+          aria-label={dockOpen ? "Свернуть панель" : "Открыть панель"}
+        >
           {dockOpen ? <PanelRightClose size={16} /> : <PanelRightOpen size={16} />}
         </button>
-        <button type="button" className="icon-btn" onClick={handleZoomIn} title="Приблизить">
+        <button type="button" className="icon-btn" onClick={handleZoomIn} title="Приблизить" aria-label="Приблизить">
           <Plus size={16} />
         </button>
-        <button type="button" className="icon-btn" onClick={handleZoomOut} title="Отдалить">
+        <button type="button" className="icon-btn" onClick={handleZoomOut} title="Отдалить" aria-label="Отдалить">
           <Minus size={16} />
         </button>
-        <button type="button" className="icon-btn" onClick={handleToggle3D} title="Наклон камеры 2D/3D">
+        <button type="button" className="icon-btn" onClick={handleToggle3D} title="Наклон камеры 2D/3D" aria-label="Наклон камеры 2D/3D">
           <Compass size={16} />
         </button>
-        <button type="button" className="icon-btn" onClick={handleResetView} title="Сбросить вид">
+        <button type="button" className="icon-btn" onClick={handleResetView} title="Сбросить вид" aria-label="Сбросить вид">
           <RotateCcw size={15} />
         </button>
       </div>

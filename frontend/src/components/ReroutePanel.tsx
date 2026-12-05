@@ -1,14 +1,24 @@
 import { useState } from "react";
-import { Check, RefreshCw } from "lucide-react";
+import { Check, Download, Edit3, RefreshCw, X } from "lucide-react";
 import {
   type CounterfactualResponse,
   fmt,
   fmtSigned,
+  fmtWaterDrop,
   type ReroutePlan,
   type RerouteRequest,
+  SCENARIO_LABEL_RU,
   SEASON_LABEL_RU,
   type SeasonFilter,
 } from "../api/client";
+import {
+  DISPOSITION_LABEL_RU,
+  type DispositionStatus,
+  makeActionDispositionKey,
+  summarizeDispositions,
+  useDispositions,
+} from "../utils/dispositions";
+import { DecisionProofPanel } from "./DecisionProofPanel";
 
 interface ReroutePanelProps {
   request: RerouteRequest;
@@ -36,27 +46,84 @@ export function ReroutePanel({
   onRefresh,
 }: ReroutePanelProps) {
   const [filter, setFilter] = useState<string>("ALL");
+  const { dispositions, setStatus } = useDispositions();
   const s = plan.summary;
   const fm = plan.fleet_metrics;
 
-  const filteredActions = plan.actions.filter((a) => {
+  const indexedActions = plan.actions.map((action, origIdx) => ({ action, origIdx }));
+  const filteredActions = indexedActions.filter(({ action: a }) => {
     if (filter === "ALL") return true;
     if (filter === "CAT1") return a.cargo_category === 1;
     if (filter === "CAT2") return a.cargo_category === 2;
     return a.measure_type === filter;
   });
 
-  const maxAbsImpact = Math.max(
-    1,
-    ...(counterfactuals?.levers.map((l) => Math.abs(l.cost_saving_mln_rub)) ?? [1])
-  );
+  const levers = counterfactuals?.levers ?? plan.counterfactuals ?? [];
+  const cfProvenance = counterfactuals?.provenance ?? plan.summary.provenance ?? "MODEL";
+  const maxAbsImpact = Math.max(1, ...levers.map((l) => Math.abs(l.cost_saving_mln_rub)));
+
+  const dispSummary = summarizeDispositions(plan.region_id, plan.actions, dispositions);
+
+  const handleToggleScenario = () => {
+    const nextScenario: "baseline" | "optimistic" =
+      request.scenario === "optimistic" ? "baseline" : "optimistic";
+    const syncedLead =
+      nextScenario === "optimistic" && request.early_warning_days === 14
+        ? 21
+        : nextScenario === "baseline" && request.early_warning_days === 21
+          ? 14
+          : request.early_warning_days;
+    onChangeRequest({
+      ...request,
+      scenario: nextScenario,
+      early_warning_days: syncedLead,
+    });
+  };
+
+  const handleExportJournalJson = () => {
+    const payload = {
+      region_id: plan.region_id,
+      region_name: plan.region_name,
+      scenario_key: request.scenario,
+      scenario_label_ru: SCENARIO_LABEL_RU[request.scenario],
+      exported_at_utc: new Date().toISOString(),
+      workflow: "detect_explain_recommend_hitl",
+      disposition_summary: dispSummary,
+      entries: plan.actions.map((a, idx) => {
+        const key = makeActionDispositionKey(plan.region_id, a, idx);
+        const rec = dispositions[key];
+        return {
+          ...a,
+          dispatcher_status: rec?.status ?? "PENDING",
+          dispatcher_status_ru: DISPOSITION_LABEL_RU[rec?.status ?? "PENDING"],
+          dispatcher_updated_at: rec?.updatedAt ?? null,
+        };
+      }),
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: "application/json;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `dispatch_journal_${plan.region_id}_${request.scenario}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const hasTimelyPreFreeze = s.cat1_timely_pre_freeze_pct != null && s.cat1_timely_pre_freeze_pct > 0;
 
   return (
     <>
       {/* Simulation levers */}
       <div className="card">
         <div className="card-head">
-          <h3 className="card-title">Параметры навигации и рычаги</h3>
+          <div>
+            <h3 className="card-title">Параметры навигации и рычаги MILP</h3>
+            <div className="card-sub">
+              Находить → объяснять → предлагать · советчик диспетчера (Shadow Mode)
+            </div>
+          </div>
           <button type="button" className="btn btn-primary btn-xs" onClick={onRefresh}>
             <RefreshCw size={12} className={isFetching ? "spin" : ""} /> Пересчитать
           </button>
@@ -65,7 +132,7 @@ export function ReroutePanel({
         <div className="sim-grid">
           <label className="sim-field">
             <span>
-              Падение воды: <strong className="mono">−{request.water_drop_cm} см</strong>
+              Падение воды: <strong className="mono">{fmtWaterDrop(request.water_drop_cm)}</strong>
             </span>
             <input
               type="range"
@@ -73,6 +140,7 @@ export function ReroutePanel({
               max={80}
               step={5}
               value={request.water_drop_cm}
+              aria-label="Дополнительное падение воды, см"
               onChange={(e) => onChangeRequest({ ...request, water_drop_cm: Number(e.target.value) })}
             />
           </label>
@@ -87,6 +155,7 @@ export function ReroutePanel({
               max={28}
               step={1}
               value={request.early_warning_days}
+              aria-label="Заблаговременность предупреждения, суток"
               onChange={(e) => onChangeRequest({ ...request, early_warning_days: Number(e.target.value) })}
             />
           </label>
@@ -96,14 +165,9 @@ export function ReroutePanel({
           <button
             type="button"
             className={`toggle-chip ${request.scenario === "optimistic" ? "on" : ""}`}
-            onClick={() =>
-              onChangeRequest({
-                ...request,
-                scenario: request.scenario === "optimistic" ? "baseline" : "optimistic",
-              })
-            }
+            onClick={handleToggleScenario}
           >
-            {request.scenario === "optimistic" ? "Сценарий: Оптимист. (+ДЗЗ)" : "Сценарий: Базовый"}
+            Сценарий: {SCENARIO_LABEL_RU[request.scenario]}
           </button>
           <button
             type="button"
@@ -129,13 +193,22 @@ export function ReroutePanel({
         </div>
       </div>
 
-      {/* KPIs including v2 LORP/ERP fleet metrics */}
+      {/* KPIs including honest pre-freeze Cat 1 % and carrier idling savings */}
       <div className="kpi-grid">
-        <div className="kpi-card">
+        <div className="kpi-card" data-testid="kpi-cat1-card">
           <div className="kpi-label">1-я категория (411-ФЗ)</div>
-          <div className="kpi-value ok">{s.cat1_completion_pct}%</div>
+          <div className="kpi-value ok">
+            {hasTimelyPreFreeze ? `${fmt(s.cat1_timely_pre_freeze_pct!)}%` : `${fmt(s.cat1_completion_pct)}%`}
+            {hasTimelyPreFreeze && (
+              <span className="badge badge-success" style={{ fontSize: 11.5 }}>
+                до льда · всего {fmt(s.cat1_completion_pct)}%
+              </span>
+            )}
+          </div>
           <div className="kpi-sub">
-            {fmt(s.cat1_delivered_tons)} / {fmt(s.cat1_planned_tons)} т
+            {hasTimelyPreFreeze
+              ? `${fmt(s.cat1_timely_pre_freeze_tons ?? 0)} т до льда / ${fmt(s.cat1_delivered_tons)} т с зимником`
+              : `${fmt(s.cat1_delivered_tons)} / ${fmt(s.cat1_planned_tons)} т`}
           </div>
         </div>
 
@@ -143,7 +216,7 @@ export function ReroutePanel({
           <div className="kpi-label">Стоимость плана</div>
           <div className="kpi-value">{fmt(s.total_cost_mln_rub)} млн ₽</div>
           <div className="kpi-sub">
-            Итого: {s.completion_pct}% ({fmt(s.delivered_tons)} т)
+            Итого: {fmt(s.completion_pct)}% ({fmt(s.delivered_tons)} т)
           </div>
         </div>
 
@@ -153,43 +226,45 @@ export function ReroutePanel({
             {fmt(s.lighterage_tons)} т / {s.aviation_flights_count} р.
           </div>
           <div className="kpi-sub">
-            Авиа: {fmt(s.aviation_tons)} т, зимник: {fmt(s.winter_road_tons)} т
+            Авиа: {fmt(s.aviation_tons)} т · зимник: {fmt(s.winter_road_tons)} т
           </div>
         </div>
 
         <div className="kpi-card">
-          <div className="kpi-label">Демередж ({fm?.carrier_name ?? "флот"})</div>
+          <div className="kpi-label">Простой флота ({fm?.carrier_name ?? "перевозчик"})</div>
           <div className="kpi-value ok">{fm ? fmtSigned(fm.demurrage_saving_mln_rub) : "0"} млн ₽</div>
           <div className="kpi-sub">
             {fm ? (
               <>
-                <span>{fmt(fm.saved_vessel_days)} судо-сут, загрузка {fm.fleet_load_factor_pct}%</span>
+                <span>{fmt(fm.saved_vessel_days)} судо-сут · загр. {fm.fleet_load_factor_pct}%</span>
                 <span className={`badge badge-${fm.provenance}`}>{fm.provenance}</span>
               </>
             ) : (
-              "Показатели флота"
+              "Себестоимость простоя"
             )}
           </div>
         </div>
       </div>
 
-      {/* Unified Counterfactual 2x2 Grid */}
-      {counterfactuals && (
-        <div className="inverse-deck">
+      {/* Consolidated Single 2x2 Counterfactual Decomposition Deck (with inline sqrt-scaled bars) */}
+      {levers.length > 0 && (
+        <div className="inverse-deck" data-testid="counterfactual-deck">
           <div className="inverse-deck-head">
             <div className="row-between">
-              <h3>Контрфактический вклад рычагов</h3>
-              <span className={`badge badge-${counterfactuals.provenance}`}>{counterfactuals.provenance}</span>
+              <h3>Контрфактическая декомпозиция рычагов</h3>
+              <span className={`badge badge-${cfProvenance}`}>{cfProvenance}</span>
             </div>
-            <div className="card-sub">Влияние на стоимость плана: «−» экономия, «+» удорожание</div>
+            <div className="card-sub">Вклад каждого рычага в стоимость плана: «−» экономия, «+» удорожание</div>
           </div>
           <div className="cf-cards">
-            {counterfactuals.levers.map((lv) => {
+            {levers.map((lv) => {
               const isDisruption = lv.direction === "disruption_cost" || lv.id === "no_storm";
-              // Cost impact on total plan: saving reduces cost (-), disruption increases cost (+)
               const costImpact = isDisruption ? lv.cost_saving_mln_rub : -lv.cost_saving_mln_rub;
               const isCostIncrease = costImpact > 0;
               const label = isDisruption ? lv.title_ru : (LEVER_SHORT[lv.id] ?? lv.title_ru);
+              // Sqrt scaling keeps smaller levers clearly readable next to winter deferral
+              const norm = Math.sqrt(Math.abs(lv.cost_saving_mln_rub) / maxAbsImpact);
+              const barPct = Math.min(100, Math.max(12, Math.round(norm * 100)));
               return (
                 <div key={lv.id} className="cf-card" title={lv.explanation_ru}>
                   <div className="cf-label">{label}</div>
@@ -201,37 +276,8 @@ export function ReroutePanel({
                       ? `Доп. рейсов: ${lv.avia_flights_saved > 0 ? `+${lv.avia_flights_saved}` : "0"} (${fmt(lv.avia_tons_saved)} т)`
                       : `Спасено рейсов: ${lv.avia_flights_saved} (${fmt(lv.avia_tons_saved)} т)`}
                   </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Counterfactual Economic Impact Bar Breakdown */}
-      {counterfactuals && (
-        <div className="card">
-          <div className="card-head">
-            <h3 className="card-title">Декомпозиция влияния на стоимость</h3>
-            <span className={`badge badge-${counterfactuals.provenance}`}>{counterfactuals.provenance}</span>
-          </div>
-          <div className="bar-list">
-            {counterfactuals.levers.map((lv) => {
-              const isDisruption = lv.direction === "disruption_cost" || lv.id === "no_storm";
-              const costImpact = isDisruption ? lv.cost_saving_mln_rub : -lv.cost_saving_mln_rub;
-              const isCostIncrease = costImpact > 0;
-              const pct = Math.min(100, Math.max(4, (Math.abs(lv.cost_saving_mln_rub) / maxAbsImpact) * 100));
-              const label = isDisruption ? lv.title_ru : (LEVER_SHORT[lv.id] ?? lv.title_ru);
-              return (
-                <div key={lv.id} className="bar-row" title={lv.explanation_ru}>
-                  <div className="bar-row-meta">
-                    <span>{label}</span>
-                    <strong className="mono" style={{ color: isCostIncrease ? "var(--status-danger)" : "var(--status-success)" }}>
-                      {fmtSigned(costImpact)} млн ₽
-                    </strong>
-                  </div>
-                  <div className="bar-track">
-                    <div className={`bar-fill ${isCostIncrease ? "storm" : ""}`} style={{ width: `${pct}%` }} />
+                  <div className="bar-track cf-inline-bar" aria-hidden="true">
+                    <div className={`bar-fill ${isCostIncrease ? "storm" : ""}`} style={{ width: `${barPct}%` }} />
                   </div>
                 </div>
               );
@@ -240,13 +286,31 @@ export function ReroutePanel({
         </div>
       )}
 
-      {/* Decision Journal (411-FZ + physical draft check) */}
-      <div className="card">
+      {/* Killer Feature #1: HiGHS MILP Decision Proof Matrix, Rejected Measures & Shadow Prices */}
+      <DecisionProofPanel plan={plan} />
+
+      {/* Decision Journal (411-FZ + physical draft/return checks + Human-in-the-Loop disposition) */}
+      <div className="card" data-testid="decision-journal-card">
         <div className="card-head">
-          <h3 className="card-title">Журнал решений (411-ФЗ)</h3>
-          {seasonFilter !== "all" && (
-            <span className="badge badge-MODEL">Сезон: {SEASON_LABEL_RU[seasonFilter]}</span>
-          )}
+          <div>
+            <h3 className="card-title">Журнал решений диспетчера (411-ФЗ)</h3>
+            <div className="card-sub mono">
+              Принято: {dispSummary.accepted} · Изменено: {dispSummary.modified} · Отклонено: {dispSummary.rejected} · Ожидает: {dispSummary.pending}
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+            {seasonFilter !== "all" && (
+              <span className="badge badge-MODEL">Сезон: {SEASON_LABEL_RU[seasonFilter]}</span>
+            )}
+            <button
+              type="button"
+              className="btn btn-xs"
+              onClick={handleExportJournalJson}
+              title="Выгрузить журнал решений диспетчера с отметками HITL в JSON"
+            >
+              <Download size={12} /> Журнал JSON
+            </button>
+          </div>
         </div>
 
         <div className="segmented" style={{ marginBottom: 12, width: "100%", justifyContent: "space-between" }}>
@@ -273,14 +337,25 @@ export function ReroutePanel({
           <div className="meta-line">По выбранному фильтру мер корректировки нет.</div>
         ) : (
           <div className="action-list">
-            {filteredActions.map((a, idx) => {
+            {filteredActions.map(({ action: a, origIdx }) => {
               const hasDraftCheck = (a.required_draft_cm ?? 0) > 0 && (a.physical_depth_cm ?? 0) > 0;
+              const hasReturnCheck = (a.required_empty_draft_cm ?? 0) > 0 && (a.return_depth_cm ?? 0) > 0;
+              const dispKey = makeActionDispositionKey(plan.region_id, a, origIdx);
+              const dispStatus: DispositionStatus = dispositions[dispKey]?.status ?? "PENDING";
+
+              const toggleDisposition = (target: DispositionStatus) => {
+                setStatus(dispKey, dispStatus === target ? "PENDING" : target);
+              };
+
               return (
-                <div key={`${a.node_id}-${a.measure_type}-${idx}`} className="action-card">
+                <div
+                  key={`${a.node_id}-${a.measure_type}-${origIdx}`}
+                  className={`action-card disp-${dispStatus.toLowerCase()}`}
+                >
                   <div className="row-between">
                     <strong style={{ fontSize: 12.5 }}>{a.measure_label_ru}</strong>
                     <span className="mono" style={{ fontSize: 11.5, fontWeight: 600 }}>
-                      {fmt(a.tons)} т, {fmt(a.cost_mln_rub)} млн ₽
+                      {fmt(a.tons)} т · {fmt(a.cost_mln_rub)} млн ₽
                     </span>
                   </div>
                   <div className="meta-line" style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
@@ -288,14 +363,55 @@ export function ReroutePanel({
                       Кат. {a.cargo_category} (411-ФЗ)
                     </span>
                     <span className="badge badge-quiet">Срок {a.lead_time_days} сут</span>
+                    {(a.voyages_count ?? 0) > 0 && (
+                      <span className="badge badge-quiet mono">{a.voyages_count} рейс.</span>
+                    )}
                     {hasDraftCheck && (
-                      <span className="badge badge-success">
+                      <span className="badge badge-success mono">
                         <Check size={11} /> {a.physical_depth_cm} ≥ {a.required_draft_cm} см
+                      </span>
+                    )}
+                    {hasReturnCheck && (
+                      <span className="badge badge-MODEL mono">
+                        Возврат {a.return_depth_cm} ≥ {a.required_empty_draft_cm} см ✓
                       </span>
                     )}
                     <span className={`badge badge-${a.provenance}`}>{a.provenance}</span>
                   </div>
                   <div className="meta-line">{a.explanation_ru}</div>
+
+                  {/* Human-in-the-Loop Disposition Controls */}
+                  <div className="hitl-bar" role="group" aria-label={`Статус решения: ${a.measure_label_ru}`}>
+                    <span className="hitl-label">
+                      Диспетчер: <strong className={`hitl-status-text ${dispStatus.toLowerCase()}`}>{DISPOSITION_LABEL_RU[dispStatus]}</strong>
+                    </span>
+                    <div className="hitl-actions">
+                      <button
+                        type="button"
+                        className={`hitl-btn accept ${dispStatus === "ACCEPTED" ? "active" : ""}`}
+                        aria-pressed={dispStatus === "ACCEPTED"}
+                        onClick={() => toggleDisposition("ACCEPTED")}
+                      >
+                        <Check size={11} /> Принято
+                      </button>
+                      <button
+                        type="button"
+                        className={`hitl-btn modify ${dispStatus === "MODIFIED" ? "active" : ""}`}
+                        aria-pressed={dispStatus === "MODIFIED"}
+                        onClick={() => toggleDisposition("MODIFIED")}
+                      >
+                        <Edit3 size={11} /> Изменено
+                      </button>
+                      <button
+                        type="button"
+                        className={`hitl-btn reject ${dispStatus === "REJECTED" ? "active" : ""}`}
+                        aria-pressed={dispStatus === "REJECTED"}
+                        onClick={() => toggleDisposition("REJECTED")}
+                      >
+                        <X size={11} /> Отклонено
+                      </button>
+                    </div>
+                  </div>
                 </div>
               );
             })}

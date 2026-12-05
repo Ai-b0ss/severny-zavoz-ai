@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { AlertTriangle, Command, RefreshCw } from "lucide-react";
 import {
   api,
   fmt,
@@ -11,6 +12,7 @@ import { ArcticMap, type MapCompareMode } from "./components/ArcticMap";
 import { ComparePanel } from "./components/ComparePanel";
 import { ContractPanel } from "./components/ContractPanel";
 import { ForecastPanel } from "./components/ForecastPanel";
+import { QuickJumpModal } from "./components/QuickJumpModal";
 import { ReroutePanel } from "./components/ReroutePanel";
 
 type DockTab = "forecast" | "reroute" | "compare" | "contract";
@@ -24,15 +26,65 @@ const DEFAULT_REQUEST: RerouteRequest = {
   scenario: "baseline",
 };
 
+function PanelSkeleton({ label }: { label: string }) {
+  return (
+    <div className="panel-skeleton" role="status" aria-label={label}>
+      <div className="kpi-grid">
+        {[0, 1, 2, 3].map((k) => (
+          <div key={k} className="kpi-card">
+            <div className="skel-line skel-sm" />
+            <div className="skel-line skel-lg" />
+            <div className="skel-line skel-md" />
+          </div>
+        ))}
+      </div>
+      <div className="card">
+        <div className="skel-line skel-md" />
+        <div className="skel-block" />
+      </div>
+      <div className="card">
+        <div className="skel-line skel-md" />
+        <div className="skel-line skel-full" />
+        <div className="skel-line skel-full" />
+      </div>
+    </div>
+  );
+}
+
+function PanelError({
+  title,
+  detail,
+  onRetry,
+}: {
+  title: string;
+  detail?: string;
+  onRetry: () => void;
+}) {
+  return (
+    <div className="card panel-error" role="alert">
+      <div className="row-between">
+        <strong style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--status-danger)" }}>
+          <AlertTriangle size={15} /> {title}
+        </strong>
+        <button type="button" className="btn btn-primary btn-xs" onClick={onRetry}>
+          <RefreshCw size={12} /> Повторить
+        </button>
+      </div>
+      {detail && <div className="meta-line mono">{detail}</div>}
+    </div>
+  );
+}
+
 export function App() {
   const [currentRegion, setCurrentRegion] = useState<string>("yakutia_2026");
   const [activeTab, setActiveTab] = useState<DockTab>("forecast");
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [mapMode, setMapMode] = useState<MapCompareMode>("plan");
   const [seasonFilter, setSeasonFilter] = useState<SeasonFilter>("all");
-  const [seasonIndex, setSeasonIndex] = useState<number>(5); // 14-day forecast horizon by default
+  const [seasonIndex, setSeasonIndex] = useState<number>(5);
   const [request, setRequest] = useState<RerouteRequest>(DEFAULT_REQUEST);
   const [dockOpen, setDockOpen] = useState<boolean>(true);
+  const [quickJumpOpen, setQuickJumpOpen] = useState<boolean>(false);
   const [dockWidth, setDockWidth] = useState<number>(() => {
     try {
       const saved = Number(localStorage.getItem("sz-dock-width"));
@@ -49,7 +101,19 @@ export function App() {
   const startXRef = useRef(0);
   const startWRef = useRef(530);
 
-  // View Transitions radial circle reveal
+  // Global Ctrl+K / Cmd+K quick-jump dispatcher
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setQuickJumpOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  // View Transitions radial circle reveal (respects prefers-reduced-motion)
   const toggleTheme = useCallback(
     (e: React.MouseEvent<HTMLButtonElement>) => {
       const next: "light" | "dark" = theme === "light" ? "dark" : "light";
@@ -68,10 +132,13 @@ export function App() {
         setTheme(next);
       };
 
+      const reduced =
+        typeof window !== "undefined" &&
+        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
       const doc = document as Document & {
         startViewTransition?: (cb: () => void) => unknown;
       };
-      if (typeof doc.startViewTransition === "function") {
+      if (!reduced && typeof doc.startViewTransition === "function") {
         doc.startViewTransition(apply);
       } else {
         apply();
@@ -142,20 +209,75 @@ export function App() {
     queryFn: () => api.exportContract(currentRegion),
   });
 
-  const handleSelectRegion = (rid: string) => {
+  const handleSelectRegion = useCallback((rid: string) => {
     setCurrentRegion(rid);
     setSelectedNodeId(null);
-  };
+  }, []);
 
-  const handleSelectNode = (node: ForecastNode) => {
-    setSelectedNodeId(node.node_id);
-    if (!dockOpen) setDockOpen(true);
-  };
+  const handleSelectNode = useCallback(
+    (node: ForecastNode) => {
+      setSelectedNodeId(node.node_id);
+      if (!dockOpen) setDockOpen(true);
+    },
+    [dockOpen]
+  );
 
-  const handleSeasonFilterChange = (next: SeasonFilter) => {
+  const handleSeasonFilterChange = useCallback((next: SeasonFilter) => {
     setSeasonFilter(next);
-    setSeasonIndex(5); // Clamped by safeSeasonIndex to latest period in active slice
-  };
+    setSeasonIndex(5);
+  }, []);
+
+  const handleSelectTab = useCallback((tab: DockTab) => {
+    setActiveTab(tab);
+    if (!dockOpen) setDockOpen(true);
+    if (tab === "reroute") setMapMode("plan");
+    if (tab === "compare") setMapMode("diff");
+  }, [dockOpen]);
+
+  const handleApplyPreset = useCallback(
+    (presetId: "storm_yana_30" | "lowwater_evenkia_20" | "no_lighterage" | "reset_default") => {
+      const regions = regionsQuery.data ?? [];
+      if (presetId === "storm_yana_30") {
+        const target = regions.find((r) => r.rivers.some((rv) => rv.includes("Яна")))?.region_id ?? "yakutia_2026";
+        setCurrentRegion(target);
+        setSelectedNodeId(null);
+        setRequest({
+          ...DEFAULT_REQUEST,
+          water_drop_cm: 30,
+          storm_disruption: true,
+          scenario: "baseline",
+        });
+        setActiveTab("reroute");
+        setMapMode("plan");
+      } else if (presetId === "lowwater_evenkia_20") {
+        const target =
+          regions.find((r) => r.rivers.some((rv) => rv.includes("Тунгуска")))?.region_id ?? "evenkia_2026";
+        setCurrentRegion(target);
+        setSelectedNodeId(null);
+        setRequest({
+          ...DEFAULT_REQUEST,
+          water_drop_cm: 20,
+          storm_disruption: false,
+          scenario: "baseline",
+        });
+        setActiveTab("reroute");
+        setMapMode("plan");
+      } else if (presetId === "no_lighterage") {
+        setRequest((prev) => ({
+          ...prev,
+          allow_lighterage: false,
+        }));
+        setActiveTab("reroute");
+        setMapMode("plan");
+      } else {
+        setRequest(DEFAULT_REQUEST);
+        setActiveTab("reroute");
+        setMapMode("plan");
+      }
+      setDockOpen(true);
+    },
+    [regionsQuery.data]
+  );
 
   const activeRegionObj = regionsQuery.data?.find((r) => r.region_id === currentRegion);
   const periodsCount = forecastQuery.data?.nodes[0]?.timeline.length ?? 6;
@@ -197,56 +319,66 @@ export function App() {
                 {activeRegionObj?.name ?? "Загрузка региона..."}
               </span>
             </div>
-            {activeRegionObj && (
-              <span className="dock-plan-meta" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                <span>План {fmt(activeRegionObj.planned_tons / 1000)} тыс. т</span>
-                <span className={`badge badge-${activeRegionObj.provenance}`} style={{ fontSize: 10.5 }}>
-                  {activeRegionObj.provenance}
+            <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+              {activeRegionObj && (
+                <span className="dock-plan-meta" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  <span>План {fmt(activeRegionObj.planned_tons / 1000)} тыс. т</span>
+                  <span className={`badge badge-${activeRegionObj.provenance}`} style={{ fontSize: 10.5 }}>
+                    {activeRegionObj.provenance}
+                  </span>
                 </span>
-              </span>
-            )}
+              )}
+              <button
+                type="button"
+                className="btn btn-xs quickjump-trigger"
+                onClick={() => setQuickJumpOpen(true)}
+                title="Быстрый переход и стресс-пресеты (Ctrl+K)"
+                aria-label="Открыть палитру команд Ctrl+K"
+              >
+                <Command size={11} />
+                <span className="mono">Ctrl+K</span>
+              </button>
+            </div>
           </div>
 
           <div className="dock-tabs" role="tablist">
             <button
               type="button"
               role="tab"
+              aria-selected={activeTab === "forecast"}
               data-tab="forecast"
               className={`dock-tab ${activeTab === "forecast" ? "active" : ""}`}
-              onClick={() => setActiveTab("forecast")}
+              onClick={() => handleSelectTab("forecast")}
             >
               Прогноз
             </button>
             <button
               type="button"
               role="tab"
+              aria-selected={activeTab === "reroute"}
               data-tab="reroute"
               className={`dock-tab ${activeTab === "reroute" ? "active" : ""}`}
-              onClick={() => {
-                setActiveTab("reroute");
-                setMapMode("plan");
-              }}
+              onClick={() => handleSelectTab("reroute")}
             >
               411-ФЗ
             </button>
             <button
               type="button"
               role="tab"
+              aria-selected={activeTab === "compare"}
               data-tab="compare"
               className={`dock-tab ${activeTab === "compare" ? "active" : ""}`}
-              onClick={() => {
-                setActiveTab("compare");
-                setMapMode("diff");
-              }}
+              onClick={() => handleSelectTab("compare")}
             >
               2026
             </button>
             <button
               type="button"
               role="tab"
+              aria-selected={activeTab === "contract"}
               data-tab="contract"
               className={`dock-tab ${activeTab === "contract" ? "active" : ""}`}
-              onClick={() => setActiveTab("contract")}
+              onClick={() => handleSelectTab("contract")}
             >
               Контракт
             </button>
@@ -254,47 +386,102 @@ export function App() {
         </div>
 
         <div className="dock-scroll">
-          {activeTab === "forecast" && forecastQuery.data && (
-            <ForecastPanel
-              forecast={forecastQuery.data}
-              selectedNodeId={selectedNodeId}
-              onSelectNode={handleSelectNode}
-              seasonIndex={safeSeasonIndex}
-              onSeasonIndexChange={setSeasonIndex}
-              waterDropCm={request.water_drop_cm}
-            />
-          )}
+          {activeTab === "forecast" &&
+            (forecastQuery.isError ? (
+              <PanelError
+                title="Не удалось загрузить гидропрогноз"
+                detail={forecastQuery.error instanceof Error ? forecastQuery.error.message : undefined}
+                onRetry={() => void forecastQuery.refetch()}
+              />
+            ) : forecastQuery.data ? (
+              <ForecastPanel
+                forecast={forecastQuery.data}
+                riskProfiles={rerouteQuery.data?.risk_profile ?? []}
+                selectedNodeId={selectedNodeId}
+                onSelectNode={handleSelectNode}
+                seasonIndex={safeSeasonIndex}
+                onSeasonIndexChange={setSeasonIndex}
+                waterDropCm={request.water_drop_cm}
+              />
+            ) : (
+              <PanelSkeleton label="Загрузка гидропрогноза" />
+            ))}
 
-          {activeTab === "reroute" && rerouteQuery.data && (
-            <ReroutePanel
-              request={request}
-              onChangeRequest={setRequest}
-              plan={rerouteQuery.data}
-              counterfactuals={cfQuery.data ?? null}
-              seasonFilter={seasonFilter}
-              isFetching={rerouteQuery.isFetching || cfQuery.isFetching}
-              onRefresh={() => {
-                void forecastQuery.refetch();
-                void rerouteQuery.refetch();
-                void cfQuery.refetch();
-              }}
-            />
-          )}
+          {activeTab === "reroute" &&
+            (rerouteQuery.isError ? (
+              <PanelError
+                title="Не удалось рассчитать план HiGHS MILP"
+                detail={rerouteQuery.error instanceof Error ? rerouteQuery.error.message : undefined}
+                onRetry={() => {
+                  void rerouteQuery.refetch();
+                  void cfQuery.refetch();
+                }}
+              />
+            ) : rerouteQuery.data ? (
+              <ReroutePanel
+                request={request}
+                onChangeRequest={setRequest}
+                plan={rerouteQuery.data}
+                counterfactuals={cfQuery.data ?? null}
+                seasonFilter={seasonFilter}
+                isFetching={rerouteQuery.isFetching || cfQuery.isFetching}
+                onRefresh={() => {
+                  void forecastQuery.refetch();
+                  void rerouteQuery.refetch();
+                  void cfQuery.refetch();
+                }}
+              />
+            ) : (
+              <PanelSkeleton label="Расчёт плана корректировки 411-ФЗ" />
+            ))}
 
-          {activeTab === "compare" && compareQuery.data && (
-            <ComparePanel compare={compareQuery.data} />
-          )}
+          {activeTab === "compare" &&
+            (compareQuery.isError ? (
+              <PanelError
+                title="Не удалось загрузить ретроспективу 2026"
+                detail={compareQuery.error instanceof Error ? compareQuery.error.message : undefined}
+                onRetry={() => void compareQuery.refetch()}
+              />
+            ) : compareQuery.data ? (
+              <ComparePanel compare={compareQuery.data} />
+            ) : (
+              <PanelSkeleton label="Загрузка ретроспективы 2026" />
+            ))}
 
-          {activeTab === "contract" && contractQuery.data && (
-            <ContractPanel
-              regionId={currentRegion}
-              request={request}
-              seasonFilter={seasonFilter}
-              contract={contractQuery.data}
-            />
-          )}
+          {activeTab === "contract" &&
+            (contractQuery.isError ? (
+              <PanelError
+                title="Не удалось загрузить контракт Shadow Mode"
+                detail={contractQuery.error instanceof Error ? contractQuery.error.message : undefined}
+                onRetry={() => void contractQuery.refetch()}
+              />
+            ) : contractQuery.data ? (
+              <ContractPanel
+                regionId={currentRegion}
+                regionName={activeRegionObj?.name ?? currentRegion}
+                request={request}
+                seasonFilter={seasonFilter}
+                contract={contractQuery.data}
+                plan={rerouteQuery.data ?? null}
+                compare={compareQuery.data ?? null}
+                forecast={forecastQuery.data ?? null}
+              />
+            ) : (
+              <PanelSkeleton label="Загрузка контракта данных" />
+            ))}
         </div>
       </aside>
+
+      <QuickJumpModal
+        open={quickJumpOpen}
+        onClose={() => setQuickJumpOpen(false)}
+        regions={regionsQuery.data ?? []}
+        nodes={forecastQuery.data?.nodes ?? []}
+        onSelectRegion={handleSelectRegion}
+        onSelectNode={handleSelectNode}
+        onSelectTab={handleSelectTab}
+        onApplyPreset={handleApplyPreset}
+      />
     </div>
   );
 }

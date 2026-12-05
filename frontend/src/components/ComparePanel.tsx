@@ -1,9 +1,40 @@
 import { useState } from "react";
-import { Download } from "lucide-react";
-import { type Compare2026Response, fmt, fmtSigned, type Provenance } from "../api/client";
+import { useQuery } from "@tanstack/react-query";
+import { Check, Download, Grid3X3, ShieldCheck } from "lucide-react";
+import {
+  api,
+  type Compare2026Response,
+  fmt,
+  fmtInt,
+  fmtSigned,
+  fmtWaterDrop,
+  type Provenance,
+  SCENARIO_SHORT_RU,
+} from "../api/client";
 
 interface ComparePanelProps {
   compare: Compare2026Response;
+}
+
+function niceScale(rawMax: number, tickCount = 4): { top: number; ticks: number[] } {
+  const safeMax = Math.max(10, rawMax);
+  const roughStep = safeMax / tickCount;
+  const pow10 = Math.pow(10, Math.floor(Math.log10(roughStep)));
+  const norm = roughStep / pow10;
+  let niceNorm = 1;
+  if (norm <= 1) niceNorm = 1;
+  else if (norm <= 1.5) niceNorm = 1.5;
+  else if (norm <= 2) niceNorm = 2;
+  else if (norm <= 2.5) niceNorm = 2.5;
+  else if (norm <= 5) niceNorm = 5;
+  else niceNorm = 10;
+  const step = niceNorm * pow10;
+  const top = Math.ceil(safeMax / step) * step;
+  const ticks: number[] = [];
+  for (let v = 0; v <= top + step * 0.01; v += step) {
+    ticks.push(Math.round(v));
+  }
+  return { top, ticks };
 }
 
 function downloadSvgPng(svgEl: SVGSVGElement | null, filename: string) {
@@ -56,6 +87,14 @@ export function ComparePanel({ compare }: ComparePanelProps) {
   const [onlyDiff, setOnlyDiff] = useState(false);
   const [wfSvg, setWfSvg] = useState<SVGSVGElement | null>(null);
 
+  const sensitivityQuery = useQuery({
+    queryKey: ["sensitivity", compare.region_id],
+    queryFn: () => api.sensitivity(compare.region_id),
+    retry: false,
+    staleTime: 60_000,
+  });
+  const sensitivity = sensitivityQuery.data ?? null;
+
   const f = compare.as_was_2026;
   const b = compare.baseline_scenario.summary;
   const o = compare.optimistic_scenario.summary;
@@ -67,6 +106,7 @@ export function ComparePanel({ compare }: ComparePanelProps) {
   const baseDelta = Number((factCost - baseCost).toFixed(1));
   const stepOptDelta = Number((baseCost - optCost).toFixed(1));
 
+  // TZ Scenario Naming: baseline (14d) = Осторожный, optimistic (21d + DZZ) = Базовый
   const wfCols = [
     { label: "Оценка 2026", base: 0, val: factCost, signedDelta: 0, color: "var(--status-danger)", delta: false },
     {
@@ -77,7 +117,7 @@ export function ComparePanel({ compare }: ComparePanelProps) {
       color: baseDelta >= 0 ? "var(--status-success)" : "var(--status-danger)",
       delta: true,
     },
-    { label: "Базовый", base: 0, val: baseCost, signedDelta: 0, color: "var(--accent-primary)", delta: false },
+    { label: "Осторожный", base: 0, val: baseCost, signedDelta: 0, color: "var(--accent-primary)", delta: false },
     {
       label: "+ДЗЗ 21с",
       base: Math.min(baseCost, optCost),
@@ -86,16 +126,16 @@ export function ComparePanel({ compare }: ComparePanelProps) {
       color: stepOptDelta >= 0 ? "var(--status-violet)" : "var(--status-danger)",
       delta: true,
     },
-    { label: "Оптимист.", base: 0, val: optCost, signedDelta: 0, color: "var(--accent-primary)", delta: false },
+    { label: "Базовый", base: 0, val: optCost, signedDelta: 0, color: "var(--accent-primary)", delta: false },
   ];
 
   const W = 460;
   const H = 215;
-  const padL = 44;
+  const padL = 48;
   const padR = 12;
   const padT = 24;
   const padB = 34;
-  const maxVal = Math.max(factCost, baseCost, optCost, 1) * 1.12;
+  const { top: maxVal, ticks: yTicks } = niceScale(Math.max(factCost, baseCost, optCost, 1) * 1.08, 4);
   const yFor = (v: number) => padT + ((maxVal - v) / maxVal) * (H - padT - padB);
   const stepW = (W - padL - padR) / wfCols.length;
 
@@ -107,8 +147,11 @@ export function ComparePanel({ compare }: ComparePanelProps) {
   const fp = f.field_provenance ?? {};
   const provOf = (key: string, fallback: Provenance): Provenance => fp[key] ?? fallback;
   const aviaFactProv = provOf("emergency_aviation_flights", f.provenance);
-  const demurrageProv: Provenance = compare.baseline_scenario.fleet_metrics?.provenance ?? "MODEL";
-  const demurrageSaving = d.demurrage_saving_baseline_mln_rub ?? 0;
+  const fleetProv: Provenance = compare.baseline_scenario.fleet_metrics?.provenance ?? "MODEL";
+  const idleSaving = d.demurrage_saving_baseline_mln_rub ?? 0;
+
+  const cat1TimelyCons = b.cat1_timely_pre_freeze_pct ?? d.cat1_timely_baseline_pct ?? null;
+  const cat1TimelyBase = o.cat1_timely_pre_freeze_pct ?? d.cat1_timely_optimistic_pct ?? null;
 
   const compareRows = [
     {
@@ -120,11 +163,24 @@ export function ComparePanel({ compare }: ComparePanelProps) {
       differs: factCost !== baseCost || baseCost !== optCost,
       bestCol: optCost <= baseCost ? "opt" : "base",
     },
+    ...(cat1TimelyCons != null && cat1TimelyBase != null
+      ? [
+          {
+            metric: "1-я кат. до ледостава (411-ФЗ)",
+            fact: `${fmt(f.river_completion_pct)}% (река)`,
+            base: `${fmt(cat1TimelyCons)}%`,
+            opt: `${fmt(cat1TimelyBase)}%`,
+            prov: "MODEL" as Provenance,
+            differs: true,
+            bestCol: cat1TimelyBase >= cat1TimelyCons ? "opt" : "base",
+          },
+        ]
+      : []),
     {
-      metric: "Исполнение 1-й кат. (411-ФЗ)",
-      fact: `${f.river_completion_pct}% (река)`,
-      base: `${b.cat1_completion_pct}%`,
-      opt: `${o.cat1_completion_pct}%`,
+      metric: "1-я кат. всего (с автозимником)",
+      fact: `${fmt(f.river_completion_pct)}% (река)`,
+      base: `${fmt(b.cat1_completion_pct)}%`,
+      opt: `${fmt(o.cat1_completion_pct)}%`,
       prov: provOf("river_completion_pct", f.provenance),
       differs: true,
       bestCol: "opt",
@@ -135,7 +191,9 @@ export function ComparePanel({ compare }: ComparePanelProps) {
       base: `${fmt(b.aviation_tons)} т (${b.aviation_flights_count} р.)`,
       opt: `${fmt(o.aviation_tons)} т (${o.aviation_flights_count} р.)`,
       prov: aviaFactProv,
-      differs: f.emergency_aviation_flights !== b.aviation_flights_count || b.aviation_flights_count !== o.aviation_flights_count,
+      differs:
+        f.emergency_aviation_flights !== b.aviation_flights_count ||
+        b.aviation_flights_count !== o.aviation_flights_count,
       bestCol: o.aviation_flights_count <= b.aviation_flights_count ? "opt" : "base",
     },
     {
@@ -158,25 +216,48 @@ export function ComparePanel({ compare }: ComparePanelProps) {
     },
   ].filter((r) => (!onlyDiff ? true : r.differs));
 
+  // Real re-solved MILP robustness (±20% tariff re-solve)
+  const robCons = compare.baseline_scenario.robustness ?? null;
+  const robBase = compare.optimistic_scenario.robustness ?? null;
+  const bothRobust =
+    robCons?.status === "ROBUST" && (robBase == null || robBase.status === "ROBUST");
+  const bothInvariant =
+    Boolean(robCons?.allocation_invariant) && (robBase == null || robBase.allocation_invariant);
+
+  // Sensitivity matrix bounds for subtle monochrome intensity tint
+  const sensCosts = sensitivity?.grid.map((c) => c.total_cost_mln_rub) ?? [];
+  const sensMinCost = sensCosts.length ? Math.min(...sensCosts) : 0;
+  const sensMaxCost = sensCosts.length ? Math.max(...sensCosts) : 1;
+  const sensSpan = Math.max(0.1, sensMaxCost - sensMinCost);
+  const sensLookup = new Map<string, (typeof sensitivity extends null ? never : NonNullable<typeof sensitivity>["grid"][number])>();
+  if (sensitivity) {
+    for (const cell of sensitivity.grid) {
+      sensLookup.set(`${cell.water_drop_cm}::${cell.early_warning_days}`, cell);
+    }
+  }
+  const allZeroGroundings = sensitivity
+    ? sensitivity.grid.every((c) => (c.groundings ?? 0) === 0)
+    : true;
+
   return (
     <>
       <div className="kpi-grid">
         <div className="kpi-card">
-          <div className="kpi-label">Экономия (Базовый)</div>
+          <div className="kpi-label">Экономия: Осторожный (14 сут)</div>
           <div className={`kpi-value ${d.baseline_cost_saving_mln_rub >= 0 ? "ok" : "danger"}`}>
             {fmtSigned(d.baseline_cost_saving_mln_rub)} млн ₽
           </div>
           <div className="kpi-sub">
-            <span className={`badge badge-${d.provenance}`}>{d.provenance}</span> против 2026
+            <span className={`badge badge-${d.provenance}`}>{d.provenance}</span> против факта 2026
           </div>
         </div>
         <div className="kpi-card">
-          <div className="kpi-label">Экономия (+ДЗЗ 21 сут)</div>
+          <div className="kpi-label">Экономия: Базовый (21 сут + ДЗЗ)</div>
           <div className={`kpi-value ${d.optimistic_cost_saving_mln_rub >= 0 ? "ok" : "danger"}`}>
             {fmtSigned(d.optimistic_cost_saving_mln_rub)} млн ₽
           </div>
           <div className="kpi-sub">
-            <span className="badge badge-dzz">ДЗЗ</span> опережение
+            <span className="badge badge-dzz">ДЗЗ</span> опережение 21 сут
           </div>
         </div>
         <div className="kpi-card">
@@ -188,18 +269,18 @@ export function ComparePanel({ compare }: ComparePanelProps) {
           </div>
         </div>
         <div className="kpi-card">
-          <div className="kpi-label">Демередж флота</div>
-          <div className={`kpi-value ${demurrageSaving >= 0 ? "ok" : "danger"}`}>
-            {fmtSigned(demurrageSaving)} млн ₽
+          <div className="kpi-label">Простой флота (К1 перевозчик)</div>
+          <div className={`kpi-value ${idleSaving >= 0 ? "ok" : "danger"}`}>
+            {fmtSigned(idleSaving)} млн ₽
           </div>
           <div className="kpi-sub">
-            <span className={`badge badge-${demurrageProv}`}>{demurrageProv}</span>
+            <span className={`badge badge-${fleetProv}`}>{fleetProv}</span>
             <span>{compare.baseline_scenario.fleet_metrics?.carrier_name ?? "ЛОРП / ЕРП"}</span>
           </div>
         </div>
       </div>
 
-      {/* Custom SVG Cost Savings Chart with 2x PNG export */}
+      {/* Custom SVG Cost Savings Waterfall with Cleanly Rounded Y-Ticks */}
       <div className="card">
         <div className="card-head">
           <h3 className="card-title">Экономия затрат 2026, млн ₽</h3>
@@ -213,14 +294,20 @@ export function ComparePanel({ compare }: ComparePanelProps) {
         </div>
 
         <svg ref={setWfSvg} viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto", display: "block" }}>
-          {[0, 0.25, 0.5, 0.75, 1].map((frac) => {
-            const v = Math.round(maxVal * frac);
+          {yTicks.map((v) => {
             const y = yFor(v);
             return (
-              <g key={frac}>
+              <g key={v}>
                 <line x1={padL} y1={y} x2={W - padR} y2={y} stroke="var(--hairline)" strokeWidth="1" />
-                <text x={padL - 5} y={y + 3} textAnchor="end" fontSize="9" fill="var(--text-muted)" fontFamily="var(--font-mono)">
-                  {v}
+                <text
+                  x={padL - 6}
+                  y={y + 3}
+                  textAnchor="end"
+                  fontSize="9"
+                  fill="var(--text-muted)"
+                  fontFamily="var(--font-mono)"
+                >
+                  {fmtInt(v)}
                 </text>
               </g>
             );
@@ -235,7 +322,7 @@ export function ComparePanel({ compare }: ComparePanelProps) {
             const labelVal = col.delta ? fmtSigned(col.signedDelta) : fmt(col.val);
             return (
               <g key={col.label}>
-                <rect x={x} y={top} width={bw} height={bh} rx="4" fill={col.color} />
+                <rect x={x} y={top} width={bw} height={bh} rx="3" fill={col.color} />
                 <text
                   x={x + bw / 2}
                   y={top - 5}
@@ -263,7 +350,7 @@ export function ComparePanel({ compare }: ComparePanelProps) {
         </svg>
       </div>
 
-      {/* Comparison Matrix with "Only differences" toggle */}
+      {/* Comparison Matrix with "Only differences" toggle & TZ Scenario Headers */}
       <div className="card">
         <div className="card-head">
           <h3 className="card-title">Факт 2026 и расчётные сценарии</h3>
@@ -282,9 +369,9 @@ export function ComparePanel({ compare }: ComparePanelProps) {
             <thead>
               <tr>
                 <th>Показатель</th>
-                <th>Факт 2026</th>
-                <th>Базовый</th>
-                <th>+ДЗЗ</th>
+                <th className="num-col">Факт 2026</th>
+                <th className="num-col">{SCENARIO_SHORT_RU.baseline}</th>
+                <th className="num-col">{SCENARIO_SHORT_RU.optimistic}</th>
               </tr>
             </thead>
             <tbody>
@@ -294,9 +381,9 @@ export function ComparePanel({ compare }: ComparePanelProps) {
                     <div style={{ fontWeight: 600 }}>{row.metric}</div>
                     <span className={`badge badge-${row.prov}`} style={{ marginTop: 3 }}>{row.prov}</span>
                   </td>
-                  <td className="mono">{row.fact}</td>
-                  <td className={`mono ${row.bestCol === "base" ? "best-cell" : ""}`}>{row.base}</td>
-                  <td className={`mono ${row.bestCol === "opt" ? "best-cell" : ""}`}>{row.opt}</td>
+                  <td className="mono num-col">{row.fact}</td>
+                  <td className={`mono num-col ${row.bestCol === "base" ? "best-cell" : ""}`}>{row.base}</td>
+                  <td className={`mono num-col ${row.bestCol === "opt" ? "best-cell" : ""}`}>{row.opt}</td>
                 </tr>
               ))}
             </tbody>
@@ -304,38 +391,195 @@ export function ComparePanel({ compare }: ComparePanelProps) {
         </div>
       </div>
 
-      {/* Sensitivity +/- 20% + Provenance Notes */}
-      <div className="card">
-        <h3 className="card-title" style={{ marginBottom: 8 }}>Чувствительность экономии (±20% к тарифам)</h3>
-        <table className="data-table">
-          <thead>
-            <tr><th>Сценарий тарифов</th><th>Базовый</th><th>Оптимист. +ДЗЗ</th><th>Метка</th></tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>Консервативный (−20%)</td>
-              <td className="mono">{fmtSigned(d.baseline_cost_saving_mln_rub * 0.8)} млн ₽</td>
-              <td className="mono">{fmtSigned(d.optimistic_cost_saving_mln_rub * 0.8)} млн ₽</td>
-              <td><span className="badge badge-ASSUMPTION">ASSUMPTION</span></td>
-            </tr>
-            <tr>
-              <td><strong>Базовые тарифы (0%)</strong></td>
-              <td className="mono best-cell">{fmtSigned(d.baseline_cost_saving_mln_rub)} млн ₽</td>
-              <td className="mono best-cell">{fmtSigned(d.optimistic_cost_saving_mln_rub)} млн ₽</td>
-              <td><span className="badge badge-MODEL">MODEL</span></td>
-            </tr>
-            <tr>
-              <td>Стресс-рост (+20%)</td>
-              <td className="mono">{fmtSigned(d.baseline_cost_saving_mln_rub * 1.2)} млн ₽</td>
-              <td className="mono">{fmtSigned(d.optimistic_cost_saving_mln_rub * 1.2)} млн ₽</td>
-              <td><span className="badge badge-ASSUMPTION">ASSUMPTION</span></td>
-            </tr>
-          </tbody>
-        </table>
-        <div className="meta-line" style={{ marginTop: 10 }}>
+      {/* Real Re-Solved MILP Robustness (±20% tariff shift) */}
+      <div className="card" data-testid="milp-robustness-card">
+        <div className="card-head">
+          <div>
+            <h3 className="card-title">
+              <ShieldCheck size={14} /> Устойчивость решения MILP (±20% к тарифам)
+            </h3>
+            <div className="card-sub">
+              {robCons
+                ? "Полный перерасчёт HiGHS MILP при сдвиге тарифной сетки"
+                : "Оценка диапазона стоимости при изменении тарифов"}
+            </div>
+          </div>
+          {robCons && (
+            <span className={`badge ${bothRobust ? "badge-success" : "badge-warning"} mono`}>
+              <Check size={12} /> {bothRobust ? "ROBUST" : "SENSITIVE"}
+              {bothInvariant ? " · инвариантен" : ""}
+            </span>
+          )}
+        </div>
+
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Режим перерасчёта MILP</th>
+                <th className="num-col">{SCENARIO_SHORT_RU.baseline}</th>
+                <th className="num-col">{SCENARIO_SHORT_RU.optimistic}</th>
+                <th>Метка</th>
+              </tr>
+            </thead>
+            <tbody>
+              {robCons && robBase ? (
+                <>
+                  <tr>
+                    <td>Тарифы −{Math.round(robCons.tariff_shift_pct)}% (перерасчёт MILP)</td>
+                    <td className="mono num-col">{fmt(robCons.cost_minus_shift_mln_rub)} млн ₽</td>
+                    <td className="mono num-col">{fmt(robBase.cost_minus_shift_mln_rub)} млн ₽</td>
+                    <td><span className="badge badge-MODEL">MODEL</span></td>
+                  </tr>
+                  <tr>
+                    <td><strong>Базовые тарифы (0%)</strong></td>
+                    <td className="mono num-col best-cell">{fmt(robCons.cost_base_mln_rub)} млн ₽</td>
+                    <td className="mono num-col best-cell">{fmt(robBase.cost_base_mln_rub)} млн ₽</td>
+                    <td><span className="badge badge-MODEL">MODEL</span></td>
+                  </tr>
+                  <tr>
+                    <td>Тарифы +{Math.round(robCons.tariff_shift_pct)}% (перерасчёт MILP)</td>
+                    <td className="mono num-col">{fmt(robCons.cost_plus_shift_mln_rub)} млн ₽</td>
+                    <td className="mono num-col">{fmt(robBase.cost_plus_shift_mln_rub)} млн ₽</td>
+                    <td><span className="badge badge-MODEL">MODEL</span></td>
+                  </tr>
+                </>
+              ) : (
+                <tr>
+                  <td><strong>Базовые тарифы (0%)</strong></td>
+                  <td className="mono num-col best-cell">{fmt(baseCost)} млн ₽</td>
+                  <td className="mono num-col best-cell">{fmt(optCost)} млн ₽</td>
+                  <td><span className="badge badge-MODEL">MODEL</span></td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {robCons?.summary_ru && (
+          <div className="meta-line" style={{ marginTop: 8 }}>
+            {robCons.summary_ru}
+          </div>
+        )}
+        <div className="meta-line" style={{ marginTop: 8 }}>
           <strong>Фактура 2026:</strong> {f.provenance_notes}
         </div>
       </div>
+
+      {/* 4x5 Forecast -> Solver Sensitivity Matrix (gracefully shown when API provides data) */}
+      {sensitivity && (
+        <div className="card" data-testid="sensitivity-matrix-card">
+          <div className="card-head">
+            <div>
+              <h3 className="card-title">
+                <Grid3X3 size={14} /> Матрица чувствительности: Прогноз → Солвер MILP
+              </h3>
+              <div className="card-sub">
+                Стоимость плана (млн ₽) и авиарейсы при падении уровня × горизонте предупреждения
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
+              {sensitivity.latency_p50_ms != null && (
+                <span className="badge badge-quiet mono" style={{ fontSize: 11 }}>
+                  p50 {fmt(sensitivity.latency_p50_ms)} мс
+                  {sensitivity.latency_p95_ms != null ? ` / p95 ${fmt(sensitivity.latency_p95_ms)} мс` : ""}
+                </span>
+              )}
+              {allZeroGroundings && (
+                <span className="badge badge-success mono" style={{ fontSize: 11 }}>
+                  0 посадок ({sensitivity.grid.length} расч.)
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="table-wrap">
+            <table className="data-table sensitivity-table">
+              <thead>
+                <tr>
+                  <th>Спад \ Срок</th>
+                  {sensitivity.lead_days_values.map((ld) => (
+                    <th key={ld} className="num-col mono">
+                      {ld} сут
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {sensitivity.water_drop_values.map((wd) => (
+                  <tr key={wd}>
+                    <td className="mono" style={{ fontWeight: 600 }}>
+                      {fmtWaterDrop(wd)}
+                    </td>
+                    {sensitivity.lead_days_values.map((ld) => {
+                      const cell = sensLookup.get(`${wd}::${ld}`);
+                      if (!cell) {
+                        return (
+                          <td key={ld} className="mono num-col">
+                            —
+                          </td>
+                        );
+                      }
+                      const intensity = (cell.total_cost_mln_rub - sensMinCost) / sensSpan;
+                      const isSevere = intensity > 0.65;
+                      const bgAlpha = (0.04 + intensity * 0.16).toFixed(3);
+                      const cellBg = isSevere
+                        ? `rgba(217, 4, 56, ${bgAlpha})`
+                        : `rgba(1, 123, 254, ${bgAlpha})`;
+                      return (
+                        <td
+                          key={ld}
+                          className="mono num-col sens-cell"
+                          style={{ background: cellBg }}
+                          title={`Спад ${fmtWaterDrop(wd)}, за ${ld} сут: ${fmt(cell.total_cost_mln_rub)} млн ₽, ${cell.aviation_flights} авиарейс., лихтеровка ${fmt(cell.lighterage_tons ?? 0)} т, 1-я кат. до льда ${fmt(cell.cat1_timely_pre_freeze_pct ?? 0)}%`}
+                        >
+                          <div className="sens-cost">{fmt(cell.total_cost_mln_rub)}</div>
+                          <div className={`sens-avia ${cell.aviation_flights > 40 ? "high" : ""}`}>
+                            {cell.aviation_flights} р.
+                          </div>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Forecast Bias Sensitivity Callout (-45..+30 cm) */}
+          {sensitivity.forecast_bias_sensitivity && sensitivity.forecast_bias_sensitivity.length > 0 && (
+            <div className="bias-strip" data-testid="forecast-bias-callout">
+              <div className="bias-strip-head">
+                <strong>Цена ошибки прогноза глубины (FP / FN, −45…+30 см)</strong>
+                <span className="badge badge-MODEL">MODEL</span>
+              </div>
+              <div className="bias-cells">
+                {sensitivity.forecast_bias_sensitivity.map((row) => {
+                  const isZero = row.bias_cm === 0;
+                  const isPenalty = row.delta_cost_mln_rub > 0.5;
+                  return (
+                    <div
+                      key={row.bias_cm}
+                      className={`bias-cell ${isZero ? "base" : isPenalty ? "warn" : ""}`}
+                    >
+                      <span className="mono bias-cm">
+                        {row.bias_cm > 0 ? `+${row.bias_cm}` : row.bias_cm < 0 ? `−${Math.abs(row.bias_cm)}` : "0"} см
+                      </span>
+                      <strong className="mono bias-delta">
+                        {isZero ? "База" : `${fmtSigned(row.delta_cost_mln_rub)} млн ₽`}
+                      </strong>
+                      <span className="mono bias-avia">
+                        {row.aviation_flights} р.
+                        {(row.groundings ?? 0) > 0 ? " · риск мели" : ""}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </>
   );
 }

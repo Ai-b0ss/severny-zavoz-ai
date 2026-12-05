@@ -40,17 +40,26 @@ const SHADOW_CATEGORY_PRIORITY: Record<ShadowPriceItem["category"], number> = {
   node_cat1_marginal: 4,
 };
 
+function depthBasisPrefix(item: RejectedMeasure): string {
+  if (item.reason_code === "EMPTY_RETURN_DRAFT_BLOCKED") return "возвр. ";
+  if (item.reason_code === "STORM_SURGE_BLOCKED") return "сгон ";
+  if (item.measure_type === "ACCELERATE_RIVER") return "паводк. ";
+  return "прогн. ";
+}
+
 export function DecisionProofPanel({ plan }: DecisionProofPanelProps) {
   const [expandedRejected, setExpandedRejected] = useState<number | null>(0);
   const [showAllDuals, setShowAllDuals] = useState(false);
 
   const diag = plan.solver_diagnostics;
+  const rob = plan.robustness ?? null;
   const backend = diag?.backend ?? plan.solver_backend ?? "scipy_highs_milp";
   const status = diag?.status ?? plan.solver_status ?? "OPTIMAL";
   const groundings = diag?.groundings_count ?? plan.summary.groundings_count ?? 0;
   const massErr = diag?.mass_balance_error_tons ?? 0;
   const mipGapPct = (diag?.mip_gap ?? 0) * 100;
   const mandateOk = diag ? diag.mandate_guard_passed : true;
+  const mandateWarnings = diag?.mandate_guard_warnings ?? [];
 
   const rejected = plan.rejected_measures ?? [];
   const allDuals = (plan.shadow_prices ?? []).filter((sp) => sp.is_binding);
@@ -67,7 +76,7 @@ export function DecisionProofPanel({ plan }: DecisionProofPanelProps) {
 
   return (
     <div className="decision-proof-stack" data-testid="decision-proof-panel">
-      {/* 1. Solver Integrity Hairline Strip */}
+      {/* 1. Solver Integrity & Relative ±20% Robustness Hairline Strip */}
       <div className="solver-integrity-strip" data-testid="solver-integrity-strip">
         <span className="integrity-chip strong">
           <ShieldCheck size={13} />
@@ -90,15 +99,31 @@ export function DecisionProofPanel({ plan }: DecisionProofPanelProps) {
           {mandateOk ? <Check size={12} /> : <AlertTriangle size={12} />}
           MandateGuard {mandateOk ? "✓" : "нарушен"}
         </span>
+        {mandateWarnings.length > 0 && (
+          <span className="integrity-chip warn mono" title={mandateWarnings.join("; ")}>
+            <AlertTriangle size={12} /> Срок авиа &gt; зазора ({mandateWarnings.length})
+          </span>
+        )}
+        {rob && (
+          <span
+            className={`integrity-chip ${rob.status === "ROBUST" ? "ok" : "warn"} mono`}
+            title={rob.summary_ru}
+          >
+            Относ. ±{Math.round(rob.tariff_shift_pct)}%: {rob.status}
+            {rob.changed_scenarios && rob.changed_scenarios.length > 0
+              ? ` (${rob.changed_scenarios.length} сдв.)`
+              : ""}
+          </span>
+        )}
       </div>
 
-      {/* 2. "Why this plan, not cheaper" — Rejected Cheaper Measures Proof Table */}
+      {/* 2. "Why this plan, not cheaper" — Accessible Rejected Cheaper Measures Proof Table */}
       <div className="card proof-card proof-rejected" data-testid="rejected-measures-block">
         <div className="card-head">
           <div>
             <h3 className="card-title">Почему этот план, а не дешевле</h3>
             <div className="card-sub">
-              Отклонённые более дешёвые меры — физическая проверка осадки, УКЦ +15 см и возврата
+              Отклонённые более дешёвые меры — физическая проверка осадки, УКЦ +15 см и порожнего возврата
             </div>
           </div>
           <span className={`badge ${rejected.length > 0 ? "badge-danger" : "badge-success"} mono`}>
@@ -125,15 +150,21 @@ export function DecisionProofPanel({ plan }: DecisionProofPanelProps) {
                 {rejected.map((item, idx) => {
                   const isOpen = expandedRejected === idx;
                   const hasDepthNums = item.available_depth_cm > 0 || item.required_depth_cm > 0;
+                  const drawerId = `proof-reason-${idx}`;
                   return (
                     <tr
                       key={`${item.node_id}-${item.measure_type}-${item.reason_code}-${idx}`}
                       className={`proof-row ${isOpen ? "expanded" : ""}`}
-                      onClick={() => setExpandedRejected(isOpen ? null : idx)}
-                      title="Нажмите для полного физического обоснования"
                     >
                       <td colSpan={4} style={{ padding: 0, borderBottom: "1px solid var(--hairline)" }}>
-                        <div className="proof-row-grid">
+                        <button
+                          type="button"
+                          className="proof-row-btn"
+                          aria-expanded={isOpen}
+                          aria-controls={drawerId}
+                          onClick={() => setExpandedRejected(isOpen ? null : idx)}
+                          title="Нажмите или используйте Enter/Space для физического обоснования"
+                        >
                           <span className="proof-node">{cleanNodeShort(item.node_name)}</span>
                           <span>{MEASURE_LABEL_SHORT[item.measure_type] ?? item.measure_type}</span>
                           <span>
@@ -141,15 +172,15 @@ export function DecisionProofPanel({ plan }: DecisionProofPanelProps) {
                               {REASON_CODE_RU[item.reason_code] ?? item.reason_code}
                             </span>
                           </span>
-                          <span className="mono num-col" style={{ display: "inline-flex", justifyContent: "flex-end", alignItems: "center", gap: 4 }}>
+                          <span className="mono num-col proof-depth-cell">
                             {hasDepthNums
-                              ? `${item.available_depth_cm} < ${item.required_depth_cm} см`
+                              ? `${depthBasisPrefix(item)}${item.available_depth_cm} < ${item.required_depth_cm} см`
                               : "—"}
                             {isOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
                           </span>
-                        </div>
+                        </button>
                         {isOpen && (
-                          <div className="proof-reason-drawer">
+                          <div id={drawerId} className="proof-reason-drawer">
                             <span className="mono proof-code">{item.reason_code}</span>
                             <span>{item.reason_ru}</span>
                           </div>
@@ -164,7 +195,7 @@ export function DecisionProofPanel({ plan }: DecisionProofPanelProps) {
         )}
 
         <div className="proof-rule-footer">
-          Жёсткие физические ограничения осадки (вкл. УКЦ +15 см и порожний возврат) и 411-ФЗ не ослабляются ради снижения стоимости.
+          Жёсткие физические ограничения осадки (гружёный ход p50 + ТПС, порожний возврат p05 conformal, УКЦ +15 см) и 411-ФЗ не ослабляются ради снижения стоимости.
         </div>
       </div>
 
@@ -216,7 +247,13 @@ export function DecisionProofPanel({ plan }: DecisionProofPanelProps) {
                             {sp.explanation_ru}
                           </div>
                         </td>
-                        <td className="mono num-col" style={{ fontWeight: 600, color: sp.category === "dead_gap_411fz" ? "var(--status-danger)" : "var(--accent-primary)" }}>
+                        <td
+                          className="mono num-col"
+                          style={{
+                            fontWeight: 600,
+                            color: sp.category === "dead_gap_411fz" ? "var(--status-danger)" : "var(--accent-primary)",
+                          }}
+                        >
                           {fmtShadowPrice(sp.shadow_price_rub_per_unit, sp.unit)}
                         </td>
                       </tr>

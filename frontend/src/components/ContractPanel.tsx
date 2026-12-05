@@ -74,6 +74,7 @@ export function ContractPanel({
   }, [contract]);
 
   const handlePrintPassport = () => {
+    if (!plan) return;
     const cleanup = () => {
       delete document.documentElement.dataset.print;
       window.removeEventListener("afterprint", cleanup);
@@ -137,6 +138,8 @@ export function ContractPanel({
             type="button"
             className="btn btn-primary"
             onClick={handlePrintPassport}
+            disabled={!plan}
+            title={!plan ? "Дождитесь завершения расчёта MILP" : "Печать / PDF паспорта решения"}
             data-testid="print-dispatch-passport-btn"
           >
             <Printer size={13} /> Паспорт решения (Печать / PDF)

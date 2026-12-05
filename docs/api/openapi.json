@@ -869,6 +869,115 @@
         }
       }
     },
+    "/api/sentinel/{region_id}": {
+      "get": {
+        "summary": "Get Sentinel By Region",
+        "operationId": "get_sentinel_by_region_api_sentinel__region_id__get",
+        "parameters": [
+          {
+            "name": "region_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Region Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SentinelEvenkiaResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Артефакт Sentinel-2 ДЗЗ для региона не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Повреждён артефакт Sentinel-2 ДЗЗ",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sentinel/{region_id}/image": {
+      "get": {
+        "summary": "Get Sentinel By Region Image",
+        "operationId": "get_sentinel_by_region_image_api_sentinel__region_id__image_get",
+        "parameters": [
+          {
+            "name": "region_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Region Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Сравнительный снимок Sentinel-2 для указанного региона",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Изображение Sentinel-2 для региона не найдено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/": {
       "get": {
         "summary": "Serve Index",
@@ -1014,6 +1123,60 @@
         ],
         "title": "AsWas2026"
       },
+      "Base21dScenarioSummary": {
+        "properties": {
+          "scenario": {
+            "type": "string",
+            "title": "Scenario",
+            "default": "optimistic"
+          },
+          "scenario_label_ru": {
+            "type": "string",
+            "title": "Scenario Label Ru"
+          },
+          "early_warning_days": {
+            "type": "integer",
+            "title": "Early Warning Days",
+            "default": 21
+          },
+          "total_cost_mln_rub": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Total Cost Mln Rub"
+          },
+          "aviation_flights": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Aviation Flights"
+          },
+          "lighterage_tons": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Lighterage Tons"
+          },
+          "cat1_timely_pre_freeze_pct": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Cat1 Timely Pre Freeze Pct"
+          },
+          "groundings": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Groundings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scenario_label_ru",
+          "total_cost_mln_rub",
+          "aviation_flights",
+          "lighterage_tons",
+          "cat1_timely_pre_freeze_pct",
+          "groundings"
+        ],
+        "title": "Base21dScenarioSummary"
+      },
       "Compare2026Response": {
         "properties": {
           "region_id": {
@@ -1023,6 +1186,13 @@
           "region_name": {
             "type": "string",
             "title": "Region Name"
+          },
+          "scenario_labels_ru": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Scenario Labels Ru"
           },
           "as_was_2026": {
             "$ref": "#/components/schemas/AsWas2026"
@@ -1851,6 +2021,29 @@
             ],
             "title": "Conformal Calibration"
           },
+          "target_provenance_note_ru": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Provenance Note Ru"
+          },
+          "per_region_test_2026": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Per Region Test 2026"
+          },
           "data_sources": {
             "items": {
               "type": "string"
@@ -2290,6 +2483,50 @@
             ],
             "title": "Predicted Dead Gap Days"
           },
+          "ice_calendar_method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ice Calendar Method"
+          },
+          "freeze_up_error_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Freeze Up Error Days"
+          },
+          "winter_road_error_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Winter Road Error Days"
+          },
+          "ice_calendar_note_ru": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ice Calendar Note Ru"
+          },
           "ice_forecast_provenance": {
             "anyOf": [
               {
@@ -2408,6 +2645,28 @@
               }
             ],
             "title": "First Alert Date"
+          },
+          "cusum_early_drop_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cusum Early Drop Date"
+          },
+          "cusum_lead_days_to_historical_disruption": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cusum Lead Days To Historical Disruption"
           },
           "crisis_peak_date": {
             "anyOf": [
@@ -2961,6 +3220,30 @@
             "minimum": 0.0,
             "title": "Tpc Load Ratio"
           },
+          "tpc_derated_loaded_draft_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Tpc Derated Loaded Draft Cm",
+            "default": 0
+          },
+          "outbound_depth_basis": {
+            "type": "string",
+            "enum": [
+              "p50_with_tpc_derate",
+              "p05_conformal"
+            ],
+            "title": "Outbound Depth Basis",
+            "default": "p50_with_tpc_derate"
+          },
+          "return_depth_basis": {
+            "type": "string",
+            "enum": [
+              "p05_conformal",
+              "p10_fallback"
+            ],
+            "title": "Return Depth Basis",
+            "default": "p05_conformal"
+          },
           "dead_gap_protected_cat1_pct": {
             "type": "number",
             "maximum": 100.0,
@@ -3169,6 +3452,16 @@
             },
             "type": "array",
             "title": "Grid"
+          },
+          "base_21d_scenario": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Base21dScenarioSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "forecast_bias_sensitivity": {
             "items": {
@@ -3457,6 +3750,21 @@
           "scenario": {
             "type": "string",
             "title": "Scenario"
+          },
+          "scenario_label_ru": {
+            "type": "string",
+            "title": "Scenario Label Ru",
+            "default": ""
+          },
+          "scenario_uplift_provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Scenario Uplift Provenance",
+            "default": "MODEL"
           },
           "forecast_coupled": {
             "type": "boolean",
@@ -3749,6 +4057,28 @@
             "type": "number",
             "title": "Tariff Shift Pct",
             "default": 20.0
+          },
+          "perturbation_mode": {
+            "type": "string",
+            "enum": [
+              "relative_modal_tariffs",
+              "uniform_tariff_scale"
+            ],
+            "title": "Perturbation Mode",
+            "default": "relative_modal_tariffs"
+          },
+          "scenarios_tested": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Scenarios Tested",
+            "default": 4
+          },
+          "changed_scenarios": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Changed Scenarios"
           },
           "cost_minus_shift_mln_rub": {
             "type": "number",
@@ -4378,6 +4708,13 @@
             },
             "type": "array",
             "title": "Mandate Guard Breaches"
+          },
+          "mandate_guard_warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Mandate Guard Warnings"
           },
           "provenance": {
             "type": "string",

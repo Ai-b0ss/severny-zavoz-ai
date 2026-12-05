@@ -355,6 +355,7 @@ def predict_ice_calendar_for_year(
         "predicted_freeze_up_date": pred_freeze.isoformat(),
         "predicted_winter_road_open_date": pred_winter.isoformat(),
         "predicted_dead_gap_days": int((pred_winter - pred_freeze).days),
+        "ice_calendar_method": "CLIMATOLOGY_ERA5_STEFAN",
         "stefan_alpha": float(clim.get("stefan_alpha", STEFAN_ALPHA_SNOW_RIVER)),
         "stefan_target_ice_cm": float(clim.get("stefan_target_ice_cm", WINTER_ROAD_BEARING_ICE_CM)),
         "provenance": "MODEL",

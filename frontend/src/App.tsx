@@ -280,6 +280,10 @@ export function App() {
   );
 
   const activeRegionObj = regionsQuery.data?.find((r) => r.region_id === currentRegion);
+  const activeSentinelAvailable =
+    forecastQuery.data?.sentinel_available ??
+    activeRegionObj?.sentinel_available ??
+    Boolean(forecastQuery.data?.nodes.some((n) => n.hydropost_status?.includes("SENTINEL")));
   const periodsCount = forecastQuery.data?.nodes[0]?.timeline.length ?? 6;
   const safeSeasonIndex = Math.max(0, Math.min(seasonIndex, Math.max(0, periodsCount - 1)));
 
@@ -313,20 +317,22 @@ export function App() {
         <div className="panel-resizer" onPointerDown={onResizeStart} title="Перетащите для изменения ширины панели" />
 
         <div className="dock-header">
-          <div className="dock-header-row">
+          <div className="dock-header-stack">
             <div className="dock-title-group">
               <span className="dock-region-title">
                 {activeRegionObj?.name ?? "Загрузка региона..."}
               </span>
             </div>
-            <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
-              {activeRegionObj && (
+            <div className="dock-meta-row">
+              {activeRegionObj ? (
                 <span className="dock-plan-meta" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                   <span>План {fmt(activeRegionObj.planned_tons / 1000)} тыс. т</span>
                   <span className={`badge badge-${activeRegionObj.provenance}`} style={{ fontSize: 10.5 }}>
                     {activeRegionObj.provenance}
                   </span>
                 </span>
+              ) : (
+                <span />
               )}
               <button
                 type="button"
@@ -424,6 +430,7 @@ export function App() {
                 plan={rerouteQuery.data}
                 counterfactuals={cfQuery.data ?? null}
                 seasonFilter={seasonFilter}
+                sentinelAvailable={activeSentinelAvailable}
                 isFetching={rerouteQuery.isFetching || cfQuery.isFetching}
                 onRefresh={() => {
                   void forecastQuery.refetch();
@@ -443,7 +450,10 @@ export function App() {
                 onRetry={() => void compareQuery.refetch()}
               />
             ) : compareQuery.data ? (
-              <ComparePanel compare={compareQuery.data} />
+              <ComparePanel
+                compare={compareQuery.data}
+                sentinelAvailable={activeSentinelAvailable}
+              />
             ) : (
               <PanelSkeleton label="Загрузка ретроспективы 2026" />
             ))}

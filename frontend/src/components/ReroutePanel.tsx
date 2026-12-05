@@ -7,7 +7,7 @@ import {
   fmtWaterDrop,
   type ReroutePlan,
   type RerouteRequest,
-  SCENARIO_LABEL_RU,
+  scenarioLabelForRegion,
   SEASON_LABEL_RU,
   type SeasonFilter,
 } from "../api/client";
@@ -26,6 +26,7 @@ interface ReroutePanelProps {
   plan: ReroutePlan;
   counterfactuals: CounterfactualResponse | null;
   seasonFilter: SeasonFilter;
+  sentinelAvailable?: boolean;
   isFetching: boolean;
   onRefresh: () => void;
 }
@@ -42,6 +43,7 @@ export function ReroutePanel({
   plan,
   counterfactuals,
   seasonFilter,
+  sentinelAvailable,
   isFetching,
   onRefresh,
 }: ReroutePanelProps) {
@@ -49,6 +51,11 @@ export function ReroutePanel({
   const { dispositions, setStatus } = useDispositions();
   const s = plan.summary;
   const fm = plan.fleet_metrics;
+  const currentScenarioLabel = scenarioLabelForRegion(
+    request.scenario,
+    sentinelAvailable,
+    plan.scenario_label_ru
+  );
 
   const indexedActions = plan.actions.map((action, origIdx) => ({ action, origIdx }));
   const filteredActions = indexedActions.filter(({ action: a }) => {
@@ -85,7 +92,7 @@ export function ReroutePanel({
       region_id: plan.region_id,
       region_name: plan.region_name,
       scenario_key: request.scenario,
-      scenario_label_ru: SCENARIO_LABEL_RU[request.scenario],
+      scenario_label_ru: currentScenarioLabel,
       exported_at_utc: new Date().toISOString(),
       workflow: "detect_explain_recommend_hitl",
       disposition_summary: dispSummary,
@@ -167,7 +174,7 @@ export function ReroutePanel({
             className={`toggle-chip ${request.scenario === "optimistic" ? "on" : ""}`}
             onClick={handleToggleScenario}
           >
-            Сценарий: {SCENARIO_LABEL_RU[request.scenario]}
+            Сценарий: {currentScenarioLabel}
           </button>
           <button
             type="button"

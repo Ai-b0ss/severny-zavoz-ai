@@ -1,15 +1,15 @@
-"""Multi-modal Time-Expanded MILP Rerouting Engine (SciPy / HiGHS backend).
+"""Агрегированная многомодальная MILP-модель (HiGHS / scipy.optimize.milp) с целочисленными счётчиками рейсов.
 
 Key guarantees:
 - Global Mixed-Integer Linear Programming via ``scipy.optimize.milp`` (HiGHS) with
-  integer flight/voyage variables and exact LP-relaxation dual shadow prices.
+  integer flight/voyage counters and exact LP-relaxation dual shadow prices.
 - Hard physical vessel draft constraints on BOTH outbound loaded passage
-  (``draft_loaded_cm`` incl. UKC) AND empty return passage (``draft_empty_cm + UKC``)
-  over limiting shoals -> 0 groundings.
-- One-sided downside hydrological risk (``p05`` = 95% / ``p02`` = 98%) + estuary bar
-  wind storm-surge drawdown + TPC (tons-per-cm) shallow-water barge payload derating.
-- Hard 411-FZ Category 1 dead-gap («мёртвый зазор») protection constraint preventing
-  life-critical perishables/medical essentials from being deferred across freeze-up.
+  (``p50 + TPC`` derating, ``draft_loaded_cm`` incl. UKC) AND empty return passage
+  (calibrated conformal ``p05``, ``draft_empty_cm + UKC``) over limiting shoals -> 0 groundings.
+- Calibrated one-sided split-conformal downside risk (``p05`` = 95% / ``p02`` = 98%) +
+  estuary bar wind storm-surge drawdown + exact TPC (tons-per-cm) shallow-water barge payload derating.
+- 411-FZ Category 1 dead-gap («мёртвый зазор») protection constraint with explicit
+  airlift-window feasibility warning if extreme stress exceeds cutoff days.
 - Exact Decimal largest-remainder mass conservation + fail-closed MandateGuard.
 - 100% region-agnostic: zero hardcoded region IDs; all parameters read from region config.
 """
@@ -170,9 +170,22 @@ class _NodeContext:
     realloc_ok: bool
     lgt_ok: bool
     tpc_load_ratio: float
+    tpc_derated_loaded_draft_cm: int
+    outbound_depth_basis: str
+    return_depth_basis: str
     lgt_eff_cap_tons: float
     theta_1: float
     theta_2: float
+
+
+def _scenario_label_ru(scenario: str, early_warning_days: int, has_sentinel_dzz: bool) -> str:
+    if scenario == "optimistic":
+        return (
+            f"Базовый ({early_warning_days} сут + ДЗЗ)"
+            if has_sentinel_dzz
+            else f"Базовый ({early_warning_days} сут)"
+        )
+    return f"Осторожный ({early_warning_days} сут)"
 
 
 def _prepare_node_contexts(
@@ -211,16 +224,23 @@ def _prepare_node_contexts(
     lgt_empty_req = lgt_empty_draft + ukc_cm
     lgt_immersion = max(20.0, float(lgt_hull_draft - lgt_empty_draft))
 
-    ew_norm = max(0.0, (req.early_warning_days - 3.0) / 25.0)
-    scenario_mult = 1.22 if req.scenario == "optimistic" else 1.0
+    # Region-agnostic Sentinel-2 DZZ gate: apply optical fairway uncertainty narrowing ONLY
+    # when the region has verified satellite DZZ coverage (sentinel_available == True).
+    has_sentinel_dzz = bool(region.get("sentinel_available", False))
+    dzz_active = (req.scenario == "optimistic") and has_sentinel_dzz
+    dzz_sigma_mult = 0.68 if dzz_active else 1.0
+    dzz_ops_mult = 1.12 if dzz_active else 1.0
+
+    # Lead-time mobilization derived continuously from early_warning_days (no plateau at 21d vs 28d;
+    # zero fabricated DZZ uplift on non-Sentinel basins).
+    ew_norm = max(0.0, (req.early_warning_days - 3.0) / 28.0)
     accel_share_cap = min(
-        0.58 if req.scenario == "optimistic" else 0.45,
-        ew_norm * 0.68 * scenario_mult,
+        0.58 if dzz_active else 0.55,
+        ew_norm * 0.72 * dzz_ops_mult,
     )
-    lgt_c1_share = 0.72 if req.scenario == "optimistic" else 0.54
-    lgt_c2_share = 0.50 if req.scenario == "optimistic" else 0.35
-    # +DZZ satellite optical river-width telemetry narrows lower-tail depth uncertainty
-    dzz_sigma_mult = 0.68 if req.scenario == "optimistic" else 1.0
+    lgt_ew_factor = min(1.0, max(0.0, (req.early_warning_days - 14.0) / 14.0))
+    lgt_c1_share = min(0.75, 0.54 + 0.24 * lgt_ew_factor + (0.08 if dzz_active else 0.0))
+    lgt_c2_share = min(0.55, 0.35 + 0.20 * lgt_ew_factor + (0.05 if dzz_active else 0.0))
 
     hist = region.get("historical_2026", {})
     disruption_type = str(hist.get("disruption_type", "storm_shoaling"))
@@ -249,18 +269,49 @@ def _prepare_node_contexts(
         river_transit = int(node.get("river_transit_days", 10))
         lgt_transit = int(node.get("lighterage_transit_days", 14))
 
-        # One-sided downside conformal risk quantiles (p05 = 95%, p02 = 98%)
+        # Consume calibrated split-conformal one-sided downside quantiles directly from ML forecast
+        # (falling back to p10-derived Gaussian tail only when conformal fields are absent or inconsistent).
+        # If an external caller overrides ONLY forecast_min_depth_cm (p50) without touching the lower
+        # quantile fields, preserve the forecast's conformal spread around the shifted p50; if the caller
+        # explicitly overrides p10/p05/p02 (or passes an unmodified forecast), consume them verbatim.
+        tl = fc_node.get("timeline")
+        tl_last = tl[-1] if isinstance(tl, list) and tl and isinstance(tl[-1], dict) else None
+        orig_p50 = tl_last.get("depth_p50_cm") if tl_last else None
+        p50_shift = (eff_depth - int(orig_p50)) if orig_p50 is not None else 0
+
         raw_p10 = fc_node.get("forecast_depth_p10_cm")
-        if raw_p10 is not None and int(raw_p10) < eff_depth:
-            raw_sigma = (eff_depth - int(raw_p10)) / 1.28155
-            # Guard against synthetic test overrides patching forecast_min_depth_cm without p10
-            sigma_low = min(raw_sigma, max(4.0, eff_depth * 0.16))
+        raw_p05 = fc_node.get("forecast_depth_p05_cm", fc_node.get("depth_p05_cm"))
+        raw_p02 = fc_node.get("forecast_depth_p02_cm", fc_node.get("depth_p02_cm"))
+
+        if p50_shift != 0 and tl_last is not None:
+            if raw_p10 is not None and tl_last.get("depth_p10_cm") == raw_p10:
+                raw_p10 = max(0, int(raw_p10) + p50_shift)
+            if raw_p05 is not None and tl_last.get("depth_p05_cm") == raw_p05:
+                raw_p05 = max(0, int(raw_p05) + p50_shift)
+            if raw_p02 is not None and tl_last.get("depth_p02_cm") == raw_p02:
+                raw_p02 = max(0, int(raw_p02) + p50_shift)
+
+        if raw_p10 is not None and 0 <= int(raw_p10) <= eff_depth:
+            p10_spread = (eff_depth - int(raw_p10)) * dzz_sigma_mult
+            depth_p10 = max(0, int(round(eff_depth - p10_spread)))
+            sigma_fallback = max(4.0, (eff_depth - int(raw_p10)) / 1.28155)
         else:
-            sigma_low = max(4.0, eff_depth * 0.10)
-        sigma_eff = sigma_low * dzz_sigma_mult
-        depth_p10 = max(0, int(round(eff_depth - 1.28155 * sigma_eff)))
-        depth_p05 = max(0, int(round(eff_depth - 1.64485 * sigma_eff)))
-        depth_p02 = max(0, int(round(eff_depth - 2.05375 * sigma_eff)))
+            sigma_fallback = max(4.0, eff_depth * 0.10)
+            depth_p10 = max(0, int(round(eff_depth - 1.28155 * sigma_fallback * dzz_sigma_mult)))
+
+        if raw_p05 is not None and 0 <= int(raw_p05) <= eff_depth:
+            spread_p05 = (eff_depth - int(raw_p05)) * dzz_sigma_mult
+            depth_p05 = max(0, int(round(eff_depth - spread_p05)))
+            return_depth_basis = "p05_conformal"
+        else:
+            depth_p05 = max(0, int(round(eff_depth - 1.64485 * sigma_fallback * dzz_sigma_mult)))
+            return_depth_basis = "p10_fallback"
+
+        if raw_p02 is not None and 0 <= int(raw_p02) <= eff_depth:
+            spread_p02 = (eff_depth - int(raw_p02)) * dzz_sigma_mult
+            depth_p02 = max(0, min(depth_p05, int(round(eff_depth - spread_p02))))
+        else:
+            depth_p02 = max(0, min(depth_p05, int(round(eff_depth - 2.05375 * sigma_fallback * dzz_sigma_mult))))
 
         # Region-agnostic estuary bar wind storm-surge drawdown (only on storm-shoaling bars)
         is_estuary_bar = (
@@ -277,14 +328,16 @@ def _prepare_node_contexts(
         trough_p05 = max(0, depth_p05 - storm_surge_cm)
         trough_p02 = max(0, depth_p02 - storm_surge_cm)
 
-        # Return-passage depth over limiting shoal (empty vessel exiting after unloading)
+        # Return-passage depth over limiting shoal (empty vessel exiting after unloading, gated at conformal p05)
         recede_frac = min(1.0, river_transit / max(1.0, float(req.early_warning_days)))
         accel_return_depth = int(
             round(normal_depth - recede_frac * max(0, normal_depth - trough_p05))
         )
         lgt_return_depth = trough_p05
 
-        # Hard physical draft gates: BOTH loaded outbound AND empty return (0 groundings)
+        # Hard physical draft gates:
+        # - Outbound loaded passage gated at forecast p50 depth with TPC shallow-water payload derating.
+        # - Empty return passage gated at calibrated one-sided conformal p05 trough (minus bar storm surge).
         std_loaded_early_ok = normal_depth >= std_draft
         std_return_early_ok = accel_return_depth >= std_empty_req
         std_accel_ok = std_loaded_early_ok and std_return_early_ok
@@ -299,10 +352,13 @@ def _prepare_node_contexts(
         lgt_return_ok = lgt_return_depth >= lgt_empty_req
         lgt_ok = req.allow_lighterage and lgt_loaded_ok and lgt_return_ok
 
-        # TPC (tons-per-cm) shallow-water barge payload derating under one-sided p05 + storm surge
+        # TPC (tons-per-cm) shallow-water barge payload derating under conformal p05 + storm surge
         p05_deficit_cm = max(0, lgt_draft - trough_p05)
         tpc_derate = min(0.30, (p05_deficit_cm / lgt_immersion) * 0.35)
         tpc_load_ratio = round(1.0 - tpc_derate, 3)
+        tpc_derated_loaded_draft_cm = (
+            lgt_empty_draft + int(round(tpc_load_ratio * (lgt_hull_draft - lgt_empty_draft))) + ukc_cm
+        )
         lgt_eff_cap = max(50.0, float(lighterage["capacity_tons"]) * tpc_load_ratio)
 
         # Forecast-coupled baseline pre-intervention river delivery
@@ -456,6 +512,9 @@ def _prepare_node_contexts(
                 realloc_ok=realloc_ok,
                 lgt_ok=lgt_ok,
                 tpc_load_ratio=tpc_load_ratio,
+                tpc_derated_loaded_draft_cm=tpc_derated_loaded_draft_cm,
+                outbound_depth_basis="p50_with_tpc_derate",
+                return_depth_basis=return_depth_basis,
                 lgt_eff_cap_tons=lgt_eff_cap,
                 theta_1=round(lgt_c1_share * tpc_load_ratio, 4) if lgt_ok else 0.0,
                 theta_2=round(lgt_c2_share * tpc_load_ratio, 4) if lgt_ok else 0.0,
@@ -463,6 +522,8 @@ def _prepare_node_contexts(
         )
 
     params = {
+        "has_sentinel_dzz": has_sentinel_dzz,
+        "dzz_active": dzz_active,
         "ukc_cm": ukc_cm,
         "accel_premium": accel_premium,
         "cat1_avia_share": cat1_avia_share,
@@ -497,7 +558,7 @@ def _solve_milp_and_duals(
     dict[str, Any],
     dict[str, Any] | None,
 ]:
-    """Solve multi-modal time-expanded MILP via SciPy HiGHS + extract LP shadow prices."""
+    """Solve aggregated multimodal MILP via SciPy HiGHS + extract LP shadow prices."""
     n_nodes = len(contexts)
     if n_nodes == 0:
         return [], {
@@ -676,12 +737,21 @@ def _solve_milp_and_duals(
             -np.inf,
             0.0,
         )
-        # 8. Integer expedited voyage linking: acc_std + acc_sh - C_acc * v_acc <= 0
-        _add_row(
-            {b + _V_ACC_STD: 1.0, b + _V_ACC_SH: 1.0, b + _V_V_ACC: -acc_vessel_cap},
-            -np.inf,
-            0.0,
-        )
+        # 8. Integer expedited/standard voyage linking:
+        #    When standard fleet is feasible, include realloc in v_acc so vessel-days uses integer voyages.
+        if ctx.std_accel_ok:
+            _add_row(
+                {b + _V_ACC_STD: 1.0, b + _V_REALLOC: 1.0, b + _V_V_ACC: -std_cap},
+                -np.inf,
+                0.0,
+            )
+            ub[b + _V_V_ACC] = float(math.ceil(s1 / max(1.0, std_cap)) + 1) if s1 > 0 else 0.0
+        else:
+            _add_row(
+                {b + _V_ACC_STD: 1.0, b + _V_ACC_SH: 1.0, b + _V_V_ACC: -acc_vessel_cap},
+                -np.inf,
+                0.0,
+            )
 
     # 9. Global regional shallow-draft barge seasonal capacity
     lgt_global: dict[int, float] = {}
@@ -692,14 +762,16 @@ def _solve_milp_and_duals(
         lgt_global[b + _V_LGT_2] = 1.0
     _add_row(lgt_global, -np.inf, lgt_seasonal_cap)
 
-    # 10. Global regional standard fleet vessel-days ceiling
+    # 10. Global regional standard fleet vessel-days ceiling (uses integer voyages * 2 * river_transit)
     std_global: dict[int, float] = {}
     for i, ctx in enumerate(contexts):
         b = i * _VARS_PER_NODE_MILP
-        days_per_ton = (2.0 * float(ctx.river_transit)) / std_cap
-        std_global[b + _V_ACC_STD] = days_per_ton
-        std_global[b + _V_REALLOC] = days_per_ton
-    _add_row(std_global, -np.inf, max_std_vessel_days)
+        if ctx.std_accel_ok:
+            std_global[b + _V_V_ACC] = 2.0 * float(ctx.river_transit)
+        elif ctx.realloc_ok:
+            std_global[b + _V_REALLOC] = (2.0 * float(ctx.river_transit)) / std_cap
+    if std_global:
+        _add_row(std_global, -np.inf, max_std_vessel_days)
 
     A_mat = np.vstack(rows_a)
     res = milp(
@@ -1147,6 +1219,7 @@ def _compute_plan_core(
     lgt_t = win_t = av_t = std_river_t = 0.0
     fl_cnt = 0
     dead_gap_protected_all = True
+    guard_warnings: list[str] = []
 
     for ctx, alloc in zip(contexts, raw_allocs):
         tot_p = round(tot_p + ctx.c1 + ctx.c2, 1)
@@ -1418,16 +1491,26 @@ def _compute_plan_core(
             )
 
         # 7. AVIATION_LAST_RESORT (Cat 1 dead-gap life-critical airbridge)
+        av_c1_timely = 0.0
         if av_c1 > 0.0:
             cost = round((av_c1 * float(aviation["tariff_rub_per_ton"])) / 1_000_000, 2)
             transport_c += cost
             tot_d = round(tot_d + av_c1, 1)
             c1_d = round(c1_d + av_c1, 1)
-            c1_timely = round(c1_timely + av_c1, 1)
             av_t = round(av_t + av_c1, 1)
             node_fl = max(1, int(math.ceil(av_c1 / avia_cap)))
             fl_cnt += node_fl
             avia_lead = max(3, int(math.ceil(node_fl / avia_daily_cap)))
+            max_feasible_avia_tons = float(ctx.cutoff_gap * avia_daily_cap) * avia_cap
+            if avia_lead > ctx.cutoff_gap:
+                av_c1_timely = round(min(av_c1, max_feasible_avia_tons), 1)
+                dead_gap_protected_all = False
+                guard_warnings.append(
+                    f"AIRLIFT_EXCEEDS_DEAD_GAP_WINDOW:{ctx.node_id}:lead={avia_lead}d>cutoff={ctx.cutoff_gap}d"
+                )
+            else:
+                av_c1_timely = av_c1
+            c1_timely = round(c1_timely + av_c1_timely, 1)
             actions.append(
                 RerouteAction(
                     node_id=ctx.node_id,
@@ -1447,9 +1530,15 @@ def _compute_plan_core(
                     voyages_count=node_fl,
                     explanation_ru=(
                         f"Критичный скоропорт/медикаменты 1-й кат. ({_fmt_num(av_c1, 1)} т, {node_fl} рейс.) "
-                        f"гарантированно доставляются авиацией для защиты «мёртвого зазора» "
+                        f"доставляются авиацией для защиты «мёртвого зазора» "
                         f"({ctx.dead_gap_days} сут от ледостава, {ctx.cutoff_gap} сут от срыва реки; "
                         f"хвостовой риск p02={ctx.trough_p02} см)."
+                        + (
+                            f" ВНИМАНИЕ: потребное время авиамоста ({avia_lead} сут) превышает окно "
+                            f"«мёртвого зазора» ({ctx.cutoff_gap} сут) — требуется дополнительная авиация."
+                            if avia_lead > ctx.cutoff_gap
+                            else ""
+                        )
                     ),
                 )
             )
@@ -1521,7 +1610,7 @@ def _compute_plan_core(
             tot_unmet = round(tot_unmet + unmet_c1, 1)
             dead_gap_protected_all = False
 
-        node_c1_timely = ctx.c1_std + acc_std + acc_sh + realloc_v + lt_c1 + av_c1
+        node_c1_timely = ctx.c1_std + acc_std + acc_sh + realloc_v + lt_c1 + av_c1_timely
         node_dg_pct = round(min(100.0, (node_c1_timely / ctx.c1) * 100.0), 1) if ctx.c1 > 0 else 100.0
         risk_profiles.append(
             NodeRiskProfile(
@@ -1542,6 +1631,9 @@ def _compute_plan_core(
                 lgt_loaded_req_cm=lgt_draft,
                 lgt_empty_req_cm=lgt_empty_req,
                 tpc_load_ratio=ctx.tpc_load_ratio,
+                tpc_derated_loaded_draft_cm=ctx.tpc_derated_loaded_draft_cm,
+                outbound_depth_basis=ctx.outbound_depth_basis,
+                return_depth_basis=ctx.return_depth_basis,
                 dead_gap_protected_cat1_pct=node_dg_pct,
             )
         )
@@ -1593,6 +1685,7 @@ def _compute_plan_core(
         mass_balance_error_tons=mass_err,
         mandate_guard_passed=guard_ok,
         mandate_guard_breaches=guard_breaches,
+        mandate_guard_warnings=guard_warnings,
     )
 
     # Corporate carrier metrics (separate wallet from regional aviation budget; 100% region-driven)
@@ -1651,10 +1744,14 @@ def _compute_plan_core(
         ),
     )
 
+    has_sentinel_dzz = bool(params.get("has_sentinel_dzz", False))
+    dzz_active = bool(params.get("dzz_active", False))
     plan = ReroutePlan(
         region_id=region["region_id"],
         region_name=region["name"],
         scenario=req.scenario,
+        scenario_label_ru=_scenario_label_ru(req.scenario, req.early_warning_days, has_sentinel_dzz),
+        scenario_uplift_provenance="ASSUMPTION" if dzz_active else "MODEL",
         forecast_coupled=True,
         solver_backend=milp_meta["backend"],
         solver_status=solver_status,
@@ -1786,6 +1883,10 @@ def compare_2026_retrospective(region: dict[str, Any]) -> dict[str, Any]:
     return {
         "region_id": region["region_id"],
         "region_name": region["name"],
+        "scenario_labels_ru": {
+            "baseline": b.scenario_label_ru,
+            "optimistic": o.scenario_label_ru,
+        },
         "as_was_2026": {
             "summary_ru": hist["summary"],
             "planned_tons": region["planned_tons"],

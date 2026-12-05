@@ -215,6 +215,7 @@ export function QuickJumpModal({
                 aria-selected={idx === activeIdx}
                 className={`quickjump-item ${idx === activeIdx ? "active" : ""}`}
                 onMouseEnter={() => setActiveIdx(idx)}
+                onFocus={() => setActiveIdx(idx)}
                 onClick={() => {
                   item.run();
                   onClose();

@@ -51,12 +51,12 @@
 - `POST /api/regions/{region_id}/reroute` — расчёт плана корректировки логистики на **HiGHS MILP (`scipy.optimize.milp`)** с детерминированным фолбэком, LP-теневыми ценами, `rejected_measures[]`, `robustness (±20%)`, `cat1_timely_pre_freeze_pct` и `solver_diagnostics`.
 - `POST /api/regions/{region_id}/counterfactuals` — расчёт 4 контрфактических сценариев по единому движку MILP-солвера.
 - `GET /api/regions/{region_id}/compare-2026` — ретроспективное сравнение «Было 2026 / Стало с системой» в двух сценариях (`baseline` = «Осторожный 14 сут», `optimistic` = «Базовый 21 сут + ДЗЗ»).
-- `GET /api/regions/{region_id}/sensitivity` — 2D-анализ чувствительности **Прогноз → Солвер** (`water_drop_cm × early_warning_days`, `p50 = 4,9–5,1 мс`) и асимметрии ошибки прогноза (`−45..+30 см`).
-- `POST /api/simulate-region` — сквозной расчёт произвольного 3-го невиданного региона без правки кода (доказательство универсальности).
-- `GET /api/regions/{region_id}/export-contract` — полный внешний JSON-контракт обмена (включая диагностику MILP, теневые цены, отклонённые меры, метаданные Sentinel-2 и дорожную карту пилота 2027).
+- `GET /api/regions/{region_id}/sensitivity` — 2D-анализ чувствительности **Прогноз → Солвер** (`water_drop_cm × early_warning_days`, `p50 = 3,3–3,7 мс`) и асимметрии ошибки прогноза (`−45..+30 см`).
+- `POST /api/simulate-region` — сквозной расчёт произвольного 3-го невиданного региона без правки кода (HTTP `422` на невалидную схему).
+- `GET /api/regions/{region_id}/export-contract` — полный внешний JSON-контракт обмена (включая диагностику MILP, теневые цены, отклонённые меры, относительные ±20% тарифные шоки, метаданные Sentinel-2 и дорожную карту пилота 2027).
 - `GET /api/regions/{region_id}/export-csv` — выгрузка плана корректировки в `CSV UTF-8 BOM` (12 колонок, схема: `docs/contracts/datapackage.json`).
-- `POST /api/validate-contract` — строгий fail-closed валидатор контракта (проверка типов, границ, `pdn_152fz_processed == false`, `fgis_write_back == false`, `provenance`).
-- `GET /api/sentinel/evenkia_2026` и `GET /api/sentinel/evenkia_2026/image` — JSON-метрики и 3-панельный композит реального ДЗЗ Sentinel-2B L2A STAC (`47WNM`, п. Тура).
+- `POST /api/validate-contract` — строгий fail-closed валидатор контракта (проверка типов, границ, `pdn_152fz_processed == false`, `fgis_write_back == false`, осадки порожнего возврата, `groundings_count == 0`, `mandate_guard_passed`, `provenance`).
+- `GET /api/sentinel/{region_id}` и `GET /api/sentinel/{region_id}/image` — параметризованный эндпоинт реального ДЗЗ Sentinel-2B L2A STAC (HTTP `200` для Эвенкии, `404` для регионов без ДЗЗ; сохранены маршруты `/api/sentinel/evenkia_2026{,/image}`).
 
 ---
 

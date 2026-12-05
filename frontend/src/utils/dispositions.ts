@@ -11,7 +11,7 @@ export interface DispositionRecord {
 
 export type DispositionMap = Record<string, DispositionRecord>;
 
-const STORAGE_KEY = "sz-hitl-dispositions-v1";
+const STORAGE_KEY = "sz-hitl-dispositions-v2";
 const EVENT_NAME = "sz-hitl-dispositions-changed";
 
 export const DISPOSITION_LABEL_RU: Record<DispositionStatus, string> = {
@@ -21,8 +21,17 @@ export const DISPOSITION_LABEL_RU: Record<DispositionStatus, string> = {
   REJECTED: "Отклонено",
 };
 
+/**
+ * Fingerprints each recommendation by its operational payload (tonnage, cost,
+ * voyages, required draft) so recalculating water_drop_cm or toggles resets
+ * stale ACCEPTED/REJECTED marks back to PENDING automatically.
+ */
 export function makeActionDispositionKey(regionId: string, action: RerouteAction, index: number): string {
-  return `${regionId}::${action.node_id}::${action.measure_type}::cat${action.cargo_category}::${index}`;
+  const volumeTons = Number(action.tons ?? 0).toFixed(1);
+  const costMln = Number(action.cost_mln_rub ?? 0).toFixed(2);
+  const voyages = action.voyages_count ?? 0;
+  const reqDraft = action.required_draft_cm ?? 0;
+  return `${regionId}::${action.node_id}::${action.measure_type}::cat${action.cargo_category}::t${volumeTons}::c${costMln}::v${voyages}::d${reqDraft}::${index}`;
 }
 
 export function readDispositions(): DispositionMap {

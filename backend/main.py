@@ -368,6 +368,8 @@ class ForecastMetrics(BaseModel):
     coverage_p05_lower: float | None = None
     coverage_p02_lower: float | None = None
     conformal_calibration: dict[str, Any] | None = None
+    target_provenance_note_ru: str | None = None
+    per_region_test_2026: dict[str, Any] | None = None
     data_sources: list[str]
     planned_integrations: list[str] = Field(default_factory=list)
     val_2025: dict[str, Any] | None = None
@@ -391,6 +393,10 @@ class ForecastResponse(BaseModel):
     predicted_freeze_up_date: str | None = None
     predicted_winter_road_open_date: str | None = None
     predicted_dead_gap_days: int | None = None
+    ice_calendar_method: str | None = None
+    freeze_up_error_days: int | None = None
+    winter_road_error_days: int | None = None
+    ice_calendar_note_ru: str | None = None
     ice_forecast_provenance: Provenance | None = None
     fact_freeze_up_date: str | None = None
     fact_winter_road_open_date: str | None = None
@@ -402,6 +408,8 @@ class ForecastResponse(BaseModel):
     sentinel_available: bool = False
     alert_threshold: float = ALERT_THRESHOLD
     first_alert_date: str | None = None
+    cusum_early_drop_date: str | None = None
+    cusum_lead_days_to_historical_disruption: int | None = None
     crisis_peak_date: str | None = None
     hydro_onset_date: str | None = None
     hydro_trough_date: str | None = None
@@ -461,6 +469,7 @@ class Compare2026Response(BaseModel):
 
     region_id: str
     region_name: str
+    scenario_labels_ru: dict[str, str] = Field(default_factory=dict)
     as_was_2026: AsWas2026
     baseline_scenario: ReroutePlan
     optimistic_scenario: ReroutePlan
@@ -533,12 +542,24 @@ class ForecastBiasSensitivityRow(BaseModel):
     groundings: int = Field(ge=0)
 
 
+class Base21dScenarioSummary(BaseModel):
+    scenario: str = "optimistic"
+    scenario_label_ru: str
+    early_warning_days: int = 21
+    total_cost_mln_rub: float = Field(ge=0.0)
+    aviation_flights: int = Field(ge=0)
+    lighterage_tons: float = Field(ge=0.0)
+    cat1_timely_pre_freeze_pct: float = Field(ge=0.0, le=100.0)
+    groundings: int = Field(ge=0)
+
+
 class RegionSensitivityResponse(BaseModel):
     region_id: str
     generated_at: str
     water_drop_values: list[int]
     lead_days_values: list[int]
     grid: list[SensitivityGridCell]
+    base_21d_scenario: Base21dScenarioSummary | None = None
     forecast_bias_sensitivity: list[ForecastBiasSensitivityRow] = Field(default_factory=list)
     latency_p50_ms: float = Field(ge=0.0)
     latency_p95_ms: float = Field(ge=0.0)
@@ -1066,7 +1087,7 @@ def post_simulate_region(payload: SimulateRegionRequest) -> dict[str, Any]:
             forecast=fc,
             with_counterfactuals=payload.with_counterfactuals,
         )
-    except (KeyError, TypeError, ValueError) as exc:
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
         raise HTTPException(status_code=422, detail=f"Ошибка конфигурации региона: {exc}") from exc
 
     return {
@@ -1372,11 +1393,27 @@ def validate_contract(payload: dict[str, Any]) -> dict[str, Any]:
                 val = summary[num_field]
                 if not _is_finite_number(val) or float(val) < 0.0:
                     summary_errors.append(f"recommended_summary.{num_field}={val!r}")
+        if "groundings_count" in summary:
+            gc = summary["groundings_count"]
+            if not _is_strict_int(gc) or gc != 0:
+                summary_errors.append(f"recommended_summary.groundings_count={gc!r} (обязательно 0)")
+    if has_op and "solver_diagnostics" in op and op["solver_diagnostics"] is not None:
+        sdiag = op["solver_diagnostics"]
+        if not isinstance(sdiag, dict):
+            summary_errors.append("solver_diagnostics должен быть объектом")
+        else:
+            if sdiag.get("mandate_guard_passed") is not True:
+                summary_errors.append(
+                    f"solver_diagnostics.mandate_guard_passed={sdiag.get('mandate_guard_passed')!r} (обязательно true)"
+                )
+            dgc = sdiag.get("groundings_count", 0)
+            if not _is_strict_int(dgc) or dgc != 0:
+                summary_errors.append(f"solver_diagnostics.groundings_count={dgc!r} (обязательно 0)")
     add_check(
         "411fz_cat1_priority",
         len(summary_errors) == 0,
         (
-            f"Исполнение 1-й категории 411-ФЗ: {cat1_pct}% (порог [99%, 100%], численные поля валидны)"
+            f"Исполнение 1-й категории 411-ФЗ: {cat1_pct}% (порог [99%, 100%], 0 посадок на мель, MandateGuard PASS)"
             if not summary_errors
             else f"Нарушения recommended_summary / 411-ФЗ: {', '.join(summary_errors[:_MAX_ERROR_DETAILS])}"
         ),
@@ -1444,17 +1481,32 @@ def validate_contract(payload: dict[str, Any]) -> dict[str, Any]:
                     action_errors.append(
                         f"actions[{idx}] нарушение осадки: physical_depth_cm={phys_depth} < required_draft_cm={req_draft}"
                     )
-                ret_depth = act.get("return_depth_cm", 0)
-                req_empty = act.get("required_empty_draft_cm", 0)
-                if not _is_finite_number(ret_depth) or float(ret_depth) < 0.0:
-                    action_errors.append(f"actions[{idx}].return_depth_cm={ret_depth!r}")
-                elif not _is_finite_number(req_empty) or float(req_empty) < 0.0:
-                    action_errors.append(f"actions[{idx}].required_empty_draft_cm={req_empty!r}")
-                elif float(req_empty) > 0.0 and float(ret_depth) < float(req_empty):
-                    action_errors.append(
-                        f"actions[{idx}] нарушение осадки порожнего возврата: "
-                        f"return_depth_cm={ret_depth} < required_empty_draft_cm={req_empty}"
-                    )
+                ret_depth = act.get("return_depth_cm")
+                req_empty = act.get("required_empty_draft_cm")
+                if mtype in RIVER_MEASURE_TYPES:
+                    if not _is_finite_number(req_empty) or float(req_empty) <= 0.0:
+                        action_errors.append(
+                            f"actions[{idx}].required_empty_draft_cm={req_empty!r} (обязательно > 0 для речной меры)"
+                        )
+                    elif not _is_finite_number(ret_depth) or float(ret_depth) < float(req_empty):
+                        action_errors.append(
+                            f"actions[{idx}] нарушение осадки порожнего возврата: "
+                            f"return_depth_cm={ret_depth!r} < required_empty_draft_cm={req_empty!r}"
+                        )
+                else:
+                    if ret_depth is not None and (not _is_finite_number(ret_depth) or float(ret_depth) < 0.0):
+                        action_errors.append(f"actions[{idx}].return_depth_cm={ret_depth!r}")
+                    elif req_empty is not None and (not _is_finite_number(req_empty) or float(req_empty) < 0.0):
+                        action_errors.append(f"actions[{idx}].required_empty_draft_cm={req_empty!r}")
+                    elif (
+                        _is_finite_number(req_empty)
+                        and float(req_empty) > 0.0
+                        and (not _is_finite_number(ret_depth) or float(ret_depth) < float(req_empty))
+                    ):
+                        action_errors.append(
+                            f"actions[{idx}] нарушение осадки порожнего возврата: "
+                            f"return_depth_cm={ret_depth!r} < required_empty_draft_cm={req_empty!r}"
+                        )
 
     add_check(
         "actions_and_provenance",
@@ -1474,6 +1526,23 @@ def validate_contract(payload: dict[str, Any]) -> dict[str, Any]:
         "checks": checks,
         "errors": errors,
     }
+
+
+def _resolve_sentinel_json_path(region_id: str) -> Path:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", region_id):
+        raise HTTPException(status_code=404, detail=f"Артефакт ДЗЗ для региона '{region_id[:64]}' не найден")
+    data_root = (ROOT_DIR / "data").resolve()
+    candidate = (data_root / f"sentinel_{region_id}.json").resolve()
+    try:
+        candidate.relative_to(data_root)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="Артефакт ДЗЗ не найден") from exc
+    if not candidate.is_file():
+        raise HTTPException(
+            status_code=404,
+            detail=f"Артефакт ДЗЗ data/sentinel_{region_id}.json не найден",
+        )
+    return candidate
 
 
 @app.get(
@@ -1524,6 +1593,65 @@ def get_sentinel_evenkia_2026_image() -> FileResponse:
             detail="Изображение ДЗЗ docs/assets/sentinel_evenkia_compare.png не найдено",
         )
     return FileResponse(str(SENTINEL_EVENKIA_IMAGE_PATH), media_type="image/png")
+
+
+@app.get(
+    "/api/sentinel/{region_id}",
+    response_model=SentinelEvenkiaResponse,
+    responses={
+        404: {"model": ErrorResponse, "description": "Артефакт Sentinel-2 ДЗЗ для региона не найден"},
+        500: {"model": ErrorResponse, "description": "Повреждён артефакт Sentinel-2 ДЗЗ"},
+    },
+)
+def get_sentinel_by_region(region_id: str) -> dict[str, Any]:
+    region = _get(region_id)
+    if not region.get("sentinel_available", False):
+        raise HTTPException(
+            status_code=404,
+            detail=f"Спутниковый контур Sentinel-2 ДЗЗ не активирован для региона '{region_id[:64]}'",
+        )
+    json_path = _resolve_sentinel_json_path(region_id)
+    try:
+        return json.loads(json_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Повреждён артефакт ДЗЗ для региона '{region_id[:64]}'",
+        ) from exc
+
+
+@app.get(
+    "/api/sentinel/{region_id}/image",
+    response_class=PNGFileResponse,
+    responses={
+        200: {
+            "description": "Сравнительный снимок Sentinel-2 для указанного региона",
+            "content": {
+                "image/png": {
+                    "schema": {"type": "string", "format": "binary"},
+                }
+            },
+        },
+        404: {
+            "description": "Изображение Sentinel-2 для региона не найдено",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+        },
+    },
+)
+def get_sentinel_by_region_image(region_id: str) -> FileResponse:
+    meta = get_sentinel_by_region(region_id)
+    rel_img = str(meta.get("repo_image_path", "")).strip()
+    if not rel_img:
+        raise HTTPException(status_code=404, detail="Путь к изображению ДЗЗ не указан")
+    root_resolved = ROOT_DIR.resolve()
+    candidate = (root_resolved / rel_img).resolve()
+    try:
+        candidate.relative_to(root_resolved)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="Некорректный путь к изображению ДЗЗ") from exc
+    if not candidate.is_file():
+        raise HTTPException(status_code=404, detail=f"Изображение ДЗЗ {rel_img} не найдено")
+    return FileResponse(str(candidate), media_type="image/png")
 
 
 FRONTEND_STATIC_APP = FRONTEND_DIR / "static_app"

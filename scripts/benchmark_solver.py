@@ -219,6 +219,8 @@ def _evaluate_forecast_bias_sensitivity(
 
         # 4) Surprise unbooked river shortfall: committed plan assumed higher baseline river delivery on H_fc
         #    than physically arrives on H_true; uncovered Cat 1 tonnage hits emergency aviation/winter rescue
+        #    ONLY when water dispatches actually exist (zero fabricated groundings on zero-action nodes!).
+        has_water_actions = any(a.measure_type in WATER_VESSEL_MEASURES for a in plan_committed.actions)
         committed_shortfall_c1 = sum(
             a.tons for a in plan_committed.actions if a.cargo_category == 1
         )
@@ -226,13 +228,11 @@ def _evaluate_forecast_bias_sensitivity(
             a.tons for a in plan_unbiased.actions if a.cargo_category == 1
         )
         unbooked_c1_tons = max(0.0, true_shortfall_c1 - committed_shortfall_c1)
-        if unbooked_c1_tons > 0.0:
-            # Vessels dispatched into unpredicted shoaling drop hit unplanned grounding/standby risk
+        if unbooked_c1_tons > 0.0 and has_water_actions:
             avg_vessel_cap = max(250.0, float(river_std.get("capacity_tons", 1000)))
             surprise_groundings = max(1, int(math.ceil((unbooked_c1_tons / avg_vessel_cap) * (bias_cm / 30.0))))
             groundings += surprise_groundings
             extra_refloat_cost_mln += surprise_groundings * 4.0 * daily_vessel_cost_mln
-            # Unplanned late-season air rescue for life-critical Cat 1 share (12% for +15 cm, 18% for +30 cm)
             air_frac = min(0.25, 0.08 + 0.004 * bias_cm)
             air_rescue_t = unbooked_c1_tons * air_frac
             fl_surprise = int(math.ceil(air_rescue_t / avia_cap))
@@ -242,19 +242,19 @@ def _evaluate_forecast_bias_sensitivity(
                 fl_surprise * avia_cost_per_flight_mln
                 + win_rescue_t * max(0.0, winter_tariff_mln - std_tariff_mln)
             )
-        elif groundings == 0:
-            # Even if shortfall tonnage matched, optimistic depth over-prediction narrows real safety margin
-            # on shallow shoals (eff_depth < std_draft): check if biased p05 exceeded actual depth by >15 cm
-            for nid, t_node in true_nodes.items():
-                ncfg = node_cfg_map.get(nid, {})
-                if int(t_node.get("forecast_min_depth_cm", 0)) < int(river_std["draft_loaded_cm"]):
-                    if bias_cm >= 15:
-                        groundings += 1
-                        extra_refloat_cost_mln += 4.0 * daily_vessel_cost_mln
-                        # Emergency standby + small urgent airlift (1-3 flights per affected node)
-                        fl_em = max(1, int(round(bias_cm / 15.0)) * (2 if float(ncfg.get("demand_cat1_tons", 0)) > 10000 else 1))
-                        extra_avia_flights += fl_em
-                        extra_rescue_cost_mln += fl_em * avia_cost_per_flight_mln
+        elif groundings == 0 and has_water_actions:
+            # Check committed water actions whose optimistic conformal margin breaches true trough_p05
+            for act in plan_committed.actions:
+                if act.measure_type not in WATER_VESSEL_MEASURES:
+                    continue
+                t_rp = true_risk_map.get(act.node_id)
+                if t_rp is not None and t_rp.effective_trough_p05_cm < act.required_draft_cm and bias_cm >= 15:
+                    groundings += 1
+                    extra_refloat_cost_mln += 4.0 * daily_vessel_cost_mln
+                    fl_em = max(1, int(round(bias_cm / 15.0)))
+                    extra_avia_flights += fl_em
+                    extra_rescue_cost_mln += fl_em * avia_cost_per_flight_mln
+                    break
 
         # Realized FN total cost = late-reaction MILP cost + physical stranding/emergency rescue surcharge
         realized_cost = max(
@@ -329,6 +329,27 @@ def run_benchmark_for_region(region: dict[str, Any]) -> dict[str, Any]:
                 }
             )
 
+    # Base 21d scenario (matching compare-2026 optimistic_scenario: +DZZ only when sentinel_available=True)
+    req_base21 = RerouteRequest(
+        water_drop_cm=0,
+        early_warning_days=21,
+        storm_disruption=True,
+        allow_lighterage=True,
+        allow_winter_road=True,
+        scenario="optimistic",
+    )
+    plan_base21 = _compute_plan_core(region, req_base21, forecast=fc_zero, include_explain=False)
+    base_21d_summary = {
+        "scenario": "optimistic",
+        "scenario_label_ru": plan_base21.scenario_label_ru,
+        "early_warning_days": 21,
+        "total_cost_mln_rub": round(float(plan_base21.summary.total_cost_mln_rub), 1),
+        "aviation_flights": int(plan_base21.summary.aviation_flights_count),
+        "lighterage_tons": round(float(plan_base21.summary.lighterage_tons), 1),
+        "cat1_timely_pre_freeze_pct": round(float(plan_base21.summary.cat1_timely_pre_freeze_pct), 1),
+        "groundings": int(plan_base21.summary.groundings_count),
+    }
+
     bias_rows = _evaluate_forecast_bias_sensitivity(region, fc_zero)
     lat_arr = np.asarray(solve_times_ms, dtype=np.float64)
     p50_ms = round(float(np.percentile(lat_arr, 50)), 2)
@@ -339,6 +360,7 @@ def run_benchmark_for_region(region: dict[str, Any]) -> dict[str, Any]:
         "water_drop_values": list(WATER_DROP_VALUES),
         "lead_days_values": list(LEAD_DAYS_VALUES),
         "grid": grid_cells,
+        "base_21d_scenario": base_21d_summary,
         "forecast_bias_sensitivity": bias_rows,
         "latency_p50_ms": p50_ms,
         "latency_p95_ms": p95_ms,

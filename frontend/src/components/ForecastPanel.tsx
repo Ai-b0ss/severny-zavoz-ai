@@ -25,6 +25,25 @@ interface ForecastPanelProps {
   waterDropCm: number;
 }
 
+function fmtDayMonth(iso?: string | null): string {
+  if (!iso) return "";
+  const parts = iso.split("-");
+  if (parts.length !== 3) return iso;
+  return `${parts[2]}.${parts[1]}`;
+}
+
+function daysBetweenIso(a?: string | null, b?: string | null): number | null {
+  if (!a || !b) return null;
+  const pa = a.split("-").map(Number);
+  const pb = b.split("-").map(Number);
+  if (pa.length !== 3 || pb.length !== 3 || pa.some(Number.isNaN) || pb.some(Number.isNaN)) {
+    return null;
+  }
+  const msA = Date.UTC(pa[0], pa[1] - 1, pa[2]);
+  const msB = Date.UTC(pb[0], pb[1] - 1, pb[2]);
+  return Math.round((msB - msA) / 86_400_000);
+}
+
 function exportSvgAsPng(svgEl: SVGSVGElement | null, filename: string) {
   if (!svgEl) return;
   const clone = svgEl.cloneNode(true) as SVGSVGElement;
@@ -117,19 +136,20 @@ export function ForecastPanel({
             n.timeline.some((t) => t.period.toLowerCase().includes("шторм"))
           );
 
+  // Parameterized per-region Sentinel endpoint (zero hardcoded evenkia_2026)
   const sentinelQuery = useQuery({
     queryKey: ["sentinel", forecast.region_id],
-    queryFn: () => api.sentinelEvenkia(),
+    queryFn: () => api.sentinel(forecast.region_id),
     enabled: hasSentinelContour,
     retry: false,
     staleTime: 60_000,
   });
   const sentinel = hasSentinelContour ? (sentinelQuery.data ?? null) : null;
 
-  // Active node probabilistic quantile values (p10, p90, downside p05)
+  // Active node probabilistic quantile values (p10, p90, conformal downside p05)
   const activeP05 =
-    activeNode?.depth_p05_cm ??
     activeNode?.forecast_depth_p05_cm ??
+    activeNode?.depth_p05_cm ??
     activeRiskProfile?.depth_p05_cm ??
     (activeNode?.forecast_depth_p10_cm != null
       ? Math.max(0, Math.round(activeNode.forecast_depth_p10_cm - 10))
@@ -241,24 +261,42 @@ export function ForecastPanel({
     };
   })();
 
-  // Walk-forward validation metrics (strictly from API — zero hardcode!)
+  // Walk-forward validation metrics: explicitly separate Regional vs Pooled Holdout 2026
   const m = forecast.metrics;
-  const test26 = m.test_2026 ?? m.overall_test_2026 ?? null;
-  const overall26 = m.overall_test_2026 ?? test26;
-  const naiveMae =
-    test26?.naive_persistence_mae_depth_cm_overall ??
+  const reg26 = m.test_2026 ?? null;
+  const overall26 = m.overall_test_2026 ?? null;
+  const regMae = m.mae_depth_cm;
+  const regAuc = m.roc_auc_disruption;
+  const regBrier = m.brier_score ?? reg26?.brier_score ?? null;
+  const regCov1090 = m.coverage_p10_p90 ?? reg26?.coverage_p10_p90 ?? null;
+  const regCovP05 = m.coverage_p05_lower ?? reg26?.coverage_p05_lower ?? null;
+  const regCovP02 = m.coverage_p02_lower ?? reg26?.coverage_p02_lower ?? null;
+  const regNse = m.nse_depth ?? reg26?.nse_depth ?? null;
+
+  const pooledMae = overall26?.mae_depth_cm ?? null;
+  const pooledNaiveMae =
     overall26?.naive_persistence_mae_depth_cm_overall ??
+    reg26?.naive_persistence_mae_depth_cm_overall ??
     null;
-  const maeVal = m.mae_depth_cm;
-  const maeGainPct =
-    maeVal != null && naiveMae != null && naiveMae > 0
-      ? Math.round(((naiveMae - maeVal) / naiveMae) * 1000) / 10
-      : (overall26?.vs_naive_persistence_mae_depth_gain_pct ?? null);
-  const brierVal = m.brier_score ?? test26?.brier_score ?? null;
-  const cov1090 = m.coverage_p10_p90 ?? test26?.coverage_p10_p90 ?? null;
-  const covP05 = m.coverage_p05_lower ?? test26?.coverage_p05_lower ?? overall26?.coverage_p05_lower ?? null;
-  const covP02 = m.coverage_p02_lower ?? test26?.coverage_p02_lower ?? overall26?.coverage_p02_lower ?? null;
-  const nseVal = m.nse_depth ?? test26?.nse_depth ?? overall26?.nse_depth ?? null;
+  const pooledGainPct =
+    overall26?.vs_naive_persistence_mae_depth_gain_pct ??
+    (pooledMae != null && pooledNaiveMae != null && pooledNaiveMae > 0
+      ? Math.round(((pooledNaiveMae - pooledMae) / pooledNaiveMae) * 1000) / 10
+      : null);
+
+  // Earliest CUSUM trigger date across region or nodes
+  const cusumDate =
+    forecast.cusum_early_drop_date ??
+    forecast.nodes
+      .map((n) => n.sensor_health?.cusum_trigger_date)
+      .filter((d): d is string => Boolean(d))
+      .sort()[0] ??
+    null;
+  const cusumLeadToStorm = hasStorm ? daysBetweenIso(cusumDate, forecast.storm_date) : null;
+  const factDatesProv = forecast.fact_dates_provenance ?? "FACT_2026";
+  const winterDiffersFromRiverIce =
+    Boolean(forecast.predicted_winter_road_open_date) &&
+    forecast.predicted_winter_road_open_date !== forecast.winter_road_open_date;
 
   return (
     <>
@@ -276,9 +314,14 @@ export function ForecastPanel({
           </div>
         </div>
 
-        <div className="kpi-card">
+        <div className="kpi-card" data-testid="kpi-dead-gap-card">
           <div className="kpi-label">«Мёртвый зазор»</div>
-          <div className="kpi-value">{forecast.dead_gap_days} сут</div>
+          <div className="kpi-value">
+            {forecast.dead_gap_days} сут
+            <span className={`badge badge-${factDatesProv}`} style={{ fontSize: 11 }}>
+              {factDatesProv}
+            </span>
+          </div>
           <div className="kpi-sub">
             <span style={{ whiteSpace: "nowrap" }}>Лёд {forecast.freeze_up_date}</span>
             <span>→</span>
@@ -287,10 +330,10 @@ export function ForecastPanel({
         </div>
 
         <div className="kpi-card">
-          <div className="kpi-label">Точность модели (Holdout 2026)</div>
+          <div className="kpi-label">Точность по региону (Holdout 2026)</div>
           <div className="kpi-value">
-            {maeVal != null ? `${fmt(maeVal)} см` : "—"} ·{" "}
-            {m.roc_auc_disruption != null ? m.roc_auc_disruption.toFixed(3) : "—"}
+            {regMae != null ? `${fmt(regMae)} см` : "—"} ·{" "}
+            {regAuc != null ? regAuc.toFixed(3) : "—"}
           </div>
           <div className="kpi-sub">
             <span>MAE глубины / ROC-AUC</span>
@@ -317,49 +360,125 @@ export function ForecastPanel({
         </div>
       </div>
 
-      {/* Walk-Forward Validation & Computed 2026 Lead Warning Strip (strictly from API metrics) */}
+      {/* Explicit Regional vs Pooled Holdout 2026 Validation & Honest Lead-Warning Strip */}
       <div className="validation-strip mono" data-testid="walkforward-strip">
-        <span className="val-item">
-          Holdout 2026: MAE <strong>{maeVal != null ? `${fmt(maeVal)}` : "—"}</strong>
-          {naiveMae != null && (
-            <>
-              {" "}vs бейзлайн {fmt(naiveMae)} см
-              {maeGainPct != null && ` (−${fmt(maeGainPct)}%)`}
-            </>
+        <div className="val-row">
+          <span className="val-item">
+            <strong>Регион Holdout 2026:</strong> MAE{" "}
+            <strong>{regMae != null ? `${fmt(regMae)} см` : "—"}</strong>
+          </span>
+          {regAuc != null && (
+            <span className="val-item">
+              ROC-AUC <strong>{regAuc.toFixed(3)}</strong>
+            </span>
           )}
-        </span>
-        {m.roc_auc_disruption != null && (
-          <span className="val-item">ROC-AUC <strong>{m.roc_auc_disruption.toFixed(3)}</strong></span>
+          {regBrier != null && (
+            <span className="val-item">
+              Brier <strong>{regBrier.toFixed(3)}</strong>
+            </span>
+          )}
+          {regNse != null && (
+            <span className="val-item">
+              NSE <strong>{regNse.toFixed(2)}</strong>
+            </span>
+          )}
+          {regCov1090 != null && (
+            <span className="val-item">
+              p10–p90: <strong>{Math.round(regCov1090 * 100)}%</strong>
+            </span>
+          )}
+          {regCovP05 != null && (
+            <span className="val-item">
+              Conformal p05{regCovP02 != null ? "/p02" : ""}:{" "}
+              <strong>
+                {fmt(regCovP05 * 100)}%{regCovP02 != null ? ` / ${fmt(regCovP02 * 100)}%` : ""}
+              </strong>
+            </span>
+          )}
+        </div>
+
+        {pooledMae != null && (
+          <div className="val-row">
+            <span className="val-item">
+              <strong>Общий Holdout 2026:</strong> MAE <strong>{fmt(pooledMae)} см</strong>
+              {pooledNaiveMae != null && (
+                <>
+                  {" "}vs бейзлайн {fmt(pooledNaiveMae)} см
+                  {pooledGainPct != null && ` (−${fmt(pooledGainPct)}%)`}
+                </>
+              )}
+            </span>
+          </div>
         )}
-        {brierVal != null && (
-          <span className="val-item">Brier <strong>{brierVal.toFixed(3)}</strong></span>
+
+        {/* Honest per-basin alert timeline (zero storm-date trap!) */}
+        {(forecast.first_alert_date || cusumDate) && (
+          <div className="val-row">
+            {hasStorm ? (
+              <span className="val-item highlight">
+                {cusumDate && (
+                  <>
+                    CUSUM <strong>{fmtDayMonth(cusumDate)}</strong>
+                    {cusumLeadToStorm != null && cusumLeadToStorm > 0
+                      ? ` (−${cusumLeadToStorm} сут до шторма ${fmtDayMonth(forecast.storm_date)})`
+                      : ""}{" "}
+                    ·{" "}
+                  </>
+                )}
+                {forecast.first_alert_date && (
+                  <>
+                    ML <strong>{fmtDayMonth(forecast.first_alert_date)}</strong> (осенний спад
+                    {forecast.computed_lead_warning_days != null
+                      ? ` · ${forecast.computed_lead_warning_days} сут до пика межени`
+                      : ""}
+                    ; шторм {fmtDayMonth(forecast.storm_date)} — синоптика 3–5 сут)
+                  </>
+                )}
+              </span>
+            ) : (
+              <span className="val-item highlight">
+                ML-сигнал <strong>{fmtDayMonth(forecast.first_alert_date)}</strong>:{" "}
+                {forecast.computed_lead_warning_days != null && (
+                  <strong>{forecast.computed_lead_warning_days} сут до пика межени</strong>
+                )}
+                {forecast.lead_days_to_historical_disruption != null &&
+                  forecast.lead_days_to_historical_disruption > 0 && (
+                    <>
+                      {" "}
+                      ({forecast.lead_days_to_historical_disruption} сут до закрытия навигации{" "}
+                      {fmtDayMonth(forecast.historical_disruption_date ?? forecast.disruption_date)})
+                    </>
+                  )}
+              </span>
+            )}
+          </div>
         )}
-        {cov1090 != null && (
-          <span className="val-item">Покрытие p10–p90: <strong>{Math.round(cov1090 * 100)}%</strong></span>
-        )}
-        {covP05 != null && (
-          <span className="val-item">
-            Conformal p05{covP02 != null ? "/p02" : ""}:{" "}
-            <strong>
-              {Math.round(covP05 * 100)}%{covP02 != null ? ` / ${Math.round(covP02 * 100)}%` : ""}
-            </strong>
-          </span>
-        )}
-        {nseVal != null && (
-          <span className="val-item">NSE <strong>{nseVal.toFixed(2)}</strong></span>
-        )}
-        {forecast.computed_lead_warning_days != null && (
-          <span className="val-item highlight">
-            Заблаговременность 2026: <strong>{forecast.computed_lead_warning_days} сут</strong>
-            {forecast.first_alert_date ? ` (1-й сигнал ${forecast.first_alert_date})` : ""}
-          </span>
-        )}
+
+        {/* Honest ERA5/Stefan river-ice climatology disclosure */}
         {forecast.predicted_breakup_date && (
-          <span className="val-item">
-            ERA5/Стефан (MODEL): ледоход <strong>{forecast.predicted_breakup_date}</strong>
-            {forecast.predicted_freeze_up_date ? ` · лёд ${forecast.predicted_freeze_up_date}` : ""}
-            {forecast.predicted_winter_road_open_date ? ` · зимник ${forecast.predicted_winter_road_open_date}` : ""}
-          </span>
+          <div className="val-row">
+            <span className="val-item">
+              Климатология ERA5/Стефан (речной лёд 40 см, MODEL): ледоход{" "}
+              <strong>{fmtDayMonth(forecast.predicted_breakup_date)}</strong>
+              {forecast.predicted_freeze_up_date && (
+                <>
+                  {" "}· лёд <strong>{fmtDayMonth(forecast.predicted_freeze_up_date)}</strong>
+                </>
+              )}
+              {forecast.predicted_winter_road_open_date && (
+                <>
+                  {" "}· реч. лёд 40 см{" "}
+                  <strong>{fmtDayMonth(forecast.predicted_winter_road_open_date)}</strong>
+                </>
+              )}
+              {winterDiffersFromRiverIce && (
+                <>
+                  {" "}
+                  (магистр. автозимник по тундре: {fmtDayMonth(forecast.winter_road_open_date)}, FACT_2026)
+                </>
+              )}
+            </span>
+          </div>
         )}
       </div>
 
@@ -693,7 +812,7 @@ export function ForecastPanel({
           {uncertaintyCone && (
             <span>
               Прогноз p10–p90: {Math.round(uncertaintyCone.p10)}–{Math.round(uncertaintyCone.p90)} см
-              {uncertaintyCone.p05 != null ? ` · риск p05: ${uncertaintyCone.p05} см` : ""}
+              {uncertaintyCone.p05 != null ? ` · conformal p05: ${uncertaintyCone.p05} см` : ""}
             </span>
           )}
         </div>

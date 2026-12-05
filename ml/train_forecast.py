@@ -18,7 +18,7 @@ from __future__ import annotations
 import json
 import math
 import sys
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +45,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+from ml.data_health import compute_two_sided_cusum
 from ml.features import (
     ALERT_THRESHOLD,
     FEATURE_NAMES,
@@ -479,6 +480,9 @@ def _compute_region_lead_warning_2026(
         first_alerts: list[date] = []
         hydro_onsets: list[date] = []
         hydro_troughs: list[date] = []
+        paired_leads_onset: list[int] = []
+        paired_leads_trough: list[int] = []
+        cusum_trigger_dates: list[date] = []
         total_fp = 0
         total_neg = 0
         total_tp = 0
@@ -513,7 +517,7 @@ def _compute_region_lead_warning_2026(
             st_tp = 0
             st_pos = 0
 
-            for pos_idx, (i, prob) in enumerate(zip(idxs, probs)):
+            for _pos_idx, (i, prob) in enumerate(zip(idxs, probs)):
                 dt = series.dates[i]
                 q_val = float(series.q[i])
                 p_val = float(prob)
@@ -537,12 +541,35 @@ def _compute_region_lead_warning_2026(
                         if p_val >= alert_threshold:
                             st_fp += 1
 
+            # Causal two-sided Page CUSUM at operational checkpoint (freeze_up - 30d)
+            as_of_target = (freeze_dt - timedelta(days=30)) if freeze_dt else date(eval_year, 9, 1)
+            as_of_idx = max(30, max((i for i, d in enumerate(series.dates) if d <= as_of_target), default=30))
+            cusum_res = compute_two_sided_cusum(series, clim, as_of_idx)
+            st_cusum_str = cusum_res.get("cusum_trigger_date")
+            if st_cusum_str:
+                cusum_trigger_dates.append(date.fromisoformat(str(st_cusum_str)))
+
+            st_lead_onset = (
+                int((st_hydro_onset - st_first_alert).days)
+                if (st_hydro_onset and st_first_alert)
+                else None
+            )
+            st_lead_trough = (
+                max(0, int((st_trough_dt - st_first_alert).days))
+                if (st_trough_dt and st_first_alert)
+                else None
+            )
+
             if st_first_alert is not None:
                 first_alerts.append(st_first_alert)
             if st_hydro_onset is not None:
                 hydro_onsets.append(st_hydro_onset)
             if st_trough_dt is not None:
                 hydro_troughs.append(st_trough_dt)
+            if st_lead_onset is not None:
+                paired_leads_onset.append(st_lead_onset)
+            if st_lead_trough is not None:
+                paired_leads_trough.append(st_lead_trough)
 
             total_fp += st_fp
             total_neg += st_neg
@@ -552,41 +579,41 @@ def _compute_region_lead_warning_2026(
             station_details[sid] = {
                 "first_alert_date": st_first_alert.isoformat() if st_first_alert else None,
                 "first_alert_probability": st_first_alert_prob,
+                "cusum_early_drop_date": st_cusum_str,
                 "hydro_onset_date": st_hydro_onset.isoformat() if st_hydro_onset else None,
                 "hydro_trough_date": st_trough_dt.isoformat() if st_trough_dt else None,
                 "min_summer_discharge_m3s": round(st_min_q, 1) if math.isfinite(st_min_q) else None,
-                "lead_days_to_hydro_onset": (
-                    int((st_hydro_onset - st_first_alert).days)
-                    if (st_hydro_onset and st_first_alert)
-                    else None
-                ),
-                "lead_days_to_hydro_trough": (
-                    int((st_trough_dt - st_first_alert).days)
-                    if (st_trough_dt and st_first_alert)
-                    else None
-                ),
+                "lead_days_to_hydro_onset": st_lead_onset,
+                "lead_days_to_hydro_trough": st_lead_trough,
                 "summer_false_alarm_rate": round(st_fp / max(1, st_neg), 4),
             }
 
+        # Strict per-station pairing (median of within-station leads; zero cross-station min/max inflation)
         reg_first_alert = min(first_alerts) if first_alerts else None
         reg_hydro_onset = min(hydro_onsets) if hydro_onsets else None
         reg_hydro_trough = max(hydro_troughs) if hydro_troughs else None
+        reg_cusum_dt = min(cusum_trigger_dates) if cusum_trigger_dates else None
         far = round(total_fp / max(1, total_neg), 4)
         tpr = round(total_tp / max(1, total_pos), 4)
 
         lead_to_trough = (
-            max(0, int((reg_hydro_trough - reg_first_alert).days))
-            if (reg_hydro_trough and reg_first_alert)
+            int(round(float(np.median(paired_leads_trough))))
+            if paired_leads_trough
             else None
         )
         lead_to_onset = (
-            int((reg_hydro_onset - reg_first_alert).days)
-            if (reg_hydro_onset and reg_first_alert)
+            int(round(float(np.median(paired_leads_onset))))
+            if paired_leads_onset
             else None
         )
         lead_to_hist = (
             int((hist_disruption_dt - reg_first_alert).days)
             if (hist_disruption_dt and reg_first_alert)
+            else None
+        )
+        cusum_lead_to_hist = (
+            int((hist_disruption_dt - reg_cusum_dt).days)
+            if (hist_disruption_dt and reg_cusum_dt)
             else None
         )
         lead_to_freeze = (
@@ -597,22 +624,29 @@ def _compute_region_lead_warning_2026(
 
         # Uniform hydrological peak definition across all regions: observed summer min-Q trough
         crisis_peak_dt = reg_hydro_trough or hist_disruption_dt
-        computed_lead = (
-            max(0, int((crisis_peak_dt - reg_first_alert).days))
-            if (crisis_peak_dt and reg_first_alert)
-            else 0
-        )
+        computed_lead = lead_to_trough if lead_to_trough is not None else 0
 
         if reg_first_alert and crisis_peak_dt:
             if disruption_type == "storm_shoaling" and hist_disruption_dt and reg_first_alert > hist_disruption_dt:
+                cusum_part = (
+                    f"CUSUM зафиксировал ускоренный спад стока {reg_cusum_dt.isoformat()} "
+                    f"({cusum_lead_to_hist} сут до шторма), а "
+                    if (reg_cusum_dt and cusum_lead_to_hist is not None and cusum_lead_to_hist > 0)
+                    else ""
+                )
                 note_ru = (
-                    f"Первый устойчивый гидрологический сигнал P≥{alert_threshold:.2f} — {reg_first_alert.isoformat()} "
-                    f"(за {computed_lead} сут до осеннего минимума глубин {crisis_peak_dt.isoformat()}"
-                    + (f", за {lead_to_freeze} сут до ледостава {freeze_dt.isoformat()}" if lead_to_freeze is not None and freeze_dt else "")
-                    + f"; FAR={far * 100:.1f}%). Синоптический шторм {hist_disruption_dt.isoformat()} — "
-                    "метеоудар с пределом прогноза 3–5 сут, запускающий постштормовой спад."
+                    f"Шторм {hist_disruption_dt.isoformat()} — синоптический удар (предел прогноза циклонов 3–5 сут, "
+                    f"гидромодель не предсказывает шторм за 14 сут); {cusum_part}"
+                    f"ML-модель P≥{alert_threshold:.2f} выдала сигнал {reg_first_alert.isoformat()} — "
+                    f"за {lead_to_onset} сут (медиана по станциям) до перехода Q<Q_p20 и за {computed_lead} сут "
+                    f"до осеннего минимума глубин {crisis_peak_dt.isoformat()} (FAR={far * 100:.1f}%)."
                 )
             else:
+                cusum_part = (
+                    f" CUSUM подтвердил спад {reg_cusum_dt.isoformat()}."
+                    if reg_cusum_dt
+                    else ""
+                )
                 note_ru = (
                     f"Первый устойчивый гидрологический сигнал P≥{alert_threshold:.2f} — {reg_first_alert.isoformat()}: "
                     f"за {lead_to_onset} сут до перехода Q<Q_p20 ({reg_hydro_onset.isoformat() if reg_hydro_onset else '—'}), "
@@ -622,14 +656,17 @@ def _compute_region_lead_warning_2026(
                         if (lead_to_hist is not None and lead_to_hist >= 0 and hist_disruption_dt)
                         else ""
                     )
-                    + f"; летний FAR={far * 100:.1f}%."
+                    + f"; летний FAR={far * 100:.1f}%.{cusum_part}"
                 )
         else:
             note_ru = "Порог тревоги не превышен в открытую навигацию."
 
         out[rid] = {
             "alert_threshold": alert_threshold,
+            "pairing_method": "per_station_median",
             "first_alert_date": reg_first_alert.isoformat() if reg_first_alert else None,
+            "cusum_early_drop_date": reg_cusum_dt.isoformat() if reg_cusum_dt else None,
+            "cusum_lead_days_to_historical_disruption": cusum_lead_to_hist,
             "crisis_peak_date": crisis_peak_dt.isoformat() if crisis_peak_dt else None,
             "hydro_onset_date": reg_hydro_onset.isoformat() if reg_hydro_onset else None,
             "hydro_trough_date": reg_hydro_trough.isoformat() if reg_hydro_trough else None,
@@ -654,7 +691,7 @@ def _compute_region_ice_calendars(
     clims: dict[str, dict[str, Any]],
     target_year: int = TEST_YEAR,
 ) -> dict[str, dict[str, Any]]:
-    """Compute strictly train-calibrated ERA5 breakup, freeze-up, and Stefan winter-road dates per region."""
+    """Compute strictly train-calibrated ERA5/Stefan climatological ice calendar per region."""
     out: dict[str, dict[str, Any]] = {}
     for reg in regions:
         rid = str(reg["region_id"])
@@ -669,7 +706,7 @@ def _compute_region_ice_calendars(
         ]
         if not cals:
             continue
-        # Aggregate across basin stations via median ordinal day (region-agnostic)
+
         def _med_iso(key: str) -> str:
             ords = [date.fromisoformat(c[key]).toordinal() for c in cals]
             return date.fromordinal(int(round(float(np.median(ords))))).isoformat()
@@ -679,18 +716,50 @@ def _compute_region_ice_calendars(
         pred_winter = _med_iso("predicted_winter_road_open_date")
         pred_gap = int((date.fromisoformat(pred_winter) - date.fromisoformat(pred_freeze)).days)
 
+        fact_freeze = hist.get("freeze_up_date")
+        fact_winter = hist.get("winter_road_open_date")
+        freeze_err = (
+            int((date.fromisoformat(pred_freeze) - date.fromisoformat(str(fact_freeze))).days)
+            if fact_freeze
+            else None
+        )
+        winter_err = (
+            int((date.fromisoformat(pred_winter) - date.fromisoformat(str(fact_winter))).days)
+            if fact_winter
+            else None
+        )
+
+        if winter_err is not None and abs(winter_err) >= 14:
+            cal_note_ru = (
+                f"Климатология ERA5/Стефан (2015–2024, речной лёд 40 см): ледостав {pred_freeze} "
+                f"(ошибка {freeze_err:+d} сут к факту {fact_freeze}), речная переправа 40 см — {pred_winter} "
+                f"(разница {winter_err:+d} сут к официальному магистральному тундровому автозимнику {fact_winter})."
+            )
+        else:
+            cal_note_ru = (
+                f"Климатология ERA5/Стефан (2015–2024, речной лёд 40 см): ледостав {pred_freeze} "
+                f"(ошибка {freeze_err:+d} сут к факту {fact_freeze}), открытие автозимника — {pred_winter} "
+                f"(ошибка {winter_err:+d} сут к факту {fact_winter})."
+                if (freeze_err is not None and winter_err is not None)
+                else f"Климатология ERA5/Стефан (2015–2024): ледостав {pred_freeze}, зимник {pred_winter}."
+            )
+
         out[rid] = {
             "predicted_breakup_date": pred_breakup,
             "predicted_freeze_up_date": pred_freeze,
             "predicted_winter_road_open_date": pred_winter,
             "predicted_dead_gap_days": pred_gap,
             "fact_navigation_start_date": hist.get("navigation_start_date"),
-            "fact_freeze_up_date": hist.get("freeze_up_date"),
-            "fact_winter_road_open_date": hist.get("winter_road_open_date"),
+            "fact_freeze_up_date": fact_freeze,
+            "fact_winter_road_open_date": fact_winter,
             "fact_dead_gap_days": hist.get("dead_gap_days"),
+            "freeze_up_error_days": freeze_err,
+            "winter_road_error_days": winter_err,
+            "ice_calendar_method": "CLIMATOLOGY_ERA5_STEFAN",
+            "ice_calendar_note_ru": cal_note_ru,
             "ice_forecast_provenance": "MODEL",
             "fact_dates_provenance": "FACT_2026",
-            "method": "ERA5_PDD_breakup_and_Stefan_40cm_bearing_ice_train_2015_2024",
+            "method": "CLIMATOLOGY_ERA5_STEFAN",
         }
     return out
 
@@ -959,6 +1028,11 @@ def train_and_evaluate() -> dict[str, Any]:
         "depth_conversion_method": "manning_leopold_maddock_rating_curve",
         "rating_curve_exponent": RATING_CURVE_EXPONENT,
         "low_water_quantile": LOW_WATER_QUANTILE,
+        "target_provenance_note_ru": (
+            "Таргет глубин (MAE_H, RMSE_H, NSE_H) оценивается на прокси-глубинах H(Q)=H_norm·(Q/Q_p50)^0.40 "
+            "по стоку GloFAS v4 (ASSUMPTION), а не по прямым промерам гидропостов; "
+            "прямая калибровка кривых H(Q) выполняется в Пилоте 2027 на реальных промерах."
+        ),
         "data_sources": [
             "Open-Meteo Flood API (GloFAS v4 river_discharge, 2015-2026)",
             "Open-Meteo Archive API (ERA5 temperature/precipitation/wind, 2015-2026)",

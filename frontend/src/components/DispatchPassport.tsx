@@ -10,7 +10,7 @@ import {
   type RegionForecast,
   type ReroutePlan,
   type RerouteRequest,
-  SCENARIO_LABEL_RU,
+  scenarioLabelForRegion,
 } from "../api/client";
 import {
   DISPOSITION_LABEL_RU,
@@ -30,6 +30,8 @@ interface DispatchPassportProps {
   forecast: RegionForecast | null;
   onPrint: () => void;
 }
+
+const MAX_PRINT_ACTIONS = 12;
 
 export function DispatchPassport({
   regionId,
@@ -56,15 +58,29 @@ export function DispatchPassport({
     ? health.precomputed_sha256.slice(0, 12)
     : "live-session";
 
-  const regionalSaving = compare
-    ? request.scenario === "optimistic"
-      ? compare.deltas.optimistic_cost_saving_mln_rub
-      : compare.deltas.baseline_cost_saving_mln_rub
-    : null;
+  // Live dynamic saving computed against current plan total cost (never stale default delta!)
+  const regionalSaving =
+    compare && summary
+      ? Number((compare.as_was_2026.estimated_total_cost_mln_rub - summary.total_cost_mln_rub).toFixed(1))
+      : null;
+
+  const sentinelAvailable =
+    forecast?.sentinel_available === true ||
+    compare?.sentinel_available === true ||
+    Boolean(forecast?.nodes.some((n) => n.hydropost_status?.includes("SENTINEL")));
+
+  const scenarioTitle = scenarioLabelForRegion(
+    request.scenario,
+    sentinelAvailable,
+    plan?.scenario_label_ru
+  );
 
   const sb = contract.security_boundaries;
   const fgisWriteBack = sb ? sb.fgis_write_back : false;
   const pdn152 = sb ? sb.pdn_152fz_processed : false;
+  const fgisWriteStr = String(fgisWriteBack).toUpperCase();
+  const pdnStr = pdn152 ? "1" : "0";
+  const hiddenActionsCount = Math.max(0, actions.length - MAX_PRINT_ACTIONS);
 
   return (
     <div className="passport-wrapper" data-testid="dispatch-passport">
@@ -84,52 +100,62 @@ export function DispatchPassport({
             type="button"
             className="btn btn-primary btn-xs"
             onClick={onPrint}
+            disabled={!plan}
+            title={!plan ? "Дождитесь завершения расчёта MILP" : "Открыть печатную форму А4"}
             data-testid="passport-print-btn-inline"
           >
             <Printer size={12} /> Печать / PDF
           </button>
         </div>
 
-        <div className="passport-mini-wallets">
-          <div className="passport-wallet">
-            <div className="passport-wallet-kicker">Кошелёк 1 · Перевозчик ({fm?.carrier_name ?? "флот"})</div>
-            <div className="passport-wallet-val mono ok">
-              {fm ? `${fmtSigned(fm.demurrage_saving_mln_rub)} млн ₽` : "—"}
-            </div>
-            <div className="meta-line">
-              {fm ? `${fmt(fm.saved_vessel_days)} судо-сут · загрузка ${fm.fleet_load_factor_pct}%` : "Простой флота"}
-            </div>
+        {!plan ? (
+          <div className="meta-line" data-testid="passport-unavailable">
+            Данные расчёта недоступны. Дождитесь ответа солвера MILP или нажмите «Пересчитать» на вкладке 411-ФЗ.
           </div>
-          <div className="passport-wallet">
-            <div className="passport-wallet-kicker">Кошелёк 2 · Региональный бюджет</div>
-            <div className="passport-wallet-val mono">
-              {summary ? `${fmt(summary.total_cost_mln_rub)} млн ₽` : "—"}
+        ) : (
+          <>
+            <div className="passport-mini-wallets">
+              <div className="passport-wallet">
+                <div className="passport-wallet-kicker">Кошелёк 1 · Перевозчик ({fm?.carrier_name ?? "флот"})</div>
+                <div className="passport-wallet-val mono ok">
+                  {fm ? `${fmtSigned(fm.demurrage_saving_mln_rub)} млн ₽` : "—"}
+                </div>
+                <div className="meta-line">
+                  {fm ? `${fmt(fm.saved_vessel_days)} судо-сут · загрузка ${fm.fleet_load_factor_pct}%` : "Простой флота"}
+                </div>
+              </div>
+              <div className="passport-wallet">
+                <div className="passport-wallet-kicker">Кошелёк 2 · Региональный бюджет</div>
+                <div className="passport-wallet-val mono" data-testid="passport-live-cost">
+                  {summary ? `${fmt(summary.total_cost_mln_rub)} млн ₽` : "—"}
+                </div>
+                <div className="meta-line" data-testid="passport-live-saving">
+                  {regionalSaving != null ? `Экономия vs 2026: ${fmtSigned(regionalSaving)} млн ₽ · ` : ""}
+                  {summary?.cat1_timely_pre_freeze_pct != null
+                    ? `Кат.1 до льда ${fmt(summary.cat1_timely_pre_freeze_pct)}% / всего ${fmt(summary.cat1_completion_pct)}%`
+                    : summary
+                      ? `Кат.1: ${fmt(summary.cat1_completion_pct)}%`
+                      : "—"}
+                </div>
+              </div>
             </div>
-            <div className="meta-line">
-              {regionalSaving != null ? `Экономия vs 2026: ${fmtSigned(regionalSaving)} млн ₽ · ` : ""}
-              {summary?.cat1_timely_pre_freeze_pct != null
-                ? `Кат.1 до льда ${fmt(summary.cat1_timely_pre_freeze_pct)}% / всего ${fmt(summary.cat1_completion_pct)}%`
-                : summary
-                  ? `Кат.1: ${fmt(summary.cat1_completion_pct)}%`
-                  : "—"}
-            </div>
-          </div>
-        </div>
 
-        <div className="passport-attestation mono">
-          <span>
-            <ShieldCheck size={12} /> fgis_write_back={String(fgisWriteBack).toUpperCase()}
-          </span>
-          <span>pdn_152fz={pdn152 ? "1" : "0"}</span>
-          <span>
-            HITL: Принято {dispSummary.accepted} / Изм. {dispSummary.modified} / Откл. {dispSummary.rejected}
-          </span>
-          {shoalDual && (
-            <span>
-              Перекат: {fmtShadowPrice(shoalDual.shadow_price_rub_per_unit, shoalDual.unit)}
-            </span>
-          )}
-        </div>
+            <div className="passport-attestation mono">
+              <span>
+                <ShieldCheck size={12} /> fgis_write_back={fgisWriteStr}
+              </span>
+              <span>pdn_152fz={pdnStr}</span>
+              <span>
+                HITL: Принято {dispSummary.accepted} / Изм. {dispSummary.modified} / Откл. {dispSummary.rejected}
+              </span>
+              {shoalDual && (
+                <span>
+                  Перекат: {fmtShadowPrice(shoalDual.shadow_price_rub_per_unit, shoalDual.unit)}
+                </span>
+              )}
+            </div>
+          </>
+        )}
       </div>
 
       {/* Full Printable A4 Audit Sheet (isolated cleanly by @media print) */}
@@ -141,129 +167,145 @@ export function DispatchPassport({
             </div>
             <h1 className="passport-a4-title">{regionName}</h1>
             <div className="passport-a4-sub">
-              Сценарий: <strong>{SCENARIO_LABEL_RU[request.scenario]}</strong> · Сформировано:{" "}
+              Сценарий: <strong>{scenarioTitle}</strong> · Сформировано:{" "}
               <span className="mono">{contract.generated_at_utc}</span>
             </div>
           </div>
           <div className="passport-a4-stamp mono">
             <div>РЕЖИМ ПАРАЛЛЕЛЬНОГО РАСЧЁТА</div>
             <div>СОВЕТЧИК ДИСПЕТЧЕРА / SHADOW MODE</div>
-            <div>fgis_write_back = FALSE · ПДн 152-ФЗ = 0</div>
+            <div>
+              fgis_write_back = {fgisWriteStr} · ПДн 152-ФЗ = {pdnStr}
+            </div>
           </div>
         </header>
 
-        {/* Two-Wallet Executive Strip */}
-        <div className="passport-a4-wallets">
-          <div className="passport-a4-box">
-            <div className="passport-a4-box-title">КОШЕЛЁК 1 · ПЕРЕВОЗЧИК ({fm?.carrier_name ?? "ЛОРП / ЕРП"})</div>
-            <div className="passport-a4-big mono">
-              {fm ? `${fmtSigned(fm.demurrage_saving_mln_rub)} млн ₽` : "—"}
-            </div>
-            <div>
-              Сохранённые судо-сутки: <strong className="mono">{fm ? fmt(fm.saved_vessel_days) : "—"}</strong> ·
-              Загрузка флота: <strong className="mono">{fm ? `${fm.fleet_load_factor_pct}%` : "—"}</strong>
-            </div>
+        {!plan ? (
+          <div className="passport-a4-section">
+            <h2 className="passport-a4-h2">Данные расчёта недоступны</h2>
+            <p>Актуальный расчёт солвера MILP отсутствует; печать неподтверждённого плана заблокирована.</p>
           </div>
+        ) : (
+          <>
+            {/* Two-Wallet Executive Strip */}
+            <div className="passport-a4-wallets">
+              <div className="passport-a4-box">
+                <div className="passport-a4-box-title">КОШЕЛЁК 1 · ПЕРЕВОЗЧИК ({fm?.carrier_name ?? "ЛОРП / ЕРП"})</div>
+                <div className="passport-a4-big mono">
+                  {fm ? `${fmtSigned(fm.demurrage_saving_mln_rub)} млн ₽` : "—"}
+                </div>
+                <div>
+                  Сохранённые судо-сутки: <strong className="mono">{fm ? fmt(fm.saved_vessel_days) : "—"}</strong> ·
+                  Загрузка флота: <strong className="mono">{fm ? `${fm.fleet_load_factor_pct}%` : "—"}</strong>
+                </div>
+              </div>
 
-          <div className="passport-a4-box">
-            <div className="passport-a4-box-title">КОШЕЛЁК 2 · РЕГИОНАЛЬНЫЙ БЮДЖЕТ (411-ФЗ)</div>
-            <div className="passport-a4-big mono">
-              {summary ? `${fmt(summary.total_cost_mln_rub)} млн ₽` : "—"}
-              {regionalSaving != null ? ` (экономия ${fmtSigned(regionalSaving)} млн ₽)` : ""}
+              <div className="passport-a4-box">
+                <div className="passport-a4-box-title">КОШЕЛЁК 2 · РЕГИОНАЛЬНЫЙ БЮДЖЕТ (411-ФЗ)</div>
+                <div className="passport-a4-big mono">
+                  {summary ? `${fmt(summary.total_cost_mln_rub)} млн ₽` : "—"}
+                  {regionalSaving != null ? ` (экономия ${fmtSigned(regionalSaving)} млн ₽)` : ""}
+                </div>
+                <div>
+                  1-я кат. до ледостава:{" "}
+                  <strong className="mono">
+                    {summary?.cat1_timely_pre_freeze_pct != null ? `${fmt(summary.cat1_timely_pre_freeze_pct)}%` : "—"}
+                  </strong>{" "}
+                  · Всего с зимником: <strong className="mono">{summary ? `${fmt(summary.cat1_completion_pct)}%` : "—"}</strong> ·
+                  Авиамост: <strong className="mono">{summary ? `${summary.aviation_flights_count} р. (${fmt(summary.aviation_tons)} т)` : "—"}</strong>
+                </div>
+              </div>
             </div>
-            <div>
-              1-я кат. до ледостава:{" "}
-              <strong className="mono">
-                {summary?.cat1_timely_pre_freeze_pct != null ? `${fmt(summary.cat1_timely_pre_freeze_pct)}%` : "—"}
-              </strong>{" "}
-              · Всего с зимником: <strong className="mono">{summary ? `${fmt(summary.cat1_completion_pct)}%` : "—"}</strong> ·
-              Авиамост: <strong className="mono">{summary ? `${summary.aviation_flights_count} р. (${fmt(summary.aviation_tons)} т)` : "—"}</strong>
-            </div>
-          </div>
-        </div>
 
-        {/* Solver Integrity + Binding Shadow Price + Rejected Cheaper Measures */}
-        <div className="passport-a4-section">
-          <h2 className="passport-a4-h2">1. Верификация солвера HiGHS MILP и узких мест</h2>
-          <div className="passport-a4-meta mono">
-            Солвер: {diag?.backend === "scipy_highs_milp" ? "HiGHS MILP" : (plan?.solver_backend ?? "HiGHS MILP")} ·
-            Статус: {diag?.status ?? plan?.solver_status ?? "OPTIMAL"} ·
-            Посадок на мель: {diag?.groundings_count ?? 0} ·
-            Баланс массы Δ={fmt(diag?.mass_balance_error_tons ?? 0)} т ·
-            MandateGuard: {diag?.mandate_guard_passed !== false ? "PASS" : "FAIL"}
-          </div>
-          {shoalDual && (
-            <div className="passport-a4-callout">
-              <strong>Теневая цена лимитирующего переката:</strong> {shoalDual.label_ru} ={" "}
-              <strong className="mono">{fmtShadowPrice(shoalDual.shadow_price_rub_per_unit, shoalDual.unit)}</strong>.{" "}
-              {shoalDual.explanation_ru}
+            {/* Solver Integrity + Binding Shadow Price + Rejected Cheaper Measures */}
+            <div className="passport-a4-section">
+              <h2 className="passport-a4-h2">1. Верификация солвера HiGHS MILP и узких мест</h2>
+              <div className="passport-a4-meta mono">
+                Солвер: {diag?.backend === "scipy_highs_milp" ? "HiGHS MILP" : (diag?.backend ?? plan.solver_backend ?? "—")} ·
+                Статус: {diag?.status ?? plan.solver_status ?? "—"} ·
+                Посадок на мель: {diag?.groundings_count ?? summary?.groundings_count ?? "—"} ·
+                Баланс массы Δ={diag ? `${fmt(diag.mass_balance_error_tons)} т` : "—"} ·
+                MandateGuard: {diag ? (diag.mandate_guard_passed ? "PASS" : "FAIL") : "—"}
+              </div>
+              {shoalDual && (
+                <div className="passport-a4-callout">
+                  <strong>Теневая цена лимитирующего переката:</strong> {shoalDual.label_ru} ={" "}
+                  <strong className="mono">{fmtShadowPrice(shoalDual.shadow_price_rub_per_unit, shoalDual.unit)}</strong>.{" "}
+                  {shoalDual.explanation_ru}
+                </div>
+              )}
+              {rejected.length > 0 && (
+                <div className="passport-a4-rejected">
+                  <strong>Отклонённые более дешёвые меры (жёсткий запрет посадки на мель):</strong>
+                  <ul>
+                    {rejected.map((r, i) => (
+                      <li key={`${r.node_id}-${i}`}>
+                        <strong className="mono">[{r.reason_code}]</strong> {cleanNodeShort(r.node_name)} — {r.reason_ru}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
-          )}
-          {rejected.length > 0 && (
-            <div className="passport-a4-rejected">
-              <strong>Отклонённые более дешёвые меры (жёсткий запрет посадки на мель):</strong>
-              <ul>
-                {rejected.map((r, i) => (
-                  <li key={`${r.node_id}-${i}`}>
-                    <strong className="mono">[{r.reason_code}]</strong> {cleanNodeShort(r.node_name)} — {r.reason_ru}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
 
-        {/* Top MILP Actions + HITL Dispositions */}
-        <div className="passport-a4-section">
-          <h2 className="passport-a4-h2">
-            2. Рекомендованные меры и журнал диспетчера (Принято: {dispSummary.accepted} · Изменено:{" "}
-            {dispSummary.modified} · Отклонено: {dispSummary.rejected} · Ожидает: {dispSummary.pending})
-          </h2>
-          <table className="passport-a4-table">
-            <thead>
-              <tr>
-                <th>Узел</th>
-                <th>Мера (411-ФЗ)</th>
-                <th>Кат.</th>
-                <th className="num-col">Тонны</th>
-                <th className="num-col">Млн ₽</th>
-                <th>Осадка / Возврат</th>
-                <th>Статус HITL</th>
-              </tr>
-            </thead>
-            <tbody>
-              {actions.slice(0, 12).map((a, idx) => {
-                const key = makeActionDispositionKey(regionId, a, idx);
-                const st = dispositions[key]?.status ?? "PENDING";
-                return (
-                  <tr key={key}>
-                    <td>{cleanNodeShort(a.node_name)}</td>
-                    <td>{a.measure_label_ru}</td>
-                    <td className="mono">Кат.{a.cargo_category}</td>
-                    <td className="mono num-col">{fmt(a.tons)}</td>
-                    <td className="mono num-col">{fmt(a.cost_mln_rub)}</td>
-                    <td className="mono">
-                      {(a.required_draft_cm ?? 0) > 0
-                        ? `${a.physical_depth_cm}≥${a.required_draft_cm} см`
-                        : "Суша/Авиа"}
-                      {(a.required_empty_draft_cm ?? 0) > 0 && (a.return_depth_cm ?? 0) > 0
-                        ? ` · возвр.${a.return_depth_cm}≥${a.required_empty_draft_cm}`
-                        : ""}
-                    </td>
-                    <td className="mono">{DISPOSITION_LABEL_RU[st]}</td>
+            {/* Top MILP Actions + HITL Dispositions */}
+            <div className="passport-a4-section">
+              <h2 className="passport-a4-h2">
+                2. Рекомендованные меры и журнал диспетчера (Принято: {dispSummary.accepted} · Изменено:{" "}
+                {dispSummary.modified} · Отклонено: {dispSummary.rejected} · Ожидает: {dispSummary.pending})
+              </h2>
+              <table className="passport-a4-table">
+                <thead>
+                  <tr>
+                    <th>Узел</th>
+                    <th>Мера (411-ФЗ)</th>
+                    <th>Кат.</th>
+                    <th className="num-col">Тонны</th>
+                    <th className="num-col">Млн ₽</th>
+                    <th>Осадка / Возврат</th>
+                    <th>Статус HITL</th>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                </thead>
+                <tbody>
+                  {actions.slice(0, MAX_PRINT_ACTIONS).map((a, idx) => {
+                    const key = makeActionDispositionKey(regionId, a, idx);
+                    const st = dispositions[key]?.status ?? "PENDING";
+                    return (
+                      <tr key={key}>
+                        <td>{cleanNodeShort(a.node_name)}</td>
+                        <td>{a.measure_label_ru}</td>
+                        <td className="mono">Кат.{a.cargo_category}</td>
+                        <td className="mono num-col">{fmt(a.tons)}</td>
+                        <td className="mono num-col">{fmt(a.cost_mln_rub)}</td>
+                        <td className="mono">
+                          {(a.required_draft_cm ?? 0) > 0
+                            ? `${a.physical_depth_cm}≥${a.required_draft_cm} см`
+                            : "Суша/Авиа"}
+                          {(a.required_empty_draft_cm ?? 0) > 0 && (a.return_depth_cm ?? 0) > 0
+                            ? ` · возвр.${a.return_depth_cm}≥${a.required_empty_draft_cm}`
+                            : ""}
+                        </td>
+                        <td className="mono">{DISPOSITION_LABEL_RU[st]}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              {hiddenActionsCount > 0 && (
+                <div className="passport-a4-meta" style={{ marginTop: 6 }}>
+                  … и ещё {hiddenActionsCount} мер (полный список в CSV-выгрузке).
+                </div>
+              )}
+            </div>
+          </>
+        )}
 
         {/* ML Validation & Provenance Legend */}
         <footer className="passport-a4-footer">
           <div>
             <strong>Прогнозный контур:</strong>{" "}
             {forecast
-              ? `MAE ${forecast.metrics.mae_depth_cm != null ? `${fmt(forecast.metrics.mae_depth_cm)} см` : "—"}, ROC-AUC ${forecast.metrics.roc_auc_disruption != null ? forecast.metrics.roc_auc_disruption.toFixed(3) : "—"}, ледостав ${forecast.freeze_up_date}, зимник ${forecast.winter_road_open_date} (мёртвый зазор ${forecast.dead_gap_days} сут).`
+              ? `Регион Holdout 2026: MAE ${forecast.metrics.mae_depth_cm != null ? `${fmt(forecast.metrics.mae_depth_cm)} см` : "—"}, ROC-AUC ${forecast.metrics.roc_auc_disruption != null ? forecast.metrics.roc_auc_disruption.toFixed(3) : "—"}; ледостав ${forecast.freeze_up_date}, зимник ${forecast.winter_road_open_date} (мёртвый зазор ${forecast.dead_gap_days} сут, FACT_2026).`
               : "Данные прогноза синхронизированы."}
           </div>
           <div className="mono" style={{ marginTop: 4 }}>

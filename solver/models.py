@@ -62,7 +62,11 @@ class RerouteAction(BaseModel):
                     f"required_draft_cm={self.required_draft_cm} "
                     f"(incl. UKC {self.under_keel_clearance_cm} cm)"
                 )
-            if self.required_empty_draft_cm > 0 and self.return_depth_cm < self.required_empty_draft_cm:
+            if self.required_empty_draft_cm <= 0:
+                raise ValueError(
+                    f"Water measure {self.measure_type} requires required_empty_draft_cm > 0"
+                )
+            if self.return_depth_cm < self.required_empty_draft_cm:
                 raise ValueError(
                     f"Empty return draft invariant violated on {self.node_id} ({self.measure_type}): "
                     f"return_depth_cm={self.return_depth_cm} < "
@@ -126,12 +130,18 @@ class NodeRiskProfile(BaseModel):
     lgt_loaded_req_cm: int = Field(ge=0)
     lgt_empty_req_cm: int = Field(ge=0)
     tpc_load_ratio: float = Field(ge=0.0, le=1.0)
+    tpc_derated_loaded_draft_cm: int = Field(default=0, ge=0)
+    outbound_depth_basis: Literal["p50_with_tpc_derate", "p05_conformal"] = "p50_with_tpc_derate"
+    return_depth_basis: Literal["p05_conformal", "p10_fallback"] = "p05_conformal"
     dead_gap_protected_cat1_pct: float = Field(ge=0.0, le=100.0)
     provenance: Provenance = "MODEL"
 
 
 class RobustnessSummary(BaseModel):
     tariff_shift_pct: float = 20.0
+    perturbation_mode: Literal["relative_modal_tariffs", "uniform_tariff_scale"] = "relative_modal_tariffs"
+    scenarios_tested: int = Field(default=4, ge=0)
+    changed_scenarios: list[str] = Field(default_factory=list)
     cost_minus_shift_mln_rub: float = Field(ge=0.0)
     cost_base_mln_rub: float = Field(ge=0.0)
     cost_plus_shift_mln_rub: float = Field(ge=0.0)
@@ -154,6 +164,7 @@ class SolverDiagnostics(BaseModel):
     mass_balance_error_tons: float = Field(default=0.0, ge=0.0)
     mandate_guard_passed: bool = True
     mandate_guard_breaches: list[str] = Field(default_factory=list)
+    mandate_guard_warnings: list[str] = Field(default_factory=list)
     provenance: Provenance = "MODEL"
 
 
@@ -223,6 +234,8 @@ class ReroutePlan(BaseModel):
     region_id: str
     region_name: str
     scenario: str
+    scenario_label_ru: str = ""
+    scenario_uplift_provenance: Provenance = "MODEL"
     forecast_coupled: bool = True
     solver_backend: Literal["scipy_highs_milp", "deterministic_fallback"] = "scipy_highs_milp"
     solver_status: Literal["OPTIMAL", "FEASIBLE_FALLBACK", "INFEASIBLE_REFUSAL"] = "OPTIMAL"

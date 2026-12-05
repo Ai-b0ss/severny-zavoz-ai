@@ -413,9 +413,12 @@ def measure_orthogonal_fairway_widths(
     w_high: np.ndarray,
     w_low: np.ndarray,
     grid: GridSpec,
+    common_valid: np.ndarray | None = None,
 ) -> dict[str, float | int]:
     """Compute unbiased orthogonal navigable fairway widths along the fixed corridor centerline."""
-    corridor = ndimage.binary_fill_holes(ndimage.binary_closing(w_high | w_low, iterations=3))
+    w_hi_eff = (w_high & common_valid) if common_valid is not None else w_high
+    w_lo_eff = (w_low & common_valid) if common_valid is not None else w_low
+    corridor = ndimage.binary_fill_holes(ndimage.binary_closing(w_hi_eff | w_lo_eff, iterations=3))
     labeled, _ = ndimage.label(corridor)
     sizes = np.bincount(labeled.ravel())
     sizes[0] = 0
@@ -445,10 +448,12 @@ def measure_orthogonal_fairway_widths(
         sy = np.rint(y0 + offsets * ny).astype(int)
         if not np.all((sx >= 0) & (sx < grid.width_px) & (sy >= 0) & (sy < grid.height_px)):
             continue
-        prof_hi = w_high[sy, sx]
+        if common_valid is not None and not np.all(common_valid[sy, sx]):
+            continue
+        prof_hi = w_hi_eff[sy, sx]
         if int(prof_hi.sum()) < 3:
             continue
-        prof_lo = w_low[sy, sx]
+        prof_lo = w_lo_eff[sy, sx]
         hi_tot.append(float(prof_hi.sum()) * step_m)
         lo_tot.append(float(prof_lo.sum()) * step_m)
         hi_nav.append(float(_max_contiguous_run(prof_hi)) * step_m)
@@ -981,7 +986,7 @@ def run_pipeline(
         lo_area_km2 = lo_water_px * grid.px_area_m2 / 1e6
         exposed_km2 = exposed_px * grid.px_area_m2 / 1e6
 
-        widths = measure_orthogonal_fairway_widths(w_hi, w_lo, grid)
+        widths = measure_orthogonal_fairway_widths(w_hi, w_lo, grid, common_valid=common_valid)
         hi_width_m = float(widths["high_nav_width_m"])
         lo_width_m = float(widths["low_nav_width_m"])
 

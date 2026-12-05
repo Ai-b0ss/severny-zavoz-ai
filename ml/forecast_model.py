@@ -385,6 +385,23 @@ def _select_region_metrics(region_id: str, metrics_doc: dict[str, Any]) -> dict[
         },
         "depth_conversion_method": metrics_doc["depth_conversion_method"],
         "depth_provenance": "ASSUMPTION",
+        "target_provenance_note_ru": metrics_doc.get(
+            "target_provenance_note_ru",
+            "Метрики глубин оцениваются по прокси-кривой расхода H(Q)=H_norm·(Q/Q_p50)^0.40 (GloFAS v4, ASSUMPTION).",
+        ),
+        "per_region_test_2026": {
+            rid_k: {
+                "mae_depth_cm": v["regression"]["mae_depth_cm"],
+                "rmse_depth_cm": v["regression"]["rmse_depth_cm"],
+                "nse_depth": v["regression"].get("nse_depth"),
+                "coverage_p05_lower": v["regression"].get("coverage_p05_lower"),
+                "coverage_p02_lower": v["regression"].get("coverage_p02_lower"),
+                "roc_auc_disruption": v["classification"]["roc_auc"],
+                "brier_score": v["classification"]["brier_score"],
+                "ece_disruption": v["classification"].get("ece_disruption"),
+            }
+            for rid_k, v in (test_all.get("per_region") or {}).items()
+        },
         "data_sources": list(metrics_doc["data_sources"]),
         "planned_integrations": list(metrics_doc["planned_integrations"]),
         "trained_at_utc": metrics_doc["trained_at_utc"],
@@ -679,6 +696,10 @@ def build_region_forecast(
         "predicted_freeze_up_date": pred_freeze,
         "predicted_winter_road_open_date": pred_winter,
         "predicted_dead_gap_days": pred_gap,
+        "ice_calendar_method": (ice_from_doc or {}).get("ice_calendar_method", "CLIMATOLOGY_ERA5_STEFAN"),
+        "freeze_up_error_days": (ice_from_doc or {}).get("freeze_up_error_days"),
+        "winter_road_error_days": (ice_from_doc or {}).get("winter_road_error_days"),
+        "ice_calendar_note_ru": (ice_from_doc or {}).get("ice_calendar_note_ru"),
         "ice_forecast_provenance": ice_provenance,
         "fact_freeze_up_date": fact_freeze,
         "fact_winter_road_open_date": fact_winter,
@@ -690,6 +711,8 @@ def build_region_forecast(
         "sentinel_available": sentinel_available,
         "alert_threshold": float(lead_info.get("alert_threshold", ALERT_THRESHOLD)),
         "first_alert_date": lead_info.get("first_alert_date"),
+        "cusum_early_drop_date": lead_info.get("cusum_early_drop_date"),
+        "cusum_lead_days_to_historical_disruption": lead_info.get("cusum_lead_days_to_historical_disruption"),
         "crisis_peak_date": lead_info.get("crisis_peak_date") or hist.get("disruption_date"),
         "hydro_onset_date": lead_info.get("hydro_onset_date"),
         "hydro_trough_date": lead_info.get("hydro_trough_date"),

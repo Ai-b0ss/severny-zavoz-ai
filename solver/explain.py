@@ -192,7 +192,15 @@ def build_shadow_prices(
         shifted_nodes = []
         for nd in fc_src.get("nodes", []):
             nc = dict(nd)
-            for key in ("forecast_min_depth_cm", "forecast_depth_p10_cm", "forecast_depth_p90_cm"):
+            for key in (
+                "forecast_min_depth_cm",
+                "forecast_depth_p10_cm",
+                "forecast_depth_p05_cm",
+                "forecast_depth_p02_cm",
+                "depth_p05_cm",
+                "depth_p02_cm",
+                "forecast_depth_p90_cm",
+            ):
                 if nc.get(key) is not None:
                     nc[key] = max(0, int(nc[key]) - delta_drop_cm)
             if nc.get("navigable_window_days") is not None:
@@ -273,59 +281,105 @@ def compute_robustness(
     solve_core_fn: PlanSolverFn | None = None,
     shift_pct: float = 20.0,
 ) -> RobustnessSummary:
-    """Stress-test MILP optimal allocation under +/-shift_pct uniform tariff perturbation."""
-    solver_fn = _resolve_plan_solver(solve_core_fn)
-    factor_lo = max(0.1, 1.0 - shift_pct / 100.0)
-    factor_hi = 1.0 + shift_pct / 100.0
+    """Stress-test MILP optimal allocation under relative +/-shift_pct modal tariff shocks.
 
-    def _scaled_region(mult: float) -> dict[str, Any]:
+    Unlike vacuous uniform scalar scaling (which can never change a linear argmin),
+    perturbs competing transport modes in opposite directions and re-solves HiGHS MILP:
+      1. lighterage +shift / winter_road -shift
+      2. lighterage -shift / winter_road +shift
+      3. aviation -shift / river +shift
+      4. aviation +shift / river -shift
+    """
+    solver_fn = _resolve_plan_solver(solve_core_fn)
+    s = shift_pct / 100.0
+    factor_lo = max(0.1, 1.0 - s)
+    factor_hi = 1.0 + s
+
+    def _perturbed_region(mode_multipliers: dict[str, float]) -> dict[str, Any]:
         reg_copy = dict(region)
         new_fleet = []
         for f in region.get("fleet", []):
             fc = dict(f)
-            if "tariff_rub_per_ton" in fc:
+            ftype = str(fc.get("type", ""))
+            mult = mode_multipliers.get(ftype, 1.0)
+            if "tariff_rub_per_ton" in fc and mult != 1.0:
                 fc["tariff_rub_per_ton"] = round(float(fc["tariff_rub_per_ton"]) * mult, 2)
+            if "cost_per_flight_rub" in fc and mult != 1.0:
+                fc["cost_per_flight_rub"] = round(float(fc["cost_per_flight_rub"]) * mult, 2)
             new_fleet.append(fc)
         reg_copy["fleet"] = new_fleet
-        constraints = dict(region.get("navigation_constraints", {}))
-        if "unmet_cat2_penalty_rub_per_ton" in constraints:
-            constraints["unmet_cat2_penalty_rub_per_ton"] = round(
-                float(constraints["unmet_cat2_penalty_rub_per_ton"]) * mult, 2
-            )
-        reg_copy["navigation_constraints"] = constraints
         return reg_copy
 
-    plan_lo = solver_fn(_scaled_region(factor_lo), req, fc_base, False)
-    plan_hi = solver_fn(_scaled_region(factor_hi), req, fc_base, False)
+    shock_specs: list[tuple[str, str, dict[str, float]]] = [
+        (
+            "lighterage_plus20_winter_minus20",
+            f"лихтеровка +{int(shift_pct)}% / зимник −{int(shift_pct)}%",
+            {"LIGHTERAGE_BARGE": factor_hi, "WINTER_ROAD": factor_lo},
+        ),
+        (
+            "lighterage_minus20_winter_plus20",
+            f"лихтеровка −{int(shift_pct)}% / зимник +{int(shift_pct)}%",
+            {"LIGHTERAGE_BARGE": factor_lo, "WINTER_ROAD": factor_hi},
+        ),
+        (
+            "aviation_minus20_river_plus20",
+            f"авиа −{int(shift_pct)}% / река +{int(shift_pct)}%",
+            {"AVIATION_AN26": factor_lo, "RIVER_STANDARD": factor_hi},
+        ),
+        (
+            "aviation_plus20_river_minus20",
+            f"авиа +{int(shift_pct)}% / река −{int(shift_pct)}%",
+            {"AVIATION_AN26": factor_hi, "RIVER_STANDARD": factor_lo},
+        ),
+    ]
 
     def _sig(p: ReroutePlan) -> tuple[float, float, float, float, int]:
-        s = p.summary
+        sm = p.summary
         return (
-            s.accelerated_river_tons,
-            s.lighterage_tons,
-            s.winter_road_tons,
-            s.aviation_tons,
-            s.aviation_flights_count,
+            sm.accelerated_river_tons,
+            sm.lighterage_tons,
+            sm.winter_road_tons,
+            sm.aviation_tons,
+            sm.aviation_flights_count,
         )
 
-    invariant = (_sig(plan_lo) == _sig(base_plan)) and (_sig(plan_hi) == _sig(base_plan))
+    base_sig = _sig(base_plan)
+    base_cost = float(base_plan.summary.total_cost_mln_rub)
+    shock_costs: list[float] = [base_cost]
+    changed_scenarios: list[str] = []
+    changed_labels_ru: list[str] = []
+
+    for shock_id, label_ru, mults in shock_specs:
+        shock_plan = solver_fn(_perturbed_region(mults), req, fc_base, False)
+        shock_costs.append(float(shock_plan.summary.total_cost_mln_rub))
+        if _sig(shock_plan) != base_sig:
+            changed_scenarios.append(shock_id)
+            changed_labels_ru.append(label_ru)
+
+    cost_min = round(min(shock_costs), 1)
+    cost_max = round(max(shock_costs), 1)
+    invariant = len(changed_scenarios) == 0
     status = "ROBUST" if invariant else "SENSITIVE"
     summary_ru = (
-        f"План MILP структурно устойчив при ±{int(shift_pct)}% изменении тарифов: "
-        f"распределение тоннажа инвариантно, диапазон стоимости "
-        f"{_fmt_num(plan_lo.summary.total_cost_mln_rub, 1)}–{_fmt_num(plan_hi.summary.total_cost_mln_rub, 1)} млн ₽."
+        f"План MILP структурно устойчив ко всем {len(shock_specs)} относительным ±{int(shift_pct)}% "
+        f"шокам тарифов (лихтеровка↔зимник, авиа↔река): распределение тоннажа инвариантно, "
+        f"коридор стоимости {_fmt_num(cost_min, 1)}–{_fmt_num(cost_max, 1)} млн ₽."
         if invariant
         else (
-            f"При ±{int(shift_pct)}% сдвиге тарифов структура плана адаптируется; "
-            f"диапазон стоимости {_fmt_num(plan_lo.summary.total_cost_mln_rub, 1)}–"
-            f"{_fmt_num(plan_hi.summary.total_cost_mln_rub, 1)} млн ₽."
+            f"При относительных ±{int(shift_pct)}% шоках тарифов между видами транспорта "
+            f"аллокация перестраивается в {len(changed_scenarios)} из {len(shock_specs)} сценариев "
+            f"({', '.join(changed_labels_ru)}); коридор стоимости "
+            f"{_fmt_num(cost_min, 1)}–{_fmt_num(cost_max, 1)} млн ₽."
         )
     )
     return RobustnessSummary(
         tariff_shift_pct=shift_pct,
-        cost_minus_shift_mln_rub=plan_lo.summary.total_cost_mln_rub,
-        cost_base_mln_rub=base_plan.summary.total_cost_mln_rub,
-        cost_plus_shift_mln_rub=plan_hi.summary.total_cost_mln_rub,
+        perturbation_mode="relative_modal_tariffs",
+        scenarios_tested=len(shock_specs),
+        changed_scenarios=changed_scenarios,
+        cost_minus_shift_mln_rub=cost_min,
+        cost_base_mln_rub=base_cost,
+        cost_plus_shift_mln_rub=cost_max,
         allocation_invariant=invariant,
         status=status,
         summary_ru=summary_ru,

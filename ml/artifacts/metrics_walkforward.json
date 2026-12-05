@@ -1,6 +1,6 @@
 {
   "schema_version": "1.1.0",
-  "trained_at_utc": "2026-12-05T00:31:51.732253+00:00",
+  "trained_at_utc": "2026-12-05T01:07:23.543807+00:00",
   "provenance": "MODEL",
   "model_architecture": "Walk-Forward Multi-Basin Hydro-Meteo ML (ensemble_ridge_hist_gbr + ensemble_logreg_hist_gbc + Split-Conformal CQR p05/p02)",
   "horizon_days": 14,
@@ -8,6 +8,7 @@
   "depth_conversion_method": "manning_leopold_maddock_rating_curve",
   "rating_curve_exponent": 0.4,
   "low_water_quantile": 0.2,
+  "target_provenance_note_ru": "Таргет глубин (MAE_H, RMSE_H, NSE_H) оценивается на прокси-глубинах H(Q)=H_norm·(Q/Q_p50)^0.40 по стоку GloFAS v4 (ASSUMPTION), а не по прямым промерам гидропостов; прямая калибровка кривых H(Q) выполняется в Пилоте 2027 на реальных промерах.",
   "data_sources": [
     "Open-Meteo Flood API (GloFAS v4 river_discharge, 2015-2026)",
     "Open-Meteo Archive API (ERA5 temperature/precipitation/wind, 2015-2026)",
@@ -105,23 +106,27 @@
   "lead_warning_2026": {
     "yakutia_2026": {
       "alert_threshold": 0.45,
+      "pairing_method": "per_station_median",
       "first_alert_date": "2026-09-02",
+      "cusum_early_drop_date": "2026-08-15",
+      "cusum_lead_days_to_historical_disruption": 13,
       "crisis_peak_date": "2026-09-30",
       "hydro_onset_date": "2026-09-06",
       "hydro_trough_date": "2026-09-30",
       "historical_disruption_date": "2026-08-28",
-      "computed_lead_warning_days": 28,
-      "lead_days_to_hydro_onset": 4,
-      "lead_days_to_hydro_trough": 28,
+      "computed_lead_warning_days": 27,
+      "lead_days_to_hydro_onset": 5,
+      "lead_days_to_hydro_trough": 27,
       "lead_days_to_historical_disruption": -5,
       "lead_days_to_freeze_up": 31,
       "summer_false_alarm_rate": 0.0,
       "summer_recall_at_threshold": 0.7432,
-      "lead_warning_note_ru": "Первый устойчивый гидрологический сигнал P≥0.45 — 2026-09-02 (за 28 сут до осеннего минимума глубин 2026-09-30, за 31 сут до ледостава 2026-10-03; FAR=0.0%). Синоптический шторм 2026-08-28 — метеоудар с пределом прогноза 3–5 сут, запускающий постштормовой спад.",
+      "lead_warning_note_ru": "Шторм 2026-08-28 — синоптический удар (предел прогноза циклонов 3–5 сут, гидромодель не предсказывает шторм за 14 сут); CUSUM зафиксировал ускоренный спад стока 2026-08-15 (13 сут до шторма), а ML-модель P≥0.45 выдала сигнал 2026-09-02 — за 5 сут (медиана по станциям) до перехода Q<Q_p20 и за 27 сут до осеннего минимума глубин 2026-09-30 (FAR=0.0%).",
       "stations": {
         "yana_nizhneyansk": {
           "first_alert_date": "2026-09-02",
           "first_alert_probability": 0.6191,
+          "cusum_early_drop_date": "2026-08-15",
           "hydro_onset_date": "2026-09-06",
           "hydro_trough_date": "2026-09-30",
           "min_summer_discharge_m3s": 402.6,
@@ -132,6 +137,7 @@
         "indigirka_belaya_gora": {
           "first_alert_date": "2026-09-04",
           "first_alert_probability": 0.5196,
+          "cusum_early_drop_date": null,
           "hydro_onset_date": "2026-09-10",
           "hydro_trough_date": "2026-09-30",
           "min_summer_discharge_m3s": 951.8,
@@ -144,7 +150,10 @@
     },
     "evenkia_2026": {
       "alert_threshold": 0.45,
+      "pairing_method": "per_station_median",
       "first_alert_date": "2026-06-14",
+      "cusum_early_drop_date": "2026-06-22",
+      "cusum_lead_days_to_historical_disruption": 34,
       "crisis_peak_date": "2026-06-27",
       "hydro_onset_date": "2026-06-21",
       "hydro_trough_date": "2026-06-27",
@@ -156,11 +165,12 @@
       "lead_days_to_freeze_up": 126,
       "summer_false_alarm_rate": 0.1481,
       "summer_recall_at_threshold": 0.8293,
-      "lead_warning_note_ru": "Первый устойчивый гидрологический сигнал P≥0.45 — 2026-06-14: за 7 сут до перехода Q<Q_p20 (2026-06-21), за 13 сут до минимума стока (2026-06-27) и за 42 сут до фактического срыва навигации (2026-07-26); летний FAR=14.8%.",
+      "lead_warning_note_ru": "Первый устойчивый гидрологический сигнал P≥0.45 — 2026-06-14: за 7 сут до перехода Q<Q_p20 (2026-06-21), за 13 сут до минимума стока (2026-06-27) и за 42 сут до фактического срыва навигации (2026-07-26); летний FAR=14.8%. CUSUM подтвердил спад 2026-06-22.",
       "stations": {
         "evenkia_tura": {
           "first_alert_date": "2026-06-14",
           "first_alert_probability": 0.5483,
+          "cusum_early_drop_date": "2026-06-22",
           "hydro_onset_date": "2026-06-21",
           "hydro_trough_date": "2026-06-27",
           "min_summer_discharge_m3s": 124.3,
@@ -182,9 +192,13 @@
       "fact_freeze_up_date": "2026-10-03",
       "fact_winter_road_open_date": "2027-01-20",
       "fact_dead_gap_days": 109,
+      "freeze_up_error_days": 3,
+      "winter_road_error_days": -37,
+      "ice_calendar_method": "CLIMATOLOGY_ERA5_STEFAN",
+      "ice_calendar_note_ru": "Климатология ERA5/Стефан (2015–2024, речной лёд 40 см): ледостав 2026-10-06 (ошибка +3 сут к факту 2026-10-03), речная переправа 40 см — 2026-12-14 (разница -37 сут к официальному магистральному тундровому автозимнику 2027-01-20).",
       "ice_forecast_provenance": "MODEL",
       "fact_dates_provenance": "FACT_2026",
-      "method": "ERA5_PDD_breakup_and_Stefan_40cm_bearing_ice_train_2015_2024"
+      "method": "CLIMATOLOGY_ERA5_STEFAN"
     },
     "evenkia_2026": {
       "predicted_breakup_date": "2026-05-27",
@@ -195,9 +209,13 @@
       "fact_freeze_up_date": "2026-10-18",
       "fact_winter_road_open_date": "2026-12-25",
       "fact_dead_gap_days": 68,
+      "freeze_up_error_days": -5,
+      "winter_road_error_days": 0,
+      "ice_calendar_method": "CLIMATOLOGY_ERA5_STEFAN",
+      "ice_calendar_note_ru": "Климатология ERA5/Стефан (2015–2024, речной лёд 40 см): ледостав 2026-10-13 (ошибка -5 сут к факту 2026-10-18), открытие автозимника — 2026-12-25 (ошибка +0 сут к факту 2026-12-25).",
       "ice_forecast_provenance": "MODEL",
       "fact_dates_provenance": "FACT_2026",
-      "method": "ERA5_PDD_breakup_and_Stefan_40cm_bearing_ice_train_2015_2024"
+      "method": "CLIMATOLOGY_ERA5_STEFAN"
     }
   },
   "stations": {

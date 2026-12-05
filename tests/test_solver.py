@@ -367,10 +367,20 @@ def test_openapi_zero_empty_schemas_and_synced():
         geo_200 = spec["paths"]["/api/regions/{region_id}/geo"]["get"]["responses"]["200"]["content"]
         assert "application/geo+json" in geo_200
 
-        sent_json_200 = spec["paths"]["/api/sentinel/evenkia_2026"]["get"]["responses"]["200"]["content"]
+        sent_json_path = (
+            "/api/sentinel/{region_id}"
+            if "/api/sentinel/{region_id}" in spec["paths"]
+            else "/api/sentinel/evenkia_2026"
+        )
+        sent_json_200 = spec["paths"][sent_json_path]["get"]["responses"]["200"]["content"]
         assert "application/json" in sent_json_200
 
-        sent_img_200 = spec["paths"]["/api/sentinel/evenkia_2026/image"]["get"]["responses"]["200"]["content"]
+        sent_img_path = (
+            "/api/sentinel/{region_id}/image"
+            if "/api/sentinel/{region_id}/image" in spec["paths"]
+            else "/api/sentinel/evenkia_2026/image"
+        )
+        sent_img_200 = spec["paths"][sent_img_path]["get"]["responses"]["200"]["content"]
         assert "image/png" in sent_img_200
         assert "application/json" not in sent_img_200
 

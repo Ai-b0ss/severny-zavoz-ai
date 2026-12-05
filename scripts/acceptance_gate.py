@@ -63,6 +63,22 @@ TOXIC_TOKENS = [
     "".join(("agy", "5_pitch")),
     "".join(("gtw_", "carbon")),
     "".join(("gemini.google.", "com")),
+    "".join(("inno", "global")),
+    "".join(("nefte", "code")),
+    "".join(("case", "champ")),
+    "".join(("nor", "nickel")),
+    "".join(("ostro", "vok")),
+    "".join(("mat", "mod")),
+    "".join(("cloud", "context")),
+    "".join(("soft", "speak")),
+    "".join(("vibe", "code")),
+    "".join(("scrape", "verse")),
+    "".join(("66 ", "репо")),
+    "".join(("PR ", "#18")),
+]
+
+TOXIC_WORD_TOKENS = [
+    "".join(("ai", "os")),
 ]
 
 CORE_PYTHON_SOURCE_FILES = [
@@ -78,6 +94,7 @@ CORE_PYTHON_SOURCE_FILES = [
     "tests/test_invariants.py",
     "tests/test_seasonal_and_sentinel.py",
     "tests/test_unseen_region_and_ast.py",
+    "tests/test_phase4_regressions.py",
     "tests/test_e2e_browser.py",
 ]
 
@@ -155,7 +172,11 @@ def _check_toxic_files_and_tokens() -> tuple[bool, str]:
         ".txt",
         ".csv",
     }
-    pattern = re.compile("|".join(re.escape(t) for t in TOXIC_TOKENS), re.IGNORECASE)
+    pattern_parts = [re.escape(t) for t in TOXIC_TOKENS] + [
+        rf"\b{re.escape(t)}\b" for t in TOXIC_WORD_TOKENS
+    ]
+    pattern = re.compile("|".join(pattern_parts), re.IGNORECASE)
+    base64_uri_re = re.compile(r"data:[a-zA-Z0-9.+/-]+;base64,[A-Za-z0-9+/=]+")
 
     for dirpath, dirnames, filenames in os.walk(ROOT):
         dirnames[:] = [d for d in dirnames if d not in skip_dirs]
@@ -168,6 +189,8 @@ def _check_toxic_files_and_tokens() -> tuple[bool, str]:
                 content = p.read_text(encoding="utf-8", errors="ignore")
             except OSError:
                 continue
+            if p.suffix.lower() in {".html", ".svg"}:
+                content = base64_uri_re.sub(" ", content)
             m = pattern.search(content)
             if m:
                 token_hits.append(f"{rel} ({m.group(0)})")
@@ -537,16 +560,59 @@ def _strip_html_noise(text: str) -> str:
     cleaned = re.sub(r"<style\b[^>]*>.*?</style>", " ", text, flags=re.IGNORECASE | re.DOTALL)
     cleaned = re.sub(r"<script\b[^>]*>.*?</script>", " ", cleaned, flags=re.IGNORECASE | re.DOTALL)
     cleaned = re.sub(r"data:image/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]+", " ", cleaned)
+    cleaned = re.sub(r"<[^>]+>", " ", cleaned)
     return cleaned
 
 
+def _format_whole_pattern(whole_int: int) -> str:
+    digits = str(abs(whole_int))
+    if len(digits) <= 3:
+        return re.escape(digits)
+    groups: list[str] = []
+    while digits:
+        groups.append(digits[-3:])
+        digits = digits[:-3]
+    groups.reverse()
+    return r"[\s\u00a0\u202f]?".join(re.escape(g) for g in groups)
+
+
 def _has_numeric_value(text: str, value: int | float) -> bool:
-    if isinstance(value, int) or float(value).is_integer():
-        token = str(int(round(float(value))))
-        return bool(re.search(rf"(?<!\d){re.escape(token)}(?!\d)", text))
-    s = f"{float(value):.1f}"
-    whole, frac = s.split(".")
-    return bool(re.search(rf"(?<!\d){re.escape(whole)}[.,]{re.escape(frac)}(?!\d)", text))
+    """Match an exact signed numeric figure (dot/comma decimals), rejecting wrong sign & decimal prefixes."""
+    want_negative = float(value) < 0
+    abs_val = abs(float(value))
+    if isinstance(value, int) or abs_val.is_integer():
+        whole_pat = _format_whole_pattern(int(round(abs_val)))
+        num_re = re.compile(rf"(?<!\d){whole_pat}(?!\d)")
+    else:
+        s = f"{abs_val:.1f}"
+        whole_str, frac_str = s.split(".")
+        whole_pat = _format_whole_pattern(int(whole_str))
+        num_re = re.compile(rf"(?<!\d){whole_pat}[.,]{re.escape(frac_str)}(?!\d)")
+
+    for m in num_re.finditer(text):
+        start, end = m.start(), m.end()
+        # Reject decimal fraction suffix when matching an integer (e.g. '57.9' must not match 57)
+        if end + 1 < len(text) and text[end] in ".," and text[end + 1].isdigit():
+            continue
+        # Reject being part of a fractional tail (e.g. '0.57' must not match 57)
+        if start > 0 and text[start - 1] in ".,":
+            continue
+
+        # Detect unary minus sign directly attached to number ('-', '−', or '–' not separating a numeric range)
+        has_unary_minus = False
+        if start > 0 and text[start - 1] in "-−–":
+            k = start - 2
+            while k >= 0 and text[k] in " \u00a0\u202f":
+                k -= 1
+            has_unary_minus = not (k >= 0 and text[k].isdigit())
+
+        if want_negative:
+            if has_unary_minus:
+                return True
+        else:
+            if not has_unary_minus:
+                return True
+    return False
 
 
 def _check_pitch_and_deliverables() -> tuple[bool, str]:
@@ -628,7 +694,20 @@ def _check_milp_numerical_sync() -> tuple[bool, str]:
     except Exception as exc:
         return False, f"Failed to parse precomputed_2026.json figures: {exc}"
 
-    stale_nums = ("390.1", "601.1", "15.4", "25.7")
+    live_rounded = {round(float(v), 1) for _, v in expected_nums}
+    stale_candidates = (
+        "390.1",
+        "601.1",
+        "15.4",
+        "25.7",
+        "353.9",
+        "585.6",
+        "13.8",
+        "23.2",
+        "99.8",
+        "143.6",
+    )
+    stale_nums = tuple(s for s in stale_candidates if float(s) not in live_rounded)
     targets = [
         ("docs/ECONOMICS_2_SCENARIOS.md", False),
         ("pitch/deck_v2.html", True),
@@ -646,11 +725,7 @@ def _check_milp_numerical_sync() -> tuple[bool, str]:
         if missing:
             issues.append(f"{rel} missing [{', '.join(missing)}]")
 
-        stale_hits: list[str] = []
-        for s_num in stale_nums:
-            whole, frac = s_num.split(".")
-            if re.search(rf"(?<!\d){re.escape(whole)}[.,]{re.escape(frac)}(?!\d)", scan_text):
-                stale_hits.append(s_num)
+        stale_hits = [s_num for s_num in stale_nums if _has_numeric_value(scan_text, float(s_num))]
         if stale_hits:
             issues.append(f"{rel} stale pre-MILP figures [{', '.join(stale_hits)}]")
 

@@ -1,8 +1,8 @@
 {
   "schema_version": "1.0.0",
-  "generated_at": "2026-12-05T00:34:19.596001+00:00",
+  "generated_at": "2026-12-05T01:11:52.126851+00:00",
   "total_grid_solves": 40,
-  "total_runtime_sec": 3.282,
+  "total_runtime_sec": 2.702,
   "provenance": "MODEL",
   "regions": {
     "yakutia_2026": {
@@ -24,251 +24,261 @@
         {
           "water_drop_cm": 0,
           "early_warning_days": 7,
-          "total_cost_mln_rub": 4998.4,
-          "aviation_flights": 54,
-          "lighterage_tons": 21630.8,
-          "cat1_timely_pre_freeze_pct": 86.9,
+          "total_cost_mln_rub": 5035.4,
+          "aviation_flights": 56,
+          "lighterage_tons": 20512.3,
+          "cat1_timely_pre_freeze_pct": 86.2,
           "groundings": 0,
-          "solve_ms": 10.05
+          "solve_ms": 8.83
         },
         {
           "water_drop_cm": 0,
           "early_warning_days": 14,
-          "total_cost_mln_rub": 4864.0,
-          "aviation_flights": 42,
-          "lighterage_tons": 18317.5,
-          "cat1_timely_pre_freeze_pct": 89.7,
+          "total_cost_mln_rub": 4884.6,
+          "aviation_flights": 46,
+          "lighterage_tons": 17539.9,
+          "cat1_timely_pre_freeze_pct": 88.9,
           "groundings": 0,
-          "solve_ms": 6.02
+          "solve_ms": 6.08
         },
         {
           "water_drop_cm": 0,
           "early_warning_days": 21,
-          "total_cost_mln_rub": 4782.2,
+          "total_cost_mln_rub": 4739.6,
           "aviation_flights": 34,
-          "lighterage_tons": 15693.3,
-          "cat1_timely_pre_freeze_pct": 91.9,
+          "lighterage_tons": 22117.8,
+          "cat1_timely_pre_freeze_pct": 91.6,
           "groundings": 0,
-          "solve_ms": 6.27
+          "solve_ms": 4.11
         },
         {
           "water_drop_cm": 0,
           "early_warning_days": 28,
-          "total_cost_mln_rub": 4782.2,
-          "aviation_flights": 34,
-          "lighterage_tons": 15693.3,
-          "cat1_timely_pre_freeze_pct": 91.9,
+          "total_cost_mln_rub": 4656.0,
+          "aviation_flights": 26,
+          "lighterage_tons": 24610.8,
+          "cat1_timely_pre_freeze_pct": 93.8,
           "groundings": 0,
-          "solve_ms": 3.94
+          "solve_ms": 3.89
         },
         {
           "water_drop_cm": 15,
           "early_warning_days": 7,
-          "total_cost_mln_rub": 5283.8,
-          "aviation_flights": 78,
-          "lighterage_tons": 16512.2,
-          "cat1_timely_pre_freeze_pct": 81.2,
+          "total_cost_mln_rub": 5404.8,
+          "aviation_flights": 100,
+          "lighterage_tons": 6971.1,
+          "cat1_timely_pre_freeze_pct": 75.2,
           "groundings": 0,
-          "solve_ms": 4.93
+          "solve_ms": 3.6
         },
         {
           "water_drop_cm": 15,
           "early_warning_days": 14,
-          "total_cost_mln_rub": 5086.0,
-          "aviation_flights": 61,
-          "lighterage_tons": 13900.6,
-          "cat1_timely_pre_freeze_pct": 85.2,
+          "total_cost_mln_rub": 5190.4,
+          "aviation_flights": 78,
+          "lighterage_tons": 5728.0,
+          "cat1_timely_pre_freeze_pct": 81.2,
           "groundings": 0,
-          "solve_ms": 5.86
+          "solve_ms": 3.78
         },
         {
           "water_drop_cm": 15,
           "early_warning_days": 21,
-          "total_cost_mln_rub": 4979.3,
-          "aviation_flights": 48,
-          "lighterage_tons": 11832.2,
-          "cat1_timely_pre_freeze_pct": 88.4,
+          "total_cost_mln_rub": 5032.4,
+          "aviation_flights": 63,
+          "lighterage_tons": 9436.7,
+          "cat1_timely_pre_freeze_pct": 84.6,
           "groundings": 0,
-          "solve_ms": 5.73
+          "solve_ms": 3.75
         },
         {
           "water_drop_cm": 15,
           "early_warning_days": 28,
-          "total_cost_mln_rub": 4979.3,
-          "aviation_flights": 48,
-          "lighterage_tons": 11832.2,
-          "cat1_timely_pre_freeze_pct": 88.4,
+          "total_cost_mln_rub": 4948.0,
+          "aviation_flights": 52,
+          "lighterage_tons": 10810.3,
+          "cat1_timely_pre_freeze_pct": 87.3,
+          "groundings": 0,
+          "solve_ms": 3.76
+        },
+        {
+          "water_drop_cm": 30,
+          "early_warning_days": 7,
+          "total_cost_mln_rub": 5622.0,
+          "aviation_flights": 119,
+          "lighterage_tons": 6963.9,
+          "cat1_timely_pre_freeze_pct": 70.6,
+          "groundings": 0,
+          "solve_ms": 3.64
+        },
+        {
+          "water_drop_cm": 30,
+          "early_warning_days": 14,
+          "total_cost_mln_rub": 5443.6,
+          "aviation_flights": 88,
+          "lighterage_tons": 5745.3,
+          "cat1_timely_pre_freeze_pct": 78.5,
+          "groundings": 0,
+          "solve_ms": 3.75
+        },
+        {
+          "water_drop_cm": 30,
+          "early_warning_days": 21,
+          "total_cost_mln_rub": 5188.7,
+          "aviation_flights": 64,
+          "lighterage_tons": 5589.8,
+          "cat1_timely_pre_freeze_pct": 84.5,
+          "groundings": 0,
+          "solve_ms": 3.78
+        },
+        {
+          "water_drop_cm": 30,
+          "early_warning_days": 28,
+          "total_cost_mln_rub": 5095.2,
+          "aviation_flights": 60,
+          "lighterage_tons": 10802.3,
+          "cat1_timely_pre_freeze_pct": 85.2,
+          "groundings": 0,
+          "solve_ms": 3.6
+        },
+        {
+          "water_drop_cm": 45,
+          "early_warning_days": 7,
+          "total_cost_mln_rub": 5831.3,
+          "aviation_flights": 134,
+          "lighterage_tons": 6889.9,
+          "cat1_timely_pre_freeze_pct": 66.9,
           "groundings": 0,
           "solve_ms": 3.52
         },
         {
-          "water_drop_cm": 30,
-          "early_warning_days": 7,
-          "total_cost_mln_rub": 5601.6,
-          "aviation_flights": 113,
-          "lighterage_tons": 7746.4,
-          "cat1_timely_pre_freeze_pct": 72.3,
-          "groundings": 0,
-          "solve_ms": 3.41
-        },
-        {
-          "water_drop_cm": 30,
-          "early_warning_days": 14,
-          "total_cost_mln_rub": 5342.7,
-          "aviation_flights": 84,
-          "lighterage_tons": 6304.2,
-          "cat1_timely_pre_freeze_pct": 79.4,
-          "groundings": 0,
-          "solve_ms": 4.23
-        },
-        {
-          "water_drop_cm": 30,
-          "early_warning_days": 21,
-          "total_cost_mln_rub": 5206.5,
-          "aviation_flights": 65,
-          "lighterage_tons": 5161.9,
-          "cat1_timely_pre_freeze_pct": 83.8,
-          "groundings": 0,
-          "solve_ms": 3.62
-        },
-        {
-          "water_drop_cm": 30,
-          "early_warning_days": 28,
-          "total_cost_mln_rub": 5206.5,
-          "aviation_flights": 65,
-          "lighterage_tons": 5161.9,
-          "cat1_timely_pre_freeze_pct": 83.8,
-          "groundings": 0,
-          "solve_ms": 5.13
-        },
-        {
-          "water_drop_cm": 45,
-          "early_warning_days": 7,
-          "total_cost_mln_rub": 5809.0,
-          "aviation_flights": 126,
-          "lighterage_tons": 7722.5,
-          "cat1_timely_pre_freeze_pct": 68.8,
-          "groundings": 0,
-          "solve_ms": 5.26
-        },
-        {
           "water_drop_cm": 45,
           "early_warning_days": 14,
-          "total_cost_mln_rub": 5608.5,
-          "aviation_flights": 95,
-          "lighterage_tons": 6308.6,
-          "cat1_timely_pre_freeze_pct": 76.8,
+          "total_cost_mln_rub": 5628.8,
+          "aviation_flights": 99,
+          "lighterage_tons": 5704.1,
+          "cat1_timely_pre_freeze_pct": 75.8,
           "groundings": 0,
-          "solve_ms": 5.68
+          "solve_ms": 3.65
         },
         {
           "water_drop_cm": 45,
           "early_warning_days": 21,
-          "total_cost_mln_rub": 5361.7,
-          "aviation_flights": 75,
-          "lighterage_tons": 5188.8,
-          "cat1_timely_pre_freeze_pct": 81.8,
+          "total_cost_mln_rub": 5342.9,
+          "aviation_flights": 73,
+          "lighterage_tons": 5585.3,
+          "cat1_timely_pre_freeze_pct": 82.5,
           "groundings": 0,
-          "solve_ms": 5.39
+          "solve_ms": 3.65
         },
         {
           "water_drop_cm": 45,
           "early_warning_days": 28,
-          "total_cost_mln_rub": 5361.7,
-          "aviation_flights": 75,
-          "lighterage_tons": 5188.8,
-          "cat1_timely_pre_freeze_pct": 81.8,
+          "total_cost_mln_rub": 5243.5,
+          "aviation_flights": 70,
+          "lighterage_tons": 10690.1,
+          "cat1_timely_pre_freeze_pct": 83.1,
           "groundings": 0,
-          "solve_ms": 5.09
+          "solve_ms": 3.64
         },
         {
           "water_drop_cm": 60,
           "early_warning_days": 7,
-          "total_cost_mln_rub": 6121.6,
+          "total_cost_mln_rub": 6122.3,
           "aviation_flights": 166,
           "lighterage_tons": 0.0,
-          "cat1_timely_pre_freeze_pct": 59.0,
+          "cat1_timely_pre_freeze_pct": 58.9,
           "groundings": 0,
-          "solve_ms": 5.18
+          "solve_ms": 3.37
         },
         {
           "water_drop_cm": 60,
           "early_warning_days": 14,
-          "total_cost_mln_rub": 5866.6,
-          "aviation_flights": 120,
+          "total_cost_mln_rub": 5881.2,
+          "aviation_flights": 124,
           "lighterage_tons": 0.0,
-          "cat1_timely_pre_freeze_pct": 70.3,
+          "cat1_timely_pre_freeze_pct": 69.7,
           "groundings": 0,
-          "solve_ms": 4.18
+          "solve_ms": 3.72
         },
         {
           "water_drop_cm": 60,
           "early_warning_days": 21,
-          "total_cost_mln_rub": 5578.0,
-          "aviation_flights": 95,
+          "total_cost_mln_rub": 5562.1,
+          "aviation_flights": 93,
           "lighterage_tons": 0.0,
-          "cat1_timely_pre_freeze_pct": 76.7,
+          "cat1_timely_pre_freeze_pct": 77.3,
           "groundings": 0,
-          "solve_ms": 3.63
+          "solve_ms": 3.43
         },
         {
           "water_drop_cm": 60,
           "early_warning_days": 28,
-          "total_cost_mln_rub": 5578.0,
-          "aviation_flights": 95,
+          "total_cost_mln_rub": 5454.4,
+          "aviation_flights": 79,
           "lighterage_tons": 0.0,
-          "cat1_timely_pre_freeze_pct": 76.7,
+          "cat1_timely_pre_freeze_pct": 81.0,
           "groundings": 0,
           "solve_ms": 3.58
         }
       ],
+      "base_21d_scenario": {
+        "scenario": "optimistic",
+        "scenario_label_ru": "Базовый (21 сут)",
+        "early_warning_days": 21,
+        "total_cost_mln_rub": 4739.6,
+        "aviation_flights": 34,
+        "lighterage_tons": 22117.8,
+        "cat1_timely_pre_freeze_pct": 91.6,
+        "groundings": 0
+      },
       "forecast_bias_sensitivity": [
         {
           "bias_cm": -45,
-          "total_cost_mln_rub": 5509.6,
-          "delta_cost_mln_rub": 645.6,
-          "aviation_flights": 92,
+          "total_cost_mln_rub": 5528.2,
+          "delta_cost_mln_rub": 643.6,
+          "aviation_flights": 96,
           "groundings": 0
         },
         {
           "bias_cm": -30,
-          "total_cost_mln_rub": 5277.5,
-          "delta_cost_mln_rub": 413.5,
-          "aviation_flights": 82,
+          "total_cost_mln_rub": 5377.3,
+          "delta_cost_mln_rub": 492.7,
+          "aviation_flights": 86,
           "groundings": 0
         },
         {
           "bias_cm": -15,
-          "total_cost_mln_rub": 5053.7,
-          "delta_cost_mln_rub": 189.7,
-          "aviation_flights": 60,
+          "total_cost_mln_rub": 5157.6,
+          "delta_cost_mln_rub": 273.0,
+          "aviation_flights": 77,
           "groundings": 0
         },
         {
           "bias_cm": 0,
-          "total_cost_mln_rub": 4864.0,
+          "total_cost_mln_rub": 4884.6,
           "delta_cost_mln_rub": 0.0,
-          "aviation_flights": 42,
+          "aviation_flights": 46,
           "groundings": 0
         },
         {
           "bias_cm": 15,
-          "total_cost_mln_rub": 5131.7,
-          "delta_cost_mln_rub": 267.7,
-          "aviation_flights": 121,
+          "total_cost_mln_rub": 5174.1,
+          "delta_cost_mln_rub": 289.5,
+          "aviation_flights": 125,
           "groundings": 1
         },
         {
           "bias_cm": 30,
-          "total_cost_mln_rub": 5202.8,
-          "delta_cost_mln_rub": 338.8,
-          "aviation_flights": 159,
+          "total_cost_mln_rub": 5217.8,
+          "delta_cost_mln_rub": 333.2,
+          "aviation_flights": 161,
           "groundings": 1
         }
       ],
-      "latency_p50_ms": 5.11,
-      "latency_p95_ms": 6.46,
-      "computed_lead_warning_days": 28,
+      "latency_p50_ms": 3.69,
+      "latency_p95_ms": 6.22,
+      "computed_lead_warning_days": 27,
       "first_alert_date": "2026-09-02",
       "crisis_peak_date": "2026-09-30",
       "summer_false_alarm_rate": 0.0,
@@ -293,122 +303,122 @@
         {
           "water_drop_cm": 0,
           "early_warning_days": 7,
-          "total_cost_mln_rub": 473.7,
-          "aviation_flights": 34,
-          "lighterage_tons": 953.7,
-          "cat1_timely_pre_freeze_pct": 89.7,
+          "total_cost_mln_rub": 480.1,
+          "aviation_flights": 36,
+          "lighterage_tons": 862.4,
+          "cat1_timely_pre_freeze_pct": 89.1,
           "groundings": 0,
-          "solve_ms": 5.68
+          "solve_ms": 3.97
         },
         {
           "water_drop_cm": 0,
           "early_warning_days": 14,
-          "total_cost_mln_rub": 449.0,
-          "aviation_flights": 26,
-          "lighterage_tons": 809.8,
-          "cat1_timely_pre_freeze_pct": 91.9,
+          "total_cost_mln_rub": 455.7,
+          "aviation_flights": 29,
+          "lighterage_tons": 739.9,
+          "cat1_timely_pre_freeze_pct": 91.3,
           "groundings": 0,
-          "solve_ms": 5.38
+          "solve_ms": 3.31
         },
         {
           "water_drop_cm": 0,
           "early_warning_days": 21,
-          "total_cost_mln_rub": 431.1,
-          "aviation_flights": 21,
-          "lighterage_tons": 695.8,
-          "cat1_timely_pre_freeze_pct": 93.6,
+          "total_cost_mln_rub": 425.6,
+          "aviation_flights": 20,
+          "lighterage_tons": 770.7,
+          "cat1_timely_pre_freeze_pct": 94.1,
           "groundings": 0,
-          "solve_ms": 5.42
+          "solve_ms": 3.15
         },
         {
           "water_drop_cm": 0,
           "early_warning_days": 28,
-          "total_cost_mln_rub": 431.1,
-          "aviation_flights": 21,
-          "lighterage_tons": 695.8,
-          "cat1_timely_pre_freeze_pct": 93.6,
+          "total_cost_mln_rub": 410.4,
+          "aviation_flights": 15,
+          "lighterage_tons": 821.2,
+          "cat1_timely_pre_freeze_pct": 95.5,
           "groundings": 0,
-          "solve_ms": 4.75
+          "solve_ms": 4.92
         },
         {
           "water_drop_cm": 15,
           "early_warning_days": 7,
-          "total_cost_mln_rub": 579.6,
-          "aviation_flights": 59,
-          "lighterage_tons": 1485.2,
-          "cat1_timely_pre_freeze_pct": 81.9,
+          "total_cost_mln_rub": 604.0,
+          "aviation_flights": 67,
+          "lighterage_tons": 1257.9,
+          "cat1_timely_pre_freeze_pct": 79.4,
           "groundings": 0,
-          "solve_ms": 4.71
+          "solve_ms": 6.06
         },
         {
           "water_drop_cm": 15,
           "early_warning_days": 14,
-          "total_cost_mln_rub": 535.6,
-          "aviation_flights": 47,
-          "lighterage_tons": 1245.1,
-          "cat1_timely_pre_freeze_pct": 85.8,
+          "total_cost_mln_rub": 551.3,
+          "aviation_flights": 51,
+          "lighterage_tons": 1066.6,
+          "cat1_timely_pre_freeze_pct": 84.3,
           "groundings": 0,
-          "solve_ms": 4.83
+          "solve_ms": 4.95
         },
         {
           "water_drop_cm": 15,
           "early_warning_days": 21,
-          "total_cost_mln_rub": 503.8,
-          "aviation_flights": 36,
-          "lighterage_tons": 1054.9,
-          "cat1_timely_pre_freeze_pct": 88.9,
+          "total_cost_mln_rub": 498.9,
+          "aviation_flights": 35,
+          "lighterage_tons": 1089.2,
+          "cat1_timely_pre_freeze_pct": 89.3,
           "groundings": 0,
-          "solve_ms": 4.98
+          "solve_ms": 4.36
         },
         {
           "water_drop_cm": 15,
           "early_warning_days": 28,
-          "total_cost_mln_rub": 503.8,
-          "aviation_flights": 36,
-          "lighterage_tons": 1054.9,
-          "cat1_timely_pre_freeze_pct": 88.9,
+          "total_cost_mln_rub": 473.0,
+          "aviation_flights": 27,
+          "lighterage_tons": 1142.7,
+          "cat1_timely_pre_freeze_pct": 91.7,
           "groundings": 0,
-          "solve_ms": 4.72
+          "solve_ms": 5.05
         },
         {
           "water_drop_cm": 30,
           "early_warning_days": 7,
-          "total_cost_mln_rub": 834.7,
-          "aviation_flights": 132,
+          "total_cost_mln_rub": 865.6,
+          "aviation_flights": 143,
           "lighterage_tons": 0.0,
-          "cat1_timely_pre_freeze_pct": 59.4,
+          "cat1_timely_pre_freeze_pct": 55.9,
           "groundings": 0,
-          "solve_ms": 4.69
+          "solve_ms": 4.01
         },
         {
           "water_drop_cm": 30,
           "early_warning_days": 14,
-          "total_cost_mln_rub": 732.2,
-          "aviation_flights": 100,
+          "total_cost_mln_rub": 739.4,
+          "aviation_flights": 103,
           "lighterage_tons": 0.0,
-          "cat1_timely_pre_freeze_pct": 69.1,
+          "cat1_timely_pre_freeze_pct": 68.4,
           "groundings": 0,
-          "solve_ms": 4.79
+          "solve_ms": 3.21
         },
         {
           "water_drop_cm": 30,
           "early_warning_days": 21,
-          "total_cost_mln_rub": 664.8,
-          "aviation_flights": 79,
+          "total_cost_mln_rub": 659.0,
+          "aviation_flights": 76,
           "lighterage_tons": 0.0,
-          "cat1_timely_pre_freeze_pct": 75.8,
+          "cat1_timely_pre_freeze_pct": 76.3,
           "groundings": 0,
-          "solve_ms": 4.81
+          "solve_ms": 3.19
         },
         {
           "water_drop_cm": 30,
           "early_warning_days": 28,
-          "total_cost_mln_rub": 664.8,
-          "aviation_flights": 79,
+          "total_cost_mln_rub": 620.2,
+          "aviation_flights": 65,
           "lighterage_tons": 0.0,
-          "cat1_timely_pre_freeze_pct": 75.8,
+          "cat1_timely_pre_freeze_pct": 80.2,
           "groundings": 0,
-          "solve_ms": 5.23
+          "solve_ms": 3.14
         },
         {
           "water_drop_cm": 45,
@@ -418,37 +428,37 @@
           "lighterage_tons": 0.0,
           "cat1_timely_pre_freeze_pct": 49.9,
           "groundings": 0,
-          "solve_ms": 4.61
+          "solve_ms": 2.91
         },
         {
           "water_drop_cm": 45,
           "early_warning_days": 14,
-          "total_cost_mln_rub": 786.7,
-          "aviation_flights": 114,
+          "total_cost_mln_rub": 830.3,
+          "aviation_flights": 129,
           "lighterage_tons": 0.0,
-          "cat1_timely_pre_freeze_pct": 64.9,
+          "cat1_timely_pre_freeze_pct": 60.1,
           "groundings": 0,
-          "solve_ms": 5.45
+          "solve_ms": 3.19
         },
         {
           "water_drop_cm": 45,
           "early_warning_days": 21,
-          "total_cost_mln_rub": 710.2,
-          "aviation_flights": 89,
+          "total_cost_mln_rub": 703.7,
+          "aviation_flights": 88,
           "lighterage_tons": 0.0,
-          "cat1_timely_pre_freeze_pct": 72.4,
+          "cat1_timely_pre_freeze_pct": 73.1,
           "groundings": 0,
-          "solve_ms": 5.52
+          "solve_ms": 3.15
         },
         {
           "water_drop_cm": 45,
           "early_warning_days": 28,
-          "total_cost_mln_rub": 710.2,
-          "aviation_flights": 89,
+          "total_cost_mln_rub": 659.5,
+          "aviation_flights": 74,
           "lighterage_tons": 0.0,
-          "cat1_timely_pre_freeze_pct": 72.4,
+          "cat1_timely_pre_freeze_pct": 77.5,
           "groundings": 0,
-          "solve_ms": 5.23
+          "solve_ms": 3.1
         },
         {
           "water_drop_cm": 60,
@@ -458,85 +468,95 @@
           "lighterage_tons": 0.0,
           "cat1_timely_pre_freeze_pct": 49.3,
           "groundings": 0,
-          "solve_ms": 4.68
+          "solve_ms": 3.01
         },
         {
           "water_drop_cm": 60,
           "early_warning_days": 14,
-          "total_cost_mln_rub": 829.6,
-          "aviation_flights": 129,
+          "total_cost_mln_rub": 853.2,
+          "aviation_flights": 131,
           "lighterage_tons": 0.0,
-          "cat1_timely_pre_freeze_pct": 60.2,
+          "cat1_timely_pre_freeze_pct": 59.6,
           "groundings": 0,
-          "solve_ms": 5.56
+          "solve_ms": 3.23
         },
         {
           "water_drop_cm": 60,
           "early_warning_days": 21,
-          "total_cost_mln_rub": 714.6,
-          "aviation_flights": 90,
+          "total_cost_mln_rub": 708.0,
+          "aviation_flights": 89,
           "lighterage_tons": 0.0,
-          "cat1_timely_pre_freeze_pct": 72.1,
+          "cat1_timely_pre_freeze_pct": 72.8,
           "groundings": 0,
-          "solve_ms": 5.43
+          "solve_ms": 3.31
         },
         {
           "water_drop_cm": 60,
           "early_warning_days": 28,
-          "total_cost_mln_rub": 714.6,
-          "aviation_flights": 90,
+          "total_cost_mln_rub": 663.3,
+          "aviation_flights": 74,
           "lighterage_tons": 0.0,
-          "cat1_timely_pre_freeze_pct": 72.1,
+          "cat1_timely_pre_freeze_pct": 77.2,
           "groundings": 0,
-          "solve_ms": 3.52
+          "solve_ms": 3.28
         }
       ],
+      "base_21d_scenario": {
+        "scenario": "optimistic",
+        "scenario_label_ru": "Базовый (21 сут + ДЗЗ)",
+        "early_warning_days": 21,
+        "total_cost_mln_rub": 410.1,
+        "aviation_flights": 15,
+        "lighterage_tons": 898.9,
+        "cat1_timely_pre_freeze_pct": 95.6,
+        "groundings": 0
+      },
       "forecast_bias_sensitivity": [
         {
           "bias_cm": -45,
-          "total_cost_mln_rub": 772.4,
-          "delta_cost_mln_rub": 323.4,
-          "aviation_flights": 111,
+          "total_cost_mln_rub": 811.9,
+          "delta_cost_mln_rub": 356.2,
+          "aviation_flights": 124,
           "groundings": 0
         },
         {
           "bias_cm": -30,
-          "total_cost_mln_rub": 666.9,
-          "delta_cost_mln_rub": 217.9,
-          "aviation_flights": 84,
+          "total_cost_mln_rub": 672.9,
+          "delta_cost_mln_rub": 217.2,
+          "aviation_flights": 86,
           "groundings": 0
         },
         {
           "bias_cm": -15,
-          "total_cost_mln_rub": 490.7,
-          "delta_cost_mln_rub": 41.7,
-          "aviation_flights": 36,
+          "total_cost_mln_rub": 503.0,
+          "delta_cost_mln_rub": 47.3,
+          "aviation_flights": 40,
           "groundings": 0
         },
         {
           "bias_cm": 0,
-          "total_cost_mln_rub": 449.0,
+          "total_cost_mln_rub": 455.7,
           "delta_cost_mln_rub": 0.0,
-          "aviation_flights": 26,
+          "aviation_flights": 29,
           "groundings": 0
         },
         {
           "bias_cm": 15,
-          "total_cost_mln_rub": 512.2,
-          "delta_cost_mln_rub": 63.2,
-          "aviation_flights": 47,
+          "total_cost_mln_rub": 515.7,
+          "delta_cost_mln_rub": 60.0,
+          "aviation_flights": 48,
           "groundings": 2
         },
         {
           "bias_cm": 30,
-          "total_cost_mln_rub": 528.4,
-          "delta_cost_mln_rub": 79.4,
-          "aviation_flights": 53,
+          "total_cost_mln_rub": 535.0,
+          "delta_cost_mln_rub": 79.3,
+          "aviation_flights": 55,
           "groundings": 2
         }
       ],
-      "latency_p50_ms": 4.91,
-      "latency_p95_ms": 5.57,
+      "latency_p50_ms": 3.25,
+      "latency_p95_ms": 5.1,
       "computed_lead_warning_days": 13,
       "first_alert_date": "2026-06-14",
       "crisis_peak_date": "2026-06-27",

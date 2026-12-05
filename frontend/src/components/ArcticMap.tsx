@@ -28,7 +28,7 @@ export type MapCompareMode = "fact" | "plan" | "diff";
 
 const REGION_CAMERAS: Record<string, { center: [number, number]; zoom: number; pitch: number; bearing: number }> = {
   yakutia_2026: { center: [141.0, 69.75], zoom: 4.15, pitch: 22, bearing: -4 },
-  evenkia_2026: { center: [101.6, 63.95], zoom: 5.15, pitch: 22, bearing: 4 },
+  evenkia_2026: { center: [101.95, 63.95], zoom: 6.05, pitch: 18, bearing: 2 },
 };
 
 const CORRIDOR_KIND_RU: Record<string, string> = {
@@ -285,12 +285,31 @@ export function ArcticMap({
 
   const resolveCamera = (rid: string) => {
     if (REGION_CAMERAS[rid]) return REGION_CAMERAS[rid];
+    // Dynamic bbox/centroid framing for any unseen 3rd Arctic region
+    if (forecast && forecast.region_id === rid && forecast.nodes.length > 0) {
+      const lons = forecast.nodes.map((n) => n.lon);
+      const lats = forecast.nodes.map((n) => n.lat);
+      const minLon = Math.min(...lons);
+      const maxLon = Math.max(...lons);
+      const minLat = Math.min(...lats);
+      const maxLat = Math.max(...lats);
+      const centerLon = (minLon + maxLon) / 2;
+      const centerLat = (minLat + maxLat) / 2;
+      const span = Math.max(1.2, maxLon - minLon, (maxLat - minLat) * 2.2);
+      const computedZoom = Math.max(3.6, Math.min(6.4, 7.6 - Math.log2(span)));
+      return {
+        center: [centerLon, centerLat] as [number, number],
+        zoom: Number(computedZoom.toFixed(2)),
+        pitch: 18,
+        bearing: 0,
+      };
+    }
     const r = regions.find((item) => item.region_id === rid);
     if (r) {
       return {
         center: [r.center.lon, r.center.lat] as [number, number],
         zoom: r.center.zoom,
-        pitch: 20,
+        pitch: 18,
         bearing: 0,
       };
     }

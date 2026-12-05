@@ -30,12 +30,17 @@ export interface RegionItem {
   planned_tons: number;
   delivered_fact_tons: number;
   fact_completion_pct: number;
+  sentinel_available?: boolean;
+  total_arctic_fleet_vessels?: number | null;
+  affected_vessels_count?: number | null;
   provenance: Provenance;
 }
 
 export interface TimelinePoint {
   period: string;
   depth_cm: number;
+  depth_p02_cm?: number | null;
+  depth_p05_cm?: number | null;
   depth_p10_cm?: number | null;
   depth_p50_cm?: number | null;
   depth_p90_cm?: number | null;
@@ -151,14 +156,25 @@ export interface RegionForecast {
   sentinel_available?: boolean;
   computed_lead_warning_days?: number | null;
   first_alert_date?: string | null;
+  cusum_early_drop_date?: string | null;
   crisis_peak_date?: string | null;
+  hydro_onset_date?: string | null;
+  hydro_trough_date?: string | null;
+  historical_disruption_date?: string | null;
+  lead_days_to_hydro_onset?: number | null;
+  lead_days_to_historical_disruption?: number | null;
+  lead_warning_note_ru?: string | null;
   alert_threshold?: number | null;
   summer_false_alarm_rate?: number | null;
   predicted_breakup_date?: string | null;
   predicted_freeze_up_date?: string | null;
   predicted_winter_road_open_date?: string | null;
+  predicted_dead_gap_days?: number | null;
+  ice_forecast_method?: string | null;
+  ice_forecast_provenance?: Provenance | null;
   fact_freeze_up_date?: string | null;
   fact_winter_road_open_date?: string | null;
+  fact_dates_provenance?: Provenance | null;
   overall_disruption_probability: number;
   overall_risk_level: RiskLevel;
   nodes: ForecastNode[];
@@ -252,8 +268,19 @@ export interface NodeRiskProfile {
   lgt_loaded_req_cm: number;
   lgt_empty_req_cm: number;
   tpc_load_ratio: number;
+  tpc_derated_loaded_draft_cm?: number;
+  outbound_depth_basis?: string;
+  return_depth_basis?: string;
   dead_gap_protected_cat1_pct: number;
   provenance: Provenance;
+}
+
+export interface RobustnessScenarioResult {
+  scenario_id?: string;
+  label_ru?: string;
+  cost_mln_rub?: number;
+  allocation_changed?: boolean;
+  max_mode_shift_tons?: number;
 }
 
 export interface RobustnessSummary {
@@ -263,6 +290,10 @@ export interface RobustnessSummary {
   cost_plus_shift_mln_rub: number;
   allocation_invariant: boolean;
   status: "ROBUST" | "SENSITIVE";
+  perturbation_mode?: string;
+  changed_scenarios?: string[];
+  scenarios_tested?: number;
+  scenarios?: RobustnessScenarioResult[];
   summary_ru: string;
   provenance: Provenance;
 }
@@ -280,6 +311,7 @@ export interface SolverDiagnostics {
   mass_balance_error_tons: number;
   mandate_guard_passed: boolean;
   mandate_guard_breaches: string[];
+  mandate_guard_warnings?: string[];
   provenance: Provenance;
 }
 
@@ -321,6 +353,8 @@ export interface ReroutePlan {
   region_id: string;
   region_name: string;
   scenario: string;
+  scenario_label_ru?: string;
+  scenario_uplift_provenance?: Provenance;
   forecast_coupled?: boolean;
   solver_backend?: "scipy_highs_milp" | "deterministic_fallback";
   solver_status?: "OPTIMAL" | "FEASIBLE_FALLBACK" | "INFEASIBLE_REFUSAL";
@@ -367,6 +401,10 @@ export interface CounterfactualResponse {
 export interface Compare2026Response {
   region_id: string;
   region_name: string;
+  sentinel_available?: boolean;
+  scenario_labels_ru?: Record<string, string>;
+  baseline_scenario_label_ru?: string;
+  optimistic_scenario_label_ru?: string;
   as_was_2026: {
     summary_ru: string;
     planned_tons: number;
@@ -562,9 +600,9 @@ export const api = {
     getJson<ExportContractResponse>(`/api/regions/${rid}/export-contract`),
   validateContract: (payload: unknown) =>
     postJson<ContractValidationResponse>("/api/validate-contract", payload),
-  sentinelEvenkia: async (): Promise<SentinelEvenkiaResponse | null> => {
+  sentinel: async (rid: string): Promise<SentinelEvenkiaResponse | null> => {
     try {
-      const r = await fetch("/api/sentinel/evenkia_2026");
+      const r = await fetch(`/api/sentinel/${encodeURIComponent(rid)}`);
       if (!r.ok) return null;
       return (await r.json()) as SentinelEvenkiaResponse;
     } catch {
@@ -629,6 +667,24 @@ export const SCENARIO_SHORT_RU: Record<"baseline" | "optimistic", string> = {
   baseline: "Осторожный (14с)",
   optimistic: "Базовый (21с+ДЗЗ)",
 };
+
+export function scenarioLabelForRegion(
+  scenario: "baseline" | "optimistic",
+  sentinelAvailable?: boolean,
+  explicitLabel?: string | null
+): string {
+  if (explicitLabel && explicitLabel.trim()) return explicitLabel.trim();
+  if (scenario === "baseline") return "Осторожный (14 сут)";
+  return sentinelAvailable ? "Базовый (21 сут + ДЗЗ)" : "Базовый (21 сут)";
+}
+
+export function scenarioShortForRegion(
+  scenario: "baseline" | "optimistic",
+  sentinelAvailable?: boolean
+): string {
+  if (scenario === "baseline") return "Осторожный (14с)";
+  return sentinelAvailable ? "Базовый (21с+ДЗЗ)" : "Базовый (21с)";
+}
 
 export const SEASON_LABEL_RU: Record<SeasonFilter, string> = {
   all: "Весь сезон",

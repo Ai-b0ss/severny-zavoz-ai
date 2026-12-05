@@ -370,6 +370,21 @@ export function SentinelCompareSlider({ sentinel }: SentinelCompareSliderProps) 
       </div>
 
       {sentinel.delta.summary_ru && <div className="sentinel-summary">{sentinel.delta.summary_ru}</div>}
+      {exposedShoals != null &&
+        sentinel.high_water.water_area_km2 != null &&
+        sentinel.low_water.water_area_km2 != null && (
+          <div className="meta-line mono" data-testid="sentinel-shoals-footnote">
+            {fmt2(exposedShoals)} км² обнажённых отмелей (нетто-сжатие воды{" "}
+            {fmt2(Math.max(0, sentinel.high_water.water_area_km2 - sentinel.low_water.water_area_km2))} км² +{" "}
+            {fmt2(
+              Math.max(
+                0,
+                exposedShoals - (sentinel.high_water.water_area_km2 - sentinel.low_water.water_area_km2)
+              )
+            )}{" "}
+            км² смещение береговой кромки).
+          </div>
+        )}
       <div className="meta-line">
         <strong>Методика ({transects ? `${fmtInt(transects)} створов` : "MNDWI"}):</strong> {sentinel.methodology}
       </div>

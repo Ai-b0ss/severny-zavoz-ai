@@ -434,15 +434,51 @@ def test_dual_region_switch_evenkia_sentinel_and_no_fake_storm(app_session: _App
     app_session.assert_clean()
 
 
+def _wait_settled_reroute_kpi(page: Page, prev_text: str) -> str:
+    """Wait until skeleton is gone and settled non-empty KPI text differs from prev_text."""
+    page.wait_for_function(
+        """(prev) => {
+            if (document.querySelector('.panel-skeleton')) return false;
+            const el = document.querySelector('.dock-scroll .kpi-grid');
+            if (!el) return false;
+            const txt = (el.innerText || '').trim();
+            return txt.length > 20 && txt.includes('млн') && txt !== prev;
+        }""",
+        arg=prev_text,
+        timeout=10000,
+    )
+    return page.locator(".dock-scroll .kpi-grid").first.inner_text().strip()
+
+
 def test_milp_reroute_decision_proof_and_hitl(app_session: _AppSession):
-    """411-FZ tab: HiGHS MILP DecisionProofPanel, live recalculation on controls, and HITL disposition."""
+    """411-FZ tab: HiGHS MILP DecisionProofPanel, settled live recalc, HITL reset & dynamic DispatchPassport saving."""
     app_session.reset_errors()
     page = app_session.page
     page.set_viewport_size({"width": 1920, "height": 1080})
     _select_region(page, "yakutia_2026")
     page.locator('button[data-tab="reroute"]').click()
     page.wait_for_selector('[data-testid="decision-journal-card"]', timeout=10000)
-    page.wait_for_selector(".panel-dock .kpi-grid", timeout=10000)
+    page.wait_for_function(
+        "() => !document.querySelector('.panel-skeleton') && Boolean(document.querySelector('.dock-scroll .kpi-grid')?.innerText.includes('млн'))",
+        timeout=10000,
+    )
+
+    # Fetch live default Yakutia MILP plan to verify UI renders exact API figures
+    live_rr = page.request.post(
+        f"{app_session.url}/api/regions/yakutia_2026/reroute",
+        data={
+            "water_drop_cm": 0,
+            "early_warning_days": 14,
+            "storm_disruption": True,
+            "allow_lighterage": True,
+            "allow_winter_road": True,
+            "scenario": "baseline",
+        },
+    )
+    assert live_rr.status == 200
+    live_timely = float(live_rr.json()["summary"]["cat1_timely_pre_freeze_pct"])
+    timely_dot = f"{live_timely:.1f}"
+    timely_comma = timely_dot.replace(".", ",")
 
     dock_text = page.locator(".panel-dock").inner_text()
     assert "HiGHS" in dock_text or "MILP" in dock_text, "Missing HiGHS MILP badge in DecisionProofPanel"
@@ -450,62 +486,83 @@ def test_milp_reroute_decision_proof_and_hitl(app_session: _AppSession):
     assert "0 посадок на мель" in dock_text or "0 посадок" in dock_text, (
         "Missing '0 посадок на мель' solver integrity readout"
     )
-    assert "89.7" in dock_text or "89,7" in dock_text, (
-        "Missing Yakutia cat1_timely_pre_freeze_pct (89.7%) in 411-ФЗ tab"
+    assert timely_dot in dock_text or timely_comma in dock_text, (
+        f"Missing Yakutia cat1_timely_pre_freeze_pct ({timely_dot}%) in 411-ФЗ tab"
     )
     assert any(kw in dock_text for kw in ("Почему", "Отклон", "не дешевле", "заблок")), (
         "Missing rejected cheaper measures section in DecisionProofPanel"
     )
 
-    kpi_before = page.locator(".dock-scroll .kpi-grid").first.inner_text()
+    # 1. Human-in-the-Loop disposition button ('Принято') marks active at wd=0
+    hitl_accept = page.locator(
+        '[data-testid="decision-journal-card"] button.hitl-btn',
+        has_text="Принято",
+    ).first
+    hitl_accept.scroll_into_view_if_needed()
+    hitl_accept.wait_for(state="visible", timeout=8000)
+    if hitl_accept.get_attribute("aria-pressed") != "true":
+        hitl_accept.click()
+        page.wait_for_function(
+            "() => document.querySelector('[data-testid=\"decision-journal-card\"] button.hitl-btn.accept')?.getAttribute('aria-pressed') === 'true'",
+            timeout=5000,
+        )
+    assert hitl_accept.get_attribute("aria-pressed") == "true"
 
-    # Move water_drop_cm slider -> confirm live recalculation updates cost/flights
+    kpi_before = page.locator(".dock-scroll .kpi-grid").first.inner_text().strip()
+
+    # 2. Move water_drop_cm slider -> await real /reroute 200 + detached skeleton + settled non-empty KPIs
     wd_slider = page.locator('.sim-field input[type="range"]').first
-    wd_slider.fill("35")
-    page.wait_for_function(
-        """(prev) => {
-            const el = document.querySelector('.dock-scroll .kpi-grid');
-            return Boolean(el && el.innerText !== prev);
-        }""",
-        arg=kpi_before,
+    wd_slider.scroll_into_view_if_needed()
+    with page.expect_response(
+        lambda r: "/api/regions/yakutia_2026/reroute" in r.url and r.request.method == "POST" and r.status == 200,
         timeout=10000,
-    )
-    kpi_after_wd = page.locator(".dock-scroll .kpi-grid").first.inner_text()
+    ):
+        wd_slider.fill("35")
+    kpi_after_wd = _wait_settled_reroute_kpi(page, kpi_before)
     assert kpi_after_wd != kpi_before, "KPI summary did not recalculate after moving water_drop_cm slider"
 
-    # Toggle lighterage off -> confirm live recalculation changes cost/flights again
-    lgt_btn = page.locator("button.toggle-chip", has_text="Лихтеровка").first
-    lgt_btn.click()
-    page.wait_for_function(
-        """(prev) => {
-            const el = document.querySelector('.dock-scroll .kpi-grid');
-            return Boolean(el && el.innerText !== prev);
-        }""",
-        arg=kpi_after_wd,
-        timeout=10000,
+    # Verify HITL approval resets to PENDING when underlying action tonnage/cost changes at wd=35
+    hitl_accept_after = page.locator(
+        '[data-testid="decision-journal-card"] button.hitl-btn.accept'
+    ).first
+    hitl_accept_after.scroll_into_view_if_needed()
+    assert hitl_accept_after.get_attribute("aria-pressed") == "false", (
+        "HITL disposition stayed ACCEPTED after water_drop_cm=35 changed action parameters!"
     )
-    kpi_after_lgt = page.locator(".dock-scroll .kpi-grid").first.inner_text()
+
+    # 3. Verify DispatchPassport reflects live wd=35 dynamic saving (not frozen static default)
+    page.locator('button[data-tab="contract"]').click()
+    page.wait_for_selector('[data-testid="dispatch-passport"] .passport-preview-card', timeout=10000)
+    passport_wd35 = page.locator('[data-testid="dispatch-passport"] .passport-preview-card').inner_text()
+
+    # Return to 411-ФЗ tab, toggle lighterage off -> await real /reroute 200 + settled KPIs
+    page.locator('button[data-tab="reroute"]').click()
+    page.wait_for_selector(".dock-scroll .kpi-grid", timeout=10000)
+    lgt_btn = page.locator("button.toggle-chip", has_text="Лихтеровка").first
+    with page.expect_response(
+        lambda r: "/api/regions/yakutia_2026/reroute" in r.url and r.request.method == "POST" and r.status == 200,
+        timeout=10000,
+    ):
+        lgt_btn.click()
+    kpi_after_lgt = _wait_settled_reroute_kpi(page, kpi_after_wd)
     assert kpi_after_lgt != kpi_after_wd, "KPI summary did not recalculate after toggling lighterage"
 
-    # Human-in-the-Loop disposition button ('Принято' / 'Отклонено') updates state
-    hitl_btn = page.locator(
-        '[data-testid="decision-journal-card"] button.hitl-btn',
-        has_text=re.compile(r"Принято|Отклонено"),
-    ).first
-    hitl_btn.scroll_into_view_if_needed()
-    hitl_btn.wait_for(state="visible", timeout=8000)
-    pressed_before = hitl_btn.get_attribute("aria-pressed")
-    hitl_btn.click()
-    page.wait_for_function(
-        "(prev) => document.querySelector('[data-testid=\"decision-journal-card\"] button.hitl-btn')?.getAttribute('aria-pressed') !== prev",
-        arg=pressed_before,
-        timeout=5000,
-    )
-    assert hitl_btn.get_attribute("aria-pressed") != pressed_before
-
-    # Restore default slider/toggle state cleanly for subsequent tests
+    # Restore default controls (allow_lighterage=True, water_drop_cm=0; may hit TanStack 15s cache)
     lgt_btn.click()
     wd_slider.fill("0")
+    _wait_settled_reroute_kpi(page, kpi_after_lgt)
+
+    page.locator('button[data-tab="contract"]').click()
+    page.wait_for_selector('[data-testid="dispatch-passport"] .passport-preview-card', timeout=10000)
+    passport_wd0 = page.locator('[data-testid="dispatch-passport"] .passport-preview-card').inner_text()
+    assert passport_wd35 != passport_wd0, (
+        "DispatchPassport preview did not dynamically update savings between water_drop_cm=35 and 0"
+    )
+    # At wd=35, Yakutia plan exceeds 2026 baseline cost so Passport must show negative delta, not static +saving
+    assert "−" in passport_wd35 or "-" in passport_wd35, (
+        f"DispatchPassport at wd=35 failed to reflect negative delta vs 2026: {passport_wd35}"
+    )
+
     app_session.assert_clean()
 
 

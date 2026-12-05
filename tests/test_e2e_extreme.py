@@ -17,6 +17,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+
+pytest.importorskip("playwright.sync_api")
 from playwright.sync_api import Browser, BrowserContext, Page, sync_playwright
 
 from backend.main import CSV_EXPORT_COLUMNS, RIVER_MEASURE_TYPES, SEASON_SPECS

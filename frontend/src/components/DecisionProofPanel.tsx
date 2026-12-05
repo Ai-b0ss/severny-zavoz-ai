@@ -38,10 +38,12 @@ interface DecisionProofPanelProps {
 const MEASURE_LABEL_SHORT: Record<MeasureType, string> = {
   ACCELERATE_RIVER: "Стандартный флот",
   LIGHTERAGE: "Лихтеровка / паузка",
+  PARTIAL_LOAD: "Недогруз",
   REALLOCATE_VESSEL: "Переброска судна",
   WINTER_ROAD: "Автозимник",
   AVIATION_LAST_RESORT: "Авиамост",
   UNMET_DEMAND: "Недовоз",
+  DEFERRED: "Отложено",
 };
 
 const REASON_CODE_RU: Record<RejectedMeasure["reason_code"], string> = {
@@ -202,7 +204,7 @@ export const DecisionProofPanel = memo(function DecisionProofPanel({
 
     const allDuals = (plan.shadow_prices ?? []).filter((sp) => sp.is_binding);
     const shoalDual =
-      allDuals.find((sp) => sp.category === "shoal_draft_bottleneck") ?? null;
+      (plan.shadow_prices ?? []).find((sp) => sp.category === "shoal_draft_bottleneck") ?? null;
     const otherDuals = allDuals
       .filter((sp) => sp.category !== "shoal_draft_bottleneck")
       .sort((a, b) => {
@@ -259,6 +261,16 @@ export const DecisionProofPanel = memo(function DecisionProofPanel({
 
   return (
     <div className="decision-proof-stack" data-testid="decision-proof-panel">
+      {plan.explain_basis === "decision_point_plan" && (
+        <div className="card-sub" data-testid="explain-basis-note">
+          Объяснения (контрфактуалы, устойчивость тарифов, теневые цены) посчитаны для разового плана на{" "}
+          {plan.explain_as_of_date ?? "дату решения"}
+          {plan.explain_base_cost_mln_rub != null
+            ? ` стоимостью ${plan.explain_base_cost_mln_rub.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} млн ₽`
+            : ""}
+          , а не для итога ежедневной ретроспективы.
+        </div>
+      )}
       {/* 1. Solver Integrity & Relative ±20% Robustness Hairline Strip */}
       <div
         className="solver-integrity-strip tabular-nums"

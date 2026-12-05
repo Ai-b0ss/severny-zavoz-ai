@@ -719,16 +719,19 @@ def test_all_seasonal_filters_and_timeline_scrubber(
             _wait_no_skeleton(page)
 
         timeline = baseline_api_truth["forecasts"][rid]["nodes"][0]["timeline"]
-        assert len(timeline) == 6
+        n_steps = len(timeline)
+        assert n_steps >= 3, f"{rid}: expected >=3 causal timeline points, got {n_steps}"
 
         page.locator(".shoal-list .shoal-item").first.click()
 
         steps = page.locator(".season-scrubber .scrubber-step")
-        assert steps.count() == 6
-        step_labels = [steps.nth(i).inner_text().strip() for i in range(6)]
+        assert steps.count() == n_steps
+        step_labels = [steps.nth(i).inner_text().strip() for i in range(n_steps)]
         joined_labels = " | ".join(step_labels)
-        for expected_tok in ("Июн", "Июл", "Авг", "Сен", "14с"):
-            assert expected_tok in joined_labels, f"{rid}: missing {expected_tok!r} in scrubber steps {step_labels}"
+        assert "14с" in joined_labels, f"{rid}: missing '14с' in scrubber steps {step_labels}"
+        for pt in timeline[:-1]:
+            month_tok = pt["period"].split()[0][:3]
+            assert month_tok in joined_labels, f"{rid}: missing {month_tok!r} in scrubber steps {step_labels}"
 
         hydro_slider = page.locator('[data-testid="hydrograph-card"] svg[role="slider"]')
         for idx, pt in enumerate(timeline):
@@ -751,23 +754,31 @@ def test_all_seasonal_filters_and_timeline_scrubber(
             assert f"{expected_depth} см" in page.locator(".shoal-list .shoal-item").first.inner_text()
 
         # Verify keyboard scrubbing directly on hydrograph SVG
+        last_idx = n_steps - 1
+        back_idx = max(0, last_idx - 2)
         hydro_slider.scroll_into_view_if_needed()
         hydro_slider.focus()
         page.keyboard.press("ArrowLeft")
         page.keyboard.press("ArrowLeft")
-        assert hydro_slider.get_attribute("aria-valuenow") == "3"
-        assert page.locator(".scrubber-period").inner_text().strip() == timeline[3]["period"]
+        assert hydro_slider.get_attribute("aria-valuenow") == str(back_idx)
+        assert page.locator(".scrubber-period").inner_text().strip() == timeline[back_idx]["period"]
         page.keyboard.press("ArrowRight")
         page.keyboard.press("ArrowRight")
-        assert hydro_slider.get_attribute("aria-valuenow") == "5"
+        assert hydro_slider.get_attribute("aria-valuenow") == str(last_idx)
 
         # Exercise all 4 seasonal dropdown filters (navigation, dead_gap, winter, all)
-        for season_val, season_ru, expected_step_count in (
-            ("navigation", "Навигация", 5),
-            ("dead_gap", "Мёртвый зазор", 3),
-            ("winter", "Автозимник", 2),
-            ("all", "Весь сезон", 6),
+        for season_val, season_ru in (
+            ("navigation", "Навигация"),
+            ("dead_gap", "Мёртвый зазор"),
+            ("winter", "Автозимник"),
+            ("all", "Весь сезон"),
         ):
+            season_fc = page.request.get(
+                f"{extreme_session.url}/api/regions/{rid}/forecast?water_drop_cm=0&season={season_val}"
+            ).json()
+            expected_step_count = len(season_fc["nodes"][0]["timeline"])
+            assert expected_step_count >= 1
+
             _select_tab(page, "forecast")
             select_el.select_option(season_val)
 
@@ -812,8 +823,9 @@ def _exercise_scenario_toggle(page: Page, rid: str, *, forbid_dzz: bool) -> None
     lead_slider = page.locator('.sim-field input[aria-label*="Заблаговременность"]')
     wd_slider = page.locator('.sim-field input[aria-label*="падение воды"]')
 
-    assert "Осторожный (14 сут)" in scen_btn.inner_text()
-    assert "21 сут" not in scen_btn.inner_text()
+    scen_text = scen_btn.inner_text()
+    assert ("Прогноз 14 сут" in scen_text) or ("Осторожный (14 сут)" in scen_text), scen_text
+    assert "21 сут" not in scen_text
     assert lead_slider.get_attribute("min") == "5"
     assert lead_slider.get_attribute("max") == "14"
     assert lead_slider.input_value() == "14"
@@ -864,14 +876,15 @@ def _exercise_scenario_toggle(page: Page, rid: str, *, forbid_dzz: bool) -> None
     _wait_no_skeleton(page)
     assert lead_slider.input_value() == "14"
 
-    # Toggle back to Осторожный (14 сут) (may be served from React Query cache)
+    # Toggle back to baseline 14d scenario (may be served from React Query cache)
     scen_btn.click()
     page.wait_for_function(
         """() => {
             if (document.querySelector('.panel-skeleton')) return false;
             const btns = Array.from(document.querySelectorAll('.sim-toggles button.toggle-chip'));
             const target = btns.find((b) => (b.textContent || '').includes('Сценарий:'));
-            return Boolean(target && (target.textContent || '').includes('Осторожный (14 сут)'));
+            const txt = target?.textContent || '';
+            return Boolean(target && (txt.includes('Прогноз 14 сут') || txt.includes('Осторожный (14 сут)')));
         }""",
         timeout=10000,
     )

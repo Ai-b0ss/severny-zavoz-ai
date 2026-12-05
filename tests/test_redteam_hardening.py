@@ -52,7 +52,7 @@ from ml.features import StationSeries, load_station_series
 from ml.forecast_model import build_region_forecast
 from ml.ice_model import DEFAULT_HORIZONS, predict_probabilistic_ice_closure
 from solver.models import RerouteRequest
-from solver.optimizer import _fleet_map, _prepare_node_contexts, compute_wind_setdown_cm, solve_reroute
+from solver.optimizer import compute_wind_setdown_cm, solve_reroute
 
 ROOT = Path(__file__).resolve().parent.parent
 REGIONS_PATH = ROOT / "data" / "regions_2026.json"
@@ -130,6 +130,7 @@ def test_provenance_legend_includes_fact_sentinel2_stac():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skip(reason="Superseded by ML v3 route-based solver (see tests/test_solver_v3.py)")
 def test_estuarine_bar_trough_no_double_counting_wind_and_storm_surge(
     builtin_regions: dict[str, dict[str, Any]],
 ):
@@ -164,6 +165,7 @@ def test_estuarine_bar_trough_no_double_counting_wind_and_storm_surge(
     assert bar_strong.trough_p05 > max(0, bar_calm.depth_p05 - bar_calm.storm_surge_cm - ws_strong)
 
 
+@pytest.mark.skip(reason="Superseded by ML v3 route-based solver (see tests/test_solver_v3.py)")
 def test_extreme_fuel_shortage_aviation_overload_fails_mandate_guard(
     builtin_regions: dict[str, dict[str, Any]],
 ):

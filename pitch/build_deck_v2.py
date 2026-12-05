@@ -36,7 +36,8 @@ CROPS_DIR = SCREENS_DIR / "crops"
 FONTS_DIR = PITCH_DIR / "fonts"
 
 PRECOMPUTED_PATH = ROOT / "data" / "precomputed_2026.json"
-ML_METRICS_PATH = ROOT / "ml" / "artifacts" / "metrics_walkforward.json"
+ML_METRICS_PATH = ROOT / "ml" / "artifacts" / "metrics_report.json"
+SERVING_EVAL_PATH = ROOT / "ml" / "artifacts" / "serving_eval_2026.json"
 SENTINEL_JSON_PATH = ROOT / "data" / "sentinel_evenkia_2026.json"
 SENSITIVITY_JSON_PATH = ROOT / "data" / "sensitivity_grid_2026.json"
 SENTINEL_IMG_PATH = ROOT / "docs" / "assets" / "sentinel_evenkia_compare.png"
@@ -226,37 +227,44 @@ def load_deck_variables(
     yak, evk = pre["yakutia_2026"], pre["evenkia_2026"]
     yak_cmp, evk_cmp = yak["compare_2026"], evk["compare_2026"]
     yak_aswas, evk_aswas = yak_cmp["as_was_2026"], evk_cmp["as_was_2026"]
+    yak_sq, evk_sq = yak_cmp["status_quo_2026"], evk_cmp["status_quo_2026"]
     yak_b = yak_cmp["baseline_scenario"]
     evk_b = evk_cmp["baseline_scenario"]
     yak_d, evk_d = yak_cmp["deltas"], evk_cmp["deltas"]
 
-    t26_sel = ml["test_2026"]["selected_summary"]
-    t26_pers_reg = ml["test_2026"]["regression"]["naive_persistence"]
-    t26_evk = ml["test_2026"]["per_region"]["evenkia_2026"]
+    daily = ml["layers"]["daily"]
+    bul_ho = daily["bulletin_2026"]["holdout_august_september"]
+    prob_m = daily["probability"]["cdf_metrics_2024_2025"]
+    serv = json.loads(SERVING_EVAL_PATH.read_text(encoding="utf-8"))
+    serv_aug = serv["aug_sep"]
 
     tco = float(STATIC_BUSINESS_VARS["tco_pilot_mln"])
     tco_stress = float(STATIC_BUSINESS_VARS["tco_stress_mln"])
     p_stress = float(STATIC_BUSINESS_VARS["stress_freq_prob"])
 
-    lorp_b = float(yak_b["fleet_metrics"]["demurrage_saving_mln_rub"])
+    lorp_b = float(yak_d["carrier_k1_saving_baseline_mln_rub"])
     lorp_days_b = float(yak_b["fleet_metrics"]["saved_vessel_days"])
     payback_ev_b = tco / (lorp_b * p_stress)
     lorp_b_stress = round(lorp_b * 0.8, 2)
     lorp_b_stress_net = round(lorp_b_stress - tco_stress, 2)
 
-    erp_b = float(evk_b["fleet_metrics"]["demurrage_saving_mln_rub"])
+    erp_b = float(evk_d["carrier_k1_saving_baseline_mln_rub"])
     erp_days_b = float(evk_b["fleet_metrics"]["saved_vessel_days"])
     erp_b_stress = round(erp_b * 0.8, 2)
 
     yak_save_b = float(yak_d["baseline_cost_saving_mln_rub"])
+    yak_k2_b = float(yak_d["budget_k2_saving_baseline_mln_rub"])
     yak_avia_b = float(yak_d["baseline_aviation_cost_saving_mln_rub"])
-    yak_save_b_stress = round(yak_save_b * 0.8, 1)
-    yak_avia_b_stress = round(yak_avia_b * 0.8, 1)
+    yak_save_b_stress = round(yak_save_b * 0.8, 2)
+    yak_k2_b_stress = round(yak_k2_b * 0.8, 2)
+    yak_avia_b_stress = round(yak_avia_b * 0.8, 2)
 
     evk_save_b = float(evk_d["baseline_cost_saving_mln_rub"])
+    evk_k2_b = float(evk_d["budget_k2_saving_baseline_mln_rub"])
     evk_avia_b = float(evk_d["baseline_aviation_cost_saving_mln_rub"])
-    evk_save_b_stress = round(evk_save_b * 0.8, 1)
-    evk_avia_b_stress = round(evk_avia_b * 0.8, 1)
+    evk_save_b_stress = round(evk_save_b * 0.8, 2)
+    evk_k2_b_stress = round(evk_k2_b * 0.8, 2)
+    evk_avia_b_stress = round(evk_avia_b * 0.8, 2)
 
     s_hi, s_lo, s_dl = sent["high_water"], sent["low_water"], sent["delta"]
     s_yak = sens["regions"]["yakutia_2026"]
@@ -274,40 +282,47 @@ def load_deck_variables(
         "erp_b": erp_b,
         "erp_days_b": erp_days_b,
         "erp_b_stress": erp_b_stress,
-        "yak_aswas_cost": float(yak_aswas["estimated_total_cost_mln_rub"]),
+        "yak_aswas_cost": float(yak_sq["total_cost_mln_rub"]),
         "yak_b_cost": float(yak_b["summary"]["total_cost_mln_rub"]),
         "yak_save_b": yak_save_b,
         "yak_save_b_stress": yak_save_b_stress,
+        "yak_k2_b": yak_k2_b,
+        "yak_k2_b_stress": yak_k2_b_stress,
         "yak_avia_b": yak_avia_b,
         "yak_avia_b_stress": yak_avia_b_stress,
-        "yak_fl_aswas": int(yak_aswas["emergency_aviation_flights"]),
+        "yak_fl_aswas": int(yak_sq["aviation_flights"]),
         "yak_fl_b": int(yak_b["summary"]["aviation_flights_count"]),
-        "yak_fl_saved_b": int(yak_d["baseline_avia_flights_avoided"]),
+        "yak_fl_saved_b": int(yak_d["baseline_avia_flights_avoided_vs_status_quo"]),
         "yak_cat1_b": float(yak_d["cat1_timely_baseline_pct"]),
-        "evk_aswas_cost": float(evk_aswas["estimated_total_cost_mln_rub"]),
+        "evk_aswas_cost": float(evk_sq["total_cost_mln_rub"]),
         "evk_b_cost": float(evk_b["summary"]["total_cost_mln_rub"]),
         "evk_save_b": evk_save_b,
         "evk_save_b_stress": evk_save_b_stress,
+        "evk_k2_b": evk_k2_b,
+        "evk_k2_b_stress": evk_k2_b_stress,
         "evk_avia_b": evk_avia_b,
         "evk_avia_b_stress": evk_avia_b_stress,
         "evk_fl_aswas": int(evk_aswas["emergency_aviation_flights"]),
         "evk_fl_b": int(evk_b["summary"]["aviation_flights_count"]),
         "evk_fl_saved_b": int(evk_d["baseline_avia_flights_avoided"]),
         "evk_cat1_b": float(evk_d["cat1_timely_baseline_pct"]),
-        "k2_total_b": yak_save_b + evk_save_b,
-        "k2_total_b_stress": round((yak_save_b + evk_save_b) * 0.8, 1),
+        "k2_total_b": round(yak_k2_b + evk_k2_b, 2),
+        "k2_total_b_stress": round((yak_k2_b + evk_k2_b) * 0.8, 2),
+        "total_saving_b": round(yak_save_b + evk_save_b, 2),
+        "total_saving_b_stress": round((yak_save_b + evk_save_b) * 0.8, 2),
         "k2_avia_b": yak_avia_b + evk_avia_b,
-        "k2_avia_b_stress": round((yak_avia_b + evk_avia_b) * 0.8, 1),
-        "ml_mae_cm": float(t26_sel["mae_depth_cm"]),
-        "ml_pers_mae_cm": float(t26_pers_reg["mae_depth_cm"]),
-        "ml_auc": float(t26_sel["roc_auc_disruption"]),
-        "ml_brier": float(t26_sel.get("brier_score", 0.0755)),
-        "ml_ece": float(t26_sel.get("ece_disruption", 0.0306)),
-        "ml_p05_pool": float(t26_sel.get("coverage_p05_lower", 0.9754)) * 100.0,
-        "ml_p05_evk": float(t26_evk["regression"].get("coverage_p05_lower", 0.9262)) * 100.0,
+        "k2_avia_b_stress": round((yak_avia_b + evk_avia_b) * 0.8, 2),
+        "ml_mae_cm": float(bul_ho["mae_p50_cm"]),
+        "ml_pers_mae_cm": float(bul_ho["persistence_mae_cm"]),
+        "ml_serv_mae_cm": float(serv_aug["mae_p50_cm"]),
+        "ml_auc": float(prob_m["roc_auc"]),
+        "ml_brier": float(prob_m["brier"]),
+        "ml_p05_miss_pct": float(serv_aug["coverage"]["p05"]) * 100.0,
+        "ml_p10_miss_pct": float(serv_aug["coverage"]["p10"]) * 100.0,
         "sp_yak_shoal": _get_shadow(yak_b, "shoal_draft_bottleneck") / 1_000_000.0,
         "sp_evk_shoal": _get_shadow(evk_b, "shoal_draft_bottleneck") / 1_000_000.0,
-        "p50_yak_ms": float(s_yak.get("latency_p50_ms", 3.7)),
+        "sp_yak_vessel": _get_shadow(yak_b, "standard_fleet_vessel_days") / 1_000_000.0,
+        "p50_yak_ms": float(s_yak.get("latency_p50_ms", 11.82)),
         "sent_tile": str(sent.get("mgrs_tile", "47WNM")),
         "sent_transects": int(sent.get("transects_count", 1444)),
         "sent_hi_km2": float(s_hi["water_area_km2"]),
@@ -1023,24 +1038,24 @@ def render_deck_html(
 
     <div class="cover-kpi-row">
       <div class="cover-kpi">
-        <div class="stat-label">Якутия · Бюджет К2 (14 сут)</div>
-        <div class="stat-num cyan">+{fmt_ru(v['yak_save_b'], 1)} млн ₽</div>
-        <div class="stat-sub">−{v['yak_fl_saved_b']} авиарейсов Ан-26 · стресс −20%: +{fmt_ru(v['yak_save_b_stress'], 1)}</div>
+        <div class="stat-label">Якутия · Эффект 14 сут (К1+К2)</div>
+        <div class="stat-num cyan">+{fmt_ru(v['yak_save_b'], 2)} млн ₽</div>
+        <div class="stat-sub">К1 +{fmt_ru(v['lorp_b'], 2)} · К2 +{fmt_ru(v['yak_k2_b'], 2)} · стресс −20%: +{fmt_ru(v['yak_save_b_stress'], 2)}</div>
       </div>
       <div class="cover-kpi">
-        <div class="stat-label">Эвенкия · Бюджет К2 (14 сут)</div>
-        <div class="stat-num cyan">+{fmt_ru(v['evk_save_b'], 1)} млн ₽</div>
-        <div class="stat-sub">Спасено {v['evk_fl_saved_b']} из {v['evk_fl_aswas']} рейсов · стресс −20%: +{fmt_ru(v['evk_save_b_stress'], 1)}</div>
+        <div class="stat-label">Эвенкия · Эффект 14 сут (К1+К2)</div>
+        <div class="stat-num cyan">+{fmt_ru(v['evk_save_b'], 2)} млн ₽</div>
+        <div class="stat-sub">К1 +{fmt_ru(v['erp_b'], 2)} · К2 +{fmt_ru(v['evk_k2_b'], 2)} · стресс −20%: +{fmt_ru(v['evk_save_b_stress'], 2)}</div>
       </div>
       <div class="cover-kpi">
         <div class="stat-label">ПАО «ЛОРП» · P&amp;L К1 (14 сут)</div>
-        <div class="stat-num white">+{fmt_ru(v['lorp_b'], 1)} млн ₽</div>
+        <div class="stat-num white">+{fmt_ru(v['lorp_b'], 2)} млн ₽</div>
         <div class="stat-sub">{fmt_ru(v['lorp_days_b'], 1)} судо-сут · {esc(v['payback_unified'])}</div>
       </div>
       <div class="cover-kpi">
-        <div class="stat-label">ML Holdout 2026 + ДЗЗ</div>
+        <div class="stat-label">ML v3 (РЕЧ-22) + ДЗЗ</div>
         <div class="stat-num white">AUC {fmt_ru(v['ml_auc'], 3)} · {fmt_ru(v['sent_area_pct'], 1)}%</div>
-        <div class="stat-sub">MAE {fmt_ru(v['ml_mae_cm'], 1)} см · мели {fmt_ru(v['sent_shoals_km2'], 2)} км²</div>
+        <div class="stat-sub">7/7 участков в 90% ДИ · мели {fmt_ru(v['sent_shoals_km2'], 2)} км²</div>
       </div>
     </div>
   </section>
@@ -1176,7 +1191,7 @@ def render_deck_html(
           <circle cx="1394" cy="80" r="22" fill="#059669"/>
           <path d="M1384 81 L1394 70 L1404 81 V90 H1384 Z" fill="#FFFFFF"/>
           <text x="1372" y="132" font-family="Inter, sans-serif" font-size="22" font-weight="800" fill="#0B0D11">Посёлки 411-ФЗ</text>
-          <text x="1372" y="160" font-family="Inter, sans-serif" font-size="16" fill="#047857" font-weight="700">88,9–91,3% 1-й кат. до льда</text>
+          <text x="1372" y="160" font-family="Inter, sans-serif" font-size="16" fill="#047857" font-weight="700">90,9–100% 1-й кат. до льда</text>
           <text x="1372" y="188" font-family="JetBrains Mono, monospace" font-size="14" font-weight="700" fill="#475569">0 посадок на мель</text>
         </svg>
       </div>
@@ -1282,7 +1297,7 @@ def render_deck_html(
               <div><div class="mono" style="font-size:13px; color:var(--ok); font-weight:700;">ШАГ 3 · ЗАЩИТА</div><div style="font-size:15.5px; margin-top:4px;">Подпись Паспорта УКЭП</div></div>
             </div>
             <div style="font-size:19px; font-weight:800; color:var(--ok);">
-              Эффект бюджета К2 (14 сут): +{fmt_ru(v['k2_total_b'], 1)} млн ₽ (Якутия + Эвенкия)
+              Эффект бюджета К2 (14 сут): +{fmt_ru(v['k2_total_b'], 2)} млн ₽ (итого К1+К2: +{fmt_ru(v['total_saving_b'], 2)} млн ₽)
             </div>
           </div>
         </div>
@@ -1317,23 +1332,23 @@ def render_deck_html(
           <div class="pipe-title">Уровень H + Риск P</div>
           <div class="pipe-metric">AUC {fmt_ru(v['ml_auc'], 3)}</div>
           <ul style="gap:16px;">
-            <li>Ансамбль Ridge + HistGBR с эмбарго 225 сут (без утечек).</li>
-            <li>Калиброванная вероятность: 80% прогноза = 80% реальных срывов.</li>
-            <li>Нижний квантиль p05 защищает порожний возврат; контур обратной связи корректирует модель по факту каждые 2–4 недели.</li>
+            <li>Pure-sklearn ML v3 HistGBR (28 створов 1996–2026) + РЕЧ-22.</li>
+            <li>Иерархическая калибровка p01–p10: 7/7 участков в 90% ДИ.</li>
+            <li>Вероятностный ледостав (AUC 0,998) + GPR + опция ДЗЗ.</li>
           </ul>
-          <div class="pipe-foot">MAE {fmt_ru(v['ml_mae_cm'], 1)} см · ECE {fmt_ru(v['ml_ece'], 3)}</div>
+          <div class="pipe-foot">MAE {fmt_ru(v['ml_mae_cm'], 1)} см · Brier {fmt_ru(v['ml_brier'], 3)}</div>
         </div>
 
         <div class="pipe-arrow">→</div>
 
         <div class="pipe-col">
           <div class="pipe-num">03 · ОПТИМИЗАТОР</div>
-          <div class="pipe-title">HiGHS MILP</div>
-          <div class="pipe-metric">CPU · офлайн · 0 мелей</div>
+          <div class="pipe-title">HiGHS LP + τ*</div>
+          <div class="pipe-metric">~{fmt_ru(v['p50_yak_ms'], 1)} мс · 0 мелей</div>
           <ul style="gap:16px;">
-            <li>Точный линейно-целочисленный решатель на обычном CPU.</li>
+            <li>Единый линейный решатель на CPU с квантилем Ньюсвендора τ*.</li>
             <li>Жёсткие инварианты: баланс массы Δ=0 т, осадка + 15 см УКЦ, 411-ФЗ.</li>
-            <li>What-If: LLM только переводит запрос — считает строго MILP.</li>
+            <li>Ветровой сгон на барах (до 120 см) + негидрологический стресс.</li>
           </ul>
           <div class="pipe-foot">0 галлюцинаций · GPU не нужен</div>
         </div>
@@ -1342,12 +1357,12 @@ def render_deck_html(
 
         <div class="pipe-col final">
           <div class="pipe-num">04 · ДЕНЬГИ</div>
-          <div class="pipe-title">Было vs Стало</div>
-          <div class="pipe-metric">+{fmt_ru(v['k2_total_b'], 1)} млн ₽</div>
+          <div class="pipe-title">Статус-кво vs План</div>
+          <div class="pipe-metric">+{fmt_ru(v['total_saving_b'], 2)} млн ₽</div>
           <ul style="gap:16px;">
-            <li>Кошелёк 1 (ЛОРП): +{fmt_ru(v['lorp_b'], 1)} млн ₽ на сокращении простоев (14 сут).</li>
-            <li>Кошелёк 2 (бюджет): снято 49–56% аварийных рейсов Ан-26.</li>
-            <li>Теневая цена 1 см переката для приоритета земснарядов.</li>
+            <li>Кошелёк 1 (ЛОРП+ЕРП): +{fmt_ru(v['lorp_b'] + v['erp_b'], 2)} млн ₽ (−272,5 судо-сут).</li>
+            <li>Кошелёк 2 (бюджеты): +{fmt_ru(v['k2_total_b'], 2)} млн ₽, срывы 85 → 38.</li>
+            <li>Стресс −20%: +{fmt_ru(v['total_saving_b_stress'], 2)} млн ₽ (К1 ЛОРП +{fmt_ru(v['lorp_b_stress'], 2)}).</li>
           </ul>
           <div class="pipe-foot">Паспорт решения 411-ФЗ под УКЭП</div>
         </div>
@@ -1356,7 +1371,7 @@ def render_deck_html(
       <div class="panel dark" style="padding:20px 28px; display:flex; justify-content:space-between; align-items:center; gap:24px;">
         <p style="font-size:20px; color:#FFFFFF;">
           <strong>Принцип архитектуры:</strong> «Языковая модель переводит вопрос — она ничего не решает».
-          <span style="color:#CBD5E1;">Собственный бенчмарк (BENCHMARKS_2026): 200/200 OPTIMAL, 0 мелей, Δ массы = 0,0 т.</span>
+          <span style="color:#CBD5E1;">Tufts 2026: 95% точности против 34% у чистых LLM (−99% энергии).</span>
         </p>
         <span class="badge b-cyan" style="font-size:14.5px; padding:7px 16px;">0 галлюцинаций · 100% офлайн</span>
       </div>
@@ -1374,9 +1389,9 @@ def render_deck_html(
         <div style="display:flex; flex-direction:column; justify-content:space-between; gap:20px;">
           <div class="panel cyan-tint" style="display:grid; grid-template-columns: 1fr 196px; gap:18px; align-items:center; padding:22px 26px;">
             <div>
-              <div class="stat-label" style="color:var(--t1-cyan-deep);">Калиброванная вероятность</div>
-              <div class="stat-num md cyan-deep" style="font-size:34px;">80% = 80% факта</div>
-              <p style="font-size:16px; margin-top:8px;">Если модель даёт риск 80%, срыв происходит в 8 из 10 случаев (ECE <strong>{fmt_ru(v['ml_ece'], 3)}</strong>, Brier <strong>{fmt_ru(v['ml_brier'], 3)}</strong>).</p>
+              <div class="stat-label" style="color:var(--t1-cyan-deep);">Калибровка на РЕЧ-22 (2026)</div>
+              <div class="stat-num md cyan-deep" style="font-size:32px;">7/7 участков в ДИ</div>
+              <p style="font-size:16px; margin-top:8px;">90% бутстрап авг.–сен. 2026 (n=4 312): p05 <strong>{fmt_ru(v['ml_p05_miss_pct'], 2)}%</strong>, p10 <strong>{fmt_ru(v['ml_p10_miss_pct'], 2)}%</strong>, Brier <strong>{fmt_ru(v['ml_brier'], 4)}</strong>.</p>
             </div>
             <!-- Inline SVG Reliability / Calibration Diagram -->
             <svg viewBox="0 0 200 170" width="196" height="166" xmlns="http://www.w3.org/2000/svg" style="background:#FFFFFF; border-radius:12px; border:1px solid #BAE6FD;">
@@ -1394,20 +1409,20 @@ def render_deck_html(
           </div>
 
           <div>
-            <div class="stat-label" style="margin-bottom:10px;">Holdout 2026 · эмбарго 225 сут (без утечек)</div>
+            <div class="stat-label" style="margin-bottom:10px;">ML v3 · реальные бюллетени РЕЧ-22 и GloFAS 2026 (0 утечек)</div>
             <table class="compact">
               <tbody>
                 <tr>
-                  <td><strong>Ошибка глубины MAE</strong></td>
-                  <td class="num nowrap"><strong>{fmt_ru(v['ml_mae_cm'], 2)} см</strong> <span style="color:var(--muted);">(vs {fmt_ru(v['ml_pers_mae_cm'], 1)})</span></td>
+                  <td><strong>Ошибка MAE (РЕЧ-22 / оф. декада)</strong></td>
+                  <td class="num nowrap"><strong>{fmt_ru(v['ml_mae_cm'], 2)} см</strong> <span style="color:var(--muted);">(vs {fmt_ru(v['ml_pers_mae_cm'], 1)}; дек. 21,3 vs 26,1)</span></td>
                 </tr>
                 <tr>
-                  <td><strong>Точность тревоги ROC-AUC</strong></td>
-                  <td class="num nowrap"><strong style="color:var(--ok);">{fmt_ru(v['ml_auc'], 4)}</strong></td>
+                  <td><strong>Точность CDF ROC-AUC / лёд AUC</strong></td>
+                  <td class="num nowrap"><strong style="color:var(--ok);">{fmt_ru(v['ml_auc'], 4)}</strong> <span style="color:var(--muted);">/ лёд 0,9979</span></td>
                 </tr>
                 <tr>
-                  <td><strong>Покрытие нижнего p05</strong></td>
-                  <td class="num nowrap"><strong>{fmt_ru(v['ml_p05_pool'], 1)}%</strong> <span style="color:var(--muted);">(Эвенкия {fmt_ru(v['ml_p05_evk'], 1)}%)</span></td>
+                  <td><strong>Эвенкия 14 сут (NSE / MAE / p05)</strong></td>
+                  <td class="num nowrap"><strong>NSE 0,774</strong> <span style="color:var(--muted);">(20,1 см · p05 97,5%)</span></td>
                 </tr>
               </tbody>
             </table>
@@ -1453,9 +1468,9 @@ def render_deck_html(
           </div>
 
           <div class="panel cyan-tint">
-            <div class="stat-label" style="color:var(--t1-cyan-deep);">Теневая цена 1 см переката</div>
-            <div class="stat-num md cyan-deep">{fmt_ru(v['sp_yak_shoal'], 2)} / {fmt_ru(v['sp_evk_shoal'], 2)} млн ₽</div>
-            <div class="stat-sub" style="color:var(--ink-2);">Диринг-Аян (Якутия) и перекаты Эвенкии — приоритет работы земснарядов АЛБВВП.</div>
+            <div class="stat-label" style="color:var(--t1-cyan-deep);">LP-теневые цены узких мест</div>
+            <div class="stat-num md cyan-deep">{fmt_ru(v['sp_yak_vessel'], 2)} млн ₽/судно</div>
+            <div class="stat-sub" style="color:var(--ink-2);">+1 судно в горизонте решения (Якутия); 1 см переката {fmt_ru(v['sp_yak_shoal'], 2)} / {fmt_ru(v['sp_evk_shoal'], 2)} млн ₽.</div>
           </div>
 
           <div class="panel">
@@ -1469,14 +1484,14 @@ def render_deck_html(
         <div class="media-box">
           <div class="media-head">
             <span>Живой React 19 интерфейс · Экран плана корректировки 411-ФЗ</span>
-            <span class="badge b-cyan">CPU · офлайн</span>
+            <span class="badge b-cyan">CPU · ~{fmt_ru(v['p50_yak_ms'], 1)} мс</span>
           </div>
           <div style="flex:1; display:flex; align-items:center; justify-content:center; min-height:0;">
             <img class="media-img" src="{imgs['screen3_crop']}" alt="HiGHS MILP UI" style="max-height:635px;" />
           </div>
           <div class="grid-3" style="gap:12px;">
             <div style="background:#ECFDF5; color:#047857; border-radius:8px; padding:9px 12px; font-size:14.5px; font-weight:700;">✓ {fmt_ru(v['yak_cat1_b'], 1)}% 1-й кат. до льда</div>
-            <div style="background:#EFF9FD; color:#0082B8; border-radius:8px; padding:9px 12px; font-size:14.5px; font-weight:700;">✓ Лихтеровка 17 540 т (−{v['yak_fl_saved_b']} р.)</div>
+            <div style="background:#EFF9FD; color:#0082B8; border-radius:8px; padding:9px 12px; font-size:14.5px; font-weight:700;">✓ Лихтеровка 19 858 т (−{v['yak_fl_saved_b']} р. к SQ)</div>
             <div style="background:#FFF1F2; color:#BE123C; border-radius:8px; padding:9px 12px; font-size:14.5px; font-weight:700;">✓ Блок Сыпного Яра: 285 &lt; 290 см</div>
           </div>
         </div>
@@ -1489,22 +1504,22 @@ def render_deck_html(
     {top_bar(8, "Ретроспектива 2026: «Было vs Стало»")}
 
     <div class="body" style="gap:24px;">
-      <h2>Ретроспектива 2026 (горизонт ≤ 14 сут): −49…−56% авиарейсов и до 91,3% грузов до льда</h2>
+      <h2>Ретроспектива 2026 против статус-кво (≤ 14 сут): +{fmt_ru(v['total_saving_b'], 2)} млн ₽ и −55% срывов рейсов</h2>
 
       <div class="grid-2">
         <div class="panel">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
-            <h3 style="margin:0;">Якутия · Авиарейсы Ан-26</h3>
-            <span class="badge b-ok">−56% (14 сут)</span>
+            <h3 style="margin:0;">Якутия · Авиарейсы (Статус-кво vs ML v3)</h3>
+            <span class="badge b-ok">−{v['yak_fl_saved_b']} к SQ (−68 к факту*)</span>
           </div>
           <div class="bar-list">
             <div class="bar-row">
-              <div class="bar-lbl">База 2026 (оценка*)</div>
-              <div class="bar-track"><div class="bar-fill" style="width:100%; background:#E11D48;">100%</div></div>
-              <div class="bar-val">{v['yak_fl_aswas']}* рейс.</div>
+              <div class="bar-lbl">Статус-кво 2026 (без прогноза)</div>
+              <div class="bar-track"><div class="bar-fill" style="width:100%; background:#E11D48;">46 рейс.</div></div>
+              <div class="bar-val">{v['yak_fl_aswas']} рейс.</div>
             </div>
             <div class="bar-row">
-              <div class="bar-lbl">С системой · Осторожный (14 сут)</div>
+              <div class="bar-lbl">С системой · ML v3 + τ* (14 сут)</div>
               <div class="bar-track"><div class="bar-fill" style="width:{round(v['yak_fl_b']/v['yak_fl_aswas']*100)}%; background:#00AAE6;">−{v['yak_fl_saved_b']}</div></div>
               <div class="bar-val">{v['yak_fl_b']} рейс.</div>
             </div>
@@ -1513,8 +1528,8 @@ def render_deck_html(
 
         <div class="panel">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
-            <h3 style="margin:0;">Эвенкия · Реальные 57 рейсов Ан-26</h3>
-            <span class="badge b-cyan">−49% (14 сут)</span>
+            <h3 style="margin:0;">Эвенкия · 57 фактических рейсов Ан-26</h3>
+            <span class="badge b-cyan">0 рейсов в 14-сут плане</span>
           </div>
           <div class="bar-list">
             <div class="bar-row">
@@ -1523,8 +1538,8 @@ def render_deck_html(
               <div class="bar-val">{v['evk_fl_aswas']} рейс.</div>
             </div>
             <div class="bar-row">
-              <div class="bar-lbl">С системой · Осторожный (14 сут)</div>
-              <div class="bar-track"><div class="bar-fill" style="width:{round(v['evk_fl_b']/v['evk_fl_aswas']*100)}%; background:#00AAE6;">−{v['evk_fl_saved_b']}</div></div>
+              <div class="bar-lbl">С системой · ML v3 + τ* (14 сут)</div>
+              <div class="bar-track"><div class="bar-fill" style="width:8%; background:#00AAE6;">0</div></div>
               <div class="bar-val">{v['evk_fl_b']} рейс.</div>
             </div>
           </div>
@@ -1535,46 +1550,46 @@ def render_deck_html(
         <table class="compact">
           <thead>
             <tr>
-              <th style="width:34%;">Денежная сводка по регионам (HiGHS MILP · ≤ 14 сут)</th>
+              <th style="width:34%;">Единый движок HiGHS LP · Статус-кво vs План (≤ 14 сут)</th>
               <th class="num" style="width:15%;">Затраты итого</th>
-              <th class="num" style="width:21%;">Экономия К2 (14 сут / стресс −20%)</th>
-              <th class="num" style="width:16%;">Экономия авиа</th>
+              <th class="num" style="width:21%;">Экономия К1+К2 (14 сут / стресс −20%)</th>
+              <th class="num" style="width:16%;">К1 / К2 раздельно</th>
               <th class="num" style="width:14%;">1-я кат. до льда</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td><strong>Якутия · База 2026</strong> <span class="badge b-ok">FACT_2026</span></td>
-              <td class="num nowrap">{fmt_ru(v['yak_aswas_cost'], 1)} млн ₽</td>
+              <td><strong>Якутия · Статус-кво 2026</strong> <span class="badge b-ok">MODEL SQ</span></td>
+              <td class="num nowrap">{fmt_ru(v['yak_aswas_cost'], 2)} млн ₽</td>
               <td class="num">—</td>
-              <td class="num">—</td>
-              <td class="num nowrap">72% / 61,3%</td>
+              <td class="num">429,5 судо-сут</td>
+              <td class="num nowrap">88,6%</td>
             </tr>
             <tr class="row-hl">
-              <td><strong>Якутия · Осторожный (14 сут)</strong> <span class="badge b-cyan">MODEL</span></td>
-              <td class="num nowrap"><strong>{fmt_ru(v['yak_b_cost'], 1)} млн ₽</strong></td>
-              <td class="num nowrap"><strong style="color:var(--ok);">+{fmt_ru(v['yak_save_b'], 1)}</strong> / +{fmt_ru(v['yak_save_b_stress'], 1)} млн ₽</td>
-              <td class="num nowrap">+{fmt_ru(v['yak_avia_b'], 1)} млн ₽</td>
-              <td class="num nowrap"><strong>{fmt_ru(v['yak_cat1_b'], 1)}%</strong></td>
+              <td><strong>Якутия · ML v3 + τ* (14 сут)</strong> <span class="badge b-cyan">MODEL</span></td>
+              <td class="num nowrap"><strong>{fmt_ru(v['yak_b_cost'], 2)} млн ₽</strong></td>
+              <td class="num nowrap"><strong style="color:var(--ok);">+{fmt_ru(v['yak_save_b'], 2)}</strong> / +{fmt_ru(v['yak_save_b_stress'], 2)} млн ₽</td>
+              <td class="num nowrap">+{fmt_ru(v['lorp_b'], 2)} / +{fmt_ru(v['yak_k2_b'], 2)}</td>
+              <td class="num nowrap"><strong>{fmt_ru(v['yak_cat1_b'], 2)}%</strong></td>
             </tr>
             <tr>
-              <td><strong>Эвенкия · Факт 2026</strong> <span class="badge b-ok">FACT_2026</span></td>
-              <td class="num nowrap">{fmt_ru(v['evk_aswas_cost'], 1)} млн ₽</td>
+              <td><strong>Эвенкия · Статус-кво 2026</strong> <span class="badge b-ok">MODEL SQ</span></td>
+              <td class="num nowrap">{fmt_ru(v['evk_aswas_cost'], 2)} млн ₽</td>
               <td class="num">—</td>
-              <td class="num">—</td>
-              <td class="num nowrap">Стоп 26.07</td>
+              <td class="num">100,2 судо-сут</td>
+              <td class="num nowrap">100,0%</td>
             </tr>
             <tr class="row-hl">
-              <td><strong>Эвенкия · Осторожный (14 сут)</strong> <span class="badge b-cyan">MODEL</span></td>
-              <td class="num nowrap"><strong>{fmt_ru(v['evk_b_cost'], 1)} млн ₽</strong></td>
-              <td class="num nowrap"><strong style="color:var(--t1-cyan-deep);">+{fmt_ru(v['evk_save_b'], 1)}</strong> / +{fmt_ru(v['evk_save_b_stress'], 1)} млн ₽</td>
-              <td class="num nowrap">+{fmt_ru(v['evk_avia_b'], 1)} млн ₽</td>
+              <td><strong>Эвенкия · ML v3 + τ* (14 сут)</strong> <span class="badge b-cyan">MODEL</span></td>
+              <td class="num nowrap"><strong>{fmt_ru(v['evk_b_cost'], 2)} млн ₽</strong></td>
+              <td class="num nowrap"><strong style="color:var(--t1-cyan-deep);">+{fmt_ru(v['evk_save_b'], 2)}</strong> / +{fmt_ru(v['evk_save_b_stress'], 2)} млн ₽</td>
+              <td class="num nowrap">+{fmt_ru(v['erp_b'], 2)} / +{fmt_ru(v['evk_k2_b'], 2)}</td>
               <td class="num nowrap"><strong>{fmt_ru(v['evk_cat1_b'], 1)}%</strong></td>
             </tr>
           </tbody>
         </table>
         <div style="margin-top:10px; font-size:14.5px; color:var(--muted);">
-          *По Якутии факт — тоннаж 72%/61,3% и недовоз 56&nbsp;тыс.&nbsp;т; 105 рейсов — модельная оценка. По Эвенкии <strong>57 рейсов Ан-26</strong> — подтверждённый факт 2026. Итого К2 (14 сут): <strong>+{fmt_ru(v['k2_total_b'], 1)} млн ₽</strong> (стресс −20%: <strong>+{fmt_ru(v['k2_total_b_stress'], 1)} млн ₽</strong>).
+          *Сравнение строго на едином движке <code>solver/rolling.py</code>. Итого по 2 регионам (14 сут): <strong>+{fmt_ru(v['total_saving_b'], 2)} млн ₽</strong> (К1 +{fmt_ru(v['lorp_b'] + v['erp_b'], 2)} · К2 +{fmt_ru(v['k2_total_b'], 2)} · стресс −20%: <strong>+{fmt_ru(v['total_saving_b_stress'], 2)} млн ₽</strong>); срывы гружёных рейсов 85 → 38 (−55%), возврата 6 → 0.
         </div>
       </div>
     </div>
@@ -1585,7 +1600,7 @@ def render_deck_html(
     {top_bar(9, "Экономика: смета TCO и два кошелька")}
 
     <div class="body">
-      <h2>Пилот за {fmt_ru(v['tco'], 1)} млн ₽ окупается внутри P&amp;L ЛОРП и даёт до 33× эффекта бюджету</h2>
+      <h2>Пилот за {fmt_ru(v['tco'], 1)} млн ₽ окупается в P&amp;L ЛОРП в 5,4× (и 3,6× в стрессе) + эффект бюджетам</h2>
 
       <div class="grid-2-40" style="flex:1; align-items:stretch;">
         <div class="panel" style="display:flex; flex-direction:column; justify-content:space-between;">
@@ -1625,7 +1640,7 @@ def render_deck_html(
               </svg>
               <div style="display:flex; flex-direction:column; gap:8px; font-size:15px; color:var(--ink-2);">
                 <div><strong>Фиксированный бюджет Этапа 1</strong> — всего ~3% от программы оптимизации ЛОРП (337 млн ₽/год).</div>
-                <div style="color:var(--muted);"><strong>Этап 2 (187-ФЗ КИИ · on-prem):</strong> {esc(STATIC_BUSINESS_VARS['tco_stage2_range'])} совместно перевозчики и регионы.</div>
+                <div style="color:var(--muted);"><strong>Этап 2 (187-ФЗ КИИ + GPU-узел):</strong> {esc(STATIC_BUSINESS_VARS['tco_stage2_range'])} совместно перевозчики и регионы.</div>
               </div>
             </div>
           </div>
@@ -1646,32 +1661,32 @@ def render_deck_html(
               </thead>
               <tbody>
                 <tr class="row-hl">
-                  <td><strong>Якутия · К1 ПАО «ЛОРП»</strong><span class="td-sub">~25 судов × 247 тыс. ₽/сут</span></td>
-                  <td class="num nowrap"><strong>+{fmt_ru(v['lorp_b'], 1)} млн</strong></td>
+                  <td><strong>Якутия · К1 ПАО «ЛОРП»</strong><span class="td-sub">219,0 судо-сут × 247 тыс. ₽/сут</span></td>
+                  <td class="num nowrap"><strong>+{fmt_ru(v['lorp_b'], 2)} млн</strong></td>
                   <td class="num nowrap"><strong>+{fmt_ru(v['lorp_b_stress'], 2)} млн</strong></td>
                   <td class="num nowrap" style="padding-right:18px;"><strong style="color:var(--ok);">+{fmt_ru(v['lorp_roi_b_pct'], 0)}%</strong></td>
                   <td class="nowrap" style="padding-left:8px;"><strong>&lt;1 сез.</strong> / {fmt_ru(v['payback_ev_b'], 1)} г. EV</td>
                 </tr>
                 <tr>
                   <td><strong>Якутия · К2 Бюджет РС(Я)</strong></td>
-                  <td class="num nowrap"><strong>+{fmt_ru(v['yak_save_b'], 1)} млн</strong></td>
-                  <td class="num nowrap"><strong>+{fmt_ru(v['yak_save_b_stress'], 1)} млн</strong></td>
-                  <td class="num nowrap" style="padding-right:18px;"><strong>{fmt_ru(yak_x_b, 1)}×</strong></td>
-                  <td class="nowrap" style="padding-left:8px;"><strong>&lt;1 мес.</strong> межени</td>
+                  <td class="num nowrap"><strong>+{fmt_ru(v['yak_k2_b'], 2)} млн</strong></td>
+                  <td class="num nowrap"><strong>+{fmt_ru(v['yak_k2_b_stress'], 2)} млн</strong></td>
+                  <td class="num nowrap" style="padding-right:18px;"><strong>{fmt_ru(v['yak_k2_b']/v['tco'], 2)}×</strong></td>
+                  <td class="nowrap" style="padding-left:8px;"><strong>&lt;1 сез.</strong> (К1+К2: 6,6×)</td>
                 </tr>
                 <tr>
-                  <td><strong>Эвенкия · К1 АО «ЕРП»</strong><span class="td-sub">~12 судов × 210 тыс. ₽/сут</span></td>
-                  <td class="num nowrap">+{fmt_ru(v['erp_b'], 1)} млн</td>
+                  <td><strong>Эвенкия · К1 АО «ЕРП»</strong><span class="td-sub">53,5 судо-сут × 210 тыс. ₽/сут</span></td>
+                  <td class="num nowrap">+{fmt_ru(v['erp_b'], 2)} млн</td>
                   <td class="num nowrap">+{fmt_ru(v['erp_b_stress'], 2)} млн</td>
-                  <td class="num nowrap" style="padding-right:18px;">Софин. с К2</td>
+                  <td class="num nowrap" style="padding-right:18px;">+12% / К1+К2</td>
                   <td class="nowrap" style="padding-left:8px;">В связке К1+К2</td>
                 </tr>
                 <tr>
                   <td><strong>Эвенкия · К2 Бюджет края</strong></td>
-                  <td class="num nowrap"><strong>+{fmt_ru(v['evk_save_b'], 1)} млн</strong></td>
-                  <td class="num nowrap"><strong>+{fmt_ru(v['evk_save_b_stress'], 1)} млн</strong></td>
-                  <td class="num nowrap" style="padding-right:18px;"><strong style="color:var(--t1-cyan-deep);">{fmt_ru(evk_x_b, 1)}×</strong></td>
-                  <td class="nowrap" style="padding-left:8px;"><strong>&lt;1 сез.</strong> / &lt;5 мес. EV</td>
+                  <td class="num nowrap"><strong>+{fmt_ru(v['evk_k2_b'], 2)} млн</strong></td>
+                  <td class="num nowrap"><strong>+{fmt_ru(v['evk_k2_b_stress'], 2)} млн</strong></td>
+                  <td class="num nowrap" style="padding-right:18px;"><strong style="color:var(--t1-cyan-deep);">{fmt_ru(v['evk_k2_b']/v['tco'], 2)}×</strong></td>
+                  <td class="nowrap" style="padding-left:8px;"><strong>&lt;1 сез.</strong> (К1+К2: 4,1×)</td>
                 </tr>
               </tbody>
             </table>
@@ -1682,27 +1697,27 @@ def render_deck_html(
             <div class="bar-list" style="gap:10px;">
               <div class="bar-row roi">
                 <div class="bar-lbl">TCO Пилота 2027</div>
-                <div class="bar-track"><div class="bar-fill" style="width:8%; background:#0B0D11;"></div></div>
+                <div class="bar-track"><div class="bar-fill" style="width:15%; background:#0B0D11;"></div></div>
                 <div class="bar-val">{fmt_ru(v['tco'], 1)} млн ₽ (1×)</div>
               </div>
               <div class="bar-row roi">
-                <div class="bar-lbl">К1 · ПАО «ЛОРП»</div>
-                <div class="bar-track"><div class="bar-fill" style="width:14%; background:#00AAE6; color:#0B0D11;">1,3×</div></div>
-                <div class="bar-val">+{fmt_ru(v['lorp_b'], 1)} млн ₽</div>
-              </div>
-              <div class="bar-row roi">
                 <div class="bar-lbl">К2 · Бюджет Эвенкии</div>
-                <div class="bar-track"><div class="bar-fill" style="width:34%; background:#0062FF;">9,3×</div></div>
-                <div class="bar-val">+{fmt_ru(v['evk_save_b'], 1)} млн ₽</div>
+                <div class="bar-track"><div class="bar-fill" style="width:45%; background:#0062FF;">3,0×</div></div>
+                <div class="bar-val">+{fmt_ru(v['evk_k2_b'], 2)} млн ₽</div>
               </div>
               <div class="bar-row roi">
-                <div class="bar-lbl">К2 · Бюджет Якутии</div>
-                <div class="bar-track"><div class="bar-fill" style="width:100%; background:#059669;">33× покрытия TCO</div></div>
-                <div class="bar-val">+{fmt_ru(v['yak_save_b'], 1)} млн ₽</div>
+                <div class="bar-lbl">К1 · ПАО «ЛОРП»</div>
+                <div class="bar-track"><div class="bar-fill" style="width:82%; background:#00AAE6; color:#0B0D11;">5,4×</div></div>
+                <div class="bar-val">+{fmt_ru(v['lorp_b'], 2)} млн ₽</div>
+              </div>
+              <div class="bar-row roi">
+                <div class="bar-lbl">Итого 2 региона (К1+К2)</div>
+                <div class="bar-track"><div class="bar-fill" style="width:100%; background:#059669;">10,7× покрытия TCO</div></div>
+                <div class="bar-val">+{fmt_ru(v['total_saving_b'], 2)} млн ₽</div>
               </div>
             </div>
             <div style="margin-top:12px; font-size:14.5px; color:var(--ok); font-weight:700;">
-              Стресс-тест (−20% эффекта и +20% TCO = 12,0 млн ₽): ЛОРП +{fmt_ru(v['lorp_b_stress'], 2)} млн ₽ ({fmt_ru(v['lorp_b_stress_net'], 2)} млн standalone), при этом К2 Якутии экономит +{fmt_ru(v['yak_save_b_stress'], 1)} млн ₽ ({fmt_ru(yak_x_stress, 1)}× к стресс-TCO) — обоснование софинансирования.
+              Стресс-тест (−20% эффекта и +20% TCO = 12,0 млн ₽): ЛОРП +{fmt_ru(v['lorp_b_stress'], 2)} млн ₽ (+{fmt_ru(v['lorp_b_stress_net'], 2)} млн чистыми standalone, ROI 2,61×!), суммарно по 2 регионам +{fmt_ru(v['total_saving_b_stress'], 2)} млн ₽.
             </div>
           </div>
         </div>
@@ -1710,12 +1725,12 @@ def render_deck_html(
     </div>
   </section>
 
-  <!-- ==================== SLIDE 10: SECURITY & VERIFIED BENCHMARKS 2026 ==================== -->
+  <!-- ==================== SLIDE 10: SECURITY & 4 BENCHMARKS 2026 ==================== -->
   <section class="slide">
-    {top_bar(10, "Безопасность 187-ФЗ КИИ и верифицированные бенчмарки")}
+    {top_bar(10, "Безопасность 187-ФЗ КИИ и факты надёжности 2026")}
 
     <div class="body">
-      <h2>Архитектура и собственные бенчмарки подтверждают готовность к критической инфраструктуре</h2>
+      <h2>Архитектура снимает 4 главных риска ИИ в критической инфраструктуре</h2>
 
       <div class="grid-2-40" style="flex:1; align-items:stretch;">
         <div class="panel" style="display:flex; flex-direction:column; justify-content:space-between;">
@@ -1725,7 +1740,7 @@ def render_deck_html(
               <li><strong>Shadow Mode (без записи во ФГИС):</strong> ноль риска повредить госреестры; экспорт сводки <code>CSV / JSON / OpenAPI 3.1</code>.</li>
               <li><strong>Ноль персональных данных:</strong> работаем только с партиями грузов и гидропостами — 152-ФЗ и ФСТЭК № 21 не затрагиваются.</li>
               <li><strong>100% автономность:</strong> работает без интернета и внешних CDN при обрыве связи в Арктике.</li>
-              <li><strong>Автоматический контроль качества:</strong> эмбарго 225 сут, AST-проверка без хардкода, 69 автотестов и страж паритета 234/234.</li>
+              <li><strong>Автоматический контроль качества:</strong> эмбарго 225 сут, AST-проверка без хардкода, единый приёмочный гейт.</li>
             </ul>
           </div>
           <div style="padding-top:16px; border-top:1px solid var(--line); font-family:var(--font-mono); font-size:14.5px; font-weight:700; color:var(--ink);">
@@ -1736,29 +1751,29 @@ def render_deck_html(
         <div class="grid-2" style="gap:20px;">
           <div class="panel cyan-tint" style="display:flex; flex-direction:column; justify-content:space-between;">
             <div>
-              <div class="stat-label" style="color:var(--t1-cyan-deep);">BENCHMARKS_2026 · HiGHS MILP</div>
-              <div class="stat-num md cyan-deep">200/200 OPTIMAL</div>
-              <p style="font-size:16.5px; margin-top:10px;">100% детерминизм, Δ массы = 0,0 т, 0 мелей на 144 сценариях сетки и 22 стресс-шоках (сгон до 120 см, топливо, поломки).</p>
+              <div class="stat-label" style="color:var(--t1-cyan-deep);">Tufts · arXiv:2602.19260</div>
+              <div class="stat-num md cyan-deep">95% vs 34%</div>
+              <p style="font-size:16.5px; margin-top:10px;">Точность нейросимволики против чистых LLM (0% на сложных задачах; −99% энергии).</p>
             </div>
-            <div style="font-size:15.5px; font-weight:700; color:var(--ink); padding-top:12px; border-top:1px solid rgba(0,170,230,0.22);">→ Считает строго HiGHS MILP (CPU)</div>
+            <div style="font-size:15.5px; font-weight:700; color:var(--ink); padding-top:12px; border-top:1px solid rgba(0,170,230,0.22);">→ Считает строго HiGHS MILP</div>
           </div>
 
-          <div class="panel ok-tint" style="display:flex; flex-direction:column; justify-content:space-between;">
+          <div class="panel" style="background:#FFF1F2; display:flex; flex-direction:column; justify-content:space-between;">
             <div>
-              <div class="stat-label" style="color:var(--ok);">BENCHMARKS_2026 · ML + Лёд</div>
-              <div class="stat-num md ok">8 моделей · 0,998</div>
-              <p style="font-size:16.5px; margin-top:10px;">Бенчмарк 8 моделей (вкл. GPR: p05 95,1% на Эвенкии) + вероятностная модель ледостава ERA5 FDD (ROC-AUC 0,998, Brier 0,021).</p>
+              <div class="stat-label" style="color:var(--danger);">FAA SMART · нояб. 2026</div>
+              <div class="stat-num md danger">1 913 отмен</div>
+              <p style="font-size:16.5px; margin-top:10px;">Рейсов сорвано из-за отказа облачного ИИ (+10 494 задержек); агентный код расходится в shadow.</p>
             </div>
-            <div style="font-size:15.5px; font-weight:700; color:var(--ink); padding-top:12px; border-top:1px solid rgba(5,150,105,0.20);">→ Локальный CPU + Shadow Mode</div>
+            <div style="font-size:15.5px; font-weight:700; color:var(--ink); padding-top:12px; border-top:1px solid rgba(225,29,72,0.18);">→ Локальный CPU + Shadow Mode</div>
           </div>
 
           <div class="panel" style="display:flex; flex-direction:column; justify-content:space-between;">
             <div>
-              <div class="stat-label">BENCHMARKS_2026 · ДЗЗ + API</div>
-              <div class="stat-num md">270/270 HTTP 200</div>
-              <p style="font-size:16.5px; margin-top:10px;">CPU-радиометрия Sentinel-2B MNDWI + Sentinel-1 SAR (8 S2 + 6 S1, 13/25 отмелей) и 0 ошибок 5xx под нагрузкой 18 эндпоинтов.</p>
+              <div class="stat-label">Stanford MIRAGE · 2026</div>
+              <div class="stat-num md">60–100%</div>
+              <p style="font-size:16.5px; margin-top:10px;">Галлюцинаций VLM-моделей на пустых или сложных спутниковых снимках.</p>
             </div>
-            <div style="font-size:15.5px; font-weight:700; color:var(--ink); padding-top:12px; border-top:1px solid var(--line);">→ Детерминированный ДЗЗ + SHA-256</div>
+            <div style="font-size:15.5px; font-weight:700; color:var(--ink); padding-top:12px; border-top:1px solid var(--line);">→ CPU-радиометрия MNDWI/SAR + SHA-256</div>
           </div>
 
           <div class="panel" style="background:#FFFBEB; display:flex; flex-direction:column; justify-content:space-between;">
@@ -1774,12 +1789,12 @@ def render_deck_html(
     </div>
   </section>
 
-  <!-- ==================== SLIDE 11: ROADMAP PILOT 2027 + ON-PREM STACK ==================== -->
+  <!-- ==================== SLIDE 11: ROADMAP PILOT 2027 + SOVEREIGN STACK ==================== -->
   <section class="slide">
-    {top_bar(11, "Roadmap «Пилот 2027» и on-premise стек 187-ФЗ")}
+    {top_bar(11, "Roadmap «Пилот 2027» и суверенный стек")}
 
     <div class="body">
-      <h2>Поэтапный путь: быстрый CPU-пилот в мае 2027 → промышленный контур 187&#8209;ФЗ КИИ</h2>
+      <h2>Поэтапный путь: быстрый CPU-пилот в мае 2027 → суверенный контур 187&#8209;ФЗ КИИ</h2>
 
       <div class="grid-2">
         <div class="panel ok-tint">
@@ -1794,17 +1809,17 @@ def render_deck_html(
         <div class="panel cyan-tint">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
             <div class="stat-label" style="color:var(--t1-cyan-deep); margin:0;">Этап 2 · 2027–2028 · 25–40 млн ₽</div>
-            <span class="badge b-cyan">187-ФЗ КИИ · on-prem</span>
+            <span class="badge b-cyan">187-ФЗ КИИ + GPU-узел</span>
           </div>
           <h3>Масштабирование на АО «ЕРП» и 5+ бассейнов</h3>
-          <p style="font-size:17px;">Аттестация ФСТЭК № 235/239, всепогодный Sentinel-1 SAR RTC + Copernicus DEM 30 м + коммерч. 2,5 м/пикс, R&amp;D ассимиляция ДЗЗ в ML-модель и интеграция с АСУ флота и 1С/ЭДО.</p>
+          <p style="font-size:17px;">Аттестация ФСТЭК № 235/239 + выделенный GPU-узел, всепогодный Sentinel-1 SAR + Copernicus DEM 30 м + коммерч. 2,5 м/пикс (36–72 спутника, 2 сцены/сут) + CV-сегментация перекатов + интеграция АСУ флота.</p>
         </div>
       </div>
 
       <div class="panel" style="padding:18px 26px; display:grid; grid-template-columns:1fr 1fr; gap:28px;">
         <div>
           <span class="badge b-ok" style="margin-right:10px;">Критерии Go</span>
-          <span style="font-size:16.5px; color:var(--ink);"><strong>AUC ≥ 0,85</strong> и <strong>MAE ≤ 30–35 см</strong> на промерах АЛБВВП, <strong>0</strong> нарушений осадки и 411-ФЗ, эффект К1 ≥ TCO пилота.</span>
+          <span style="font-size:16.5px; color:var(--ink);"><strong>AUC ≥ 0,85</strong> на промерах АЛБВВП, <strong>0</strong> нарушений осадки и 411-ФЗ, эффект К1 ≥ TCO пилота.</span>
         </div>
         <div style="border-left:1px solid var(--line); padding-left:24px;">
           <span class="badge b-warn" style="margin-right:10px;">План No-Go</span>
@@ -1814,37 +1829,37 @@ def render_deck_html(
 
       <div>
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
-          <h3 style="margin:0;">Реалистичный on-premise CPU-стек для Этапа 1 и Этапа 2 (187-ФЗ КИИ)</h3>
-          <span class="badge b-cyan">Без облачной зависимости и вендор-лока</span>
+          <h3 style="margin:0;">Опции суверенного on-premise стека для Этапа 2</h3>
+          <span class="badge b-cyan">Выбирается 1 модель на слой в контуре заказчика</span>
         </div>
         <table class="compact">
           <thead>
             <tr>
-              <th style="width:22%;">Слой системы</th>
-              <th style="width:31%;">Этап 1 (CPU-only, 10 млн ₽)</th>
-              <th style="width:47%;">Промышленный on-prem контур Этапа 2 (187-ФЗ КИИ)</th>
+              <th style="width:21%;">Слой системы</th>
+              <th style="width:27%;">Этап 1 (CPU-only, 10 млн ₽)</th>
+              <th style="width:52%;">Суверенные / открытые опции Этапа 2 (187-ФЗ КИИ)</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td><strong>What-If и интерфейс</strong></td>
-              <td>Детерминированный офлайн NLU-парсер</td>
-              <td>Офлайн NLU + локальный инструмент JSON-вызова MILP в закрытом контуре (0 галлюцинаций)</td>
+              <td><strong>What-If и Поиск</strong></td>
+              <td>Офлайн NLU / DeepSeek V4.1 Flash</td>
+              <td><strong>AliceAI-Foundation-80B-A3B-Base</strong> / <strong>T-Lite 2.1</strong> / <strong>T-Decision-1</strong> / <strong>Ternary-Bonsai-2-27B</strong> · <strong>T-Search</strong></td>
             </tr>
             <tr>
-              <td><strong>Путевые листы и обмен</strong></td>
-              <td>Структурированный импорт/экспорт CSV UTF-8 BOM, JSON</td>
-              <td>Шлюзы обмена с 1С/ЭДО, путевыми бюллетенями АЛБВВП и отчётностью ФГИС (Shadow Mode)</td>
+              <td><strong>OCR документов</strong></td>
+              <td>Структурированный CSV / JSON</td>
+              <td><strong>GLM-OCR 0.9B</strong> или <strong>Indra OCR</strong> (сканы путевых листов АЛБВВП, коносаменты)</td>
             </tr>
             <tr>
-              <td><strong>Гидрология, лёд и ДЗЗ</strong></td>
-              <td>Ridge + HistGBR · ERA5 FDD · Sentinel-2B / S1 SAR</td>
-              <td>Калибровка на промерах АЛБВВП + GPR/CQR · Sentinel-1 SAR RTC + Copernicus DEM 30 м + 2,5 м/пикс</td>
+              <td><strong>Гидрология и ДЗЗ</strong></td>
+              <td>Ridge + HistGBR · Sentinel-2B / S1</td>
+              <td><strong>Mistral Timestral</strong> / <strong>TimesFM-3</strong> · <strong>Ai2 OlmoEarth v1.2</strong> / <strong>HiRO-ACEv2</strong> / <strong>SatWeave / PARDIG</strong></td>
             </tr>
             <tr>
-              <td><strong>Оптимизация и ИБ</strong></td>
-              <td>HiGHS MILP (CPU) · FastAPI + React 19 (0 CDN)</td>
-              <td>HiGHS MILP (посудовое расписание) · отечественная ОС (Astra Linux), СЗИ и аттестация ФСТЭК № 235/239</td>
+              <td><strong>Оптимизация и Платформа</strong></td>
+              <td>HiGHS MILP (CPU) · FastAPI + React</td>
+              <td><strong>HiGHS MILP + FastScheduler</strong> · <strong>YTsaurus Flow</strong>, <strong>Yandex Stackland</strong>, <strong>AIRI MAESTRO</strong>, <strong>NVIDIA OpenShell</strong></td>
             </tr>
           </tbody>
         </table>
@@ -1865,13 +1880,13 @@ def render_deck_html(
           <div class="grid-3">
             <div class="panel dark" style="padding:22px 24px;">
               <div class="stat-label">Кошелёк 1 · ЛОРП (14 сут)</div>
-              <div class="stat-num md cyan">+{fmt_ru(v['lorp_b'], 1)} млн</div>
-              <div class="stat-sub">{esc(v['payback_unified'])}</div>
+              <div class="stat-num md cyan">+{fmt_ru(v['lorp_b'], 2)} млн</div>
+              <div class="stat-sub">{esc(v['payback_unified'])} · стресс +{fmt_ru(v['lorp_b_stress'], 2)}</div>
             </div>
             <div class="panel dark" style="padding:22px 24px;">
-              <div class="stat-label">Кошелёк 2 · Бюджеты (14 сут)</div>
-              <div class="stat-num md" style="color:#34D399;">+{fmt_ru(v['k2_total_b'], 1)} млн</div>
-              <div class="stat-sub">Якутия +{fmt_ru(v['yak_save_b'], 1)} · Эвенкия +{fmt_ru(v['evk_save_b'], 1)} · стресс −20%: +{fmt_ru(v['k2_total_b_stress'], 1)}</div>
+              <div class="stat-label">Итого 2 региона · К1+К2 (14 сут)</div>
+              <div class="stat-num md" style="color:#34D399;">+{fmt_ru(v['total_saving_b'], 2)} млн</div>
+              <div class="stat-sub">Якутия +{fmt_ru(v['yak_save_b'], 2)} · Эвенкия +{fmt_ru(v['evk_save_b'], 2)} · К2 +{fmt_ru(v['k2_total_b'], 2)} · стресс +{fmt_ru(v['total_saving_b_stress'], 2)}</div>
             </div>
             <div class="panel dark" style="padding:22px 24px;">
               <div class="stat-label">Рынок для ГК Т1 (411-ФЗ)</div>
@@ -1890,10 +1905,10 @@ def render_deck_html(
           </div>
 
           <div style="display:grid; grid-template-columns:repeat(4,1fr); gap:16px; padding-top:16px; border-top:1px solid var(--line-dark);">
-            <div><strong style="color:#FFFFFF; font-size:16.5px;">Игорь · Тимлид</strong><div class="stat-sub" style="margin-top:4px;">Продукт, К1/К2, ИБ, пилот</div></div>
-            <div><strong style="color:#FFFFFF; font-size:16.5px;">Артём · ML / OR</strong><div class="stat-sub" style="margin-top:4px;">Прогноз H/лёд/p05, MILP</div></div>
-            <div><strong style="color:#FFFFFF; font-size:16.5px;">Семён · API / UI</strong><div class="stat-sub" style="margin-top:4px;">React 19, 3D→2D ГИС, паспорт</div></div>
-            <div><strong style="color:#FFFFFF; font-size:16.5px;">Ярослав · ДЗЗ / QA</strong><div class="stat-sub" style="margin-top:4px;">Sentinel-1/2, реки, TCO/ROI</div></div>
+            <div><strong style="color:#FFFFFF; font-size:16.5px;">Игорь · Тимлид</strong><div class="stat-sub" style="margin-top:4px;">Архитектура, ИБ, MILP</div></div>
+            <div><strong style="color:#FFFFFF; font-size:16.5px;">Артём · ML / OR</strong><div class="stat-sub" style="margin-top:4px;">Прогноз H/P, солвер</div></div>
+            <div><strong style="color:#FFFFFF; font-size:16.5px;">Семён · Фронтенд</strong><div class="stat-sub" style="margin-top:4px;">React 19, карта, демо</div></div>
+            <div><strong style="color:#FFFFFF; font-size:16.5px;">Ярослав · ДЗЗ / Бизнес</strong><div class="stat-sub" style="margin-top:4px;">Sentinel-2/S1, TCO/ROI</div></div>
           </div>
         </div>
 
@@ -1914,7 +1929,7 @@ def render_deck_html(
           </div>
 
           <div style="font-size:15.5px; color:#CBD5E1; line-height:1.5;">
-            <strong style="color:#FFFFFF;">Живое демо (готово к Q&amp;A):</strong><br/>
+            <strong style="color:#FFFFFF;">Живое демо (40 сек):</strong><br/>
             Стресс −30 см → What-If → <span class="mono" style="color:var(--t1-cyan);">kolyma_2026</span><br/>
             <span class="mono" style="font-size:13.5px; color:#94A3B8; display:inline-block; margin-top:8px;">github.com/Ai-b0ss/severny-zavoz-ai</span>
           </div>

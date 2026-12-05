@@ -73,10 +73,10 @@ from backend.dropin_region import (
 )
 from backend.stress_test import StressTestRequest, StressTestResponse, run_stress_test
 from backend.whatif_agent import WhatIfAgentRequest, WhatIfAgentResponse, run_whatif_agent
-from ml.features import ALERT_THRESHOLD
 from ml.forecast_model import (
+    ALERT_THRESHOLD,
     BUNDLE_PATH as ML_BUNDLE_PATH,
-    METRICS_PATH as ML_METRICS_PATH,
+    METRICS_REPORT_PATH as ML_METRICS_PATH,
     build_region_forecast,
 )
 from solver.models import (
@@ -99,6 +99,7 @@ from solver.models import (
     to_dict,
 )
 from solver.optimizer import (
+    _decision_date as _solver_decision_date,
     compare_2026_retrospective,
     compute_counterfactuals,
     compute_hitl_quote,
@@ -110,6 +111,7 @@ from solver.optimizer import (
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_PATH = ROOT_DIR / "data" / "regions_2026.json"
 PRECOMPUTED_PATH = ROOT_DIR / "data" / "precomputed_2026.json"
+SCRUBBER_PATH = ROOT_DIR / "data" / "forecast_scrubber_2026.json"
 SENSITIVITY_PATH = ROOT_DIR / "data" / "sensitivity_grid_2026.json"
 SENTINEL_EVENKIA_DATA_PATH = ROOT_DIR / "data" / "sentinel_evenkia_2026.json"
 SENTINEL_EVENKIA_IMAGE_PATH = ROOT_DIR / "docs" / "assets" / "sentinel_evenkia_compare.png"
@@ -138,7 +140,7 @@ SEASON_SPECS: dict[str, dict[str, Any]] = {
             "Авг (шторм)",
             "Сен",
         },
-        "measure_types": {"ACCELERATE_RIVER", "LIGHTERAGE", "REALLOCATE_VESSEL"},
+        "measure_types": {"ACCELERATE_RIVER", "PARTIAL_LOAD", "LIGHTERAGE", "REALLOCATE_VESSEL"},
         "geo_kinds": {"river", "port", "bar", "shoal", "settlement"},
         "corridor_kinds": ["river", "smp"],
     },
@@ -177,13 +179,15 @@ VALID_PROVENANCE = {"FACT_2026", "MODEL", "ASSUMPTION"}
 VALID_RISK_LEVELS = {"LOW", "MEDIUM", "HIGH", "CRITICAL"}
 VALID_MEASURE_TYPES = {
     "ACCELERATE_RIVER",
+    "PARTIAL_LOAD",
     "LIGHTERAGE",
     "REALLOCATE_VESSEL",
     "WINTER_ROAD",
     "AVIATION_LAST_RESORT",
     "UNMET_DEMAND",
+    "DEFERRED",
 }
-RIVER_MEASURE_TYPES = {"ACCELERATE_RIVER", "LIGHTERAGE", "REALLOCATE_VESSEL"}
+RIVER_MEASURE_TYPES = {"ACCELERATE_RIVER", "PARTIAL_LOAD", "LIGHTERAGE", "REALLOCATE_VESSEL"}
 
 CSV_EXPORT_COLUMNS: list[str] = [
     "region_id",
@@ -257,7 +261,7 @@ SHADOW_MODE_ROADMAP = [
             "параллельно штатной работе без вмешательства во ФГИС. Раздельный учёт 2 кошельков: "
             "К1 (P&L перевозчика ПАО «ЛОРП» / АО «ЕРП» — себестоимость простоя флота) и К2 (бюджет региона / 411-ФЗ)."
         ),
-        "kpi": "Заблаговременность ≤ 14 сут, 0 посадок на мель, 100% исполнение 1-й категории 411-ФЗ",
+        "kpi": "Прогноз на 1–14 сут, 0 посадок на мель, 100% исполнение 1-й категории 411-ФЗ",
     },
     {
         "stage": "Этап 3 — Фиксация эффекта, опция автозимников 2027–2028 и тиражирование",
@@ -404,6 +408,81 @@ class SensorHealthInfo(BaseModel):
     provenance: Provenance = "MODEL"
 
 
+class ForecastDayPoint(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    date: str
+    h: int = Field(ge=1)
+    depth_p50_cm: float = Field(ge=0.0)
+    depth_p10_cm: float = Field(ge=0.0)
+    depth_p05_cm: float = Field(ge=0.0)
+    depth_p02_cm: float = Field(ge=0.0)
+    depth_p01_cm: float = Field(ge=0.0)
+    p_below_std_draft: float = Field(ge=0.0, le=1.0)
+    p_below_lgt_draft: float = Field(ge=0.0, le=1.0)
+    passable_std_at_p05: bool
+    passable_lgt_at_p05: bool
+
+
+class ForecastSegmentDayPoint(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    date: str
+    h: int = Field(ge=1)
+    discharge_p50_m3s: float | None = None
+    depth_p50_cm: float = Field(ge=0.0)
+    depth_p10_cm: float = Field(ge=0.0)
+    depth_p05_cm: float = Field(ge=0.0)
+    depth_p02_cm: float = Field(ge=0.0)
+    depth_p01_cm: float = Field(ge=0.0)
+    p_below_std_draft: float = Field(ge=0.0, le=1.0)
+    p_below_lgt_draft: float = Field(ge=0.0, le=1.0)
+
+
+class SegmentAnchor(BaseModel):
+    date: str
+    depth_cm: float = Field(ge=0.0)
+    source: Provenance
+    method: str | None = None
+    age_days: int | None = Field(default=None, ge=0)
+
+
+class SegmentRating(BaseModel):
+    b: float
+    h_ref_cm: float
+    q_ref_m3s: float | None = None
+    provenance: Provenance
+
+
+class RouteSegmentForecast(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    segment_id: str
+    name_ru: str
+    kind: str
+    transit_offset_days: int = Field(ge=0)
+    bulletin_section: str | None = None
+    anchor: SegmentAnchor
+    rating: SegmentRating
+    days: list[ForecastSegmentDayPoint] = Field(default_factory=list)
+
+
+class ForecastFreezeUp(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    p10: str
+    p50: str
+    p90: str
+    proxy: str
+    source: str | None = None
+    provenance: Provenance = "MODEL"
+
+
+class ForecastScenario(BaseModel):
+    water_drop_cm: int = Field(ge=0)
+    provenance: Provenance = "ASSUMPTION"
+
+
 class ForecastNode(BaseModel):
     model_config = ConfigDict(extra="allow")
 
@@ -437,6 +516,8 @@ class ForecastNode(BaseModel):
     risk_level: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
     timeline: list[ForecastTimelinePoint]
     sensor_health: SensorHealthInfo | None = None
+    days: list[ForecastDayPoint] = Field(default_factory=list)
+    route: list[RouteSegmentForecast] = Field(default_factory=list)
     provenance: Provenance
 
 
@@ -467,6 +548,16 @@ class ForecastMetrics(BaseModel):
     per_region_test_2026: dict[str, Any] | None = None
     data_sources: list[str]
     planned_integrations: list[str] = Field(default_factory=list)
+    test_2026_bulletin: dict[str, Any] | None = None
+    test_2026_glofas: dict[str, Any] | None = None
+    cv_2012_2025: dict[str, Any] | None = None
+    skill_by_h: list[dict[str, Any]] = Field(default_factory=list)
+    coverage_by_quantile: dict[str, Any] | None = None
+    dangerous_miss_rate: float | None = None
+    false_alarm_rate: float | None = None
+    depth_calibration_enabled: bool | None = None
+    depth_calibration_status: str | None = None
+    depth_calibration_note_ru: str | None = None
     val_2025: dict[str, Any] | None = None
     test_2026: dict[str, Any] | None = None
     overall_val_2025: dict[str, Any] | None = None
@@ -481,9 +572,15 @@ class ForecastResponse(BaseModel):
     region_id: str
     region_name: str
     as_of_date: str | None = None
+    issued_at: str | None = None
+    model_version: str | None = None
+    horizon_days: int = 14
     freeze_up_date: str
+    freeze_up_forecast: ForecastFreezeUp | None = None
+    freeze_up_by_river: dict[str, ForecastFreezeUp] | None = None
     winter_road_open_date: str
     dead_gap_days: int
+    scenario: ForecastScenario | None = None
     predicted_breakup_date: str | None = None
     predicted_freeze_up_date: str | None = None
     predicted_winter_road_open_date: str | None = None
@@ -529,6 +626,51 @@ class ForecastResponse(BaseModel):
     provenance: Provenance = "MODEL"
 
 
+class ScrubberDayPoint(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    date: str
+    h: int = Field(ge=1)
+    depth_p50_cm: float = Field(ge=0.0)
+    depth_p10_cm: float = Field(ge=0.0)
+    depth_p05_cm: float = Field(ge=0.0)
+    depth_p02_cm: float = Field(ge=0.0)
+    depth_p01_cm: float = Field(ge=0.0)
+    p_below_std_draft: float = Field(ge=0.0, le=1.0)
+    p_below_lgt_draft: float = Field(ge=0.0, le=1.0)
+
+
+class ScrubberNodeSnapshot(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    disruption_probability: float = Field(ge=0.0, le=1.0)
+    navigable_window_days: int = Field(ge=0)
+    forecast_min_depth_cm: int = Field(ge=0)
+    depth_provenance: Provenance | None = None
+    days: list[ScrubberDayPoint]
+
+
+class ScrubberDateSnapshot(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    as_of_date: str
+    overall_disruption_probability: float = Field(ge=0.0, le=1.0)
+    overall_risk_level: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+    freeze_up_forecast: ForecastFreezeUp | None = None
+    nodes: dict[str, ScrubberNodeSnapshot]
+
+
+class ForecastScrubberResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    region_id: str
+    date_from: str
+    date_to: str
+    model_version: str | None = None
+    dates: list[ScrubberDateSnapshot]
+    provenance: Provenance = "MODEL"
+
+
 class AsWas2026(BaseModel):
     model_config = ConfigDict(extra="allow")
 
@@ -553,17 +695,46 @@ class CompareDeltas(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     baseline_cost_saving_mln_rub: float = Field(allow_inf_nan=False)
-    optimistic_cost_saving_mln_rub: float = Field(allow_inf_nan=False)
     baseline_aviation_cost_saving_mln_rub: float | None = Field(default=None, allow_inf_nan=False)
-    optimistic_aviation_cost_saving_mln_rub: float | None = Field(default=None, allow_inf_nan=False)
     baseline_avia_flights_avoided: int
-    optimistic_avia_flights_avoided: int
     cat1_completion_baseline_pct: float = Field(allow_inf_nan=False)
     cat1_timely_baseline_pct: float = Field(allow_inf_nan=False)
-    cat1_completion_optimistic_pct: float = Field(allow_inf_nan=False)
-    cat1_timely_optimistic_pct: float | None = Field(default=None, allow_inf_nan=False)
     demurrage_saving_baseline_mln_rub: float = Field(allow_inf_nan=False)
-    demurrage_saving_optimistic_mln_rub: float | None = Field(default=None, allow_inf_nan=False)
+    cost_comparison_basis_ru: str | None = None
+    status_quo_total_cost_mln_rub: float | None = Field(default=None, allow_inf_nan=False)
+    carrier_k1_saving_baseline_mln_rub: float | None = Field(default=None, allow_inf_nan=False)
+    budget_k2_saving_baseline_mln_rub: float | None = Field(default=None, allow_inf_nan=False)
+    baseline_avia_flights_avoided_vs_status_quo: int | None = None
+    provenance: Provenance
+
+
+class SeasonRunSummary(BaseModel):
+    """One daily season simulation (status quo or scenario) on actual 2026 depths."""
+
+    model_config = ConfigDict(extra="allow")
+
+    switch_date: str | None = None
+    total_cost_mln_rub: float = Field(allow_inf_nan=False)
+    freight_cost_mln_rub: float = Field(allow_inf_nan=False)
+    demurrage_cost_mln_rub: float = Field(allow_inf_nan=False)
+    unmet_penalty_mln_rub: float = Field(allow_inf_nan=False)
+    river_tons: float = Field(allow_inf_nan=False)
+    lighterage_tons: float = Field(allow_inf_nan=False)
+    winter_road_tons: float = Field(allow_inf_nan=False)
+    aviation_tons: float = Field(allow_inf_nan=False)
+    aviation_flights: int
+    unmet_tons: float = Field(allow_inf_nan=False)
+    failed_trips_loaded: int
+    failed_trips_empty_return: int
+    idle_vessel_days: float = Field(allow_inf_nan=False)
+    actual_depth_source_counts: dict[str, int] = Field(default_factory=dict)
+    cat1_timely_pre_freeze_pct: float = Field(allow_inf_nan=False)
+    risk_quantile: float | None = Field(default=None, ge=0.05, le=0.50, allow_inf_nan=False)
+
+
+class StatusQuo2026(SeasonRunSummary):
+    label_ru: str
+    calibration_vs_fact_ru: str
     provenance: Provenance
 
 
@@ -572,11 +743,17 @@ class Compare2026Response(BaseModel):
 
     region_id: str
     region_name: str
+    primary_horizon_days: int = Field(default=14, ge=1, le=14)
+    rolling_risk_quantile: float | None = Field(default=None, ge=0.05, le=0.50, allow_inf_nan=False)
     scenario_labels_ru: dict[str, str] = Field(default_factory=dict)
     as_was_2026: AsWas2026
     baseline_scenario: ReroutePlan
-    optimistic_scenario: ReroutePlan
     deltas: CompareDeltas
+    status_quo_2026: StatusQuo2026 | None = None
+    scenario_runs: dict[str, SeasonRunSummary] = Field(default_factory=dict)
+    rolling_days: int | None = None
+    failed_trips: int | None = None
+    actual_depth_source: str | None = None
 
 
 class SecurityBoundaries(BaseModel):
@@ -645,24 +822,12 @@ class ForecastBiasSensitivityRow(BaseModel):
     groundings: int = Field(ge=0)
 
 
-class Base21dScenarioSummary(BaseModel):
-    scenario: str = "optimistic"
-    scenario_label_ru: str
-    early_warning_days: int = 21
-    total_cost_mln_rub: float = Field(ge=0.0, allow_inf_nan=False)
-    aviation_flights: int = Field(ge=0)
-    lighterage_tons: float = Field(ge=0.0, allow_inf_nan=False)
-    cat1_timely_pre_freeze_pct: float = Field(ge=0.0, le=100.0, allow_inf_nan=False)
-    groundings: int = Field(ge=0)
-
-
 class RegionSensitivityResponse(BaseModel):
     region_id: str
     generated_at: str
     water_drop_values: list[int]
     lead_days_values: list[int]
     grid: list[SensitivityGridCell]
-    base_21d_scenario: Base21dScenarioSummary | None = None
     forecast_bias_sensitivity: list[ForecastBiasSensitivityRow] = Field(default_factory=list)
     latency_p50_ms: float = Field(ge=0.0, allow_inf_nan=False)
     latency_p95_ms: float = Field(ge=0.0, allow_inf_nan=False)
@@ -821,11 +986,11 @@ class ShoalsSarFeatureCollection(BaseModel):
 
 class HitlQuoteRequest(BaseModel):
     water_drop_cm: int = Field(default=0, ge=0, le=120)
-    early_warning_days: int = Field(default=14, ge=3, le=35)
+    early_warning_days: int = Field(default=14, ge=3, le=14)
     storm_disruption: bool = Field(default=True)
     allow_lighterage: bool = Field(default=True)
     allow_winter_road: bool = Field(default=True)
-    scenario: Literal["baseline", "optimistic"] = Field(default="baseline")
+    scenario: Literal["baseline"] = Field(default="baseline")
     excluded_actions: list[str] = Field(default_factory=list)
     node_caps: dict[str, dict[str, float]] = Field(default_factory=dict)
 
@@ -848,7 +1013,7 @@ class HitlQuoteRequest(BaseModel):
 class HitlQuoteResponse(BaseModel):
     quote_id: str
     region_id: str
-    scenario: Literal["baseline", "optimistic"]
+    scenario: Literal["baseline"]
     created_at_utc: str
     excluded_actions: list[str] = Field(default_factory=list)
     node_caps: dict[str, dict[str, float]] = Field(default_factory=dict)
@@ -887,7 +1052,7 @@ class HitlJournalEntry(BaseModel):
     commit_id: str
     quote_id: str
     region_id: str
-    scenario: Literal["baseline", "optimistic"]
+    scenario: Literal["baseline"]
     idempotency_key: str
     committed_at_utc: str
     approved_by: str
@@ -936,11 +1101,11 @@ class HitlJournalResponse(BaseModel):
 
 class ParetoPortfolioRequest(BaseModel):
     water_drop_cm: int = Field(default=0, ge=0, le=120)
-    early_warning_days: int = Field(default=14, ge=3, le=35)
+    early_warning_days: int = Field(default=14, ge=3, le=14)
     storm_disruption: bool = Field(default=True)
     allow_lighterage: bool = Field(default=True)
     allow_winter_road: bool = Field(default=True)
-    scenario: Literal["baseline", "optimistic"] = Field(default="baseline")
+    scenario: Literal["baseline"] = Field(default="baseline")
     excluded_actions: list[str] = Field(default_factory=list)
     node_caps: dict[str, dict[str, float]] = Field(default_factory=dict)
 
@@ -961,7 +1126,7 @@ class ParetoPortfolioRequest(BaseModel):
 
 class ParetoPortfolioResponse(BaseModel):
     region_id: str
-    scenario: Literal["baseline", "optimistic"]
+    scenario: Literal["baseline"]
     strategies: list[ParetoStrategy]
     compute_ms: float = Field(ge=0.0, allow_inf_nan=False)
     fgis_write_back: bool = False
@@ -1156,6 +1321,25 @@ def _artifact_version_key() -> tuple[Any, ...]:
         _file_sig(DATA_PATH),
         _file_sig(ML_BUNDLE_PATH),
         _file_sig(ML_METRICS_PATH),
+    )
+
+
+def _region_input_key(region: dict[str, Any]) -> tuple[Any, ...]:
+    """Отпечаток содержимого региона и входных рядов (R4 #5, R2 #8).
+
+    Повторный drop-in с тем же id, но другим спросом/флотом, или обновление бюллетеня/рядов точек
+    на работающем сервере не должны возвращать старый результат из LRU.
+    """
+    from ml.config import BULLETIN_DIR, POINTS_DIR
+
+    canonical = json.dumps(region, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
+    point_ids = sorted(
+        {str(seg["point_id"]) for node in region.get("nodes", []) for seg in node.get("route", []) if seg.get("point_id")}
+    )
+    return (
+        hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:24],
+        _file_sig(BULLETIN_DIR / "depths_2026.csv"),
+        tuple(_file_sig(POINTS_DIR / f"{pid}.csv") for pid in point_ids),
     )
 
 
@@ -1369,6 +1553,29 @@ def _find_non_finite_paths(obj: Any, path: str = "$", depth: int = 0, out: list[
     return out
 
 
+_SCRUBBER_CACHE_KEY: tuple[int, int] | None = None
+_SCRUBBER_CACHE: dict[str, Any] | None = None
+
+
+def _load_scrubber_payload() -> dict[str, Any] | None:
+    global _SCRUBBER_CACHE_KEY, _SCRUBBER_CACHE
+    if not SCRUBBER_PATH.is_file():
+        return None
+    try:
+        st = SCRUBBER_PATH.stat()
+        key = (st.st_mtime_ns, st.st_size)
+        if _SCRUBBER_CACHE is not None and _SCRUBBER_CACHE_KEY == key:
+            return _SCRUBBER_CACHE
+        parsed = json.loads(SCRUBBER_PATH.read_text(encoding="utf-8"))
+        if not isinstance(parsed, dict) or not isinstance(parsed.get("regions"), dict):
+            return None
+        _SCRUBBER_CACHE_KEY = key
+        _SCRUBBER_CACHE = parsed
+        return parsed
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
 def _load_sensitivity_payload() -> dict[str, Any] | None:
     global _SENSITIVITY_CACHE_STATE
     if not SENSITIVITY_PATH.is_file():
@@ -1438,6 +1645,59 @@ def _load_precomputed_status() -> dict[str, Any]:
         return copy.deepcopy(result)
 
 
+_PRECOMPUTED_DATA_CACHE_STATE: tuple[tuple[str, int, int], dict[str, Any]] | None = None
+
+
+def _load_precomputed_data() -> dict[str, Any] | None:
+    """Return parsed built-in precomputed_2026.json keyed by region_id (mtime+size cached)."""
+    global _PRECOMPUTED_DATA_CACHE_STATE
+    if not PRECOMPUTED_PATH.is_file():
+        return None
+    try:
+        st = PRECOMPUTED_PATH.stat()
+    except OSError:
+        return None
+    key = (str(PRECOMPUTED_PATH), st.st_mtime_ns, st.st_size)
+    state = _PRECOMPUTED_DATA_CACHE_STATE
+    if state is not None and state[0] == key:
+        return state[1]
+    with _PRECOMPUTED_CACHE_LOCK:
+        state = _PRECOMPUTED_DATA_CACHE_STATE
+        if state is not None and state[0] == key:
+            return state[1]
+        try:
+            parsed = json.loads(PRECOMPUTED_PATH.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return None
+        regions_obj = (
+            parsed.get("regions")
+            if isinstance(parsed, dict) and isinstance(parsed.get("regions"), dict)
+            else parsed
+        )
+        if not isinstance(regions_obj, dict):
+            return None
+        _PRECOMPUTED_DATA_CACHE_STATE = (key, regions_obj)
+        return regions_obj
+
+
+def _lookup_precomputed_entry(region_id: str, region: dict[str, Any]) -> dict[str, Any] | None:
+    """Return precomputed snapshot entry ONLY for unmodified built-in regions on default data."""
+    if region.get("is_dynamic"):
+        return None
+    if DATA_PATH != ROOT_DIR / "data" / "regions_2026.json":
+        return None
+    pre = _load_precomputed_data()
+    if not pre or region_id not in pre:
+        return None
+    entry = pre.get(region_id)
+    if not isinstance(entry, dict):
+        return None
+    builtin = _load_regions_ref().get(region_id)
+    if builtin is None or _region_input_key(region) != _region_input_key(builtin):
+        return None
+    return entry
+
+
 def _req_cache_tuple(req: RerouteRequest) -> tuple[Any, ...]:
     caps_key = tuple(
         (nid, tuple(sorted((m, float(v)) for m, v in mdict.items())))
@@ -1450,6 +1710,7 @@ def _req_cache_tuple(req: RerouteRequest) -> tuple[Any, ...]:
         bool(req.allow_lighterage),
         bool(req.allow_winter_road),
         str(req.scenario),
+        req.as_of_date,
         tuple(req.excluded_actions),
         caps_key,
         bool(req.pareto_mode),
@@ -1460,14 +1721,36 @@ def _req_cache_tuple(req: RerouteRequest) -> tuple[Any, ...]:
     )
 
 
-def _cached_region_forecast(region_id: str, region: dict[str, Any], water_drop_cm: int) -> dict[str, Any]:
-    key = ("forecast", _artifact_version_key(), region_id, int(water_drop_cm))
+def _cached_region_forecast(
+    region_id: str,
+    region: dict[str, Any],
+    water_drop_cm: int,
+    as_of_date: str | None = None,
+) -> dict[str, Any]:
+    key = ("forecast", _artifact_version_key(), _region_input_key(region), region_id, int(water_drop_cm), as_of_date)
     hit, val = _compute_cache_get(key)
     if hit:
         return val
-    fc = build_region_forecast(region, water_drop_cm=water_drop_cm)
+    if int(water_drop_cm) == 0 and as_of_date is None:
+        pre_entry = _lookup_precomputed_entry(region_id, region)
+        if pre_entry is not None and isinstance(pre_entry.get("forecast"), dict):
+            fc = copy.deepcopy(pre_entry["forecast"])
+            _compute_cache_set(key, fc)
+            return copy.deepcopy(fc)
+    fc = _build_forecast_or_422(region, water_drop_cm=water_drop_cm, as_of_date=as_of_date)
     _compute_cache_set(key, fc)
     return copy.deepcopy(fc)
+
+
+def _explicit_forecast_for_request(region_id: str, region: dict[str, Any], req: RerouteRequest) -> dict[str, Any] | None:
+    """Explicit ``as_of_date`` -> forecast issued on that date (422 on bad date).
+
+    Without ``as_of_date`` the solver itself issues the ML v3 forecast on its decision date
+    (``disruption_date - early_warning_days``), so requests with different lead days never share one forecast.
+    """
+    if req.as_of_date is None:
+        return None
+    return _cached_region_forecast(region_id, region, req.water_drop_cm, req.as_of_date)
 
 
 def _cached_reroute_plan(
@@ -1477,32 +1760,60 @@ def _cached_reroute_plan(
     *,
     with_counterfactuals: bool = True,
 ) -> ReroutePlan:
-    key = ("reroute", _artifact_version_key(), region_id, _req_cache_tuple(req), bool(with_counterfactuals))
+    ver = _artifact_version_key()
+    reg_key = _region_input_key(region)
+    req_key = _req_cache_tuple(req)
+    key = ("reroute", ver, reg_key, region_id, req_key, bool(with_counterfactuals))
     hit, val = _compute_cache_get(key)
     if hit:
         return val
-    fc = _cached_region_forecast(region_id, region, req.water_drop_cm)
+    fc = _explicit_forecast_for_request(region_id, region, req)
     plan = solve_reroute(region, req, forecast=fc, with_counterfactuals=with_counterfactuals)
     _compute_cache_set(key, plan)
+    if with_counterfactuals:
+        cf_key = ("counterfactuals", ver, reg_key, region_id, req_key)
+        _compute_cache_set(
+            cf_key,
+            CounterfactualReport(
+                region_id=plan.region_id,
+                scenario=plan.scenario,
+                base_summary=plan.summary,
+                fleet_metrics=plan.fleet_metrics,
+                levers=list(plan.counterfactuals),
+                shadow_prices=list(plan.shadow_prices),
+                provenance="MODEL",
+            ),
+        )
     return plan.model_copy(deep=True)
 
 
 def _cached_counterfactuals(region_id: str, region: dict[str, Any], req: RerouteRequest) -> CounterfactualReport:
-    key = ("counterfactuals", _artifact_version_key(), region_id, _req_cache_tuple(req))
+    key = ("counterfactuals", _artifact_version_key(), _region_input_key(region), region_id, _req_cache_tuple(req))
     hit, val = _compute_cache_get(key)
     if hit:
         return val
-    fc = _cached_region_forecast(region_id, region, req.water_drop_cm)
+    if _req_cache_tuple(req) == _req_cache_tuple(RerouteRequest()):
+        pre_entry = _lookup_precomputed_entry(region_id, region)
+        if pre_entry is not None and isinstance(pre_entry.get("default_counterfactuals"), dict):
+            report = CounterfactualReport(**pre_entry["default_counterfactuals"])
+            _compute_cache_set(key, report)
+            return report.model_copy(deep=True)
+    fc = _explicit_forecast_for_request(region_id, region, req)
     report = compute_counterfactuals(region, req, forecast=fc)
     _compute_cache_set(key, report)
     return report.model_copy(deep=True)
 
 
 def _cached_compare_2026(region_id: str, region: dict[str, Any]) -> dict[str, Any]:
-    key = ("compare_2026", _artifact_version_key(), region_id)
+    key = ("compare_2026", _artifact_version_key(), _region_input_key(region), region_id)
     hit, val = _compute_cache_get(key)
     if hit:
         return val
+    pre_entry = _lookup_precomputed_entry(region_id, region)
+    if pre_entry is not None and isinstance(pre_entry.get("compare_2026"), dict):
+        res = copy.deepcopy(pre_entry["compare_2026"])
+        _compute_cache_set(key, res)
+        return copy.deepcopy(res)
     res = compare_2026_retrospective(region)
     _compute_cache_set(key, res)
     return copy.deepcopy(res)
@@ -1728,9 +2039,9 @@ def delete_dropin_region(region_id: str) -> DropInDeleteResponse:
 )
 def get_region_plan(
     region_id: str,
-    scenario: Literal["baseline", "optimistic"] = Query(default="baseline"),
+    scenario: Literal["baseline"] = Query(default="baseline"),
     water_drop_cm: int = Query(default=0, ge=0, le=120),
-    early_warning_days: int = Query(default=14, ge=3, le=35),
+    early_warning_days: int = Query(default=14, ge=3, le=14),
 ) -> ReroutePlan:
     """Return HiGHS MILP reroute plan for any built-in or dynamically dropped-in region."""
     region = _get(region_id)
@@ -1742,8 +2053,9 @@ def get_region_plan(
         allow_winter_road=True,
         scenario=scenario,
     )
-    fc = build_region_forecast(region, water_drop_cm=req.water_drop_cm)
-    return solve_reroute(region, req, forecast=fc, with_counterfactuals=True)
+    # R4 #4: прогноз выпускается на дату решения (disruption − early_warning_days), а не на disruption − 14:
+    # иначе при W≠14 план видел прогноз из будущего. Общий кеш с /reroute.
+    return _cached_reroute_plan(region_id, region, req, with_counterfactuals=True)
 
 
 @app.post(
@@ -1759,15 +2071,13 @@ def post_stress_test(req: StressTestRequest) -> StressTestResponse:
 
 def _resolve_baseline_plan_for_agent(region_id: str, scenario: str = "baseline") -> ReroutePlan:
     region = _get(region_id)
-    sc: Literal["baseline", "optimistic"] = "optimistic" if scenario == "optimistic" else "baseline"
-    ew = 21 if sc == "optimistic" else 14
     req = RerouteRequest(
         water_drop_cm=0,
-        early_warning_days=ew,
+        early_warning_days=14,
         storm_disruption=True,
         allow_lighterage=True,
         allow_winter_road=True,
-        scenario=sc,
+        scenario="baseline",
     )
     return _cached_reroute_plan(region_id, region, req, with_counterfactuals=False)
 
@@ -1786,15 +2096,13 @@ def _mcp_baseline_plan_resolver(region_id: str, scenario: str = "baseline") -> R
     region = _mcp_region_resolver(region_id)
     if region is None:
         return None
-    sc: Literal["baseline", "optimistic"] = "optimistic" if scenario == "optimistic" else "baseline"
-    ew = 21 if sc == "optimistic" else 14
     req = RerouteRequest(
         water_drop_cm=0,
-        early_warning_days=ew,
+        early_warning_days=14,
         storm_disruption=True,
         allow_lighterage=True,
         allow_winter_road=True,
-        scenario=sc,
+        scenario="baseline",
     )
     return _cached_reroute_plan(region_id, region, req, with_counterfactuals=False)
 
@@ -1921,6 +2229,17 @@ def get_region_geo(
     return data
 
 
+def _build_forecast_or_422(
+    region: dict[str, Any],
+    water_drop_cm: int = 0,
+    as_of_date: str | None = None,
+) -> dict[str, Any]:
+    try:
+        return build_region_forecast(region, water_drop_cm=water_drop_cm, as_of_date=as_of_date)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 def _resolve_shoals_sar_path(region_id: str) -> Path | None:
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", region_id):
         return None
@@ -1995,28 +2314,51 @@ def get_region_shoals_sar(region_id: str) -> dict[str, Any]:
 @app.get(
     "/api/regions/{region_id}/forecast",
     response_model=ForecastResponse,
-    responses={404: {"model": ErrorResponse, "description": "Регион не найден"}},
+    responses={
+        404: {"model": ErrorResponse, "description": "Регион не найден"},
+        422: {"model": ErrorResponse, "description": "Некорректная дата as_of_date или параметры запроса"},
+    },
 )
 def get_forecast(
     region_id: str,
     water_drop_cm: int = Query(default=0, ge=0, le=120),
+    as_of_date: str | None = Query(default=None, description="Дата выпуска прогноза YYYY-MM-DD"),
     season: SeasonFilter = Query(
         default="all",
         description="Сезонный фильтр прогноза: all | navigation | dead_gap | winter",
     ),
 ) -> dict[str, Any]:
     region = _get(region_id)
-    fc = _cached_region_forecast(region_id, region, water_drop_cm)
+    fc = _cached_region_forecast(region_id, region, water_drop_cm, as_of_date)
     payload = _apply_season_to_forecast(fc, region, season)
     payload["model_bundle_sha256"] = _cached_file_sha256(ML_BUNDLE_PATH)
     payload["applicability_boundaries_ru"] = list(APPLICABILITY_BOUNDARIES_RU)
     return payload
 
 
+@app.get(
+    "/api/regions/{region_id}/forecast-scrubber",
+    response_model=ForecastScrubberResponse,
+    responses={404: {"model": ErrorResponse, "description": "Регион или скраббер прогноза не найден"}},
+)
+def get_forecast_scrubber(region_id: str) -> dict[str, Any]:
+    _get(region_id)
+    payload = _load_scrubber_payload()
+    if payload is None or region_id not in payload.get("regions", {}):
+        raise HTTPException(
+            status_code=404,
+            detail=f"Скраббер прогноза для региона '{region_id[:64]}' не найден в data/forecast_scrubber_2026.json",
+        )
+    return payload["regions"][region_id]
+
+
 @app.post(
     "/api/regions/{region_id}/reroute",
     response_model=ReroutePlan,
-    responses={404: {"model": ErrorResponse, "description": "Регион не найден"}},
+    responses={
+        404: {"model": ErrorResponse, "description": "Регион не найден"},
+        422: {"model": ErrorResponse, "description": "Некорректные параметры запроса или as_of_date"},
+    },
 )
 def post_reroute(
     region_id: str,
@@ -2254,7 +2596,10 @@ def post_pareto_portfolio(region_id: str, req: ParetoPortfolioRequest) -> Pareto
 @app.post(
     "/api/regions/{region_id}/counterfactuals",
     response_model=CounterfactualReport,
-    responses={404: {"model": ErrorResponse, "description": "Регион не найден"}},
+    responses={
+        404: {"model": ErrorResponse, "description": "Регион не найден"},
+        422: {"model": ErrorResponse, "description": "Некорректные параметры запроса или as_of_date"},
+    },
 )
 def post_counterfactuals(region_id: str, req: RerouteRequest) -> CounterfactualReport:
     region = _get(region_id)
@@ -2642,9 +2987,9 @@ def post_simulate_region(payload: SimulateRegionRequest) -> SimulateRegionRespon
 )
 def get_export_contract(
     region_id: str,
-    scenario: Literal["baseline", "optimistic"] = Query(default="baseline"),
+    scenario: Literal["baseline"] = Query(default="baseline"),
     water_drop_cm: int = Query(default=0, ge=0, le=120),
-    early_warning_days: int = Query(default=14, ge=3, le=35),
+    early_warning_days: int = Query(default=14, ge=3, le=14),
     allow_lighterage: bool = Query(default=True),
     allow_winter_road: bool = Query(default=True),
     storm_disruption: bool = Query(default=True),
@@ -2658,7 +3003,10 @@ def get_export_contract(
         allow_winter_road=allow_winter_road,
         scenario=scenario,
     )
-    fc = _cached_region_forecast(region_id, region, req.water_drop_cm)
+    # Forecast summary is issued on the plan's own decision date (disruption − early_warning_days).
+    fc = _cached_region_forecast(
+        region_id, region, req.water_drop_cm, _solver_decision_date(region, req).isoformat()
+    )
     pl = _cached_reroute_plan(region_id, region, req, with_counterfactuals=True)
     return {
         "contract_version": CONTRACT_VERSION,
@@ -2730,9 +3078,9 @@ def get_export_contract(
 )
 def get_export_csv(
     region_id: str,
-    scenario: Literal["baseline", "optimistic"] = Query(default="baseline"),
+    scenario: Literal["baseline"] = Query(default="baseline"),
     water_drop_cm: int = Query(default=0, ge=0, le=120),
-    early_warning_days: int = Query(default=14, ge=3, le=35),
+    early_warning_days: int = Query(default=14, ge=3, le=14),
     allow_lighterage: bool = Query(default=True),
     allow_winter_road: bool = Query(default=True),
     storm_disruption: bool = Query(default=True),

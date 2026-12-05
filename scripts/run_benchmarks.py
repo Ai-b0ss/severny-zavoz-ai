@@ -94,9 +94,7 @@ from ml.features import (
     resolve_station_for_node,
 )
 from ml.forecast_model import build_region_forecast
-from ml.gpr_benchmark import run_gpr_benchmark
-from ml.ice_model import run_ice_model_benchmark
-from ml.train_forecast import (
+from ml.gpr_benchmark import (
     OPEN_WATER_MONTHS,
     TEST_YEAR,
     TRAIN_MAX_YEAR,
@@ -109,11 +107,14 @@ from ml.train_forecast import (
     _discover_stations_and_regions,
     _eval_classification,
     _eval_regression,
+    _load_ml_v3_reference_summary,
     _make_cls_candidates,
     _make_reg_candidates,
     _predict_cls_bundle,
     _predict_reg_bundle,
+    run_gpr_benchmark,
 )
+from ml.ice_model import run_ice_model_benchmark
 from solver.models import WATER_VESSEL_MEASURES, RerouteRequest, to_dict
 from solver.optimizer import (
     _compute_plan_core,
@@ -123,7 +124,8 @@ from solver.optimizer import (
 )
 
 REGIONS_PATH = ROOT / "data" / "regions_2026.json"
-METRICS_ARTIFACT_PATH = ROOT / "ml" / "artifacts" / "metrics_walkforward.json"
+ML_V3_METRICS_PATH = ROOT / "ml" / "artifacts" / "metrics_report.json"
+ML_V3_SERVING_EVAL_PATH = ROOT / "ml" / "artifacts" / "serving_eval_2026.json"
 
 DEPTH_SHIFT_VALUES: list[int] = [-50, -40, -30, -20, -10, 0, 10, 20, 30]
 TARIFF_SHIFT_VALUES: list[int] = [-30, -20, -10, 0, 10, 20, 30, 40]
@@ -640,22 +642,14 @@ def run_ml_benchmark() -> dict[str, Any]:
         "regions": gpr_regions_entry,
     }
 
-    # Verify exact match with committed ml/artifacts/metrics_walkforward.json
-    artifact_match: dict[str, Any] = {"checked": False}
-    if METRICS_ARTIFACT_PATH.is_file():
-        art = json.loads(METRICS_ARTIFACT_PATH.read_text(encoding="utf-8"))
-        art_evk = art["test_2026"]["per_region"]["evenkia_2026"]["regression"]["nse_depth"]
-        art_yak = art["test_2026"]["per_region"]["yakutia_2026"]["regression"]["nse_depth"]
-        live_evk = baselines_test_2026["production_ensemble"]["regions"]["evenkia_2026"]["nse_depth"]
-        live_yak = baselines_test_2026["production_ensemble"]["regions"]["yakutia_2026"]["nse_depth"]
-        artifact_match = {
-            "checked": True,
-            "exact_match": abs(art_evk - live_evk) < 1e-4 and abs(art_yak - live_yak) < 1e-4,
-            "artifact_yakutia_nse": art_yak,
-            "reproduced_yakutia_nse": live_yak,
-            "artifact_evenkia_nse": art_evk,
-            "reproduced_evenkia_nse": live_evk,
-        }
+    # Cross-check committed ML v3 production artifacts (metrics_report.json + serving_eval_2026.json)
+    v3_summary = _load_ml_v3_reference_summary()
+    artifact_match: dict[str, Any] = {
+        "checked": bool(v3_summary is not None),
+        "ml_v3_metrics_exists": ML_V3_METRICS_PATH.is_file(),
+        "ml_v3_serving_eval_exists": ML_V3_SERVING_EVAL_PATH.is_file(),
+        "ml_v3_summary": v3_summary,
+    }
 
     # ------------------------------------------------------------------
     # Part 1B: Evenkia NSE Investigation (Strictly CV 2021-2025 -> Honest Test 2026)

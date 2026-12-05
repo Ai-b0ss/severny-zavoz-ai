@@ -488,29 +488,30 @@ def test_a10_cache_mutation_safety_and_invalidation(
 
 
 def test_a10_concurrent_requests_deterministic_and_cache_isolated():
-    def _worker(idx: int) -> tuple[int, float, float, int]:
-        wd = 0 if idx % 2 == 0 else 20
-        local_client = TestClient(app)
-        r_h = local_client.get("/api/health")
-        assert r_h.status_code == 200
-        r_fc = local_client.get(f"/api/regions/yakutia_2026/forecast?water_drop_cm={wd}")
-        assert r_fc.status_code == 200
-        r_rr = local_client.post(
-            "/api/regions/yakutia_2026/reroute",
-            json={"water_drop_cm": wd, "early_warning_days": 14, "scenario": "baseline"},
-        )
-        assert r_rr.status_code == 200
-        r_cmp = local_client.get("/api/regions/evenkia_2026/compare-2026")
-        assert r_cmp.status_code == 200
-        return (
-            wd,
-            r_rr.json()["summary"]["total_cost_mln_rub"],
-            r_cmp.json()["deltas"]["baseline_cost_saving_mln_rub"],
-            r_fc.json()["nodes"][0]["forecast_min_depth_cm"],
-        )
+    with TestClient(app) as client:
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        results = list(pool.map(_worker, range(4)))
+        def _worker(idx: int) -> tuple[int, float, float, int]:
+            wd = 0 if idx % 2 == 0 else 20
+            r_h = client.get("/api/health")
+            assert r_h.status_code == 200
+            r_fc = client.get(f"/api/regions/yakutia_2026/forecast?water_drop_cm={wd}")
+            assert r_fc.status_code == 200
+            r_rr = client.post(
+                "/api/regions/yakutia_2026/reroute",
+                json={"water_drop_cm": wd, "early_warning_days": 14, "scenario": "baseline"},
+            )
+            assert r_rr.status_code == 200
+            r_cmp = client.get("/api/regions/evenkia_2026/compare-2026")
+            assert r_cmp.status_code == 200
+            return (
+                wd,
+                r_rr.json()["summary"]["total_cost_mln_rub"],
+                r_cmp.json()["deltas"]["baseline_cost_saving_mln_rub"],
+                r_fc.json()["nodes"][0]["forecast_min_depth_cm"],
+            )
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(_worker, range(4)))
 
     even_res = {r for r in results if r[0] == 0}
     odd_res = {r for r in results if r[0] == 20}

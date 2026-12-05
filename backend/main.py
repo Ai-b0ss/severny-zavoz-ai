@@ -1004,6 +1004,15 @@ class McpDiscoveryResponse(BaseModel):
     tools: list[McpToolSpec] = Field(default_factory=list)
 
 
+class SarShoalsFeatureCollection(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    type: Literal["FeatureCollection"]
+    name: str | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    features: list[GeoFeature]
+
+
 # ---------------------------------------------------------------------------
 # FastAPI App, CORS & Exception Handling
 # ---------------------------------------------------------------------------
@@ -3172,6 +3181,60 @@ def get_sentinel_by_region_image(region_id: str) -> FileResponse:
     if not candidate.is_file():
         raise HTTPException(status_code=404, detail=f"Изображение ДЗЗ {rel_img} не найдено")
     return FileResponse(str(candidate), media_type="image/png")
+
+
+def _resolve_sentinel_shoals_path(region_id: str, meta: dict[str, Any]) -> Path:
+    geo_root = GEO_DIR.resolve()
+    rel = str(
+        meta.get("shoals_geojson_path")
+        or (meta.get("sar_radar", {}) if isinstance(meta.get("sar_radar"), dict) else {}).get(
+            "shoals_geojson_path", ""
+        )
+        or ""
+    ).strip()
+    if rel:
+        candidate = (ROOT_DIR.resolve() / rel).resolve()
+        try:
+            candidate.relative_to(geo_root)
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail="Некорректный путь к SAR GeoJSON отмелей") from exc
+        if candidate.is_file():
+            return candidate
+    stem = region_id.split("_")[0]
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", stem):
+        raise HTTPException(status_code=404, detail="SAR GeoJSON отмелей не найден")
+    fallback = (geo_root / f"{stem}_shoals_sar.geojson").resolve()
+    try:
+        fallback.relative_to(geo_root)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="SAR GeoJSON отмелей не найден") from exc
+    if not fallback.is_file():
+        raise HTTPException(
+            status_code=404,
+            detail=f"Артефакт SAR-отмелей data/geo/{stem}_shoals_sar.geojson не найден",
+        )
+    return fallback
+
+
+@app.get(
+    "/api/sentinel/{region_id}/shoals",
+    response_model=SarShoalsFeatureCollection,
+    response_class=GeoJSONResponse,
+    responses={
+        404: {
+            "description": "SAR GeoJSON отмелей для региона не найден",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+        },
+        500: {
+            "description": "Повреждён SAR GeoJSON отмелей",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+        },
+    },
+)
+def get_sentinel_by_region_shoals(region_id: str) -> dict[str, Any]:
+    meta = get_sentinel_by_region(region_id)
+    shoals_path = _resolve_sentinel_shoals_path(region_id, meta)
+    return _load_geo_payload(shoals_path)
 
 
 FRONTEND_STATIC_APP = FRONTEND_DIR / "static_app"

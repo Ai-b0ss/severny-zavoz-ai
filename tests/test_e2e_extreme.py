@@ -600,17 +600,14 @@ def test_all_screens_and_tabs_on_both_regions(
             )
 
         dock_text = page.locator(".panel-dock").inner_text()
+        sentinel_card = page.locator('[data-testid="sentinel-evenkia-card"]')
+        sentinel_card.wait_for(state="visible", timeout=10000)
+        assert "ДЗЗ Sentinel-2" in dock_text
         if rid == "evenkia_2026":
-            sentinel_card = page.locator('[data-testid="sentinel-evenkia-card"]')
-            sentinel_card.wait_for(state="visible", timeout=10000)
-            assert "ДЗЗ Sentinel-2" in dock_text
             assert "Штормовая блокировка" not in dock_text, (
                 "Evenkia Forecast panel falsely shows 'Штормовая блокировка' when storm_date is null"
             )
-            _assert_all_images_loaded(page, f"{rid}:forecast")
-        else:
-            assert page.locator('[data-testid="sentinel-evenkia-card"]').count() == 0
-            assert "AllRivers + GloFAS" in dock_text
+        _assert_all_images_loaded(page, f"{rid}:forecast")
 
         # --- Tab 2: 411-ФЗ — Jury Screen 3 on Yakutia (HiGHS MILP + DecisionProof + Counterfactuals + Journal) ---
         _select_tab(page, "reroute")
@@ -858,7 +855,7 @@ def test_sentinel_slider_view_modes_and_scenario_toggle(extreme_session: _Extrem
     page.set_viewport_size({"width": 1920, "height": 1080})
     _ensure_dock_open(page)
 
-    # --- Part A: Scenario Toggle on Yakutia (already active from Test 2) ---
+    # --- Part A: Scenario Toggle on Yakutia (already active from Test 2; SAR active, optical narrowing off) ---
     _select_region(page, "yakutia_2026")
     _select_tab(page, "reroute")
     _exercise_scenario_toggle(page, "yakutia_2026", expected_opt_label="Базовый (21 сут)", forbid_dzz=True)
@@ -1464,11 +1461,21 @@ def test_edge_case_ui_stress_and_api_resilience(extreme_session: _ExtremeSession
         "/api/regions/unknown_basin_999/geo",
         "/api/regions/unknown_basin_999/compare-2026",
         "/api/regions/unknown_basin_999/export-csv",
-        "/api/sentinel/yakutia_2026",
+        "/api/sentinel/unknown_basin_999",
+        "/api/sentinel/unknown_basin_999/shoals",
     ):
         resp = page.request.get(f"{base}{path_404}")
         assert resp.status == 404, f"Expected 404 for {path_404}, got {resp.status}"
         assert "detail" in resp.json()
+
+    for path_200 in (
+        "/api/sentinel/yakutia_2026",
+        "/api/sentinel/yakutia_2026/image",
+        "/api/sentinel/yakutia_2026/shoals",
+        "/api/sentinel/evenkia_2026/shoals",
+    ):
+        resp = page.request.get(f"{base}{path_200}")
+        assert resp.status == 200, f"Expected 200 for {path_200}, got {resp.status}"
 
     for path_422 in (
         "/api/regions/yakutia_2026/forecast?water_drop_cm=-10",

@@ -42,5 +42,60 @@
   },
   "methodology": "Sentinel-2B L2A (PB 05.12, тайл 47WNM, сетка 20 м WGS84): BOA-калибровка (DN−1000)/10000; маска открытой воды MNDWI=(B03−B11)/(B03+B11)>0 с фильтром SWIR1/NIR (ρ_B11<0.045, ρ_B08<0.065) и маской облаков/снега SCL; ширина фарватера — среднее по 1444 ортогональным сечениям русла.",
   "provenance": "FACT_SENTINEL2_STAC",
-  "generated_at_utc": "2026-12-04T23:53:22Z"
+  "generated_at_utc": "2026-12-04T23:53:22Z",
+  "sar_radar": {
+    "provenance": "FACT_SENTINEL1_SAR",
+    "collection": "sentinel-1-rtc",
+    "detector": "2-stage local-contrast CPU detector (Lee speckle + sliding river background + CC cleanup)",
+    "polarizations": [
+      "VV",
+      "VH"
+    ],
+    "orbit_direction": "descending",
+    "relative_orbit": 150,
+    "reference_scene_id": "S1D_IW_GRDH_1SDV_20260621T234413_20260621T234438_003341_005DD6_rtc",
+    "reference_date_utc": "2026-06-21",
+    "scene_id": "S1C_IW_GRDH_1SDV_20260814T234403_20260814T234428_008998_011DC1_rtc",
+    "date_utc": "2026-08-14",
+    "concurrent_s2_cloud_pct": 82.6,
+    "optical_cloud_note_ru": "06-21: 13% / 08-14: 83%",
+    "shoals_geojson_path": "data/geo/evenkia_shoals_sar.geojson",
+    "shoals_geojson_url": "/api/sentinel/evenkia_2026/shoals",
+    "shoals_count": 13,
+    "total_shoal_area_km2": 1.1,
+    "stage2_outliers_removed": 572,
+    "corridors": [
+      {
+        "corridor_id": "evenkia_tura",
+        "corridor_name": "Нижняя Тунгуска — Перекаты средней Нижней Тунгуски",
+        "river": "Нижняя Тунгуска",
+        "bbox": [
+          99.8,
+          64.15,
+          100.5,
+          64.4
+        ],
+        "scene_id": "S1C_IW_GRDH_1SDV_20260814T234403_20260814T234428_008998_011DC1_rtc",
+        "date_utc": "2026-08-14",
+        "reference_scene_id": "S1D_IW_GRDH_1SDV_20260621T234413_20260621T234438_003341_005DD6_rtc",
+        "reference_date_utc": "2026-06-21",
+        "orbit_direction": "descending",
+        "relative_orbit": 150,
+        "polarizations": [
+          "VV",
+          "VH"
+        ],
+        "concurrent_s2_cloud_pct": 82.6,
+        "shoals_count": 13,
+        "total_shoal_area_km2": 1.1047,
+        "stage1_candidate_px": 2565,
+        "stage2_outliers_removed": 572,
+        "lakes_excluded_px": 203,
+        "provenance": "FACT_SENTINEL1_SAR"
+      }
+    ],
+    "generated_at_utc": "2026-12-05T12:51:34Z"
+  },
+  "shoals_geojson_path": "data/geo/evenkia_shoals_sar.geojson",
+  "shoals_geojson_url": "/api/sentinel/evenkia_2026/shoals"
 }

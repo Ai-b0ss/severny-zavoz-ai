@@ -141,3 +141,43 @@ def test_sentinel_evenkia_artifact_schema_and_endpoints(client: TestClient):
     assert "image/png" in r_img.headers["content-type"]
     assert r_img.content.startswith(b"\x89PNG\r\n\x1a\n")
     assert len(r_img.content) > 5000
+
+    r_shoals = client.get("/api/sentinel/evenkia_2026/shoals")
+    assert r_shoals.status_code == 200
+    assert "geo+json" in r_shoals.headers["content-type"]
+    assert r_shoals.json()["metadata"]["provenance"] == "FACT_SENTINEL1_SAR"
+
+
+def test_sentinel_yakutia_sar_artifact_schema_and_endpoints(client: TestClient):
+    yak_json_path = ROOT / "data" / "sentinel_yakutia_2026.json"
+    assert yak_json_path.is_file(), "data/sentinel_yakutia_2026.json missing"
+
+    raw = json.loads(yak_json_path.read_text(encoding="utf-8"))
+    parsed = SentinelEvenkiaResponse.model_validate(raw)
+
+    assert parsed.region_id == "yakutia_2026"
+    assert parsed.asset_image == "/api/sentinel/yakutia_2026/image"
+    assert parsed.provenance == "FACT_SENTINEL1_SAR"
+    assert len(parsed.bbox) == 4
+    assert parsed.high_water.stac_id != parsed.low_water.stac_id
+    assert ISO_DATE_RE.fullmatch(parsed.high_water.date)
+    assert ISO_DATE_RE.fullmatch(parsed.low_water.date)
+    assert (ROOT / parsed.repo_image_path).is_file()
+
+    r_api = client.get("/api/sentinel/yakutia_2026")
+    assert r_api.status_code == 200
+    assert r_api.json() == raw
+
+    r_img = client.get("/api/sentinel/yakutia_2026/image")
+    assert r_img.status_code == 200
+    assert "image/png" in r_img.headers["content-type"]
+    assert r_img.content.startswith(b"\x89PNG\r\n\x1a\n")
+    assert len(r_img.content) > 5000
+
+    r_shoals = client.get("/api/sentinel/yakutia_2026/shoals")
+    assert r_shoals.status_code == 200
+    assert "geo+json" in r_shoals.headers["content-type"]
+    fc = r_shoals.json()
+    assert fc["type"] == "FeatureCollection"
+    assert fc["metadata"]["provenance"] == "FACT_SENTINEL1_SAR"
+    assert len(fc["features"]) >= 4

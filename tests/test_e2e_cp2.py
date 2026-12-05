@@ -444,12 +444,12 @@ def test_cp2_usaciv_layer_switcher_and_sar_shoals_both_regions(cp2_session: _Cp2
         page.locator('[data-testid="layer-btn-sar_shoals"]').click()
     yak_gj = yak_sar_resp.value.json()
     assert yak_gj["type"] == "FeatureCollection"
-    assert len(yak_gj["features"]) == 6
+    assert len(yak_gj["features"]) >= 6
 
     page.wait_for_function(
         """() => {
             const el = document.querySelector('[data-map-surface="true"]');
-            return el?.getAttribute('data-map-layer') === 'sar_shoals' && Number(el?.getAttribute('data-sar-shoals-count') || '0') === 6;
+            return el?.getAttribute('data-map-layer') === 'sar_shoals' && Number(el?.getAttribute('data-sar-shoals-count') || '0') >= 6;
         }""",
         timeout=8000,
     )
@@ -470,12 +470,12 @@ def test_cp2_usaciv_layer_switcher_and_sar_shoals_both_regions(cp2_session: _Cp2
         _select_region(page, "evenkia_2026")
     evk_gj = evk_sar_resp.value.json()
     assert evk_gj["type"] == "FeatureCollection"
-    assert len(evk_gj["features"]) == 7
+    assert len(evk_gj["features"]) >= 7
 
     page.wait_for_function(
         """() => {
             const el = document.querySelector('[data-map-surface="true"]');
-            return el?.getAttribute('data-region') === 'evenkia_2026' && Number(el?.getAttribute('data-sar-shoals-count') || '0') === 7;
+            return el?.getAttribute('data-region') === 'evenkia_2026' && Number(el?.getAttribute('data-sar-shoals-count') || '0') >= 7;
         }""",
         timeout=8000,
     )

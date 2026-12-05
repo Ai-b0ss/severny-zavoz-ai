@@ -600,6 +600,8 @@ def _build_diagnostics(
     lp_result: LPResult,
     summary: RerouteSummary,
     actions: list[RerouteAction],
+    *,
+    already_lgt_used_tons: float = 0.0,
 ) -> SolverDiagnostics:
     breaches: list[str] = []
     warnings_list: list[str] = []
@@ -634,12 +636,13 @@ def _build_diagnostics(
     if mass_err > 0.5:
         breaches.append(f"MASS_BALANCE_ERROR:{mass_err:.3f}t")
 
-    # Regional shallow-draft barge seasonal capacity (all lighterage voyages share one barge pool)
+    # Regional shallow-draft barge seasonal capacity (all lighterage voyages share one barge pool, R4 #8)
     lgt_fleet = next((f for f in region["fleet"] if f["type"] == "LIGHTERAGE_BARGE"), None)
     if lgt_fleet is not None and lgt_fleet.get("max_seasonal_capacity_tons") is not None:
         lgt_cap = float(lgt_fleet["max_seasonal_capacity_tons"])
-        if summary.lighterage_tons > lgt_cap + 1.0:
-            breaches.append(f"lighterage_cap_exceeded:{summary.lighterage_tons:.1f}>{lgt_cap:.1f}")
+        total_lgt_tons = float(summary.lighterage_tons) + float(already_lgt_used_tons)
+        if total_lgt_tons > lgt_cap + 1.0:
+            breaches.append(f"lighterage_cap_exceeded:{total_lgt_tons:.1f}>{lgt_cap:.1f}")
 
     # Finite non-negative numeric sanity (fail closed instead of serialising NaN/Inf)
     for val in (
@@ -707,8 +710,15 @@ def _compute_plan_core(
     decision = _decision_date(region, req)
     fc = _ensure_route_forecast(region, req, forecast, decision)
 
-    # F19: remaining seasonal demand after pre-decision rolling dispatches
+    # F19 + R4 #8: remaining seasonal demand and remaining seasonal lighterage pool after pre-decision dispatches
+    from solver.rolling import get_already_used_lighterage_tons
+
     already_delivered, already_cost_rub = get_already_delivered(region, decision)
+    already_lgt_used = get_already_used_lighterage_tons(region, decision)
+    lgt_fleet = next((f for f in region.get("fleet", []) if f["type"] == "LIGHTERAGE_BARGE"), None)
+    lgt_cap_override: float | None = None
+    if lgt_fleet is not None and lgt_fleet.get("max_seasonal_capacity_tons") is not None:
+        lgt_cap_override = max(0.0, float(lgt_fleet["max_seasonal_capacity_tons"]) - already_lgt_used)
     remaining_demand: dict[tuple[str, int], float] = {}
     already_by_node: dict[str, float] = {}
     remaining_by_node: dict[str, float] = {}
@@ -735,10 +745,13 @@ def _compute_plan_core(
         allow_winter_road=req.allow_winter_road,
         permit_partial=True,
         demand_override=remaining_demand,
+        lighterage_cap_override=lgt_cap_override,
     )
     actions = [_action(region, item, decision) for item in lp_result.shipments]
     summary = _summary(region, lp_result, already_delivered=already_delivered, already_cost_rub=already_cost_rub)
-    diagnostics = _build_diagnostics(region, lp_result, summary, actions)
+    diagnostics = _build_diagnostics(
+        region, lp_result, summary, actions, already_lgt_used_tons=already_lgt_used
+    )
     if diagnostics.groundings_count > 0:
         summary = summary.model_copy(update={"groundings_count": diagnostics.groundings_count})
 

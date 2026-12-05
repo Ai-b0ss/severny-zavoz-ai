@@ -187,3 +187,115 @@ def test_step_3_3_online_calibration_p_below_consistent():
                 if day["depth_p05_cm"] < lgt_draft - 1.0:
                     assert day["p_below_lgt_draft"] >= 0.05
                 assert day["p_below_lgt_draft"] <= day["p_below_std_draft"] + 1e-6
+
+
+def test_ml_5_b0_decades_widen_with_horizon():
+    """ML #5: для b=0 (бар Яны) декады расширяются с горизонтом и не превышают day14.p05."""
+    fc = build_region_forecast(REGIONS["yakutia_2026"], water_drop_cm=0, as_of_date="2026-08-14")
+    bar = next(
+        s for n in fc["nodes"] for s in n["route"] if s["segment_id"] == "yana_bar_cut"
+    )
+    day14_p05 = bar["days"][-1]["depth_p05_cm"]
+    dec_p05 = [d["min_depth_p05_cm"] for d in bar["decades"]]
+    assert len(dec_p05) >= 3
+    for val in dec_p05:
+        assert val <= day14_p05 + 1e-6
+    for a, b in zip(dec_p05, dec_p05[1:]):
+        assert b <= a + 1e-6
+    assert dec_p05[-1] < dec_p05[0]
+
+
+def test_ml_7_censored_bulletin_gt_floor():
+    """ML #7: цензурированные '>N' наблюдения используются как нижняя граница якоря."""
+    fc = build_region_forecast(REGIONS["yakutia_2026"], water_drop_cm=0, as_of_date="2026-08-14")
+    nemkov = next(
+        s for n in fc["nodes"] for s in n["route"] if s["segment_id"] == "indigirka_chokurdakh_nemkov"
+    )
+    assert nemkov["anchor"]["method"] == "bulletin_censored"
+    assert nemkov["anchor"]["depth_cm"] >= 400.0
+    assert nemkov["anchor"]["source"] == "FACT_2026"
+
+
+def test_ml_9_freeze_up_by_river_and_fallback():
+    """ML #9: в прогнозе есть freeze_up_by_river; fallback возвращает климатологию, а не as_of_date."""
+    from ml.bundle import predict_freeze_up_for_river
+    from ml.forecast_model import load_v3_bundle
+
+    fc = build_region_forecast(REGIONS["yakutia_2026"], water_drop_cm=0, as_of_date="2026-08-14")
+    by_river = fc.get("freeze_up_by_river") or {}
+    assert "Яна" in by_river and "Индигирка" in by_river
+    assert fc["freeze_up_forecast"]["p10"] <= by_river["Яна"]["p10"]
+    assert fc["freeze_up_forecast"]["p10"] <= by_river["Индигирка"]["p10"]
+
+    bundle, _ = load_v3_bundle()
+    # Поздняя дата после всех исторических дат прокси (если порог FDD не достигнут — проверяем ветку fallback)
+    res = predict_freeze_up_for_river(bundle, "Яна", "2026-10-31")
+    assert res["source"] in {"FDD_OBSERVED", "CLIMATOLOGY_CONDITIONAL", "CLIMATOLOGY_FALLBACK"}
+    if res["source"] == "CLIMATOLOGY_FALLBACK":
+        assert res["p50"] != "2026-10-31"
+
+
+def test_ml_10_provenance_and_early_flood_volume():
+    """ML #10: разделение volume_source/window_source и None для flood_volume_class до 15.04."""
+    from ml.forecast_model import _seasonal_outlook_for_river, load_v3_bundle
+
+    bundle, _ = load_v3_bundle()
+    early = _seasonal_outlook_for_river(bundle, "Яна", 2026, as_of_str="2026-04-01")
+    assert early is not None
+    assert early["flood_volume_class"] is None
+    assert early["window_source"] == "CLIMATOLOGY"
+    assert "volume_source" in early
+
+    late = _seasonal_outlook_for_river(bundle, "Яна", 2026, as_of_str="2026-08-14")
+    assert late is not None
+    assert late["flood_volume_class"] is not None
+
+
+def test_ml_11_as_of_date_domain_guard():
+    """ML #11: даты вне навигационного домена (>= 2026, май–октябрь) отклоняются ValueError."""
+    import pytest
+
+    region = REGIONS["yakutia_2026"]
+    with pytest.raises(ValueError):
+        build_region_forecast(region, water_drop_cm=0, as_of_date="2020-08-01")
+    with pytest.raises(ValueError):
+        build_region_forecast(region, water_drop_cm=0, as_of_date="2026-02-01")
+
+
+def test_ml_12_depth_measurement_floor_prevents_collapse():
+    """ML #12: на h=1 нижние квантили глубины не схлопываются к p50."""
+    for rid, as_of in (("yakutia_2026", "2026-08-14"), ("evenkia_2026", "2026-07-17")):
+        fc = build_region_forecast(REGIONS[rid], water_drop_cm=0, as_of_date=as_of)
+        for node in fc["nodes"]:
+            for seg in node["route"]:
+                d1 = seg["days"][0]
+                if d1["depth_p50_cm"] >= 30.0:
+                    assert d1["depth_p01_cm"] < d1["depth_p05_cm"] < d1["depth_p10_cm"] < d1["depth_p50_cm"]
+
+
+def test_r4_8_lighterage_cap_accounts_for_pre_decision_usage():
+    """R4 #8: разовый план вычитает уже израсходованный до даты решения пул лихтеров."""
+    from datetime import date
+    from solver.models import RerouteRequest
+    from solver.optimizer import _compute_plan_core
+    from solver.rolling import get_already_used_lighterage_tons
+
+    region = REGIONS["yakutia_2026"]
+    used = get_already_used_lighterage_tons(region, date(2026, 8, 14))
+    assert used > 0.0
+    lgt_cap = float(next(f["max_seasonal_capacity_tons"] for f in region["fleet"] if f["type"] == "LIGHTERAGE_BARGE"))
+    plan = _compute_plan_core(region, RerouteRequest(early_warning_days=14), include_explain=False)
+    assert plan.summary.lighterage_tons + used <= lgt_cap + 1.0
+    assert not any("lighterage_cap_exceeded" in b for b in plan.solver_diagnostics.mandate_guard_breaches)
+
+
+def test_r4_9_counterfactuals_honest_sign_no_negative_saving_phrase():
+    """R4 #9: контрфактуалы не пишут 'экономит -X' и честны по знаку."""
+    from solver.models import RerouteRequest
+    from solver.optimizer import solve_reroute
+
+    for rid in ("yakutia_2026", "evenkia_2026"):
+        plan = solve_reroute(REGIONS[rid], RerouteRequest(early_warning_days=14), with_counterfactuals=True)
+        for cf in plan.counterfactuals:
+            assert "экономит -" not in cf.explanation_ru
+            assert "экономит −" not in cf.explanation_ru

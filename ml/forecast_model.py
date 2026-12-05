@@ -30,6 +30,7 @@ import numpy as np
 
 from ml.bundle import (
     apply_depth_calibration,
+    apply_depth_measurement_floor,
     apply_online_depth_calibration,
     apply_persistence_band,
     cdf_below_depth_quantiles,
@@ -236,6 +237,37 @@ def _get_bulletin_depths() -> dict[tuple[str, str], tuple[tuple[date, float], ..
     return _load_bulletin_depths_cached(sig)
 
 
+@lru_cache(maxsize=4)
+def _load_bulletin_censored_cached(
+    sig: tuple[str, int, int],
+) -> dict[tuple[str, str], tuple[tuple[date, float], ...]]:
+    """Загружает цензурированные наблюдения '>N' бюллетеня РЕЧ-22 (ML #7) для дней без точного замера."""
+    grouped: dict[tuple[str, str, str], list[tuple[float, bool]]] = defaultdict(list)
+    with Path(sig[0]).open(encoding="utf-8", newline="") as handle:
+        for row in csv.DictReader(handle):
+            if row.get("depth_cm") and not row.get("qc_flag"):
+                grouped[(row["date"], row["river"], row["section"])].append(
+                    (float(row["depth_cm"]), row.get("censored") == "gt")
+                )
+    by_section: dict[tuple[str, str], list[tuple[date, float]]] = defaultdict(list)
+    for (day_str, river, section), values in grouped.items():
+        exact = [depth for depth, censored in values if not censored]
+        if exact:
+            continue
+        cens = [depth for depth, censored in values if censored]
+        if cens:
+            by_section[(river, section)].append((date.fromisoformat(day_str), min(cens)))
+    return {k: tuple(sorted(v)) for k, v in by_section.items()}
+
+
+def _get_bulletin_censored() -> dict[tuple[str, str], tuple[tuple[date, float], ...]]:
+    path = BULLETIN_DIR / "depths_2026.csv"
+    sig = _file_sig(path)
+    if sig is None:
+        return {}
+    return _load_bulletin_censored_cached(sig)
+
+
 @lru_cache(maxsize=64)
 def _open_water_q_median(
     point_id: str,
@@ -272,6 +304,7 @@ def clear_forecast_caches() -> None:
     _load_json_cached.cache_clear()
     _load_point_series_cached.cache_clear()
     _load_bulletin_depths_cached.cache_clear()
+    _load_bulletin_censored_cached.cache_clear()
     _open_water_q_median.cache_clear()
     _predict_point_cached.cache_clear()
     _ONLINE_RAW_DEPTH_CACHE.clear()
@@ -562,6 +595,7 @@ def _seasonal_outlook_for_river(
     bundle: dict[str, Any],
     river: str,
     year: int,
+    as_of_str: str | None = None,
 ) -> dict[str, Any] | None:
     seasonal_map = bundle.get("seasonal") or {}
     info = seasonal_map.get(river)
@@ -573,9 +607,15 @@ def _seasonal_outlook_for_river(
     rec = info.get("recession_date_doy") or {}
     nav_std = info.get("navigable_days_std") or {}
     nav_lgt = info.get("navigable_days_lighter") or {}
+    issue_str = f"{year}-{info.get('issue_mmdd', SEASON_ISSUE_MMDD)}"
+    # ML #10: flood_volume_class использует снег на 15.04 — до этой даты возвращаем None.
+    flood_cls: str | None = (
+        None if (as_of_str is not None and as_of_str < issue_str) else str(info.get("class_2026", "normal"))
+    )
+    vol_src = str(info.get("source", "CLIMATOLOGY"))
     return {
-        "issued_at": f"{year}-{info.get('issue_mmdd', SEASON_ISSUE_MMDD)}",
-        "flood_volume_class": str(info.get("class_2026", "normal")),
+        "issued_at": issue_str,
+        "flood_volume_class": flood_cls,
         "recession_date": {
             "p10": _doy_to_iso(year, float(rec.get("0.1", 260))),
             "p50": _doy_to_iso(year, float(rec.get("0.5", 280))),
@@ -592,8 +632,27 @@ def _seasonal_outlook_for_river(
             "p90": int(round(float(nav_lgt.get("0.9", 0)))),
         },
         "skill_vs_climatology": skill,
-        "source": str(info.get("source", "CLIMATOLOGY")),
+        "source": vol_src,
+        "volume_source": vol_src,
+        "window_source": "CLIMATOLOGY",
     }
+
+
+def _freeze_up_by_river(
+    bundle: dict[str, Any],
+    rivers: list[str],
+    as_of_str: str,
+) -> dict[str, dict[str, Any]]:
+    """Прогноз ледостава отдельно по каждой реке региона (ML #9)."""
+    freeze_map = bundle.get("freeze") or {}
+    out: dict[str, dict[str, Any]] = {}
+    for river in dict.fromkeys(rivers):
+        if river not in freeze_map:
+            continue
+        proxy_pid = str(freeze_map[river]["proxy_point_id"])
+        ps = _get_point_series(proxy_pid)
+        out[river] = predict_freeze_up_for_river(bundle, river, as_of_str, ps=ps)
+    return out
 
 
 def _aggregate_freeze_up(
@@ -1356,7 +1415,14 @@ def build_region_forecast(
 
     as_of_str = as_of_dt.isoformat()
     forecast_year = as_of_dt.year
+    # ML #11: проверка навигационного домена (обучение < TEST_YEAR; модель калибрована на открытую воду май–октябрь).
+    if forecast_year < TEST_YEAR or (as_of_dt.month, as_of_dt.day) < (5, 1) or (as_of_dt.month, as_of_dt.day) > (10, 31):
+        raise ValueError(
+            f"Дата as_of_date={as_of_str} вне навигационного домена модели "
+            f"({TEST_YEAR}-05-01..{TEST_YEAR}-10-31; годы < {TEST_YEAR} входят в обучающую выборку)"
+        )
     bulletin = _get_bulletin_depths()
+    bulletin_censored = _get_bulletin_censored()
     hydro_registry = _load_hydro_points_registry()
     hist = region.get("historical_2026") or {}
     constraints = region.get("navigation_constraints") or {}
@@ -1403,6 +1469,7 @@ def build_region_forecast(
         point_sig_map[pid] = sig
 
     region_rivers = [str(n["river"]) for n in raw_nodes]
+    freeze_by_river = _freeze_up_by_river(bundle, region_rivers, as_of_str)
     freeze_fc = _aggregate_freeze_up(bundle, region_rivers, as_of_str, hist)
     fact_freeze = hist.get("freeze_up_date")
     fact_winter = hist.get("winter_road_open_date")
@@ -1511,11 +1578,31 @@ def build_region_forecast(
                         anchor_method = "synthetic_rating_bias_corrected"
                 anchor_source = "ASSUMPTION"
 
+            # ML #7: если последнее наблюдение по секции — цензурированное '>N' (свежее точного или точного нет),
+            # используем нижнюю границу max(anchor_depth, N) с anchor.method = "bulletin_censored".
+            cen_hit = _latest_bulletin_anchor(
+                bulletin_censored,
+                seg.get("bulletin_river"),
+                seg.get("bulletin_section"),
+                as_of_dt,
+                max_age_days=max(max_bul_age, ANCHOR_CARRY_MAX_AGE_DAYS),
+            )
+            if cen_hit is not None and cen_hit[0].year != as_of_dt.year:
+                cen_hit = None
+            if cen_hit is not None and (bul_hit is None or (cen_hit[0] > bul_hit[0] and float(cen_hit[1]) > anchor_depth)):
+                anchor_depth = max(anchor_depth, float(cen_hit[1]))
+                anchor_date_iso = cen_hit[0].isoformat()
+                anchor_age_days = (as_of_dt - cen_hit[0]).days
+                anchor_method = "bulletin_censored"
+                anchor_source = "FACT_2026"
+
+            # ML #10: rating_out отражает параметры реально использованной кривой (prior vs fitted).
+            used_fitted = is_calibrated_curve and str(rt.get("method", "")) != "prior" and str(rt.get("provenance", "")) != "ASSUMPTION"
             rating_out = {
                 "b": round(b_val, 4),
-                "h_ref_cm": round(float(rt["h_ref_cm"]) if is_calibrated_curve else float(prior_bundle["h_ref_cm"]), 2),
-                "q_ref_m3s": round(float(rt["q_ref_m3s"]) if is_calibrated_curve else q_ow_ref, 2),
-                "provenance": str(rt.get("provenance", "ASSUMPTION")),
+                "h_ref_cm": round(float(rt["h_ref_cm"]) if used_fitted else float(prior_bundle["h_ref_cm"]), 2),
+                "q_ref_m3s": round(float(rt["q_ref_m3s"]) if used_fitted else q_ow_ref, 2),
+                "provenance": str(rt.get("provenance", "ASSUMPTION")) if used_fitted else "ASSUMPTION",
             }
 
             phase_today = hydrograph_phase_at_index(ps, idx)
@@ -1545,6 +1632,7 @@ def build_region_forecast(
                     bundle, raw_d, h, as_of_str, region_kind, water_drop_cm=0.0
                 )
                 cal_d = apply_online_depth_calibration(cal_d, online_shifts, water_drop_cm=float(wd))
+                cal_d = apply_depth_measurement_floor(cal_d, h)
                 cal_d = _enforce_quantile_order(cal_d)
 
                 p_std = cdf_below_depth_quantiles(cal_d, float(std_draft))
@@ -1569,6 +1657,17 @@ def build_region_forecast(
 
             seg_decades: list[dict[str, Any]] = []
             river_dec_src = decade_source_map.get(ps.river) or {}
+            day14_caps = (
+                (
+                    float(seg_days[-1]["depth_p01_cm"]),
+                    float(seg_days[-1]["depth_p02_cm"]),
+                    float(seg_days[-1]["depth_p05_cm"]),
+                    float(seg_days[-1]["depth_p10_cm"]),
+                )
+                if seg_days
+                else (float("inf"), float("inf"), float("inf"), float("inf"))
+            )
+            prev_dec_caps = list(day14_caps)
             for dec_idx, window in enumerate(DECADE_WINDOWS):
                 h_from, h_to = window
                 lq = decade_q[dec_idx]
@@ -1582,32 +1681,19 @@ def build_region_forecast(
                 cal_d = apply_depth_calibration(
                     bundle, raw_d, window, as_of_str, region_kind, water_drop_cm=float(wd)
                 )
+                # ML #5: минимум 10-дневного окна не может быть стохастически выше 14-го дня;
+                # для b=0 нижние квантили монотонно не растут с горизонтом.
+                for q_i in range(4):
+                    if cal_d[q_i] > day14_caps[q_i]:
+                        cal_d[q_i] = day14_caps[q_i]
+                    if b_val <= 1e-9 and cal_d[q_i] > prev_dec_caps[q_i]:
+                        cal_d[q_i] = prev_dec_caps[q_i]
                 cal_d = _enforce_quantile_order(cal_d)
+                for q_i in range(4):
+                    prev_dec_caps[q_i] = float(cal_d[q_i])
 
-                p_std = predict_below_probability_from_quantiles(
-                    bundle=bundle,
-                    quantiles=lq,
-                    b=b_val,
-                    anchor_depth_cm=anchor_depth,
-                    draft_cm=float(std_draft),
-                    horizon_or_window=window,
-                    as_of_date=as_of_str,
-                    region_kind=region_kind,
-                    water_drop_cm=float(wd),
-                    segment_id=seg_id,
-                )
-                p_lgt = predict_below_probability_from_quantiles(
-                    bundle=bundle,
-                    quantiles=lq,
-                    b=b_val,
-                    anchor_depth_cm=anchor_depth,
-                    draft_cm=float(lgt_draft),
-                    horizon_or_window=window,
-                    as_of_date=as_of_str,
-                    region_kind=region_kind,
-                    water_drop_cm=float(wd),
-                    segment_id=seg_id,
-                )
+                p_std = cdf_below_depth_quantiles(cal_d, float(std_draft))
+                p_lgt = cdf_below_depth_quantiles(cal_d, float(lgt_draft))
                 if std_draft >= lgt_draft:
                     p_lgt = min(p_lgt, p_std)
 
@@ -1828,7 +1914,7 @@ def build_region_forecast(
                 "provenance": "MODEL",
                 "days": node_days,
                 "decades": node_decades,
-                "seasonal_outlook": _seasonal_outlook_for_river(bundle, str(node["river"]), forecast_year),
+                "seasonal_outlook": _seasonal_outlook_for_river(bundle, str(node["river"]), forecast_year, as_of_str=as_of_str),
                 "route": route_out,
             }
         )
@@ -1854,6 +1940,7 @@ def build_region_forecast(
         "horizon_days": H_DAYS,
         "freeze_up_date": effective_freeze,
         "freeze_up_forecast": freeze_fc,
+        "freeze_up_by_river": freeze_by_river,
         "winter_road_open_date": effective_winter,
         "dead_gap_days": effective_gap,
         "predicted_breakup_date": None,

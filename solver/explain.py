@@ -488,15 +488,16 @@ def compute_counterfactuals(
             fc_base,
             False,
         ).summary
-        lgt_cost_delta = round(max(0.0, cf_no_lgt.total_cost_mln_rub - base_s.total_cost_mln_rub), 1)
-        lgt_fl_delta = max(0, cf_no_lgt.aviation_flights_count - base_s.aviation_flights_count)
-        lgt_av_tons = round(max(0.0, cf_no_lgt.aviation_tons - base_s.aviation_tons), 1)
-        lgt_unmet_delta = round(max(0.0, cf_no_lgt.unmet_tons - base_s.unmet_tons), 1)
+        lgt_cost_delta = round(cf_no_lgt.total_cost_mln_rub - base_s.total_cost_mln_rub, 1)
+        lgt_fl_delta = cf_no_lgt.aviation_flights_count - base_s.aviation_flights_count
+        lgt_av_tons = round(cf_no_lgt.aviation_tons - base_s.aviation_tons, 1)
+        lgt_unmet_delta = round(cf_no_lgt.unmet_tons - base_s.unmet_tons, 1)
         if base_s.lighterage_tons > 0:
+            delta_sign = "+" if lgt_cost_delta >= 0 else "−"
             lgt_expl = (
-                f"Без лихтеровки ({_fmt_num(base_s.lighterage_tons)} т) стоимость плана возрастает "
+                f"Без лихтеровки ({_fmt_num(base_s.lighterage_tons)} т) стоимость плана меняется "
                 f"с {_fmt_num(base_s.total_cost_mln_rub, 1)} до {_fmt_num(cf_no_lgt.total_cost_mln_rub, 1)} млн ₽ "
-                f"(+{_fmt_num(lgt_cost_delta, 1)} млн ₽), а число авиарейсов меняется "
+                f"({delta_sign}{_fmt_num(abs(lgt_cost_delta), 1)} млн ₽), а число авиарейсов меняется "
                 f"с {base_s.aviation_flights_count} до {cf_no_lgt.aviation_flights_count}."
             )
         else:
@@ -512,7 +513,7 @@ def compute_counterfactuals(
             fc_base,
             False,
         ).summary
-        potential = round(max(0.0, base_s.total_cost_mln_rub - alt_with_lgt.total_cost_mln_rub), 1)
+        potential = round(base_s.total_cost_mln_rub - alt_with_lgt.total_cost_mln_rub, 1)
         lgt_cost_delta = 0.0
         lgt_fl_delta = 0
         lgt_av_tons = 0.0
@@ -522,25 +523,37 @@ def compute_counterfactuals(
             f"Лихтеровка отключена в текущем запросе (включение опции может снизить затраты на "
             f"{_fmt_num(potential, 1)} млн ₽)."
             if potential > 0
-            else "Лихтеровка отключена в текущем запросе и при данной глубине недоступна."
+            else "Лихтеровка отключена в текущем запросе и при данной глубине не даёт экономии."
         )
 
     # 2. No early expedite (compare vs reactive warning horizon <= early_warning_days)
     reactive_days = 5 if req.early_warning_days > 5 else 3
     if req.early_warning_days > reactive_days:
         req_reactive = req.model_copy(update={"early_warning_days": reactive_days, "as_of_date": None})
-        # Use same base forecast shifted to later decision date (keeps legacy forecast coupling consistent)
-        cf_no_exp = solver_fn(region, req_reactive, fc_base, False).summary
-        exp_cost_delta = round(max(0.0, cf_no_exp.total_cost_mln_rub - base_s.total_cost_mln_rub), 1)
-        exp_fl_delta = max(0, cf_no_exp.aviation_flights_count - base_s.aviation_flights_count)
-        exp_av_tons = round(max(0.0, cf_no_exp.aviation_tons - base_s.aviation_tons), 1)
-        exp_unmet_delta = round(max(0.0, cf_no_exp.unmet_tons - base_s.unmet_tons), 1)
+        # R4 #9: реактивный план выпускает прогноз на свою дату решения (forecast=None), а не переиспользует fc_base.
+        cf_no_exp = solver_fn(region, req_reactive, None, False).summary
+        exp_cost_delta = round(cf_no_exp.total_cost_mln_rub - base_s.total_cost_mln_rub, 1)
+        exp_fl_delta = cf_no_exp.aviation_flights_count - base_s.aviation_flights_count
+        exp_av_tons = round(cf_no_exp.aviation_tons - base_s.aviation_tons, 1)
+        exp_unmet_delta = round(cf_no_exp.unmet_tons - base_s.unmet_tons, 1)
         exp_cf_cost = cf_no_exp.total_cost_mln_rub
-        exp_expl = (
-            f"Раннее предупреждение за {req.early_warning_days} сут "
-            f"(против реакции за {reactive_days} сут) экономит {_fmt_num(exp_cost_delta, 1)} млн ₽ "
-            f"и предотвращает {exp_fl_delta} авиарейсов."
-        )
+        if exp_cost_delta >= 0:
+            fl_phrase = (
+                f"и предотвращает {exp_fl_delta} авиарейсов"
+                if exp_fl_delta >= 0
+                else f"при изменении числа авиарейсов на {abs(exp_fl_delta)} вверх"
+            )
+            exp_expl = (
+                f"Раннее предупреждение за {req.early_warning_days} сут "
+                f"(против реакции за {reactive_days} сут) экономит {_fmt_num(exp_cost_delta, 1)} млн ₽ "
+                f"{fl_phrase}."
+            )
+        else:
+            exp_expl = (
+                f"Раннее решение за {req.early_warning_days} сут "
+                f"(против реакции за {reactive_days} сут) дороже на {_fmt_num(abs(exp_cost_delta), 1)} млн ₽ "
+                f"(число авиарейсов: {base_s.aviation_flights_count} против {cf_no_exp.aviation_flights_count})."
+            )
     else:
         exp_cost_delta = 0.0
         exp_fl_delta = 0
@@ -560,16 +573,22 @@ def compute_counterfactuals(
             fc_base,
             False,
         ).summary
-        win_cost_delta = round(max(0.0, cf_no_win.total_cost_mln_rub - base_s.total_cost_mln_rub), 1)
-        win_fl_delta = max(0, cf_no_win.aviation_flights_count - base_s.aviation_flights_count)
-        win_av_tons = round(max(0.0, cf_no_win.aviation_tons - base_s.aviation_tons), 1)
-        win_unmet_delta = round(max(0.0, cf_no_win.unmet_tons - base_s.unmet_tons), 1)
+        win_cost_delta = round(cf_no_win.total_cost_mln_rub - base_s.total_cost_mln_rub, 1)
+        win_fl_delta = cf_no_win.aviation_flights_count - base_s.aviation_flights_count
+        win_av_tons = round(cf_no_win.aviation_tons - base_s.aviation_tons, 1)
+        win_unmet_delta = round(cf_no_win.unmet_tons - base_s.unmet_tons, 1)
         win_cf_cost = cf_no_win.total_cost_mln_rub
-        win_expl = (
-            f"Автозимник предотвращает +{win_fl_delta} авиарейсов и закрывает "
-            f"{_fmt_num(win_unmet_delta)} т грузов, которые иначе остаются недовезёнными "
-            f"(чистая экономия с учётом ущерба недопоставки: {_fmt_num(win_cost_delta, 1)} млн ₽)."
-        )
+        if win_cost_delta >= 0:
+            win_expl = (
+                f"Автозимник предотвращает {win_fl_delta:+d} авиарейсов и закрывает "
+                f"{_fmt_num(max(0.0, win_unmet_delta))} т грузов, которые иначе остаются недовезёнными "
+                f"(чистая экономия с учётом ущерба недопоставки: {_fmt_num(win_cost_delta, 1)} млн ₽)."
+            )
+        else:
+            win_expl = (
+                f"Автозимник увеличивает расчётную стоимость на {_fmt_num(abs(win_cost_delta), 1)} млн ₽ "
+                f"(изменение авиарейсов: {win_fl_delta:+d})."
+            )
     else:
         alt_with_win = solver_fn(
             region,
@@ -577,7 +596,7 @@ def compute_counterfactuals(
             fc_base,
             False,
         ).summary
-        potential_win = round(max(0.0, base_s.total_cost_mln_rub - alt_with_win.total_cost_mln_rub), 1)
+        potential_win = round(base_s.total_cost_mln_rub - alt_with_win.total_cost_mln_rub, 1)
         win_cost_delta = 0.0
         win_fl_delta = 0
         win_av_tons = 0.0
@@ -586,6 +605,8 @@ def compute_counterfactuals(
         win_expl = (
             f"Перенос на автозимник отключён (недовоз: {_fmt_num(base_s.unmet_tons)} т); "
             f"включение автозимника снизит полные потери на {_fmt_num(potential_win, 1)} млн ₽."
+            if potential_win > 0
+            else f"Перенос на автозимник отключён (недовоз: {_fmt_num(base_s.unmet_tons)} т)."
         )
 
     # 4. Disruption & water drop cost (compare current plan against calm navigation)
@@ -593,10 +614,10 @@ def compute_counterfactuals(
     fc_calm_src = None if req.water_drop_cm > 0 else fc_base
     fc_calm = _ensure_route_forecast(region, req_calm, fc_calm_src, decision)
     cf_calm = solver_fn(region, req_calm, fc_calm, False).summary
-    shock_cost = round(max(0.0, base_s.total_cost_mln_rub - cf_calm.total_cost_mln_rub), 1)
-    shock_flights = max(0, base_s.aviation_flights_count - cf_calm.aviation_flights_count)
-    shock_av_tons = round(max(0.0, base_s.aviation_tons - cf_calm.aviation_tons), 1)
-    shock_unmet = round(max(0.0, base_s.unmet_tons - cf_calm.unmet_tons), 1)
+    shock_cost = round(base_s.total_cost_mln_rub - cf_calm.total_cost_mln_rub, 1)
+    shock_flights = base_s.aviation_flights_count - cf_calm.aviation_flights_count
+    shock_av_tons = round(base_s.aviation_tons - cf_calm.aviation_tons, 1)
+    shock_unmet = round(base_s.unmet_tons - cf_calm.unmet_tons, 1)
 
     if disruption_type == "summer_low_water":
         shock_title = "Цена летнего обмеления и просадки воды"

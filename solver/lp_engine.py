@@ -324,6 +324,7 @@ def optimize(
     forecast_nodes = {item["node_id"]: item for item in forecast["nodes"]}
     issued = date.fromisoformat(forecast["as_of_date"])
     freeze = date.fromisoformat(forecast["freeze_up_forecast"]["p10"])
+    freeze_by_river = forecast.get("freeze_up_by_river") or {}
     history = region.get("historical_2026") or {}
     winter_open = date.fromisoformat(str(history.get("winter_road_open_date", "2027-01-15")))
     nav_start_str = str(history.get("navigation_start_date", decision_date.isoformat()))
@@ -355,6 +356,13 @@ def optimize(
             raise ValueError(f"Нет прогноза маршрута для узла {node_id}")
         prepared_route = _segment_lookup_maps(forecast_nodes[node_id]["route"])
         ready = max(decision_date, date.fromisoformat(str(node.get("cargo_ready_date", nav_start_str))))
+        # ML #9: ледостав по реке узла (если присутствует в прогнозе), иначе общий ранний p10.
+        node_freeze_entry = freeze_by_river.get(str(node.get("river", "")))
+        node_freeze = (
+            date.fromisoformat(str(node_freeze_entry["p10"]))
+            if isinstance(node_freeze_entry, dict) and node_freeze_entry.get("p10")
+            else freeze
+        )
 
         # Precompute feasible passages per (node, mode) once across categories 1 and 2
         passages_by_mode: dict[str, list[dict[str, Any]]] = {}
@@ -379,7 +387,7 @@ def optimize(
                 node_mode_stats[(node_id, mode)] = {"feasible_days": 0, "max_fraction": 0.0, "min_return_depth": 0.0}
                 continue
 
-            last_departure = freeze - timedelta(days=transit)
+            last_departure = node_freeze - timedelta(days=transit)
             feasible: list[dict[str, Any]] = []
             best_out_depth = 0.0
             best_ret_depth = 0.0
@@ -485,7 +493,11 @@ def optimize(
                 cycle_days = 2 * transit + loading
                 vessels_cnt = _vessels_count_for_mode(region, vessel, mode)
                 tariff = float(vessel["tariff_rub_per_ton"])
-                fallback = float(fleet["AVIATION_AN26"]["tariff_rub_per_ton"])
+                avia_tariff = float(fleet["AVIATION_AN26"]["tariff_rub_per_ton"])
+                winter_tariff = float(fleet["WINTER_ROAD"]["tariff_rub_per_ton"])
+                # ASSUMPTION (R4 #9): при срыве прохода запасной тариф — авиация для кат. 1
+                # (скоропорт) и min(авиация, зимник) для кат. 2 (топливо/уголь).
+                fallback = avia_tariff if category == 1 else min(avia_tariff, winter_tariff)
                 empty_req = required_empty_depth_cm(vessel, ukc_cm)
                 for p in feasible:
                     current = p["date"]

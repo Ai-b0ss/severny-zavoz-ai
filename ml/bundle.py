@@ -157,9 +157,17 @@ def _persistence_band_unclamped(
     entry = (band.get(layer) or {}).get(key)
     if not isinstance(entry, dict) or "offsets_cm" not in entry:
         return None
-    offsets = np.asarray(entry["offsets_cm"], dtype=float)
+    offsets = np.asarray(entry["offsets_cm"], dtype=float).copy()
     if offsets.shape != (len(ALL_QUANTILES),):
         raise ValueError(f"Неверная форма offsets_cm для {segment_id}/{layer}/{key}")
+    # ML #5: если декадная полоса взята как fallback из 8-14 сут, расширяем нижние квантили
+    # пропорционально sqrt(h_mid / 11), чтобы полоса минимума росла с горизонтом до 60 сут.
+    if layer == "decade" and isinstance(horizon_or_window, tuple) and entry.get("source") == "daily_8-14_fallback":
+        h_mid = 0.5 * (float(horizon_or_window[0]) + float(horizon_or_window[1]))
+        scale = math.sqrt(max(1.0, h_mid / 11.0))
+        for q_idx in range(4):  # p01, p02, p05, p10
+            if offsets[q_idx] < 0.0:
+                offsets[q_idx] *= scale
     return np.maximum.accumulate(float(anchor_depth_cm) + offsets)
 
 
@@ -412,6 +420,33 @@ def apply_online_depth_calibration(
     return np.maximum.accumulate(values, axis=-1)
 
 
+# ASSUMPTION: минимальная погрешность промера глубины (см) на h=1 (ML #12),
+# предотвращает схлопывание нижних квантилей (p01==p05==p10≈p50) на малых горизонтах.
+DEPTH_MEASUREMENT_FLOOR_H1_CM: tuple[tuple[int, float], ...] = (
+    (0, -15.0),  # p01
+    (1, -13.0),  # p02
+    (2, -10.0),  # p05
+    (3, -5.0),   # p10
+)
+
+
+def apply_depth_measurement_floor(depth_quantiles_cm: np.ndarray, h: int) -> np.ndarray:
+    """Гарантирует минимальный физический зазор нижних квантилей относительно p50 на горизонте h (ML #12)."""
+    values = np.asarray(depth_quantiles_cm, dtype=float).copy()
+    p50 = float(values[4])
+    scale = min(2.0, math.sqrt(max(1, int(h))))
+    for q_idx, base_offset in DEPTH_MEASUREMENT_FLOOR_H1_CM:
+        ceiling = max(0.0, p50 + base_offset * scale)
+        if values[q_idx] > ceiling:
+            values[q_idx] = ceiling
+    # Минимальный шаг хвоста вниз, чтобы после округления p01 < p02 < p05 < p10 не схлопывались.
+    min_steps = ((3, 4, 2.0), (2, 3, 2.0), (1, 2, 1.0), (0, 1, 1.0))
+    for q_lo, q_hi, step in min_steps:
+        if values[q_hi] > step and values[q_lo] > values[q_hi] - step:
+            values[q_lo] = max(0.0, values[q_hi] - step)
+    return np.maximum(0.0, np.maximum.accumulate(values, axis=-1))
+
+
 def cdf_below_depth_quantiles(depth_quantiles_cm: np.ndarray, draft_cm: float) -> float:
     """Вероятность глубины ниже осадки, согласованная с откалиброванными квантилями глубины (в log-пространстве)."""
     if draft_cm <= 0.0:
@@ -477,12 +512,17 @@ def predict_freeze_up_for_river(
     try:
         res = predict_freeze_up(bundle, proxy_point_id, idx, point)
     except ValueError:
-        # Дата выпуска позже всех исторических дат прокси и порог ещё не достигнут.
+        # ML #9: дата выпуска позже всех исторических дат прокси и порог FDD ещё не достигнут —
+        # возвращаем климатологический fallback (а не «уже лёд = as_of_date»).
+        historical = np.asarray(freeze["historical_freeze_doy"], dtype=int)
+        dates = {}
+        for label, tau in (("p10", 0.1), ("p50", 0.5), ("p90", 0.9)):
+            day_of_year = int(np.rint(np.quantile(historical, tau)))
+            dates[label] = str(np.datetime64(f"{year}-01-01") + np.timedelta64(day_of_year - 1, "D"))
         res = {
-            "p10": as_of_date,
-            "p50": as_of_date,
-            "p90": as_of_date,
+            **dates,
             "proxy": freeze["proxy"],
-            "source": "CLIMATOLOGY_CONDITIONAL",
+            "source": "CLIMATOLOGY_FALLBACK",
+            "fallback": True,
         }
     return {**res, "provenance": "MODEL"}

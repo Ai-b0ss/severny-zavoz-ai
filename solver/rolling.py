@@ -848,6 +848,21 @@ def get_already_delivered(
     return delivered, cost_rub
 
 
+def get_already_used_lighterage_tons(region: dict[str, Any], as_of_date: date) -> float:
+    """(R4 #8) Тоннаж лихтеровки, уже израсходованный до ``as_of_date`` в статус-кво."""
+    history = region.get("historical_2026") or {}
+    nav_start_str = history.get("navigation_start_date")
+    if not nav_start_str:
+        return 0.0
+    nav_start = date.fromisoformat(str(nav_start_str))
+    if as_of_date <= nav_start:
+        return 0.0
+    _, run = _status_quo_run(region)
+    iso = as_of_date.isoformat()
+    snapshot = run.snapshots.get(iso) or run.snapshots[max(run.snapshots.keys())]
+    return round(max(0.0, float(snapshot.lgt_used_tons)), 6)
+
+
 def clear_rolling_cache() -> None:
     with _ROLLING_LOCK:
         _STATUS_QUO_CACHE.clear()

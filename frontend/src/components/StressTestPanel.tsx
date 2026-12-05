@@ -217,7 +217,7 @@ export function StressTestPanel({
     const isInitial = stressResult === null || stressResult.region_id !== regionId;
     const delayMs = isInitial ? 0 : 95;
 
-    const timer = window.setTimeout(async () => {
+    const runFetch = async () => {
       setStressLoading(true);
       setStressError(null);
       try {
@@ -244,6 +244,17 @@ export function StressTestPanel({
           setStressLoading(false);
         }
       }
+    };
+
+    if (delayMs === 0) {
+      void runFetch();
+      return () => {
+        controller.abort();
+      };
+    }
+
+    const timer = window.setTimeout(() => {
+      void runFetch();
     }, delayMs);
 
     return () => {
@@ -764,7 +775,7 @@ export function StressTestPanel({
             </div>
             <span className="badge badge-MODEL mono">{r.solver_status}</span>
           </div>
-          <div className="table-wrap">
+          <div className="table-wrap" tabIndex={0} role="region" aria-label="Распределение рейсов и мер MILP">
             <table className="data-table">
               <thead>
                 <tr>

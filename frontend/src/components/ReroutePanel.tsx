@@ -351,7 +351,9 @@ export function ReroutePanel({
         </div>
 
         {filteredActions.length === 0 ? (
-          <div className="meta-line">По выбранному фильтру мер корректировки нет.</div>
+          <div className="state-empty">
+            <span className="state-desc">По выбранному фильтру мер корректировки нет.</span>
+          </div>
         ) : (
           <div className="action-list">
             {filteredActions.map(({ action: a, origIdx, dispKey }) => {

@@ -1,6 +1,13 @@
-import { useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Check, Download, Grid3X3, ShieldCheck } from "lucide-react";
+import {
+  AlertTriangle,
+  Check,
+  Download,
+  Grid3X3,
+  RefreshCw,
+  ShieldCheck,
+} from "lucide-react";
 import {
   api,
   type Compare2026Response,
@@ -9,14 +16,70 @@ import {
   fmtSigned,
   fmtWaterDrop,
   type Provenance,
+  type SensitivityGridCell,
   scenarioLabelForRegion,
-  scenarioShortForRegion,
 } from "../api/client";
 
 interface ComparePanelProps {
   compare: Compare2026Response;
   sentinelAvailable?: boolean;
 }
+
+const WF_W = 460;
+const WF_H = 215;
+const WF_PAD_L = 48;
+const WF_PAD_R = 12;
+const WF_PAD_T = 24;
+const WF_PAD_B = 34;
+
+const WATERFALL_CSS_VARS = [
+  "--accent-primary",
+  "--status-danger",
+  "--status-success",
+  "--status-violet",
+  "--text-primary",
+  "--text-muted",
+  "--border-subtle",
+] as const;
+
+const SVG_RESPONSIVE_STYLE: React.CSSProperties = {
+  width: "100%",
+  height: "auto",
+  display: "block",
+};
+const DIFF_TOGGLE_STYLE: React.CSSProperties = { padding: "4px 8px", fontSize: 11.5 };
+const BADGE_SM_STYLE: React.CSSProperties = { fontSize: 11 };
+const METRIC_LABEL_STYLE: React.CSSProperties = { fontWeight: 600, lineHeight: "15px" };
+const PROV_MT_STYLE: React.CSSProperties = { marginTop: 3, fontSize: 10 };
+const TH_SUB_STYLE: React.CSSProperties = {
+  display: "block",
+  fontSize: 10,
+  fontWeight: 500,
+  color: "var(--text-muted)",
+  lineHeight: "13px",
+};
+const CELL_SUB_STYLE: React.CSSProperties = {
+  display: "block",
+  fontSize: 10,
+  fontWeight: 500,
+  color: "var(--text-muted)",
+  lineHeight: "13px",
+};
+const COMPACT_TABLE_STYLE: React.CSSProperties = { fontSize: 11.5 };
+const COMPACT_CELL_PAD: React.CSSProperties = { padding: "6px 6px" };
+const META_MT8_STYLE: React.CSSProperties = { marginTop: 8 };
+const CHANGED_SHOCKS_STYLE: React.CSSProperties = {
+  marginTop: 4,
+  color: "var(--status-warning)",
+};
+const SENS_BADGES_STYLE: React.CSSProperties = {
+  display: "flex",
+  gap: 6,
+  flexWrap: "wrap",
+  justifyContent: "flex-end",
+};
+const ROW_WD_STYLE: React.CSSProperties = { fontWeight: 600 };
+const CARD_CONTAIN_STYLE: React.CSSProperties = { contain: "layout style" };
 
 function niceScale(rawMax: number, tickCount = 4): { top: number; ticks: number[] } {
   const safeMax = Math.max(10, rawMax);
@@ -39,7 +102,7 @@ function niceScale(rawMax: number, tickCount = 4): { top: number; ticks: number[
   return { top, ticks };
 }
 
-function downloadSvgPng(svgEl: SVGSVGElement | null, filename: string) {
+function downloadSvgPng(svgEl: SVGSVGElement | null, filename: string): void {
   if (!svgEl) return;
   const clone = svgEl.cloneNode(true) as SVGSVGElement;
   const cs = getComputedStyle(document.documentElement);
@@ -50,15 +113,7 @@ function downloadSvgPng(svgEl: SVGSVGElement | null, filename: string) {
   clone.setAttribute("width", String(w));
   clone.setAttribute("height", String(h));
   let raw = new XMLSerializer().serializeToString(clone);
-  for (const v of [
-    "--accent-primary",
-    "--status-danger",
-    "--status-success",
-    "--status-violet",
-    "--text-primary",
-    "--text-muted",
-    "--border-subtle",
-  ]) {
+  for (const v of WATERFALL_CSS_VARS) {
     const val = cs.getPropertyValue(v).trim();
     if (val) raw = raw.replaceAll(`var(${v})`, val);
   }
@@ -85,8 +140,11 @@ function downloadSvgPng(svgEl: SVGSVGElement | null, filename: string) {
   img.src = url;
 }
 
-export function ComparePanel({ compare, sentinelAvailable }: ComparePanelProps) {
-  const [onlyDiff, setOnlyDiff] = useState(false);
+export const ComparePanel = memo(function ComparePanel({
+  compare,
+  sentinelAvailable,
+}: ComparePanelProps) {
+  const [onlyDiff, setOnlyDiff] = useState<boolean>(false);
   const [wfSvg, setWfSvg] = useState<SVGSVGElement | null>(null);
 
   const sensitivityQuery = useQuery({
@@ -97,190 +155,295 @@ export function ComparePanel({ compare, sentinelAvailable }: ComparePanelProps) 
   });
   const sensitivity = sensitivityQuery.data ?? null;
 
-  const hasDzz =
-    sentinelAvailable ??
-    compare.sentinel_available ??
-    Boolean(
-      compare.optimistic_scenario.scenario_label_ru?.includes("ДЗЗ") ||
-        compare.scenario_labels_ru?.optimistic?.includes("ДЗЗ") ||
-        compare.optimistic_scenario_label_ru?.includes("ДЗЗ")
-    );
+  const scenarioMeta = useMemo(() => {
+    const hasDzz =
+      sentinelAvailable ??
+      compare.sentinel_available ??
+      Boolean(
+        compare.optimistic_scenario.scenario_label_ru?.includes("ДЗЗ") ||
+          compare.scenario_labels_ru?.optimistic?.includes("ДЗЗ") ||
+          compare.optimistic_scenario_label_ru?.includes("ДЗЗ")
+      );
 
-  const consLabelFull = scenarioLabelForRegion(
-    "baseline",
-    hasDzz,
-    compare.baseline_scenario.scenario_label_ru ??
-      compare.scenario_labels_ru?.baseline ??
-      compare.baseline_scenario_label_ru
-  );
-  const baseLabelFull = scenarioLabelForRegion(
-    "optimistic",
-    hasDzz,
-    compare.optimistic_scenario.scenario_label_ru ??
-      compare.scenario_labels_ru?.optimistic ??
-      compare.optimistic_scenario_label_ru
-  );
-  const consLabelShort = scenarioShortForRegion("baseline", hasDzz);
-  const baseLabelShort = scenarioShortForRegion("optimistic", hasDzz);
+    return {
+      hasDzz,
+      consLabelFull: scenarioLabelForRegion(
+        "baseline",
+        hasDzz,
+        compare.baseline_scenario.scenario_label_ru ??
+          compare.scenario_labels_ru?.baseline ??
+          compare.baseline_scenario_label_ru
+      ),
+      baseLabelFull: scenarioLabelForRegion(
+        "optimistic",
+        hasDzz,
+        compare.optimistic_scenario.scenario_label_ru ??
+          compare.scenario_labels_ru?.optimistic ??
+          compare.optimistic_scenario_label_ru
+      ),
+    };
+  }, [compare, sentinelAvailable]);
 
   const f = compare.as_was_2026;
   const b = compare.baseline_scenario.summary;
   const o = compare.optimistic_scenario.summary;
   const d = compare.deltas;
 
-  const factCost = f.estimated_total_cost_mln_rub;
-  const baseCost = b.total_cost_mln_rub;
-  const optCost = o.total_cost_mln_rub;
-  const baseDelta = Number((factCost - baseCost).toFixed(1));
-  const stepOptDelta = Number((baseCost - optCost).toFixed(1));
+  // Memoized waterfall chart bars & axis scale
+  const waterfall = useMemo(() => {
+    const factCost = f.estimated_total_cost_mln_rub;
+    const baseCost = b.total_cost_mln_rub;
+    const optCost = o.total_cost_mln_rub;
+    const baseDelta = Number((factCost - baseCost).toFixed(1));
+    const stepOptDelta = Number((baseCost - optCost).toFixed(1));
 
-  // TZ Scenario Naming: baseline (14d) = Осторожный, optimistic (21d) = Базовый (+ДЗЗ only on Sentinel basins)
-  const wfCols = [
-    { label: "Оценка 2026", base: 0, val: factCost, signedDelta: 0, color: "var(--status-danger)", delta: false },
-    {
-      label: "Экономия 14с",
-      base: Math.min(factCost, baseCost),
-      val: Math.abs(baseDelta),
-      signedDelta: -baseDelta,
-      color: baseDelta >= 0 ? "var(--status-success)" : "var(--status-danger)",
-      delta: true,
-    },
-    { label: "Осторожный", base: 0, val: baseCost, signedDelta: 0, color: "var(--accent-primary)", delta: false },
-    {
-      label: hasDzz ? "+ДЗЗ 21с" : "+21с",
-      base: Math.min(baseCost, optCost),
-      val: Math.abs(stepOptDelta),
-      signedDelta: -stepOptDelta,
-      color: stepOptDelta >= 0 ? "var(--status-violet)" : "var(--status-danger)",
-      delta: true,
-    },
-    { label: "Базовый", base: 0, val: optCost, signedDelta: 0, color: "var(--accent-primary)", delta: false },
-  ];
+    const cols = [
+      {
+        label: "Оценка 2026",
+        base: 0,
+        val: factCost,
+        signedDelta: 0,
+        color: "var(--status-danger)",
+        delta: false,
+      },
+      {
+        label: "Экономия 14с",
+        base: Math.min(factCost, baseCost),
+        val: Math.abs(baseDelta),
+        signedDelta: -baseDelta,
+        color: baseDelta >= 0 ? "var(--status-success)" : "var(--status-danger)",
+        delta: true,
+      },
+      {
+        label: "Осторожный",
+        base: 0,
+        val: baseCost,
+        signedDelta: 0,
+        color: "var(--accent-primary)",
+        delta: false,
+      },
+      {
+        label: scenarioMeta.hasDzz ? "+ДЗЗ 21с" : "+21с",
+        base: Math.min(baseCost, optCost),
+        val: Math.abs(stepOptDelta),
+        signedDelta: -stepOptDelta,
+        color: stepOptDelta >= 0 ? "var(--status-violet)" : "var(--status-danger)",
+        delta: true,
+      },
+      {
+        label: "Базовый",
+        base: 0,
+        val: optCost,
+        signedDelta: 0,
+        color: "var(--accent-primary)",
+        delta: false,
+      },
+    ];
 
-  const W = 460;
-  const H = 215;
-  const padL = 48;
-  const padR = 12;
-  const padT = 24;
-  const padB = 34;
-  const { top: maxVal, ticks: yTicks } = niceScale(Math.max(factCost, baseCost, optCost, 1) * 1.08, 4);
-  const yFor = (v: number) => padT + ((maxVal - v) / maxVal) * (H - padT - padB);
-  const stepW = (W - padL - padR) / wfCols.length;
+    const { top: maxVal, ticks: yTicks } = niceScale(
+      Math.max(factCost, baseCost, optCost, 1) * 1.08,
+      4
+    );
+    const yFor = (v: number) => WF_PAD_T + ((maxVal - v) / maxVal) * (WF_H - WF_PAD_T - WF_PAD_B);
+    const stepW = (WF_W - WF_PAD_L - WF_PAD_R) / cols.length;
 
-  const flightsText =
-    d.baseline_avia_flights_avoided === d.optimistic_avia_flights_avoided
-      ? `${d.baseline_avia_flights_avoided}`
-      : `${d.baseline_avia_flights_avoided}–${d.optimistic_avia_flights_avoided}`;
+    const bars = cols.map((col, idx) => {
+      const x = WF_PAD_L + idx * stepW + stepW * 0.16;
+      const bw = stepW * 0.68;
+      const top = yFor(col.base + col.val);
+      const bot = yFor(col.base);
+      const bh = Math.max(3, bot - top);
+      return {
+        label: col.label,
+        color: col.color,
+        x,
+        bw,
+        top,
+        bh,
+        labelVal: col.delta ? fmtSigned(col.signedDelta) : fmt(col.val),
+      };
+    });
 
-  const fp = f.field_provenance ?? {};
-  const provOf = (key: string, fallback: Provenance): Provenance => fp[key] ?? fallback;
-  const aviaFactProv = provOf("emergency_aviation_flights", f.provenance);
-  const fleetProv: Provenance = compare.baseline_scenario.fleet_metrics?.provenance ?? "MODEL";
-  const idleSaving = d.demurrage_saving_baseline_mln_rub ?? 0;
+    const tickPositions = yTicks.map((v) => ({ v, y: yFor(v) }));
 
-  const cat1TimelyCons = b.cat1_timely_pre_freeze_pct ?? d.cat1_timely_baseline_pct ?? null;
-  const cat1TimelyBase = o.cat1_timely_pre_freeze_pct ?? d.cat1_timely_optimistic_pct ?? null;
+    return {
+      factCost,
+      baseCost,
+      optCost,
+      bars,
+      tickPositions,
+      ariaLabel: `Водопад затрат 2026: факт ${fmt(factCost)} млн ₽, осторожный ${fmt(baseCost)} млн ₽, базовый ${fmt(optCost)} млн ₽`,
+    };
+  }, [f.estimated_total_cost_mln_rub, b.total_cost_mln_rub, o.total_cost_mln_rub, scenarioMeta.hasDzz]);
 
-  const compareRows = [
-    {
-      metric: "Итоговая стоимость",
-      fact: `${fmt(factCost)} млн ₽`,
-      base: `${fmt(baseCost)} млн ₽`,
-      opt: `${fmt(optCost)} млн ₽`,
-      prov: provOf("estimated_total_cost_mln_rub", "MODEL"),
-      differs: factCost !== baseCost || baseCost !== optCost,
-      bestCol: optCost <= baseCost ? "opt" : "base",
-    },
-    ...(cat1TimelyCons != null && cat1TimelyBase != null
-      ? [
-          {
-            metric: "1-я кат. до ледостава (411-ФЗ)",
-            fact: `${fmt(f.river_completion_pct)}% (река)`,
-            base: `${fmt(cat1TimelyCons)}%`,
-            opt: `${fmt(cat1TimelyBase)}%`,
-            prov: "MODEL" as Provenance,
-            differs: true,
-            bestCol: cat1TimelyBase >= cat1TimelyCons ? "opt" : "base",
-          },
-        ]
-      : []),
-    {
-      metric: "1-я кат. всего (с автозимником)",
-      fact: `${fmt(f.river_completion_pct)}% (река)`,
-      base: `${fmt(b.cat1_completion_pct)}%`,
-      opt: `${fmt(o.cat1_completion_pct)}%`,
-      prov: provOf("river_completion_pct", f.provenance),
-      differs: true,
-      bestCol: "opt",
-    },
-    {
-      metric: "Экстренный авиамост",
-      fact: `${fmt(f.emergency_aviation_tons)} т (${f.emergency_aviation_flights} р.)`,
-      base: `${fmt(b.aviation_tons)} т (${b.aviation_flights_count} р.)`,
-      opt: `${fmt(o.aviation_tons)} т (${o.aviation_flights_count} р.)`,
-      prov: aviaFactProv,
-      provLabel: `${aviaFactProv} / MODEL`,
-      differs:
-        f.emergency_aviation_flights !== b.aviation_flights_count ||
-        b.aviation_flights_count !== o.aviation_flights_count,
-      bestCol: o.aviation_flights_count <= b.aviation_flights_count ? "opt" : "base",
-    },
-    {
-      metric: "Лихтеровка (паузка)",
-      fact: "0 т",
-      base: `${fmt(b.lighterage_tons)} т`,
-      opt: `${fmt(o.lighterage_tons)} т`,
-      prov: b.provenance ?? ("MODEL" as const),
-      differs: b.lighterage_tons > 0 || o.lighterage_tons > 0,
-      bestCol: "opt",
-    },
-    {
-      metric: "План завоза (регион)",
-      fact: `${fmt(f.planned_tons)} т`,
-      base: `${fmt(b.total_planned_tons)} т`,
-      opt: `${fmt(o.total_planned_tons)} т`,
-      prov: provOf("planned_tons", f.provenance),
-      differs: false,
-      bestCol: "",
-    },
-  ].filter((r) => (!onlyDiff ? true : r.differs));
+  // Memoized comparison table rows & provenance
+  const compareTable = useMemo(() => {
+    const fp = f.field_provenance ?? {};
+    const provOf = (key: string, fallback: Provenance): Provenance => fp[key] ?? fallback;
+    const aviaFactProv = provOf("emergency_aviation_flights", f.provenance);
+    const fleetProv: Provenance = compare.baseline_scenario.fleet_metrics?.provenance ?? "MODEL";
+    const idleSaving = d.demurrage_saving_baseline_mln_rub ?? 0;
 
-  // Real re-solved MILP relative modal-tariff robustness (±20%)
-  const robCons = compare.baseline_scenario.robustness ?? null;
-  const robBase = compare.optimistic_scenario.robustness ?? null;
-  const bothRobust =
-    robCons?.status === "ROBUST" && (robBase == null || robBase.status === "ROBUST");
-  const bothInvariant =
-    Boolean(robCons?.allocation_invariant) && (robBase == null || robBase.allocation_invariant);
-  const changedAll = [
-    ...(robCons?.changed_scenarios ?? []),
-    ...(robBase?.changed_scenarios ?? []),
-  ];
+    const cat1TimelyCons = b.cat1_timely_pre_freeze_pct ?? d.cat1_timely_baseline_pct ?? null;
+    const cat1TimelyBase = o.cat1_timely_pre_freeze_pct ?? d.cat1_timely_optimistic_pct ?? null;
 
-  // Sensitivity matrix bounds for subtle monochrome intensity tint
-  const sensCosts = sensitivity?.grid.map((c) => c.total_cost_mln_rub) ?? [];
-  const sensMinCost = sensCosts.length ? Math.min(...sensCosts) : 0;
-  const sensMaxCost = sensCosts.length ? Math.max(...sensCosts) : 1;
-  const sensSpan = Math.max(0.1, sensMaxCost - sensMinCost);
-  const sensLookup = new Map<
-    string,
-    typeof sensitivity extends null ? never : NonNullable<typeof sensitivity>["grid"][number]
-  >();
-  if (sensitivity) {
+    const flightsText =
+      d.baseline_avia_flights_avoided === d.optimistic_avia_flights_avoided
+        ? `${d.baseline_avia_flights_avoided}`
+        : `${d.baseline_avia_flights_avoided}–${d.optimistic_avia_flights_avoided}`;
+
+    const allRows = [
+      {
+        metric: "Итоговая стоимость",
+        fact: `${fmt(waterfall.factCost)} млн ₽`,
+        factSub: undefined as string | undefined,
+        base: `${fmt(waterfall.baseCost)} млн ₽`,
+        baseSub: undefined as string | undefined,
+        opt: `${fmt(waterfall.optCost)} млн ₽`,
+        optSub: undefined as string | undefined,
+        prov: provOf("estimated_total_cost_mln_rub", "MODEL"),
+        provLabel: undefined as string | undefined,
+        differs: waterfall.factCost !== waterfall.baseCost || waterfall.baseCost !== waterfall.optCost,
+        bestCol: waterfall.optCost <= waterfall.baseCost ? "opt" : "base",
+      },
+      ...(cat1TimelyCons != null && cat1TimelyBase != null
+        ? [
+            {
+              metric: "1-я кат. до ледостава (411-ФЗ)",
+              fact: `${fmt(f.river_completion_pct)}%`,
+              factSub: "река",
+              base: `${fmt(cat1TimelyCons)}%`,
+              baseSub: undefined as string | undefined,
+              opt: `${fmt(cat1TimelyBase)}%`,
+              optSub: undefined as string | undefined,
+              prov: "MODEL" as Provenance,
+              provLabel: undefined as string | undefined,
+              differs: true,
+              bestCol: cat1TimelyBase >= cat1TimelyCons ? "opt" : "base",
+            },
+          ]
+        : []),
+      {
+        metric: "1-я кат. всего (с зимником)",
+        fact: `${fmt(f.river_completion_pct)}%`,
+        factSub: "река",
+        base: `${fmt(b.cat1_completion_pct)}%`,
+        baseSub: undefined as string | undefined,
+        opt: `${fmt(o.cat1_completion_pct)}%`,
+        optSub: undefined as string | undefined,
+        prov: provOf("river_completion_pct", f.provenance),
+        provLabel: undefined as string | undefined,
+        differs: true,
+        bestCol: "opt",
+      },
+      {
+        metric: "Экстренный авиамост",
+        fact: `${fmt(f.emergency_aviation_tons)} т`,
+        factSub: `${f.emergency_aviation_flights} р.`,
+        base: `${fmt(b.aviation_tons)} т`,
+        baseSub: `${b.aviation_flights_count} р.`,
+        opt: `${fmt(o.aviation_tons)} т`,
+        optSub: `${o.aviation_flights_count} р.`,
+        prov: aviaFactProv,
+        provLabel: `${aviaFactProv} / MODEL`,
+        differs:
+          f.emergency_aviation_flights !== b.aviation_flights_count ||
+          b.aviation_flights_count !== o.aviation_flights_count,
+        bestCol: o.aviation_flights_count <= b.aviation_flights_count ? "opt" : "base",
+      },
+      {
+        metric: "Лихтеровка (паузка)",
+        fact: "0 т",
+        factSub: undefined as string | undefined,
+        base: `${fmt(b.lighterage_tons)} т`,
+        baseSub: undefined as string | undefined,
+        opt: `${fmt(o.lighterage_tons)} т`,
+        optSub: undefined as string | undefined,
+        prov: b.provenance ?? ("MODEL" as const),
+        provLabel: undefined as string | undefined,
+        differs: b.lighterage_tons > 0 || o.lighterage_tons > 0,
+        bestCol: "opt",
+      },
+      {
+        metric: "План завоза (регион)",
+        fact: `${fmt(f.planned_tons)} т`,
+        factSub: undefined as string | undefined,
+        base: `${fmt(b.total_planned_tons)} т`,
+        baseSub: undefined as string | undefined,
+        opt: `${fmt(o.total_planned_tons)} т`,
+        optSub: undefined as string | undefined,
+        prov: provOf("planned_tons", f.provenance),
+        provLabel: undefined as string | undefined,
+        differs: false,
+        bestCol: "",
+      },
+    ];
+
+    return { aviaFactProv, fleetProv, idleSaving, flightsText, allRows };
+  }, [compare, f, b, o, d, waterfall.factCost, waterfall.baseCost, waterfall.optCost]);
+
+  const visibleCompareRows = useMemo(
+    () => (onlyDiff ? compareTable.allRows.filter((r) => r.differs) : compareTable.allRows),
+    [compareTable.allRows, onlyDiff]
+  );
+
+  // Memoized MILP robustness metrics
+  const robustness = useMemo(() => {
+    const robCons = compare.baseline_scenario.robustness ?? null;
+    const robBase = compare.optimistic_scenario.robustness ?? null;
+    const bothRobust =
+      robCons?.status === "ROBUST" && (robBase == null || robBase.status === "ROBUST");
+    const bothInvariant =
+      Boolean(robCons?.allocation_invariant) && (robBase == null || robBase.allocation_invariant);
+    const changedAll = [
+      ...(robCons?.changed_scenarios ?? []),
+      ...(robBase?.changed_scenarios ?? []),
+    ];
+    const uniqueChanged = Array.from(new Set(changedAll));
+    return { robCons, robBase, bothRobust, bothInvariant, changedCount: changedAll.length, uniqueChanged };
+  }, [compare.baseline_scenario.robustness, compare.optimistic_scenario.robustness]);
+
+  // Memoized 4x5 sensitivity lookup Map & intensity bounds
+  const sensMeta = useMemo(() => {
+    if (!sensitivity) return null;
+    const lookup = new Map<string, SensitivityGridCell>();
+    let minCost = Infinity;
+    let maxCost = -Infinity;
+    let allZeroGroundings = true;
     for (const cell of sensitivity.grid) {
-      sensLookup.set(`${cell.water_drop_cm}::${cell.early_warning_days}`, cell);
+      lookup.set(`${cell.water_drop_cm}::${cell.early_warning_days}`, cell);
+      if (cell.total_cost_mln_rub < minCost) minCost = cell.total_cost_mln_rub;
+      if (cell.total_cost_mln_rub > maxCost) maxCost = cell.total_cost_mln_rub;
+      if ((cell.groundings ?? 0) !== 0) allZeroGroundings = false;
     }
-  }
-  const allZeroGroundings = sensitivity
-    ? sensitivity.grid.every((c) => (c.groundings ?? 0) === 0)
-    : true;
+    const safeMin = Number.isFinite(minCost) ? minCost : 0;
+    const safeMax = Number.isFinite(maxCost) ? maxCost : 1;
+    return {
+      lookup,
+      minCost: safeMin,
+      span: Math.max(0.1, safeMax - safeMin),
+      allZeroGroundings,
+    };
+  }, [sensitivity]);
+
+  const handleToggleOnlyDiff = useCallback(() => setOnlyDiff((v) => !v), []);
+  const handleDownloadPng = useCallback(() => {
+    downloadSvgPng(wfSvg, `waterfall_${compare.region_id}.png`);
+  }, [wfSvg, compare.region_id]);
+  const handleRetrySensitivity = useCallback(() => {
+    void sensitivityQuery.refetch();
+  }, [sensitivityQuery]);
 
   return (
     <>
       <div className="kpi-grid">
         <div className="kpi-card">
-          <div className="kpi-label">Экономия: {consLabelFull}</div>
-          <div className={`kpi-value ${d.baseline_cost_saving_mln_rub >= 0 ? "ok" : "danger"}`}>
+          <div className="kpi-label">Экономия: {scenarioMeta.consLabelFull}</div>
+          <div
+            className={`kpi-value tabular-nums ${
+              d.baseline_cost_saving_mln_rub >= 0 ? "ok" : "danger"
+            }`}
+          >
             {fmtSigned(d.baseline_cost_saving_mln_rub)} млн ₽
           </div>
           <div className="kpi-sub">
@@ -288,12 +451,16 @@ export function ComparePanel({ compare, sentinelAvailable }: ComparePanelProps) 
           </div>
         </div>
         <div className="kpi-card">
-          <div className="kpi-label">Экономия: {baseLabelFull}</div>
-          <div className={`kpi-value ${d.optimistic_cost_saving_mln_rub >= 0 ? "ok" : "danger"}`}>
+          <div className="kpi-label">Экономия: {scenarioMeta.baseLabelFull}</div>
+          <div
+            className={`kpi-value tabular-nums ${
+              d.optimistic_cost_saving_mln_rub >= 0 ? "ok" : "danger"
+            }`}
+          >
             {fmtSigned(d.optimistic_cost_saving_mln_rub)} млн ₽
           </div>
-          <div className="kpi-sub">
-            {hasDzz ? (
+          <div className="kpi-sub tabular-nums">
+            {scenarioMeta.hasDzz ? (
               <>
                 <span className="badge badge-dzz">ДЗЗ</span> опережение 21 сут
               </>
@@ -306,258 +473,406 @@ export function ComparePanel({ compare, sentinelAvailable }: ComparePanelProps) 
         </div>
         <div className="kpi-card" data-testid="kpi-saved-flights-card">
           <div className="kpi-label">Спасено авиарейсов</div>
-          <div className="kpi-value">
-            {flightsText}
-            <span className="badge badge-MODEL" style={{ fontSize: 11 }}>
+          <div className="kpi-value tabular-nums">
+            {compareTable.flightsText}
+            <span className="badge badge-MODEL" style={BADGE_SM_STYLE}>
               MODEL
             </span>
           </div>
-          <div className="kpi-sub">
+          <div className="kpi-sub tabular-nums">
             <span>
               из {f.emergency_aviation_flights} р. 2026 ({fmt(f.emergency_aviation_tons)} т)
             </span>
-            <span className={`badge badge-${aviaFactProv}`}>{aviaFactProv}</span>
+            <span className={`badge badge-${compareTable.aviaFactProv}`}>
+              {compareTable.aviaFactProv}
+            </span>
           </div>
         </div>
         <div className="kpi-card">
           <div className="kpi-label">Простой флота (К1 перевозчик)</div>
-          <div className={`kpi-value ${idleSaving >= 0 ? "ok" : "danger"}`}>
-            {fmtSigned(idleSaving)} млн ₽
+          <div
+            className={`kpi-value tabular-nums ${compareTable.idleSaving >= 0 ? "ok" : "danger"}`}
+          >
+            {fmtSigned(compareTable.idleSaving)} млн ₽
           </div>
           <div className="kpi-sub">
-            <span className={`badge badge-${fleetProv}`}>{fleetProv}</span>
+            <span className={`badge badge-${compareTable.fleetProv}`}>
+              {compareTable.fleetProv}
+            </span>
             <span>{compare.baseline_scenario.fleet_metrics?.carrier_name ?? "ЛОРП / ЕРП"}</span>
           </div>
         </div>
       </div>
 
       {/* Custom SVG Cost Savings Waterfall with Cleanly Rounded Y-Ticks */}
-      <div className="card">
+      <div className="card" style={CARD_CONTAIN_STYLE}>
         <div className="card-head">
           <h3 className="card-title">Экономия затрат 2026, млн ₽</h3>
-          <button
-            type="button"
-            className="btn btn-xs"
-            onClick={() => downloadSvgPng(wfSvg, `waterfall_${compare.region_id}.png`)}
-          >
-            <Download size={12} /> PNG
+          <button type="button" className="btn btn-xs" onClick={handleDownloadPng}>
+            <Download size={12} aria-hidden="true" /> PNG
           </button>
         </div>
 
-        <svg ref={setWfSvg} viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto", display: "block" }}>
-          {yTicks.map((v) => {
-            const y = yFor(v);
-            return (
-              <g key={v}>
-                <line x1={padL} y1={y} x2={W - padR} y2={y} stroke="var(--hairline)" strokeWidth="1" />
-                <text
-                  x={padL - 6}
-                  y={y + 3}
-                  textAnchor="end"
-                  fontSize="9"
-                  fill="var(--text-muted)"
-                  fontFamily="var(--font-mono)"
-                >
-                  {fmtInt(v)}
-                </text>
-              </g>
-            );
-          })}
+        <svg
+          ref={setWfSvg}
+          viewBox={`0 0 ${WF_W} ${WF_H}`}
+          style={SVG_RESPONSIVE_STYLE}
+          role="img"
+          aria-label={waterfall.ariaLabel}
+        >
+          <title>{waterfall.ariaLabel}</title>
+          {waterfall.tickPositions.map(({ v, y }) => (
+            <g key={v}>
+              <line
+                x1={WF_PAD_L}
+                y1={y}
+                x2={WF_W - WF_PAD_R}
+                y2={y}
+                stroke="var(--hairline)"
+                strokeWidth="1"
+              />
+              <text
+                x={WF_PAD_L - 6}
+                y={y + 3}
+                textAnchor="end"
+                fontSize="9"
+                fill="var(--text-muted)"
+                fontFamily="var(--font-mono)"
+              >
+                {fmtInt(v)}
+              </text>
+            </g>
+          ))}
 
-          {wfCols.map((col, idx) => {
-            const x = padL + idx * stepW + stepW * 0.16;
-            const bw = stepW * 0.68;
-            const top = yFor(col.base + col.val);
-            const bot = yFor(col.base);
-            const bh = Math.max(3, bot - top);
-            const labelVal = col.delta ? fmtSigned(col.signedDelta) : fmt(col.val);
-            return (
-              <g key={col.label}>
-                <rect x={x} y={top} width={bw} height={bh} rx="3" fill={col.color} />
-                <text
-                  x={x + bw / 2}
-                  y={top - 5}
-                  textAnchor="middle"
-                  fontSize="9.5"
-                  fontWeight="700"
-                  fill="var(--text-primary)"
-                  fontFamily="var(--font-mono)"
-                >
-                  {labelVal}
-                </text>
-                <text
-                  x={x + bw / 2}
-                  y={H - 12}
-                  textAnchor="middle"
-                  fontSize="9.5"
-                  fontWeight="600"
-                  fill="var(--text-muted)"
-                >
-                  {col.label}
-                </text>
-              </g>
-            );
-          })}
+          {waterfall.bars.map((bar) => (
+            <g key={bar.label}>
+              <rect
+                x={bar.x}
+                y={bar.top}
+                width={bar.bw}
+                height={bar.bh}
+                rx="3"
+                fill={bar.color}
+              />
+              <text
+                x={bar.x + bar.bw / 2}
+                y={bar.top - 5}
+                textAnchor="middle"
+                fontSize="9.5"
+                fontWeight="700"
+                fill="var(--text-primary)"
+                fontFamily="var(--font-mono)"
+              >
+                {bar.labelVal}
+              </text>
+              <text
+                x={bar.x + bar.bw / 2}
+                y={WF_H - 12}
+                textAnchor="middle"
+                fontSize="9.5"
+                fontWeight="600"
+                fill="var(--text-muted)"
+              >
+                {bar.label}
+              </text>
+            </g>
+          ))}
         </svg>
       </div>
 
       {/* Comparison Matrix with "Only differences" toggle & TZ Scenario Headers */}
-      <div className="card">
+      <div className="card" style={CARD_CONTAIN_STYLE}>
         <div className="card-head">
           <h3 className="card-title">Факт 2026 и расчётные сценарии</h3>
           <button
             type="button"
             className={`toggle-chip ${onlyDiff ? "on" : ""}`}
-            style={{ padding: "4px 8px", fontSize: 11.5 }}
-            onClick={() => setOnlyDiff((v) => !v)}
+            style={DIFF_TOGGLE_STYLE}
+            aria-pressed={onlyDiff}
+            onClick={handleToggleOnlyDiff}
           >
             Только различия
           </button>
         </div>
 
-        <div className="table-wrap">
-          <table className="data-table">
+        <div
+          className="table-wrap"
+          tabIndex={0}
+          role="region"
+          aria-label="Сравнительная таблица: Факт 2026 и расчётные сценарии"
+        >
+          <table className="data-table" style={COMPACT_TABLE_STYLE}>
             <thead>
               <tr>
-                <th>Показатель</th>
-                <th className="num-col">Факт 2026</th>
-                <th className="num-col">{consLabelShort}</th>
-                <th className="num-col">{baseLabelShort}</th>
+                <th scope="col" style={COMPACT_CELL_PAD}>
+                  Показатель
+                </th>
+                <th scope="col" className="num-col" style={COMPACT_CELL_PAD}>
+                  Факт
+                  <span style={TH_SUB_STYLE}>2026</span>
+                </th>
+                <th
+                  scope="col"
+                  className="num-col"
+                  style={COMPACT_CELL_PAD}
+                  title={scenarioMeta.consLabelFull}
+                >
+                  Осторожн.
+                  <span style={TH_SUB_STYLE}>14 сут</span>
+                </th>
+                <th
+                  scope="col"
+                  className="num-col"
+                  style={COMPACT_CELL_PAD}
+                  title={scenarioMeta.baseLabelFull}
+                >
+                  Базовый
+                  <span style={TH_SUB_STYLE}>
+                    {scenarioMeta.hasDzz ? "21с+ДЗЗ" : "21 сут"}
+                  </span>
+                </th>
               </tr>
             </thead>
             <tbody>
-              {compareRows.map((row) => (
-                <tr key={row.metric}>
-                  <td>
-                    <div style={{ fontWeight: 600 }}>{row.metric}</div>
-                    <span className={`badge badge-${row.prov}`} style={{ marginTop: 3 }}>
-                      {"provLabel" in row && row.provLabel ? row.provLabel : row.prov}
-                    </span>
+              {visibleCompareRows.length === 0 ? (
+                <tr>
+                  <td colSpan={4}>
+                    <div className="state-empty">
+                      <div className="state-title">Отличий между сценариями не обнаружено</div>
+                    </div>
                   </td>
-                  <td className="mono num-col">{row.fact}</td>
-                  <td className={`mono num-col ${row.bestCol === "base" ? "best-cell" : ""}`}>{row.base}</td>
-                  <td className={`mono num-col ${row.bestCol === "opt" ? "best-cell" : ""}`}>{row.opt}</td>
                 </tr>
-              ))}
+              ) : (
+                visibleCompareRows.map((row) => (
+                  <tr key={row.metric}>
+                    <td style={COMPACT_CELL_PAD}>
+                      <div style={METRIC_LABEL_STYLE}>{row.metric}</div>
+                      <span
+                        className={`badge badge-${row.prov} tabular-nums`}
+                        style={PROV_MT_STYLE}
+                      >
+                        {row.provLabel ?? row.prov}
+                      </span>
+                    </td>
+                    <td className="mono tabular-nums num-col" style={COMPACT_CELL_PAD}>
+                      <div>{row.fact}</div>
+                      {row.factSub && <span style={CELL_SUB_STYLE}>{row.factSub}</span>}
+                    </td>
+                    <td
+                      className={`mono tabular-nums num-col ${
+                        row.bestCol === "base" ? "best-cell" : ""
+                      }`}
+                      style={COMPACT_CELL_PAD}
+                    >
+                      <div>{row.base}</div>
+                      {row.baseSub && <span style={CELL_SUB_STYLE}>{row.baseSub}</span>}
+                    </td>
+                    <td
+                      className={`mono tabular-nums num-col ${
+                        row.bestCol === "opt" ? "best-cell" : ""
+                      }`}
+                      style={COMPACT_CELL_PAD}
+                    >
+                      <div>{row.opt}</div>
+                      {row.optSub && <span style={CELL_SUB_STYLE}>{row.optSub}</span>}
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
       </div>
 
       {/* Real Re-Solved MILP Relative Modal-Tariff Robustness (±20%) */}
-      <div className="card" data-testid="milp-robustness-card">
+      <div className="card" data-testid="milp-robustness-card" style={CARD_CONTAIN_STYLE}>
         <div className="card-head">
           <div>
             <h3 className="card-title">
-              <ShieldCheck size={14} /> Устойчивость MILP (относительные ±20% шоки тарифов)
+              <ShieldCheck size={14} aria-hidden="true" /> Устойчивость MILP (относительные ±20%
+              шоки тарифов)
             </h3>
             <div className="card-sub">
-              {robCons
+              {robustness.robCons
                 ? "Перерасчёт HiGHS MILP при разнонаправленных сдвигах тарифов (лихтеровка / зимник / река / авиа)"
                 : "Оценка диапазона стоимости при изменении тарифов"}
             </div>
           </div>
-          {robCons && (
-            <span className={`badge ${bothRobust ? "badge-success" : "badge-warning"} mono`}>
-              <Check size={12} /> {bothRobust ? "ROBUST" : "SENSITIVE"}
-              {bothInvariant ? " · структура инвариантна" : ` · сдвигов: ${changedAll.length}`}
+          {robustness.robCons && (
+            <span
+              className={`badge ${
+                robustness.bothRobust ? "badge-success" : "badge-warning"
+              } mono tabular-nums`}
+            >
+              <Check size={12} aria-hidden="true" />{" "}
+              {robustness.bothRobust ? "ROBUST" : "SENSITIVE"}
+              {robustness.bothInvariant
+                ? " · структура инвариантна"
+                : ` · сдвигов: ${robustness.changedCount}`}
             </span>
           )}
         </div>
 
-        <div className="table-wrap">
-          <table className="data-table">
+        <div
+          className="table-wrap"
+          tabIndex={0}
+          role="region"
+          aria-label="Устойчивость MILP при шоках тарифов ±20%"
+        >
+          <table className="data-table" style={COMPACT_TABLE_STYLE}>
             <thead>
               <tr>
-                <th>Граница перерасчёта MILP (±20%)</th>
-                <th className="num-col">{consLabelShort}</th>
-                <th className="num-col">{baseLabelShort}</th>
-                <th>Метка</th>
+                <th scope="col" style={COMPACT_CELL_PAD}>
+                  Граница MILP (±20%)
+                </th>
+                <th
+                  scope="col"
+                  className="num-col"
+                  style={COMPACT_CELL_PAD}
+                  title={scenarioMeta.consLabelFull}
+                >
+                  Осторожн.
+                  <span style={TH_SUB_STYLE}>14 сут</span>
+                </th>
+                <th
+                  scope="col"
+                  className="num-col"
+                  style={COMPACT_CELL_PAD}
+                  title={scenarioMeta.baseLabelFull}
+                >
+                  Базовый
+                  <span style={TH_SUB_STYLE}>
+                    {scenarioMeta.hasDzz ? "21с+ДЗЗ" : "21 сут"}
+                  </span>
+                </th>
+                <th scope="col" style={COMPACT_CELL_PAD}>
+                  Метка
+                </th>
               </tr>
             </thead>
             <tbody>
-              {robCons && robBase ? (
+              {robustness.robCons && robustness.robBase ? (
                 <>
                   <tr>
-                    <td>Нижняя граница стоимости (относ. шоки −{Math.round(robCons.tariff_shift_pct)}%)</td>
-                    <td className="mono num-col">{fmt(robCons.cost_minus_shift_mln_rub)} млн ₽</td>
-                    <td className="mono num-col">{fmt(robBase.cost_minus_shift_mln_rub)} млн ₽</td>
-                    <td><span className="badge badge-MODEL">MODEL</span></td>
+                    <td className="tabular-nums" style={COMPACT_CELL_PAD}>
+                      Нижняя граница (шоки −{Math.round(robustness.robCons.tariff_shift_pct)}%)
+                    </td>
+                    <td className="mono tabular-nums num-col" style={COMPACT_CELL_PAD}>
+                      {fmt(robustness.robCons.cost_minus_shift_mln_rub)} млн ₽
+                    </td>
+                    <td className="mono tabular-nums num-col" style={COMPACT_CELL_PAD}>
+                      {fmt(robustness.robBase.cost_minus_shift_mln_rub)} млн ₽
+                    </td>
+                    <td style={COMPACT_CELL_PAD}>
+                      <span className="badge badge-MODEL">MODEL</span>
+                    </td>
                   </tr>
                   <tr>
-                    <td><strong>Базовые тарифы (0%)</strong></td>
-                    <td className="mono num-col best-cell">{fmt(robCons.cost_base_mln_rub)} млн ₽</td>
-                    <td className="mono num-col best-cell">{fmt(robBase.cost_base_mln_rub)} млн ₽</td>
-                    <td><span className="badge badge-MODEL">MODEL</span></td>
+                    <td style={COMPACT_CELL_PAD}>
+                      <strong>Базовые тарифы (0%)</strong>
+                    </td>
+                    <td className="mono tabular-nums num-col best-cell" style={COMPACT_CELL_PAD}>
+                      {fmt(robustness.robCons.cost_base_mln_rub)} млн ₽
+                    </td>
+                    <td className="mono tabular-nums num-col best-cell" style={COMPACT_CELL_PAD}>
+                      {fmt(robustness.robBase.cost_base_mln_rub)} млн ₽
+                    </td>
+                    <td style={COMPACT_CELL_PAD}>
+                      <span className="badge badge-MODEL">MODEL</span>
+                    </td>
                   </tr>
                   <tr>
-                    <td>Верхняя граница стоимости (относ. шоки +{Math.round(robCons.tariff_shift_pct)}%)</td>
-                    <td className="mono num-col">{fmt(robCons.cost_plus_shift_mln_rub)} млн ₽</td>
-                    <td className="mono num-col">{fmt(robBase.cost_plus_shift_mln_rub)} млн ₽</td>
-                    <td><span className="badge badge-MODEL">MODEL</span></td>
+                    <td className="tabular-nums" style={COMPACT_CELL_PAD}>
+                      Верхняя граница (шоки +{Math.round(robustness.robCons.tariff_shift_pct)}%)
+                    </td>
+                    <td className="mono tabular-nums num-col" style={COMPACT_CELL_PAD}>
+                      {fmt(robustness.robCons.cost_plus_shift_mln_rub)} млн ₽
+                    </td>
+                    <td className="mono tabular-nums num-col" style={COMPACT_CELL_PAD}>
+                      {fmt(robustness.robBase.cost_plus_shift_mln_rub)} млн ₽
+                    </td>
+                    <td style={COMPACT_CELL_PAD}>
+                      <span className="badge badge-MODEL">MODEL</span>
+                    </td>
                   </tr>
                 </>
               ) : (
                 <tr>
-                  <td><strong>Базовые тарифы (0%)</strong></td>
-                  <td className="mono num-col best-cell">{fmt(baseCost)} млн ₽</td>
-                  <td className="mono num-col best-cell">{fmt(optCost)} млн ₽</td>
-                  <td><span className="badge badge-MODEL">MODEL</span></td>
+                  <td style={COMPACT_CELL_PAD}>
+                    <strong>Базовые тарифы (0%)</strong>
+                  </td>
+                  <td className="mono tabular-nums num-col best-cell" style={COMPACT_CELL_PAD}>
+                    {fmt(waterfall.baseCost)} млн ₽
+                  </td>
+                  <td className="mono tabular-nums num-col best-cell" style={COMPACT_CELL_PAD}>
+                    {fmt(waterfall.optCost)} млн ₽
+                  </td>
+                  <td style={COMPACT_CELL_PAD}>
+                    <span className="badge badge-MODEL">MODEL</span>
+                  </td>
                 </tr>
               )}
             </tbody>
           </table>
         </div>
 
-        {robCons?.summary_ru && (
-          <div className="meta-line" style={{ marginTop: 8 }}>
-            {robCons.summary_ru}
+        {robustness.robCons?.summary_ru && (
+          <div className="meta-line" style={META_MT8_STYLE}>
+            {robustness.robCons.summary_ru}
           </div>
         )}
-        {changedAll.length > 0 && (
-          <div className="meta-line mono" style={{ marginTop: 4, color: "var(--status-warning)" }}>
-            Изменённые шоки: {Array.from(new Set(changedAll)).join(", ")}
+        {robustness.uniqueChanged.length > 0 && (
+          <div className="meta-line mono" style={CHANGED_SHOCKS_STYLE}>
+            Изменённые шоки: {robustness.uniqueChanged.join(", ")}
           </div>
         )}
-        <div className="meta-line" style={{ marginTop: 8 }}>
+        <div className="meta-line" style={META_MT8_STYLE}>
           <strong>Фактура 2026:</strong> {f.provenance_notes}
         </div>
       </div>
 
-      {/* 4x5 Forecast -> Solver Sensitivity Matrix (gracefully shown when API provides data) */}
-      {sensitivity && (
-        <div className="card" data-testid="sensitivity-matrix-card">
+      {/* 4x5 Forecast -> Solver Sensitivity Matrix with clean loading/error states */}
+      {sensitivity && sensMeta ? (
+        <div className="card" data-testid="sensitivity-matrix-card" style={CARD_CONTAIN_STYLE}>
           <div className="card-head">
             <div>
               <h3 className="card-title">
-                <Grid3X3 size={14} /> Матрица чувствительности: Прогноз → Солвер MILP
+                <Grid3X3 size={14} aria-hidden="true" /> Матрица чувствительности: Прогноз → Солвер
+                MILP
               </h3>
               <div className="card-sub">
                 Стоимость плана (млн ₽) и авиарейсы при падении уровня × горизонте предупреждения
               </div>
             </div>
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
+            <div style={SENS_BADGES_STYLE}>
               {sensitivity.latency_p50_ms != null && (
-                <span className="badge badge-quiet mono" style={{ fontSize: 11 }}>
+                <span className="badge badge-quiet mono tabular-nums" style={BADGE_SM_STYLE}>
                   p50 {fmt(sensitivity.latency_p50_ms)} мс
-                  {sensitivity.latency_p95_ms != null ? ` / p95 ${fmt(sensitivity.latency_p95_ms)} мс` : ""}
+                  {sensitivity.latency_p95_ms != null
+                    ? ` / p95 ${fmt(sensitivity.latency_p95_ms)} мс`
+                    : ""}
                 </span>
               )}
-              {allZeroGroundings && (
-                <span className="badge badge-success mono" style={{ fontSize: 11 }}>
+              {sensMeta.allZeroGroundings && (
+                <span className="badge badge-success mono tabular-nums" style={BADGE_SM_STYLE}>
                   0 посадок ({sensitivity.grid.length} расч.)
                 </span>
               )}
             </div>
           </div>
 
-          <div className="table-wrap">
+          <div
+            className="table-wrap"
+            tabIndex={0}
+            role="region"
+            aria-label="Матрица чувствительности стоимости плана и авиарейсов"
+          >
             <table className="data-table sensitivity-table">
               <thead>
                 <tr>
-                  <th>Спад \ Срок</th>
+                  <th scope="col">Спад \ Срок</th>
                   {sensitivity.lead_days_values.map((ld) => (
-                    <th key={ld} className="num-col mono">
+                    <th key={ld} scope="col" className="num-col mono tabular-nums">
                       {ld} сут
                     </th>
                   ))}
@@ -566,19 +881,19 @@ export function ComparePanel({ compare, sentinelAvailable }: ComparePanelProps) 
               <tbody>
                 {sensitivity.water_drop_values.map((wd) => (
                   <tr key={wd}>
-                    <td className="mono" style={{ fontWeight: 600 }}>
+                    <td className="mono tabular-nums" style={ROW_WD_STYLE}>
                       {fmtWaterDrop(wd)}
                     </td>
                     {sensitivity.lead_days_values.map((ld) => {
-                      const cell = sensLookup.get(`${wd}::${ld}`);
+                      const cell = sensMeta.lookup.get(`${wd}::${ld}`);
                       if (!cell) {
                         return (
-                          <td key={ld} className="mono num-col">
+                          <td key={ld} className="mono tabular-nums num-col">
                             —
                           </td>
                         );
                       }
-                      const intensity = (cell.total_cost_mln_rub - sensMinCost) / sensSpan;
+                      const intensity = (cell.total_cost_mln_rub - sensMeta.minCost) / sensMeta.span;
                       const isSevere = intensity > 0.65;
                       const bgAlpha = (0.04 + intensity * 0.16).toFixed(3);
                       const cellBg = isSevere
@@ -587,12 +902,18 @@ export function ComparePanel({ compare, sentinelAvailable }: ComparePanelProps) 
                       return (
                         <td
                           key={ld}
-                          className="mono num-col sens-cell"
+                          className="mono tabular-nums num-col sens-cell"
                           style={{ background: cellBg }}
                           title={`Спад ${fmtWaterDrop(wd)}, за ${ld} сут: ${fmt(cell.total_cost_mln_rub)} млн ₽, ${cell.aviation_flights} авиарейс., лихтеровка ${fmt(cell.lighterage_tons ?? 0)} т, 1-я кат. до льда ${fmt(cell.cat1_timely_pre_freeze_pct ?? 0)}%`}
                         >
-                          <div className="sens-cost">{fmt(cell.total_cost_mln_rub)}</div>
-                          <div className={`sens-avia ${cell.aviation_flights > 40 ? "high" : ""}`}>
+                          <div className="sens-cost tabular-nums">
+                            {fmt(cell.total_cost_mln_rub)}
+                          </div>
+                          <div
+                            className={`sens-avia tabular-nums ${
+                              cell.aviation_flights > 40 ? "high" : ""
+                            }`}
+                          >
                             {cell.aviation_flights} р.
                           </div>
                         </td>
@@ -605,39 +926,64 @@ export function ComparePanel({ compare, sentinelAvailable }: ComparePanelProps) 
           </div>
 
           {/* Forecast Bias Sensitivity Callout (-45..+30 cm) */}
-          {sensitivity.forecast_bias_sensitivity && sensitivity.forecast_bias_sensitivity.length > 0 && (
-            <div className="bias-strip" data-testid="forecast-bias-callout">
-              <div className="bias-strip-head">
-                <strong>Цена ошибки прогноза глубины (FP / FN, −45…+30 см)</strong>
-                <span className="badge badge-MODEL">MODEL</span>
+          {sensitivity.forecast_bias_sensitivity &&
+            sensitivity.forecast_bias_sensitivity.length > 0 && (
+              <div className="bias-strip" data-testid="forecast-bias-callout">
+                <div className="bias-strip-head">
+                  <strong>Цена ошибки прогноза глубины (FP / FN, −45…+30 см)</strong>
+                  <span className="badge badge-MODEL">MODEL</span>
+                </div>
+                <div className="bias-cells">
+                  {sensitivity.forecast_bias_sensitivity.map((row) => {
+                    const isZero = row.bias_cm === 0;
+                    const isPenalty = row.delta_cost_mln_rub > 0.5;
+                    return (
+                      <div
+                        key={row.bias_cm}
+                        className={`bias-cell ${isZero ? "base" : isPenalty ? "warn" : ""}`}
+                      >
+                        <span className="mono tabular-nums bias-cm">
+                          {row.bias_cm > 0
+                            ? `+${row.bias_cm}`
+                            : row.bias_cm < 0
+                              ? `−${Math.abs(row.bias_cm)}`
+                              : "0"}{" "}
+                          см
+                        </span>
+                        <strong className="mono tabular-nums bias-delta">
+                          {isZero ? "База" : `${fmtSigned(row.delta_cost_mln_rub)} млн ₽`}
+                        </strong>
+                        <span className="mono tabular-nums bias-avia">
+                          {row.aviation_flights} р.
+                          {(row.groundings ?? 0) > 0 ? " · риск мели" : ""}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-              <div className="bias-cells">
-                {sensitivity.forecast_bias_sensitivity.map((row) => {
-                  const isZero = row.bias_cm === 0;
-                  const isPenalty = row.delta_cost_mln_rub > 0.5;
-                  return (
-                    <div
-                      key={row.bias_cm}
-                      className={`bias-cell ${isZero ? "base" : isPenalty ? "warn" : ""}`}
-                    >
-                      <span className="mono bias-cm">
-                        {row.bias_cm > 0 ? `+${row.bias_cm}` : row.bias_cm < 0 ? `−${Math.abs(row.bias_cm)}` : "0"} см
-                      </span>
-                      <strong className="mono bias-delta">
-                        {isZero ? "База" : `${fmtSigned(row.delta_cost_mln_rub)} млн ₽`}
-                      </strong>
-                      <span className="mono bias-avia">
-                        {row.aviation_flights} р.
-                        {(row.groundings ?? 0) > 0 ? " · риск мели" : ""}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+            )}
         </div>
-      )}
+      ) : sensitivityQuery.isPending ? (
+        <div className="card state-loading" aria-busy="true">
+          <div className="state-title">Загрузка матрицы чувствительности MILP…</div>
+          <div className="skel-block" />
+        </div>
+      ) : sensitivityQuery.isError ? (
+        <div className="card state-error" role="alert">
+          <div className="row-between">
+            <strong style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <AlertTriangle size={14} aria-hidden="true" /> Не удалось загрузить матрицу
+              чувствительности
+            </strong>
+            <button type="button" className="btn btn-xs" onClick={handleRetrySensitivity}>
+              <RefreshCw size={12} aria-hidden="true" /> Повторить
+            </button>
+          </div>
+        </div>
+      ) : null}
     </>
   );
-}
+});
+
+ComparePanel.displayName = "ComparePanel";

@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Check, Command, Flame, RefreshCw, X } from "lucide-react";
 import {
   api,
   fmt,
+  fmtSigned,
   type DropInRegionResponse,
   type ForecastNode,
   type RerouteRequest,
@@ -64,19 +65,21 @@ function PanelError({
   onRetry: () => void;
 }) {
   return (
-    <div className="card panel-error" role="alert">
+    <div className="card panel-error state-error" role="alert">
       <div className="row-between">
         <strong style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--status-danger)" }}>
-          <AlertTriangle size={15} /> {title}
+          <AlertTriangle size={15} aria-hidden="true" /> {title}
         </strong>
         <button type="button" className="btn btn-primary btn-xs" onClick={onRetry}>
-          <RefreshCw size={12} /> Повторить
+          <RefreshCw size={12} aria-hidden="true" /> Повторить
         </button>
       </div>
       {detail && <div className="meta-line mono">{detail}</div>}
     </div>
   );
 }
+
+const DOCK_TAB_ORDER: readonly DockTab[] = ["forecast", "reroute", "stress", "compare", "contract"];
 
 export function App() {
   const queryClient = useQueryClient();
@@ -187,11 +190,14 @@ export function App() {
     };
   }, [resizing, dockWidth]);
 
-  // Queries
+  // Queries (heavy tab-exclusive endpoints gated by activeTab to prevent drop-in teardown races)
   const regionsQuery = useQuery({
     queryKey: ["regions", seasonFilter],
     queryFn: () => api.regions(seasonFilter),
   });
+
+  const activeRegionObj = regionsQuery.data?.find((r) => r.region_id === currentRegion);
+  const isCurrentDynamic = Boolean(activeRegionObj?.is_dynamic);
 
   const forecastQuery = useQuery({
     queryKey: ["forecast", currentRegion, request.water_drop_cm, seasonFilter],
@@ -206,16 +212,19 @@ export function App() {
   const cfQuery = useQuery({
     queryKey: ["counterfactuals", currentRegion, request],
     queryFn: () => api.counterfactuals(currentRegion, request),
+    enabled: activeTab === "reroute",
   });
 
   const compareQuery = useQuery({
     queryKey: ["compare2026", currentRegion],
     queryFn: () => api.compare2026(currentRegion),
+    enabled: activeTab === "compare" || activeTab === "contract" || !isCurrentDynamic,
   });
 
   const contractQuery = useQuery({
     queryKey: ["exportContract", currentRegion, request],
     queryFn: () => api.exportContract(currentRegion, request),
+    enabled: activeTab === "contract",
   });
 
   const handleSelectRegion = useCallback((rid: string) => {
@@ -245,13 +254,37 @@ export function App() {
 
   const handleDropInLoaded = useCallback(
     (res: DropInRegionResponse) => {
+      // Seed React Query caches directly from drop-in payload to avoid firing redundant parallel MILP requests
+      if (res.region_summary) {
+        queryClient.setQueryData<typeof regionsQuery.data>(["regions", seasonFilter], (prev) => {
+          const list = prev ?? [];
+          const filtered = list.filter((r) => r.region_id !== res.region_id);
+          return [...filtered, res.region_summary];
+        });
+      }
+      if (res.forecast) {
+        queryClient.setQueryData(["forecast", res.region_id, 0, "all"], res.forecast);
+        if (request.water_drop_cm === 0) {
+          queryClient.setQueryData(["forecast", res.region_id, request.water_drop_cm, seasonFilter], res.forecast);
+        }
+      }
+      if (res.plan) {
+        queryClient.setQueryData(["reroute", res.region_id, DEFAULT_REQUEST, "all"], res.plan);
+        const isDefaultReq =
+          request.water_drop_cm === 0 &&
+          request.early_warning_days === 14 &&
+          request.storm_disruption &&
+          request.allow_lighterage &&
+          request.allow_winter_road &&
+          request.scenario === "baseline" &&
+          seasonFilter === "all";
+        if (isDefaultReq) {
+          queryClient.setQueryData(["reroute", res.region_id, request, seasonFilter], res.plan);
+        }
+      }
       void queryClient.invalidateQueries({ queryKey: ["regions"] });
-      void queryClient.invalidateQueries({ queryKey: ["forecast", res.region_id] });
-      void queryClient.invalidateQueries({ queryKey: ["reroute", res.region_id] });
-      void queryClient.invalidateQueries({ queryKey: ["counterfactuals", res.region_id] });
-      void queryClient.invalidateQueries({ queryKey: ["compare2026", res.region_id] });
-      void queryClient.invalidateQueries({ queryKey: ["exportContract", res.region_id] });
       setCurrentRegion(res.region_id);
+      setActiveTab("forecast");
       setSelectedNodeId(null);
       setDockOpen(true);
       setDropInToast({
@@ -259,7 +292,7 @@ export function App() {
         message: `Бассейн «${res.short_name || res.region_name}» загружен без правки кода за ${fmt(res.solve_time_ms)} мс`,
       });
     },
-    [queryClient]
+    [queryClient, request, seasonFilter]
   );
 
   const handleDropInRemoved = useCallback(
@@ -325,13 +358,97 @@ export function App() {
     [regionsQuery.data]
   );
 
-  const activeRegionObj = regionsQuery.data?.find((r) => r.region_id === currentRegion);
   const activeSentinelAvailable =
     forecastQuery.data?.sentinel_available ??
     activeRegionObj?.sentinel_available ??
     Boolean(forecastQuery.data?.nodes.some((n) => n.hydropost_status?.includes("SENTINEL")));
   const periodsCount = forecastQuery.data?.nodes[0]?.timeline.length ?? 6;
   const safeSeasonIndex = Math.max(0, Math.min(seasonIndex, Math.max(0, periodsCount - 1)));
+
+  const dynamicRegions = useMemo(
+    () => (regionsQuery.data ?? []).filter((r) => r.is_dynamic),
+    [regionsQuery.data]
+  );
+
+  const handleToggleDock = useCallback(() => setDockOpen((v) => !v), []);
+  const handleOpenDropIn = useCallback(() => setDropInOpen(true), []);
+  const handleCloseDropIn = useCallback(() => setDropInOpen(false), []);
+  const handleCloseQuickJump = useCallback(() => setQuickJumpOpen(false), []);
+
+  const handleTabKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>) => {
+      const idx = DOCK_TAB_ORDER.indexOf(activeTab);
+      if (idx < 0) return;
+      let nextIdx = -1;
+      if (e.key === "ArrowRight") nextIdx = (idx + 1) % DOCK_TAB_ORDER.length;
+      else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + DOCK_TAB_ORDER.length) % DOCK_TAB_ORDER.length;
+      else if (e.key === "Home") nextIdx = 0;
+      else if (e.key === "End") nextIdx = DOCK_TAB_ORDER.length - 1;
+      if (nextIdx >= 0) {
+        e.preventDefault();
+        const nextTab = DOCK_TAB_ORDER[nextIdx];
+        handleSelectTab(nextTab);
+        document.getElementById(`dock-tab-${nextTab}`)?.focus();
+      }
+    },
+    [activeTab, handleSelectTab]
+  );
+
+  const execStrip = useMemo(() => {
+    const planSummary = rerouteQuery.data?.summary ?? null;
+    const planDiag = rerouteQuery.data?.solver_diagnostics ?? null;
+    const fc = forecastQuery.data ?? null;
+    const cmp = compareQuery.data ?? null;
+
+    const cat1Pct =
+      planSummary?.cat1_timely_pre_freeze_pct != null && Number.isFinite(planSummary.cat1_timely_pre_freeze_pct)
+        ? planSummary.cat1_timely_pre_freeze_pct
+        : planSummary?.cat1_completion_pct != null && Number.isFinite(planSummary.cat1_completion_pct)
+          ? planSummary.cat1_completion_pct
+          : null;
+    const groundings = planDiag?.groundings_count ?? planSummary?.groundings_count ?? 0;
+
+    const totalCost =
+      planSummary?.total_cost_mln_rub != null && Number.isFinite(planSummary.total_cost_mln_rub)
+        ? planSummary.total_cost_mln_rub
+        : null;
+    const factCost =
+      cmp?.as_was_2026?.estimated_total_cost_mln_rub != null &&
+      Number.isFinite(cmp.as_was_2026.estimated_total_cost_mln_rub)
+        ? cmp.as_was_2026.estimated_total_cost_mln_rub
+        : null;
+    const savingVs2026 =
+      totalCost != null && factCost != null ? Number((factCost - totalCost).toFixed(1)) : null;
+
+    const aviaFlights =
+      planSummary?.aviation_flights_count != null && Number.isFinite(planSummary.aviation_flights_count)
+        ? planSummary.aviation_flights_count
+        : null;
+    const factFlights =
+      cmp?.as_was_2026?.emergency_aviation_flights != null &&
+      Number.isFinite(cmp.as_was_2026.emergency_aviation_flights)
+        ? cmp.as_was_2026.emergency_aviation_flights
+        : null;
+
+    const riskPct =
+      fc?.overall_disruption_probability != null && Number.isFinite(fc.overall_disruption_probability)
+        ? Math.round(fc.overall_disruption_probability * 100)
+        : null;
+    const deadGapDays =
+      fc?.dead_gap_days != null && Number.isFinite(fc.dead_gap_days) ? fc.dead_gap_days : null;
+
+    return {
+      cat1Pct,
+      groundings,
+      totalCost,
+      savingVs2026,
+      aviaFlights,
+      factFlights,
+      riskPct,
+      riskLevel: fc?.overall_risk_level ?? null,
+      deadGapDays,
+    };
+  }, [rerouteQuery.data, forecastQuery.data, compareQuery.data]);
 
   return (
     <div
@@ -354,15 +471,15 @@ export function App() {
         theme={theme}
         onToggleTheme={toggleTheme}
         dockOpen={dockOpen}
-        onToggleDock={() => setDockOpen((v) => !v)}
+        onToggleDock={handleToggleDock}
         allowLighterage={request.allow_lighterage}
         allowWinterRoad={request.allow_winter_road}
-        onOpenDropIn={() => setDropInOpen(true)}
+        onOpenDropIn={handleOpenDropIn}
       />
 
       {dropInToast && (
         <div className="dropin-toast" role="status" aria-live="polite" data-testid="dropin-toast">
-          <span className="dropin-toast-icon">
+          <span className="dropin-toast-icon" aria-hidden="true">
             <Check size={14} />
           </span>
           <span className="dropin-toast-text">{dropInToast.message}</span>
@@ -382,7 +499,7 @@ export function App() {
             onClick={() => setDropInToast(null)}
             aria-label="Скрыть уведомление"
           >
-            <X size={13} />
+            <X size={13} aria-hidden="true" />
           </button>
         </div>
       )}
@@ -399,9 +516,9 @@ export function App() {
             </div>
             <div className="dock-meta-row">
               {activeRegionObj ? (
-                <span className="dock-plan-meta" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <span className="dock-plan-meta tabular-nums">
                   <span>План {fmt(activeRegionObj.planned_tons / 1000)} тыс. т</span>
-                  <span className={`badge badge-${activeRegionObj.provenance}`} style={{ fontSize: 10.5 }}>
+                  <span className={`badge badge-${activeRegionObj.provenance}`}>
                     {activeRegionObj.provenance}
                   </span>
                 </span>
@@ -415,14 +532,72 @@ export function App() {
                 title="Быстрый переход и стресс-пресеты (Ctrl+K)"
                 aria-label="Открыть палитру команд Ctrl+K"
               >
-                <Command size={11} />
+                <Command size={11} aria-hidden="true" />
                 <span className="mono">Ctrl+K</span>
               </button>
             </div>
           </div>
 
-          <div className="dock-tabs" role="tablist">
+          {/* At-a-Glance Executive Pipeline Summary Strip */}
+          <div className="exec-kpi-strip" data-testid="exec-kpi-strip" aria-label="Сводные показатели конвейера 411-ФЗ">
+            <div className="exec-kpi-cell">
+              <span className="exec-kpi-label">Кат. 1 (411-ФЗ)</span>
+              <span className="exec-kpi-val tabular-nums ok">
+                {execStrip.cat1Pct != null ? `${fmt(execStrip.cat1Pct)}%` : "—"}
+              </span>
+              <span className="exec-kpi-sub tabular-nums">
+                {execStrip.groundings} посадок · MILP
+              </span>
+            </div>
+            <div className="exec-kpi-cell">
+              <span className="exec-kpi-label">План / Экономия</span>
+              <span className="exec-kpi-val tabular-nums">
+                {execStrip.totalCost != null ? `${fmt(execStrip.totalCost)} млн ₽` : "—"}
+              </span>
+              <span className="exec-kpi-sub tabular-nums">
+                {execStrip.savingVs2026 != null
+                  ? `к 2026: ${fmtSigned(execStrip.savingVs2026)} млн`
+                  : "Расчёт HiGHS"}
+              </span>
+            </div>
+            <div className="exec-kpi-cell">
+              <span className="exec-kpi-label">Авиамост</span>
+              <span
+                className={`exec-kpi-val tabular-nums ${
+                  execStrip.aviaFlights != null && execStrip.factFlights != null && execStrip.aviaFlights < execStrip.factFlights
+                    ? "ok"
+                    : ""
+                }`}
+              >
+                {execStrip.aviaFlights != null ? `${execStrip.aviaFlights} р.` : "—"}
+              </span>
+              <span className="exec-kpi-sub tabular-nums">
+                {execStrip.factFlights != null ? `2026: ${execStrip.factFlights} р.` : "резерв Ан-26"}
+              </span>
+            </div>
+            <div className="exec-kpi-cell">
+              <span className="exec-kpi-label">Риск / Зазор</span>
+              <span
+                className={`exec-kpi-val tabular-nums ${
+                  execStrip.riskLevel === "CRITICAL" ? "danger" : execStrip.riskLevel === "HIGH" ? "warn" : ""
+                }`}
+              >
+                {execStrip.riskPct != null ? `${execStrip.riskPct}%` : "—"}
+              </span>
+              <span className="exec-kpi-sub tabular-nums">
+                {execStrip.deadGapDays != null ? `зазор ${execStrip.deadGapDays} сут` : "горизонт 14с"}
+              </span>
+            </div>
+          </div>
+
+          <div
+            className="dock-tabs"
+            role="tablist"
+            aria-label="Этапы диспетчерского конвейера"
+            onKeyDown={handleTabKeyDown}
+          >
             <button
+              id="dock-tab-forecast"
               type="button"
               role="tab"
               aria-selected={activeTab === "forecast"}
@@ -433,6 +608,7 @@ export function App() {
               Прогноз
             </button>
             <button
+              id="dock-tab-reroute"
               type="button"
               role="tab"
               aria-selected={activeTab === "reroute"}
@@ -443,6 +619,7 @@ export function App() {
               411-ФЗ
             </button>
             <button
+              id="dock-tab-stress"
               type="button"
               role="tab"
               aria-selected={activeTab === "stress"}
@@ -450,9 +627,10 @@ export function App() {
               className={`dock-tab dock-tab-stress ${activeTab === "stress" ? "active" : ""}`}
               onClick={() => handleSelectTab("stress")}
             >
-              <Flame size={12} /> Стресс-тест
+              <Flame size={12} aria-hidden="true" /> Стресс-тест
             </button>
             <button
+              id="dock-tab-compare"
               type="button"
               role="tab"
               aria-selected={activeTab === "compare"}
@@ -463,6 +641,7 @@ export function App() {
               2026
             </button>
             <button
+              id="dock-tab-contract"
               type="button"
               role="tab"
               aria-selected={activeTab === "contract"}
@@ -475,7 +654,7 @@ export function App() {
           </div>
         </div>
 
-        <div className="dock-scroll">
+        <div className="dock-scroll" role="tabpanel" aria-labelledby={`dock-tab-${activeTab}`}>
           {activeTab === "forecast" &&
             (forecastQuery.isError ? (
               <PanelError
@@ -585,20 +764,20 @@ export function App() {
 
       <QuickJumpModal
         open={quickJumpOpen}
-        onClose={() => setQuickJumpOpen(false)}
+        onClose={handleCloseQuickJump}
         regions={regionsQuery.data ?? []}
         nodes={forecastQuery.data?.nodes ?? []}
         onSelectRegion={handleSelectRegion}
         onSelectNode={handleSelectNode}
         onSelectTab={handleSelectTab}
         onApplyPreset={handleApplyPreset}
-        onOpenDropIn={() => setDropInOpen(true)}
+        onOpenDropIn={handleOpenDropIn}
       />
 
       <DropInRegionModal
         open={dropInOpen}
-        onClose={() => setDropInOpen(false)}
-        dynamicRegions={(regionsQuery.data ?? []).filter((r) => r.is_dynamic)}
+        onClose={handleCloseDropIn}
+        dynamicRegions={dynamicRegions}
         onLoaded={handleDropInLoaded}
         onSelectRegion={handleSelectRegion}
         onRemoved={handleDropInRemoved}

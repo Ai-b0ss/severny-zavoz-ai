@@ -31,10 +31,12 @@ function extractPanelDataUrl(
 ): string {
   const nw = img.naturalWidth || SRC_W;
   const nh = img.naturalHeight || SRC_H;
-  const sx = Math.round((x / SRC_W) * nw);
-  const sy = Math.round((y / SRC_H) * nh);
-  const sw = Math.max(1, Math.round((w / SRC_W) * nw));
-  const sh = Math.max(1, Math.round((h / SRC_H) * nh));
+  // Scale uniformly by width ratio so trimming bottom footer preserves exact top panel Y=206..650
+  const scale = nw / SRC_W;
+  const sx = Math.round(x * scale);
+  const sy = Math.round(y * scale);
+  const sw = Math.max(1, Math.min(nw - sx, Math.round(w * scale)));
+  const sh = Math.max(1, Math.min(nh - sy, Math.round(h * scale)));
   const canvas = document.createElement("canvas");
   canvas.width = sw;
   canvas.height = sh;

@@ -45,7 +45,7 @@ from solver.models import (
     to_dict,
 )
 
-# Per-node variable offsets in the MILP (10 continuous + 3 integer = 13 vars/node)
+# Per-node variable offsets in the MILP (10 continuous + 4 integer = 14 vars/node)
 _V_ACC_STD = 0
 _V_ACC_SH = 1
 _V_REALLOC = 2
@@ -59,7 +59,8 @@ _V_UNMET_2 = 9
 _V_F_AV = 10
 _V_V_LGT = 11
 _V_V_ACC = 12
-_VARS_PER_NODE_MILP = 13
+_V_V_STD = 13
+_VARS_PER_NODE_MILP = 14
 _VARS_PER_NODE_LP = 10
 
 
@@ -335,8 +336,17 @@ def _prepare_node_contexts(
         )
         lgt_return_depth = trough_p05
 
+        # TPC (tons-per-cm) shallow-water barge payload derating under conformal p05 + storm surge
+        p05_deficit_cm = max(0, lgt_draft - trough_p05)
+        tpc_derate = min(0.30, (p05_deficit_cm / lgt_immersion) * 0.35)
+        tpc_load_ratio = round(1.0 - tpc_derate, 3)
+        tpc_derated_loaded_draft_cm = (
+            lgt_empty_draft + int(round(tpc_load_ratio * (lgt_hull_draft - lgt_empty_draft))) + ukc_cm
+        )
+        lgt_eff_cap = max(50.0, float(lighterage["capacity_tons"]) * tpc_load_ratio)
+
         # Hard physical draft gates:
-        # - Outbound loaded passage gated at forecast p50 depth with TPC shallow-water payload derating.
+        # - Outbound loaded passage gated at forecast p50 depth against both nominal & TPC-derated loaded draft.
         # - Empty return passage gated at calibrated one-sided conformal p05 trough (minus bar storm surge).
         std_loaded_early_ok = normal_depth >= std_draft
         std_return_early_ok = accel_return_depth >= std_empty_req
@@ -348,18 +358,9 @@ def _prepare_node_contexts(
 
         realloc_ok = (eff_depth >= std_draft) and (lgt_return_depth >= std_empty_req)
 
-        lgt_loaded_ok = eff_depth >= lgt_draft
+        lgt_loaded_ok = (eff_depth >= lgt_draft) and (eff_depth >= tpc_derated_loaded_draft_cm)
         lgt_return_ok = lgt_return_depth >= lgt_empty_req
         lgt_ok = req.allow_lighterage and lgt_loaded_ok and lgt_return_ok
-
-        # TPC (tons-per-cm) shallow-water barge payload derating under conformal p05 + storm surge
-        p05_deficit_cm = max(0, lgt_draft - trough_p05)
-        tpc_derate = min(0.30, (p05_deficit_cm / lgt_immersion) * 0.35)
-        tpc_load_ratio = round(1.0 - tpc_derate, 3)
-        tpc_derated_loaded_draft_cm = (
-            lgt_empty_draft + int(round(tpc_load_ratio * (lgt_hull_draft - lgt_empty_draft))) + ukc_cm
-        )
-        lgt_eff_cap = max(50.0, float(lighterage["capacity_tons"]) * tpc_load_ratio)
 
         # Forecast-coupled baseline pre-intervention river delivery
         base_c1, base_c2 = _node_base_river_delivery(node, c1, c2)
@@ -638,11 +639,13 @@ def _solve_milp_and_duals(
         c_vec[b + _V_F_AV] = 0.001
         c_vec[b + _V_V_LGT] = 0.001
         c_vec[b + _V_V_ACC] = 0.001
+        c_vec[b + _V_V_STD] = 0.001
 
         # Integer flags for flights and vessel voyages
         integrality[b + _V_F_AV] = 1
         integrality[b + _V_V_LGT] = 1
         integrality[b + _V_V_ACC] = 1
+        integrality[b + _V_V_STD] = 1
 
         # Variable upper bounds encoding hard physical draft & policy switches.
         # Note: expedite window cap is enforced strictly via the explicit row
@@ -667,10 +670,14 @@ def _solve_milp_and_duals(
             if (ctx.lgt_ok and (s1 + s2) > 0)
             else 0.0
         )
-        acc_vessel_cap = std_cap if ctx.std_accel_ok else lgt_cap
         ub[b + _V_V_ACC] = (
-            float(math.ceil(acc_cap_tons / max(1.0, acc_vessel_cap)) + 1)
-            if ((ctx.std_accel_ok or ctx.sh_accel_ok) and acc_cap_tons > 0)
+            float(math.ceil(acc_cap_tons / max(1.0, lgt_cap)) + 1)
+            if (ctx.sh_accel_ok and acc_cap_tons > 0)
+            else 0.0
+        )
+        ub[b + _V_V_STD] = (
+            float(math.ceil(s1 / max(1.0, std_cap)) + 1)
+            if ((ctx.std_accel_ok or ctx.realloc_ok) and s1 > 0)
             else 0.0
         )
 
@@ -737,21 +744,19 @@ def _solve_milp_and_duals(
             -np.inf,
             0.0,
         )
-        # 8. Integer expedited/standard voyage linking:
-        #    When standard fleet is feasible, include realloc in v_acc so vessel-days uses integer voyages.
-        if ctx.std_accel_ok:
-            _add_row(
-                {b + _V_ACC_STD: 1.0, b + _V_REALLOC: 1.0, b + _V_V_ACC: -std_cap},
-                -np.inf,
-                0.0,
-            )
-            ub[b + _V_V_ACC] = float(math.ceil(s1 / max(1.0, std_cap)) + 1) if s1 > 0 else 0.0
-        else:
-            _add_row(
-                {b + _V_ACC_STD: 1.0, b + _V_ACC_SH: 1.0, b + _V_V_ACC: -acc_vessel_cap},
-                -np.inf,
-                0.0,
-            )
+        # 8a. Integer shallow-barge expedited voyage linking: acc_sh - C_lgt * v_acc <= 0
+        _add_row(
+            {b + _V_ACC_SH: 1.0, b + _V_V_ACC: -lgt_cap},
+            -np.inf,
+            0.0,
+        )
+        # 8b. Integer standard-fleet voyage linking (BOTH acc_std and realloc):
+        #     acc_std + realloc - C_std * v_std <= 0 -> every standard vessel dispatch charges whole voyages
+        _add_row(
+            {b + _V_ACC_STD: 1.0, b + _V_REALLOC: 1.0, b + _V_V_STD: -std_cap},
+            -np.inf,
+            0.0,
+        )
 
     # 9. Global regional shallow-draft barge seasonal capacity
     lgt_global: dict[int, float] = {}
@@ -762,14 +767,12 @@ def _solve_milp_and_duals(
         lgt_global[b + _V_LGT_2] = 1.0
     _add_row(lgt_global, -np.inf, lgt_seasonal_cap)
 
-    # 10. Global regional standard fleet vessel-days ceiling (uses integer voyages * 2 * river_transit)
+    # 10. Global regional standard fleet vessel-days ceiling (strictly integer voyages * 2 * river_transit)
     std_global: dict[int, float] = {}
     for i, ctx in enumerate(contexts):
         b = i * _VARS_PER_NODE_MILP
-        if ctx.std_accel_ok:
-            std_global[b + _V_V_ACC] = 2.0 * float(ctx.river_transit)
-        elif ctx.realloc_ok:
-            std_global[b + _V_REALLOC] = (2.0 * float(ctx.river_transit)) / std_cap
+        if ctx.std_accel_ok or ctx.realloc_ok:
+            std_global[b + _V_V_STD] = 2.0 * float(ctx.river_transit)
     if std_global:
         _add_row(std_global, -np.inf, max_std_vessel_days)
 
@@ -802,6 +805,7 @@ def _solve_milp_and_duals(
                     "f_av": float(round(sol_x[b + _V_F_AV])),
                     "v_lgt": float(round(sol_x[b + _V_V_LGT])),
                     "v_acc": float(round(sol_x[b + _V_V_ACC])),
+                    "v_std": float(round(sol_x[b + _V_V_STD])),
                 }
             )
         mip_gap = float(getattr(res, "mip_gap", 0.0) or 0.0)
@@ -1102,8 +1106,11 @@ def _deterministic_fallback_allocations(
                 "v_lgt": float(math.ceil((lgt_1 + lgt_2) / max(1.0, ctx.lgt_eff_cap_tons)))
                 if (lgt_1 + lgt_2) > 0
                 else 0.0,
-                "v_acc": float(math.ceil((acc_std + acc_sh) / max(1.0, std_cap if acc_std > 0 else lgt_cap)))
-                if (acc_std + acc_sh) > 0
+                "v_acc": float(math.ceil(acc_sh / max(1.0, lgt_cap)))
+                if acc_sh > 0
+                else 0.0,
+                "v_std": float(math.ceil(acc_std / max(1.0, std_cap)))
+                if acc_std > 0
                 else 0.0,
             }
         )
@@ -1221,18 +1228,9 @@ def _compute_plan_core(
     dead_gap_protected_all = True
     guard_warnings: list[str] = []
 
+    # Pre-round all node allocations so shared regional aviation capacity can be scheduled EDF across nodes
+    rounded_nodes: list[tuple[_NodeContext, tuple[float, ...], tuple[float, ...]]] = []
     for ctx, alloc in zip(contexts, raw_allocs):
-        tot_p = round(tot_p + ctx.c1 + ctx.c2, 1)
-        c1_p = round(c1_p + ctx.c1, 1)
-
-        # Baseline pre-disruption river delivery
-        std_tons_node = round(ctx.c1_std + ctx.c2_std, 1)
-        transport_c += round((std_tons_node * float(river_std["tariff_rub_per_ton"])) / 1_000_000, 2)
-        tot_d = round(tot_d + std_tons_node, 1)
-        std_river_t = round(std_river_t + std_tons_node, 1)
-        c1_d = round(c1_d + ctx.c1_std, 1)
-        c1_timely = round(c1_timely + ctx.c1_std, 1)
-
         # Exact Decimal largest-remainder rounding preserving node mass balance to 0.0 t
         c1_rounded = _allocate_units_decimal(
             [
@@ -1262,7 +1260,58 @@ def _compute_plan_core(
             ctx.c2_sf,
             decimals=1,
         )
-        lt_c2, wt_c2, unm_c2 = c2_rounded
+        rounded_nodes.append(
+            (ctx, (acc_std, acc_sh, realloc_v, lt_c1, wt_c1, av_c1, unmet_c1), tuple(c2_rounded))
+        )
+
+    # Shared regional aviation fleet EDF (Earliest-Deadline-First) schedule against cutoff_gap & 3-day min lead
+    min_airlift_lead_days = 3
+    avia_node_fl: dict[int, int] = {}
+    for idx, (ctx, c1_r, _c2_r) in enumerate(rounded_nodes):
+        av_c1 = c1_r[5]
+        if av_c1 > 0.0:
+            avia_node_fl[idx] = max(1, int(math.ceil(av_c1 / avia_cap)))
+    total_reg_avia_fl = sum(avia_node_fl.values())
+    reg_avia_lead = (
+        max(min_airlift_lead_days, int(math.ceil(total_reg_avia_fl / avia_daily_cap)))
+        if total_reg_avia_fl > 0
+        else 0
+    )
+
+    avia_timely_by_idx: dict[int, tuple[float, bool, int, int]] = {}
+    cum_reg_fl_used = 0
+    for idx in sorted(avia_node_fl.keys(), key=lambda i: (rounded_nodes[i][0].cutoff_gap, i)):
+        ctx = rounded_nodes[idx][0]
+        av_c1 = rounded_nodes[idx][1][5]
+        node_fl = avia_node_fl[idx]
+        node_lead = max(min_airlift_lead_days, int(math.ceil(node_fl / avia_daily_cap)))
+        cutoff_d = int(ctx.cutoff_gap)
+        # Regional fleet cannot deliver before minimum 3-day mobilization floor, nor exceed cutoff_d * avia_daily_cap
+        avail_fl = 0 if cutoff_d < min_airlift_lead_days else max(0, cutoff_d * avia_daily_cap - cum_reg_fl_used)
+        timely_fl = min(node_fl, avail_fl)
+        cum_reg_fl_used += timely_fl
+        if timely_fl < node_fl or cutoff_d < min_airlift_lead_days:
+            timely_tons = round(min(av_c1, float(timely_fl) * avia_cap), 1)
+            exceeded = True
+        else:
+            timely_tons = av_c1
+            exceeded = False
+        avia_timely_by_idx[idx] = (timely_tons, exceeded, node_fl, node_lead)
+
+    for idx, (ctx, c1_r, c2_r) in enumerate(rounded_nodes):
+        tot_p = round(tot_p + ctx.c1 + ctx.c2, 1)
+        c1_p = round(c1_p + ctx.c1, 1)
+
+        # Baseline pre-disruption river delivery
+        std_tons_node = round(ctx.c1_std + ctx.c2_std, 1)
+        transport_c += round((std_tons_node * float(river_std["tariff_rub_per_ton"])) / 1_000_000, 2)
+        tot_d = round(tot_d + std_tons_node, 1)
+        std_river_t = round(std_river_t + std_tons_node, 1)
+        c1_d = round(c1_d + ctx.c1_std, 1)
+        c1_timely = round(c1_timely + ctx.c1_std, 1)
+
+        acc_std, acc_sh, realloc_v, lt_c1, wt_c1, av_c1, unmet_c1 = c1_r
+        lt_c2, wt_c2, unm_c2 = c2_r
 
         # 1. ACCELERATE_RIVER (standard deep-draft)
         if acc_std > 0.0:
@@ -1490,7 +1539,7 @@ def _compute_plan_core(
                 )
             )
 
-        # 7. AVIATION_LAST_RESORT (Cat 1 dead-gap life-critical airbridge)
+        # 7. AVIATION_LAST_RESORT (Cat 1 dead-gap life-critical airbridge, shared regional fleet EDF check)
         av_c1_timely = 0.0
         if av_c1 > 0.0:
             cost = round((av_c1 * float(aviation["tariff_rub_per_ton"])) / 1_000_000, 2)
@@ -1498,18 +1547,14 @@ def _compute_plan_core(
             tot_d = round(tot_d + av_c1, 1)
             c1_d = round(c1_d + av_c1, 1)
             av_t = round(av_t + av_c1, 1)
-            node_fl = max(1, int(math.ceil(av_c1 / avia_cap)))
+            av_c1_timely, avia_exceeded, node_fl, avia_lead = avia_timely_by_idx[idx]
             fl_cnt += node_fl
-            avia_lead = max(3, int(math.ceil(node_fl / avia_daily_cap)))
-            max_feasible_avia_tons = float(ctx.cutoff_gap * avia_daily_cap) * avia_cap
-            if avia_lead > ctx.cutoff_gap:
-                av_c1_timely = round(min(av_c1, max_feasible_avia_tons), 1)
+            if avia_exceeded:
                 dead_gap_protected_all = False
                 guard_warnings.append(
-                    f"AIRLIFT_EXCEEDS_DEAD_GAP_WINDOW:{ctx.node_id}:lead={avia_lead}d>cutoff={ctx.cutoff_gap}d"
+                    f"AIRLIFT_EXCEEDS_DEAD_GAP_WINDOW:{ctx.node_id}:"
+                    f"node_lead={avia_lead}d,regional_lead={reg_avia_lead}d>cutoff={ctx.cutoff_gap}d"
                 )
-            else:
-                av_c1_timely = av_c1
             c1_timely = round(c1_timely + av_c1_timely, 1)
             actions.append(
                 RerouteAction(
@@ -1534,9 +1579,9 @@ def _compute_plan_core(
                         f"({ctx.dead_gap_days} сут от ледостава, {ctx.cutoff_gap} сут от срыва реки; "
                         f"хвостовой риск p02={ctx.trough_p02} см)."
                         + (
-                            f" ВНИМАНИЕ: потребное время авиамоста ({avia_lead} сут) превышает окно "
-                            f"«мёртвого зазора» ({ctx.cutoff_gap} сут) — требуется дополнительная авиация."
-                            if avia_lead > ctx.cutoff_gap
+                            f" ВНИМАНИЕ: потребное время авиамоста (узел {avia_lead} сут / регион {reg_avia_lead} сут) "
+                            f"превышает окно «мёртвого зазора» ({ctx.cutoff_gap} сут) — требуется дополнительная авиация."
+                            if avia_exceeded
                             else ""
                         )
                     ),

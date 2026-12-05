@@ -15,7 +15,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ml.features import ALERT_THRESHOLD
 from ml.forecast_model import build_region_forecast
@@ -410,6 +410,12 @@ class ForecastResponse(BaseModel):
     first_alert_date: str | None = None
     cusum_early_drop_date: str | None = None
     cusum_lead_days_to_historical_disruption: int | None = None
+    cusum_anchor_method: str | None = None
+    cusum_historical_seasons_2015_2025: int | None = None
+    cusum_historical_triggered_2015_2025: int | None = None
+    cusum_historical_trigger_rate_2015_2025: float | None = None
+    cusum_non_drought_far_2015_2025: float | None = None
+    cusum_note_ru: str | None = None
     crisis_peak_date: str | None = None
     hydro_onset_date: str | None = None
     hydro_trough_date: str | None = None
@@ -1066,19 +1072,65 @@ def get_region_sensitivity(region_id: str) -> dict[str, Any]:
     return entry
 
 
+def _validate_simulate_region_payload(region: dict[str, Any]) -> None:
+    """Validate arbitrary region payload types upfront so malformed nested fields return HTTP 422, never 500."""
+    for str_key in ("region_id", "name"):
+        val = region.get(str_key)
+        if not isinstance(val, str) or not val.strip():
+            raise HTTPException(
+                status_code=422,
+                detail=f"В конфигурации региона поле '{str_key}' должно быть непустой строкой",
+            )
+    for list_key in ("nodes", "fleet"):
+        val = region.get(list_key)
+        if not isinstance(val, list) or len(val) == 0 or not all(isinstance(item, dict) for item in val):
+            raise HTTPException(
+                status_code=422,
+                detail=f"В конфигурации региона поле '{list_key}' должно быть непустым списком объектов",
+            )
+    for opt_dict_key in ("historical_2026", "carrier", "constraints", "navigation_constraints"):
+        val = region.get(opt_dict_key)
+        if val is not None and not isinstance(val, dict):
+            raise HTTPException(
+                status_code=422,
+                detail=f"Поле '{opt_dict_key}' должно быть JSON-объектом или null",
+            )
+    hist = region.get("historical_2026")
+    if isinstance(hist, dict):
+        for opt_str in (
+            "storm_date",
+            "disruption_type",
+            "disruption_date",
+            "disruption_label_ru",
+            "freeze_up_date",
+            "winter_road_open_date",
+            "navigation_start_date",
+        ):
+            v = hist.get(opt_str)
+            if v is not None and not isinstance(v, str):
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Поле historical_2026.{opt_str} должно быть строкой или null",
+                )
+        dg = hist.get("dead_gap_days")
+        if dg is not None and (isinstance(dg, bool) or not isinstance(dg, int)):
+            raise HTTPException(
+                status_code=422,
+                detail="Поле historical_2026.dead_gap_days должно быть целым числом или null",
+            )
+
+
 @app.post(
     "/api/simulate-region",
     response_model=SimulateRegionResponse,
     responses={422: {"model": ErrorResponse, "description": "Некорректная конфигурация произвольного региона"}},
 )
-def post_simulate_region(payload: SimulateRegionRequest) -> dict[str, Any]:
+def post_simulate_region(payload: SimulateRegionRequest) -> SimulateRegionResponse:
     """Universal region-agnostic simulation endpoint for arbitrary / unseen Arctic river regions."""
     region = payload.region
     if not isinstance(region, dict):
         raise HTTPException(status_code=422, detail="Поле region должно быть JSON-объектом")
-    for req_key in ("region_id", "name", "nodes", "fleet"):
-        if not region.get(req_key):
-            raise HTTPException(status_code=422, detail=f"В конфигурации региона отсутствует обязательное поле '{req_key}'")
+    _validate_simulate_region_payload(region)
     try:
         fc = build_region_forecast(region, water_drop_cm=payload.request.water_drop_cm)
         plan = solve_reroute(
@@ -1087,16 +1139,17 @@ def post_simulate_region(payload: SimulateRegionRequest) -> dict[str, Any]:
             forecast=fc,
             with_counterfactuals=payload.with_counterfactuals,
         )
-    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        return SimulateRegionResponse.model_validate(
+            {
+                "region_id": str(region["region_id"]),
+                "region_name": str(region["name"]),
+                "forecast": fc,
+                "plan": plan,
+                "provenance": "MODEL",
+            }
+        )
+    except (AttributeError, KeyError, TypeError, ValueError, ValidationError) as exc:
         raise HTTPException(status_code=422, detail=f"Ошибка конфигурации региона: {exc}") from exc
-
-    return {
-        "region_id": str(region["region_id"]),
-        "region_name": str(region["name"]),
-        "forecast": fc,
-        "plan": plan,
-        "provenance": "MODEL",
-    }
 
 
 @app.get(
@@ -1393,22 +1446,23 @@ def validate_contract(payload: dict[str, Any]) -> dict[str, Any]:
                 val = summary[num_field]
                 if not _is_finite_number(val) or float(val) < 0.0:
                     summary_errors.append(f"recommended_summary.{num_field}={val!r}")
-        if "groundings_count" in summary:
-            gc = summary["groundings_count"]
-            if not _is_strict_int(gc) or gc != 0:
-                summary_errors.append(f"recommended_summary.groundings_count={gc!r} (обязательно 0)")
-    if has_op and "solver_diagnostics" in op and op["solver_diagnostics"] is not None:
-        sdiag = op["solver_diagnostics"]
+        gc = summary.get("groundings_count")
+        if "groundings_count" not in summary or not _is_strict_int(gc) or gc != 0:
+            summary_errors.append(
+                f"recommended_summary.groundings_count={gc!r} (обязательно целое 0)"
+            )
+    if has_op:
+        sdiag = op.get("solver_diagnostics")
         if not isinstance(sdiag, dict):
-            summary_errors.append("solver_diagnostics должен быть объектом")
+            summary_errors.append("output_payload.solver_diagnostics отсутствует или не является объектом")
         else:
             if sdiag.get("mandate_guard_passed") is not True:
                 summary_errors.append(
                     f"solver_diagnostics.mandate_guard_passed={sdiag.get('mandate_guard_passed')!r} (обязательно true)"
                 )
-            dgc = sdiag.get("groundings_count", 0)
-            if not _is_strict_int(dgc) or dgc != 0:
-                summary_errors.append(f"solver_diagnostics.groundings_count={dgc!r} (обязательно 0)")
+            dgc = sdiag.get("groundings_count")
+            if "groundings_count" not in sdiag or not _is_strict_int(dgc) or dgc != 0:
+                summary_errors.append(f"solver_diagnostics.groundings_count={dgc!r} (обязательно целое 0)")
     add_check(
         "411fz_cat1_priority",
         len(summary_errors) == 0,

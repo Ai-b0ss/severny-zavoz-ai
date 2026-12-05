@@ -28,6 +28,7 @@ import sys
 import tempfile
 import warnings
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -106,7 +107,7 @@ REQUIRED_ARTIFACTS = [
     ("Доказательная база FACT_2026", "docs/evidence.md"),
     ("Экономика 2 сценариев", "docs/ECONOMICS_2_SCENARIOS.md"),
     ("Корпоративная экономика ЛОРП/ЕРП", "docs/CORPORATE_ECONOMICS_LORP_ERP.md"),
-    ("Презентация (офлайн HTML)", "pitch/deck_v1.html"),
+    ("Презентация v2 (офлайн HTML)", "pitch/deck_v2.html"),
     ("Спецификация OpenAPI 3.1", "docs/api/openapi.json"),
     ("Контракт Frictionless Data Package", "docs/contracts/datapackage.json"),
     ("JSON Schema контракта экспорта", "docs/contracts/reroute_export.schema.json"),
@@ -556,62 +557,68 @@ def _check_precomputed_fresh() -> tuple[bool, str]:
     return proc.returncode == 0, out or ("OK" if proc.returncode == 0 else f"rc={proc.returncode}")
 
 
+_FULL_NUM_TOKEN_RE = re.compile(
+    r"(?<!\d)(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)(?:[.,]\d+)?(?!\d)"
+)
+
+
 def _strip_html_noise(text: str) -> str:
     cleaned = re.sub(r"<style\b[^>]*>.*?</style>", " ", text, flags=re.IGNORECASE | re.DOTALL)
     cleaned = re.sub(r"<script\b[^>]*>.*?</script>", " ", cleaned, flags=re.IGNORECASE | re.DOTALL)
     cleaned = re.sub(r"data:image/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]+", " ", cleaned)
-    cleaned = re.sub(r"<[^>]+>", " ", cleaned)
+    cleaned = re.sub(r"<[^>]+>", " | ", cleaned)
     return cleaned
 
 
-def _format_whole_pattern(whole_int: int) -> str:
-    digits = str(abs(whole_int))
-    if len(digits) <= 3:
-        return re.escape(digits)
-    groups: list[str] = []
-    while digits:
-        groups.append(digits[-3:])
-        digits = digits[:-3]
-    groups.reverse()
-    return r"[\s\u00a0\u202f]?".join(re.escape(g) for g in groups)
-
-
 def _has_numeric_value(text: str, value: int | float) -> bool:
-    """Match an exact signed numeric figure (dot/comma decimals), rejecting wrong sign & decimal prefixes."""
-    want_negative = float(value) < 0
-    abs_val = abs(float(value))
-    if isinstance(value, int) or abs_val.is_integer():
-        whole_pat = _format_whole_pattern(int(round(abs_val)))
-        num_re = re.compile(rf"(?<!\d){whole_pat}(?!\d)")
-    else:
-        s = f"{abs_val:.1f}"
-        whole_str, frac_str = s.split(".")
-        whole_pat = _format_whole_pattern(int(whole_str))
-        num_re = re.compile(rf"(?<!\d){whole_pat}[.,]{re.escape(frac_str)}(?!\d)")
+    """Tokenize full signed/grouped numeric tokens before comparing, rejecting spaced minus & thousands suffixes."""
+    target_is_int = isinstance(value, int) or abs(float(value)).is_integer()
+    target_dec = (
+        Decimal(str(int(round(float(value)))))
+        if target_is_int
+        else Decimal(f"{float(value):.1f}")
+    )
 
-    for m in num_re.finditer(text):
+    for m in _FULL_NUM_TOKEN_RE.finditer(text):
         start, end = m.start(), m.end()
-        # Reject decimal fraction suffix when matching an integer (e.g. '57.9' must not match 57)
-        if end + 1 < len(text) and text[end] in ".," and text[end + 1].isdigit():
-            continue
-        # Reject being part of a fractional tail (e.g. '0.57' must not match 57)
+        raw_tok = m.group(0)
+
+        # Reject fractional tail fragment (e.g. '.353' if preceded directly by punctuation)
         if start > 0 and text[start - 1] in ".,":
             continue
+        if end + 1 < len(text) and text[end] in ".," and text[end + 1].isdigit():
+            continue
 
-        # Detect unary minus sign directly attached to number ('-', '−', or '–' not separating a numeric range)
-        has_unary_minus = False
-        if start > 0 and text[start - 1] in "-−–":
-            k = start - 2
+        # Normalize thousands separators and Russian decimal comma into a single numeric Decimal
+        norm = re.sub(r"[ \u00a0\u202f]", "", raw_tok).replace(",", ".")
+        try:
+            tok_dec = Decimal(norm)
+        except InvalidOperation:
+            continue
+
+        # Check sign before the token, handling both tight ('-353.9', '−353,9') and spaced ('- 353.9', '− 353,9') minus
+        j = start - 1
+        while j >= 0 and text[j] in " \u00a0\u202f":
+            j -= 1
+        is_negative = False
+        if j >= 0 and text[j] in "-−–":
+            k = j - 1
             while k >= 0 and text[k] in " \u00a0\u202f":
                 k -= 1
-            has_unary_minus = not (k >= 0 and text[k].isdigit())
+            preceded_by_digit = k >= 0 and text[k].isdigit()
+            if text[j] in "-−":
+                # ASCII hyphen-minus or mathematical minus not separating a numeric range is unary negative
+                is_negative = not preceded_by_digit
+            elif text[j] == "–":
+                # En-dash directly attached without a preceding digit is negative; '333,3–478,3' is a range
+                is_negative = (j == start - 1) and not preceded_by_digit
 
-        if want_negative:
-            if has_unary_minus:
-                return True
-        else:
-            if not has_unary_minus:
-                return True
+        signed_dec = -tok_dec if is_negative else tok_dec
+        if signed_dec == target_dec:
+            # Ensure integer target (e.g. 57) does not match an explicit decimal like '57.0' unless exact int
+            if target_is_int and ("." in norm):
+                continue
+            return True
     return False
 
 

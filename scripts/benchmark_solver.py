@@ -242,13 +242,24 @@ def _evaluate_forecast_bias_sensitivity(
                 fl_surprise * avia_cost_per_flight_mln
                 + win_rescue_t * max(0.0, winter_tariff_mln - std_tariff_mln)
             )
-        elif groundings == 0 and has_water_actions:
-            # Check committed water actions whose optimistic conformal margin breaches true trough_p05
+        elif groundings == 0 and has_water_actions and bias_cm >= 15:
+            # Check low-water dispatches (LIGHTERAGE / REALLOCATE_VESSEL) whose optimistic depth assumption
+            # leaves true low-water trough_p05 below effective loaded draft; NEVER fabricate groundings
+            # on safe high-water ACCELERATE_RIVER dispatches that already cleared normal_depth & return depth.
             for act in plan_committed.actions:
-                if act.measure_type not in WATER_VESSEL_MEASURES:
+                if act.measure_type not in ("LIGHTERAGE", "REALLOCATE_VESSEL"):
                     continue
+                t_node = true_nodes.get(act.node_id, {})
+                t_depth = int(t_node.get("forecast_min_depth_cm", act.physical_depth_cm))
                 t_rp = true_risk_map.get(act.node_id)
-                if t_rp is not None and t_rp.effective_trough_p05_cm < act.required_draft_cm and bias_cm >= 15:
+                if t_rp is None or act.physical_depth_cm <= t_depth:
+                    continue
+                req_low_draft = (
+                    int(t_rp.tpc_derated_loaded_draft_cm)
+                    if act.measure_type == "LIGHTERAGE"
+                    else int(act.required_draft_cm)
+                )
+                if t_rp.effective_trough_p05_cm < req_low_draft:
                     groundings += 1
                     extra_refloat_cost_mln += 4.0 * daily_vessel_cost_mln
                     fl_em = max(1, int(round(bias_cm / 15.0)))

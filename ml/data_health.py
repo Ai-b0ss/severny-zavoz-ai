@@ -11,11 +11,14 @@ Provides deterministic telemetry health scoring for hydrological nodes:
 
 from __future__ import annotations
 
+from datetime import date, timedelta
 from typing import Any
 
 import numpy as np
 
-from ml.features import StationSeries
+from ml.features import StationSeries, predict_ice_calendar_for_year
+
+OPEN_WATER_MONTHS = (6, 7, 8, 9)
 
 CUSUM_RECESSION_K = 0.03
 CUSUM_RECESSION_H = 0.45
@@ -134,6 +137,98 @@ def compute_two_sided_cusum(
         "cusum_rise_stat": round(max(s_rise, max_rise), 3),
         "cusum_z_low_stat": round(max(s_z_low, max_z_low), 3),
         "cusum_z_high_stat": round(max(s_z_high, max_z_high), 3),
+    }
+
+
+def compute_cusum_at_climatology_checkpoint(
+    series: StationSeries,
+    clim: dict[str, Any],
+    year: int,
+    days_before_freeze: int = 30,
+) -> dict[str, Any]:
+    """Run causal Page CUSUM strictly anchored on train-climatology median freeze-up minus ``days_before_freeze``.
+
+    Uses ZERO future/fact freeze-up dates from the evaluation year.
+    """
+    ice_cal = predict_ice_calendar_for_year(clim, target_year=year)
+    clim_freeze_dt = date.fromisoformat(str(ice_cal["predicted_freeze_up_date"]))
+    as_of_target = clim_freeze_dt - timedelta(days=days_before_freeze)
+
+    year_indices = [
+        i
+        for i, d in enumerate(series.dates)
+        if d.year == year and d <= as_of_target
+    ]
+    if not year_indices:
+        return {
+            "year": year,
+            "checkpoint_date": as_of_target.isoformat(),
+            "cusum_early_drop_signal": False,
+            "cusum_trigger_date": None,
+            "had_hydro_drought": False,
+            "cusum_drop_stat": 0.0,
+            "cusum_z_low_stat": 0.0,
+        }
+
+    as_of_idx = max(year_indices)
+    res = compute_two_sided_cusum(series, clim, as_of_idx)
+
+    # Check if station experienced actual open-water hydrological drought (Q < q_crit_train) that summer
+    q_crit = float(clim.get("q_crit_train", 0.0))
+    summer_qs = [
+        float(series.q[i])
+        for i in range(len(series.dates))
+        if int(series.years[i]) == year and int(series.months[i]) in OPEN_WATER_MONTHS
+    ]
+    had_drought = bool(summer_qs and min(summer_qs) < q_crit)
+
+    return {
+        "year": year,
+        "checkpoint_date": series.dates[as_of_idx].isoformat(),
+        "cusum_early_drop_signal": bool(res["cusum_early_drop_signal"]),
+        "cusum_trigger_date": res["cusum_trigger_date"],
+        "had_hydro_drought": had_drought,
+        "cusum_drop_stat": float(res["cusum_drop_stat"]),
+        "cusum_z_low_stat": float(res["cusum_z_low_stat"]),
+    }
+
+
+def evaluate_cusum_historical_seasons(
+    series: StationSeries,
+    clim: dict[str, Any],
+    years: range = range(2015, 2026),
+    days_before_freeze: int = 30,
+) -> dict[str, Any]:
+    """Backtest Page CUSUM across historical summer seasons (default 2015..2025) on train-climatology anchor."""
+    per_year: list[dict[str, Any]] = []
+    available_years = set(int(y) for y in series.years)
+    for y in years:
+        if y not in available_years:
+            continue
+        per_year.append(
+            compute_cusum_at_climatology_checkpoint(
+                series=series,
+                clim=clim,
+                year=y,
+                days_before_freeze=days_before_freeze,
+            )
+        )
+
+    total = len(per_year)
+    triggered = sum(1 for row in per_year if row["cusum_early_drop_signal"])
+    non_drought = [row for row in per_year if not row["had_hydro_drought"]]
+    non_drought_fp = sum(1 for row in non_drought if row["cusum_early_drop_signal"])
+
+    return {
+        "anchor_method": f"train_climatology_freeze_minus_{days_before_freeze}d",
+        "years_evaluated": [row["year"] for row in per_year],
+        "seasons_total": total,
+        "seasons_triggered": triggered,
+        "trigger_rate": round(triggered / max(1, total), 4),
+        "non_drought_seasons": len(non_drought),
+        "non_drought_false_triggers": non_drought_fp,
+        "non_drought_far": round(non_drought_fp / len(non_drought), 4) if non_drought else None,
+        "per_year": per_year,
     }
 
 

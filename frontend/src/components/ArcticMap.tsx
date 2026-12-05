@@ -26,9 +26,27 @@ import {
 
 export type MapCompareMode = "fact" | "plan" | "diff";
 
-const REGION_CAMERAS: Record<string, { center: [number, number]; zoom: number; pitch: number; bearing: number }> = {
+interface CameraSpec {
+  center: [number, number];
+  zoom: number;
+  pitch: number;
+  bearing: number;
+  bounds?: [[number, number], [number, number]];
+}
+
+const REGION_CAMERAS: Record<string, CameraSpec> = {
   yakutia_2026: { center: [141.0, 69.75], zoom: 4.15, pitch: 22, bearing: -4 },
-  evenkia_2026: { center: [101.95, 63.95], zoom: 6.05, pitch: 18, bearing: 2 },
+  // Tightly framed on Lower Tunguska (p. Tura — Ilimpiya corridor, ~12% padding, zero wasted canvas)
+  evenkia_2026: {
+    center: [101.95, 63.92],
+    zoom: 6.55,
+    pitch: 14,
+    bearing: 0,
+    bounds: [
+      [98.6, 62.95],
+      [105.5, 64.75],
+    ],
+  },
 };
 
 const CORRIDOR_KIND_RU: Record<string, string> = {
@@ -283,10 +301,10 @@ export function ArcticMap({
   const [is3D, setIs3D] = useState(true);
   const [hoverText, setHoverText] = useState<string | null>(null);
 
-  const resolveCamera = (rid: string) => {
-    if (REGION_CAMERAS[rid]) return REGION_CAMERAS[rid];
+  const resolvedCamera = useMemo<CameraSpec>(() => {
+    if (REGION_CAMERAS[currentRegion]) return REGION_CAMERAS[currentRegion];
     // Dynamic bbox/centroid framing for any unseen 3rd Arctic region
-    if (forecast && forecast.region_id === rid && forecast.nodes.length > 0) {
+    if (forecast && forecast.region_id === currentRegion && forecast.nodes.length > 0) {
       const lons = forecast.nodes.map((n) => n.lon);
       const lats = forecast.nodes.map((n) => n.lat);
       const minLon = Math.min(...lons);
@@ -295,31 +313,38 @@ export function ArcticMap({
       const maxLat = Math.max(...lats);
       const centerLon = (minLon + maxLon) / 2;
       const centerLat = (minLat + maxLat) / 2;
-      const span = Math.max(1.2, maxLon - minLon, (maxLat - minLat) * 2.2);
-      const computedZoom = Math.max(3.6, Math.min(6.4, 7.6 - Math.log2(span)));
+      const lonSpan = Math.max(1.2, maxLon - minLon);
+      const latSpan = Math.max(0.6, maxLat - minLat);
+      const span = Math.max(lonSpan, latSpan * 2.2);
+      const computedZoom = Math.max(3.6, Math.min(6.6, 7.6 - Math.log2(span)));
+      const padLon = Math.max(0.6, lonSpan * 0.25);
+      const padLat = Math.max(0.35, latSpan * 0.35);
       return {
-        center: [centerLon, centerLat] as [number, number],
+        center: [centerLon, centerLat],
         zoom: Number(computedZoom.toFixed(2)),
-        pitch: 18,
+        pitch: 16,
         bearing: 0,
+        bounds: [
+          [minLon - padLon, minLat - padLat],
+          [maxLon + padLon, maxLat + padLat],
+        ],
       };
     }
-    const r = regions.find((item) => item.region_id === rid);
+    const r = regions.find((item) => item.region_id === currentRegion);
     if (r) {
       return {
-        center: [r.center.lon, r.center.lat] as [number, number],
+        center: [r.center.lon, r.center.lat],
         zoom: r.center.zoom,
         pitch: 18,
         bearing: 0,
       };
     }
     return REGION_CAMERAS.yakutia_2026;
-  };
+  }, [currentRegion, regions, forecast]);
 
-  const initialCam = resolveCamera(currentRegion);
   const [telemetry, setTelemetry] = useState<{ zoom: string; center: string }>(() => ({
-    zoom: initialCam.zoom.toFixed(2),
-    center: `${initialCam.center[0].toFixed(2)},${initialCam.center[1].toFixed(2)}`,
+    zoom: resolvedCamera.zoom.toFixed(2),
+    center: `${resolvedCamera.center[0].toFixed(2)},${resolvedCamera.center[1].toFixed(2)}`,
   }));
 
   const periods = useMemo(
@@ -342,7 +367,7 @@ export function ArcticMap({
       setWebglUnavailable(true);
       return;
     }
-    const cam = resolveCamera(currentRegion);
+    const cam = resolvedCamera;
     let map: maplibregl.Map | null = null;
     let hoverRaf = 0;
     let pendingPt: maplibregl.Point | null = null;
@@ -585,16 +610,27 @@ export function ArcticMap({
     return () => cancelAnimationFrame(frame);
   }, [currentRegion, mapMode, seasonFilter, loaded, allowLighterage, allowWinterRoad]);
 
-  // Fly to region when currentRegion changes (respects prefers-reduced-motion)
+  // Fly / fitBounds to region whenever currentRegion or async dynamic camera updates
+  const camKey = `${resolvedCamera.center[0].toFixed(3)},${resolvedCamera.center[1].toFixed(3)},${resolvedCamera.zoom.toFixed(2)},${resolvedCamera.bounds ? resolvedCamera.bounds.flat().map((v) => v.toFixed(2)).join(",") : "nobounds"}`;
+
   useEffect(() => {
-    const cam = resolveCamera(currentRegion);
+    const cam = resolvedCamera;
     setTelemetry({
       zoom: cam.zoom.toFixed(2),
       center: `${cam.center[0].toFixed(2)},${cam.center[1].toFixed(2)}`,
     });
     const map = mapRef.current;
     if (!map || !loaded) return;
-    if (prefersReducedMotion()) {
+    const reduced = prefersReducedMotion();
+    if (cam.bounds) {
+      map.fitBounds(cam.bounds, {
+        padding: { top: 82, bottom: 96, left: 64, right: 112 },
+        maxZoom: 6.75,
+        pitch: is3D ? cam.pitch : 0,
+        bearing: cam.bearing,
+        duration: reduced ? 0 : 750,
+      });
+    } else if (reduced) {
       map.jumpTo({
         center: cam.center,
         zoom: cam.zoom,
@@ -612,7 +648,7 @@ export function ArcticMap({
         essential: true,
       });
     }
-  }, [currentRegion, loaded]);
+  }, [currentRegion, loaded, camKey]);
 
   // Resize MapLibre smoothly when dock width/state changes
   useEffect(() => {
@@ -688,8 +724,16 @@ export function ArcticMap({
     }
     const map = mapRef.current;
     if (!map) return;
-    const cam = resolveCamera(currentRegion);
-    if (prefersReducedMotion()) {
+    const cam = resolvedCamera;
+    if (cam.bounds) {
+      map.fitBounds(cam.bounds, {
+        padding: { top: 82, bottom: 96, left: 64, right: 112 },
+        maxZoom: 6.75,
+        pitch: is3D ? cam.pitch : 0,
+        bearing: cam.bearing,
+        duration: prefersReducedMotion() ? 0 : 750,
+      });
+    } else if (prefersReducedMotion()) {
       map.jumpTo({ center: cam.center, zoom: cam.zoom, pitch: is3D ? cam.pitch : 0, bearing: cam.bearing });
     } else {
       map.flyTo({ center: cam.center, zoom: cam.zoom, pitch: is3D ? cam.pitch : 0, bearing: cam.bearing, speed: 1.15 });
@@ -718,7 +762,7 @@ export function ArcticMap({
     mapRef.current?.easeTo({ pitch: next ? 24 : 0, duration: prefersReducedMotion() ? 0 : 350 });
   };
 
-  const fbCam = resolveCamera(currentRegion);
+  const fbCam = resolvedCamera;
   const fbW = 960;
   const fbH = 640;
   const fbZoom = fbCam.zoom - 0.25 + fallbackZoomDelta;

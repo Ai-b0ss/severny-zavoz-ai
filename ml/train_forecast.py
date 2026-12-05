@@ -45,7 +45,10 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from ml.data_health import compute_two_sided_cusum
+from ml.data_health import (
+    compute_cusum_at_climatology_checkpoint,
+    evaluate_cusum_historical_seasons,
+)
 from ml.features import (
     ALERT_THRESHOLD,
     FEATURE_NAMES,
@@ -483,6 +486,7 @@ def _compute_region_lead_warning_2026(
         paired_leads_onset: list[int] = []
         paired_leads_trough: list[int] = []
         cusum_trigger_dates: list[date] = []
+        cusum_hist_by_year: dict[int, dict[str, bool]] = {}
         total_fp = 0
         total_neg = 0
         total_tp = 0
@@ -541,13 +545,31 @@ def _compute_region_lead_warning_2026(
                         if p_val >= alert_threshold:
                             st_fp += 1
 
-            # Causal two-sided Page CUSUM at operational checkpoint (freeze_up - 30d)
-            as_of_target = (freeze_dt - timedelta(days=30)) if freeze_dt else date(eval_year, 9, 1)
-            as_of_idx = max(30, max((i for i, d in enumerate(series.dates) if d <= as_of_target), default=30))
-            cusum_res = compute_two_sided_cusum(series, clim, as_of_idx)
+            # Causal two-sided Page CUSUM strictly anchored on train-climatology freeze-up - 30d
+            # (ZERO 2026 fact-date anchoring!) + full 2015..2025 historical season backtest
+            cusum_res = compute_cusum_at_climatology_checkpoint(
+                series=series,
+                clim=clim,
+                year=eval_year,
+                days_before_freeze=30,
+            )
             st_cusum_str = cusum_res.get("cusum_trigger_date")
             if st_cusum_str:
                 cusum_trigger_dates.append(date.fromisoformat(str(st_cusum_str)))
+
+            st_cusum_hist = evaluate_cusum_historical_seasons(
+                series=series,
+                clim=clim,
+                years=range(TRAIN_MIN_YEAR, eval_year),
+                days_before_freeze=30,
+            )
+            for row in st_cusum_hist["per_year"]:
+                yr = int(row["year"])
+                slot = cusum_hist_by_year.setdefault(yr, {"triggered": False, "drought": False})
+                if row["cusum_early_drop_signal"]:
+                    slot["triggered"] = True
+                if row["had_hydro_drought"]:
+                    slot["drought"] = True
 
             st_lead_onset = (
                 int((st_hydro_onset - st_first_alert).days)
@@ -580,6 +602,10 @@ def _compute_region_lead_warning_2026(
                 "first_alert_date": st_first_alert.isoformat() if st_first_alert else None,
                 "first_alert_probability": st_first_alert_prob,
                 "cusum_early_drop_date": st_cusum_str,
+                "cusum_checkpoint_date": cusum_res.get("checkpoint_date"),
+                "cusum_historical_trigger_rate_2015_2025": st_cusum_hist["trigger_rate"],
+                "cusum_historical_triggered_2015_2025": st_cusum_hist["seasons_triggered"],
+                "cusum_historical_seasons_2015_2025": st_cusum_hist["seasons_total"],
                 "hydro_onset_date": st_hydro_onset.isoformat() if st_hydro_onset else None,
                 "hydro_trough_date": st_trough_dt.isoformat() if st_trough_dt else None,
                 "min_summer_discharge_m3s": round(st_min_q, 1) if math.isfinite(st_min_q) else None,
@@ -595,6 +621,19 @@ def _compute_region_lead_warning_2026(
         reg_cusum_dt = min(cusum_trigger_dates) if cusum_trigger_dates else None
         far = round(total_fp / max(1, total_neg), 4)
         tpr = round(total_tp / max(1, total_pos), 4)
+
+        hist_years_sorted = sorted(cusum_hist_by_year.keys())
+        cusum_hist_total = len(hist_years_sorted)
+        cusum_hist_triggered = sum(1 for y in hist_years_sorted if cusum_hist_by_year[y]["triggered"])
+        cusum_hist_rate = round(cusum_hist_triggered / max(1, cusum_hist_total), 4)
+        cusum_non_drought_yrs = [y for y in hist_years_sorted if not cusum_hist_by_year[y]["drought"]]
+        cusum_non_drought_fp = sum(1 for y in cusum_non_drought_yrs if cusum_hist_by_year[y]["triggered"])
+        cusum_non_drought_far = (
+            round(cusum_non_drought_fp / len(cusum_non_drought_yrs), 4)
+            if cusum_non_drought_yrs
+            else None
+        )
+        cusum_anchor_method = "train_climatology_freeze_minus_30d"
 
         lead_to_trough = (
             int(round(float(np.median(paired_leads_trough))))
@@ -626,12 +665,31 @@ def _compute_region_lead_warning_2026(
         crisis_peak_dt = reg_hydro_trough or hist_disruption_dt
         computed_lead = lead_to_trough if lead_to_trough is not None else 0
 
+        cusum_far_detail = (
+            f" (в незасушливых сезонах: {cusum_non_drought_fp}/{len(cusum_non_drought_yrs)}, "
+            f"FAR={cusum_non_drought_far * 100:.0f}%)"
+            if cusum_non_drought_far is not None
+            else ""
+        )
+        cusum_note_ru = (
+            f"Page CUSUM (якорь — климатологический ледостав 2015–2024 минус 30 сут, без утечки факта 2026) "
+            f"детектирует гидрологический спад стока, а НЕ синоптические штормы; "
+            f"на истории 2015–2025 сработал в {cusum_hist_triggered} из {cusum_hist_total} летних сезонов "
+            f"({cusum_hist_rate * 100:.1f}%){cusum_far_detail}"
+            + (
+                f"; в 2026 г. — {reg_cusum_dt.isoformat()} (вспомогательный сигнал спада стока)."
+                if reg_cusum_dt
+                else "; в 2026 г. порог не превышен."
+            )
+        )
+
         if reg_first_alert and crisis_peak_dt:
             if disruption_type == "storm_shoaling" and hist_disruption_dt and reg_first_alert > hist_disruption_dt:
                 cusum_part = (
-                    f"CUSUM зафиксировал ускоренный спад стока {reg_cusum_dt.isoformat()} "
-                    f"({cusum_lead_to_hist} сут до шторма), а "
-                    if (reg_cusum_dt and cusum_lead_to_hist is not None and cusum_lead_to_hist > 0)
+                    f"Вспомогательный гидродетектор CUSUM сработал на летнем спаде стока {reg_cusum_dt.isoformat()} "
+                    f"(на истории 2015–2025 срабатывает в {cusum_hist_triggered}/{cusum_hist_total} сезонов, "
+                    f"синоптические штормы не прогнозирует), а "
+                    if reg_cusum_dt
                     else ""
                 )
                 note_ru = (
@@ -643,7 +701,8 @@ def _compute_region_lead_warning_2026(
                 )
             else:
                 cusum_part = (
-                    f" CUSUM подтвердил спад {reg_cusum_dt.isoformat()}."
+                    f" Вспомогательный CUSUM подтвердил спад стока {reg_cusum_dt.isoformat()} "
+                    f"(историческая частота 2015–2025: {cusum_hist_triggered}/{cusum_hist_total} сезонов)."
                     if reg_cusum_dt
                     else ""
                 )
@@ -667,6 +726,14 @@ def _compute_region_lead_warning_2026(
             "first_alert_date": reg_first_alert.isoformat() if reg_first_alert else None,
             "cusum_early_drop_date": reg_cusum_dt.isoformat() if reg_cusum_dt else None,
             "cusum_lead_days_to_historical_disruption": cusum_lead_to_hist,
+            "cusum_anchor_method": cusum_anchor_method,
+            "cusum_historical_seasons_2015_2025": cusum_hist_total,
+            "cusum_historical_triggered_2015_2025": cusum_hist_triggered,
+            "cusum_historical_trigger_rate_2015_2025": cusum_hist_rate,
+            "cusum_non_drought_seasons_2015_2025": len(cusum_non_drought_yrs),
+            "cusum_non_drought_false_triggers_2015_2025": cusum_non_drought_fp,
+            "cusum_non_drought_far_2015_2025": cusum_non_drought_far,
+            "cusum_note_ru": cusum_note_ru,
             "crisis_peak_date": crisis_peak_dt.isoformat() if crisis_peak_dt else None,
             "hydro_onset_date": reg_hydro_onset.isoformat() if reg_hydro_onset else None,
             "hydro_trough_date": reg_hydro_trough.isoformat() if reg_hydro_trough else None,
@@ -730,11 +797,18 @@ def _compute_region_ice_calendars(
         )
 
         if winter_err is not None and abs(winter_err) >= 14:
-            cal_note_ru = (
-                f"Климатология ERA5/Стефан (2015–2024, речной лёд 40 см): ледостав {pred_freeze} "
-                f"(ошибка {freeze_err:+d} сут к факту {fact_freeze}), речная переправа 40 см — {pred_winter} "
-                f"(разница {winter_err:+d} сут к официальному магистральному тундровому автозимнику {fact_winter})."
-            )
+            if freeze_err is not None:
+                cal_note_ru = (
+                    f"Климатология ERA5/Стефан (2015–2024, речной лёд 40 см): ледостав {pred_freeze} "
+                    f"(ошибка {freeze_err:+d} сут к факту {fact_freeze}), речная переправа 40 см — {pred_winter} "
+                    f"(разница {winter_err:+d} сут к официальному магистральному тундровому автозимнику {fact_winter})."
+                )
+            else:
+                cal_note_ru = (
+                    f"Климатология ERA5/Стефан (2015–2024, речной лёд 40 см): ледостав {pred_freeze} "
+                    f"(факт ледостава не задан), речная переправа 40 см — {pred_winter} "
+                    f"(разница {winter_err:+d} сут к официальному автозимнику {fact_winter})."
+                )
         else:
             cal_note_ru = (
                 f"Климатология ERA5/Стефан (2015–2024, речной лёд 40 см): ледостав {pred_freeze} "

@@ -1,7 +1,7 @@
 # Отчёт автоматической приёмки (`ACCEPTANCE_REPORT.md`)
 
-- **Дата (UTC):** `2026-12-05 01:34:53`
-- **Git SHA:** `13eb129 (dirty)`
+- **Дата (UTC):** `2026-12-05 02:20:03`
+- **Git SHA:** `a1e5fb2 (dirty)`
 - **Итог:** **15/15 PASS**
 
 | Проверка | Статус | Детали |
@@ -19,5 +19,5 @@
 | Инварианты солвера (осадка, лихтеровка, 411-ФЗ, контрфакты) | PASS | river_actions=55 draft-OK, lighterage_hits={'yakutia_2026': 5, 'evenkia_2026': 4}, flights-OK |
 | API 404/422, OpenAPI, CSV-контракт и /validate-contract | PASS | 404/422, OpenAPI (0 empty), CSV 12-col sync, validator round-trip & bypasses OK |
 | Актуальность data/precomputed_2026.json (precompute --check) | PASS | [OK] data/precomputed_2026.json is up to date. |
-| Полный прогон pytest: unit, инварианты, AST и 3-й регион (без PydanticDeprecatedSince20) | PASS | 35 passed in 23.26s |
-| Playwright E2E браузерный прогон (tests/test_e2e_browser.py) | PASS | 6 passed in 22.60s |
+| Полный прогон pytest: unit, инварианты, AST и 3-й регион (без PydanticDeprecatedSince20) | PASS | 41 passed in 21.47s |
+| Playwright E2E браузерный прогон (tests/test_e2e_browser.py) | PASS | 6 passed in 21.02s |

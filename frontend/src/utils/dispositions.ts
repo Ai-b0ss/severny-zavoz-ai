@@ -22,16 +22,19 @@ export const DISPOSITION_LABEL_RU: Record<DispositionStatus, string> = {
 };
 
 /**
- * Fingerprints each recommendation by its operational payload (tonnage, cost,
- * voyages, required draft) so recalculating water_drop_cm or toggles resets
- * stale ACCEPTED/REJECTED marks back to PENDING automatically.
+ * Fingerprints each recommendation by its operational & physical payload (tonnage, cost,
+ * voyages, outbound/return depths and drafts) so recalculating water_drop_cm, p05 shifts,
+ * or toggles resets stale ACCEPTED/REJECTED marks back to PENDING automatically.
  */
 export function makeActionDispositionKey(regionId: string, action: RerouteAction, index: number): string {
   const volumeTons = Number(action.tons ?? 0).toFixed(1);
   const costMln = Number(action.cost_mln_rub ?? 0).toFixed(2);
   const voyages = action.voyages_count ?? 0;
+  const physDepth = action.physical_depth_cm ?? 0;
   const reqDraft = action.required_draft_cm ?? 0;
-  return `${regionId}::${action.node_id}::${action.measure_type}::cat${action.cargo_category}::t${volumeTons}::c${costMln}::v${voyages}::d${reqDraft}::${index}`;
+  const retDepth = action.return_depth_cm ?? 0;
+  const reqEmpty = action.required_empty_draft_cm ?? 0;
+  return `${regionId}::${action.node_id}::${action.measure_type}::cat${action.cargo_category}::t${volumeTons}::c${costMln}::v${voyages}::p${physDepth}::d${reqDraft}::r${retDepth}::e${reqEmpty}::${index}`;
 }
 
 export function readDispositions(): DispositionMap {

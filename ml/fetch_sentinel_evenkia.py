@@ -567,6 +567,222 @@ def _draw_tura_marker(
     draw.text((bx0 + 1, by0), label, font=font, fill=(254, 240, 138, 255))
 
 
+def _ru_num(value: float, decimals: int = 2, signed: bool = False) -> str:
+    """Format float with Russian decimal comma and typographic minus sign."""
+    if signed:
+        if value < 0:
+            return f"\u2212{abs(value):.{decimals}f}".replace(".", ",")
+        return f"+{value:.{decimals}f}".replace(".", ",")
+    if value < 0:
+        return f"\u2212{abs(value):.{decimals}f}".replace(".", ",")
+    return f"{value:.{decimals}f}".replace(".", ",")
+
+
+def _ru_int(value: int | float) -> str:
+    return f"{int(round(value)):,}".replace(",", " ")
+
+
+def _render_sentinel_chrome(
+    canvas: Image.Image,
+    meta: dict[str, Any],
+    grid_area_km2: float,
+    *,
+    redraw_top_pills: bool = True,
+) -> None:
+    """Render Russian-formatted top panel pills (y=170..200, strictly above y=206 crop), captions, KPI cards, and footer."""
+    canvas_w, canvas_h = canvas.size
+    draw = ImageDraw.Draw(canvas, "RGBA")
+
+    f_small = _load_font(("segoeui.ttf", "arial.ttf", "DejaVuSans.ttf"), 15)
+    f_small_b = _load_font(("segoeuib.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf"), 15)
+    f_kpi_val = _load_font(("segoeuib.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf"), 38)
+    f_kpi_lbl = _load_font(("segoeuib.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf"), 15)
+    f_kpi_sub = _load_font(("segoeui.ttf", "arial.ttf", "DejaVuSans.ttf"), 14)
+    f_mono = _load_font(("consola.ttf", "DejaVuSansMono.ttf"), 13)
+    f_mono_b = _load_font(("consolab.ttf", "DejaVuSansMono-Bold.ttf"), 13)
+    f_foot_lead = _load_font(("segoeuib.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf"), 16)
+    f_foot_body = _load_font(("segoeui.ttf", "arial.ttf", "DejaVuSans.ttf"), 15)
+
+    margin_x = 40
+    gap_x = 24
+    panel_w = (canvas_w - 2 * margin_x - 2 * gap_x) // 3  # 597 px
+    panel_h = 492
+    panel_top = 158
+
+    hi = meta["high_water"]
+    lo = meta["low_water"]
+    dl = meta["delta"]
+    net_water_delta = float(lo["water_area_km2"]) - float(hi["water_area_km2"])
+    shift_km2 = max(0.0, round(float(dl["exposed_shoals_km2"]) - abs(net_water_delta), 2))
+    width_drop_m = float(lo["water_width_proxy_m"]) - float(hi["water_width_proxy_m"])
+
+    if redraw_top_pills:
+        pills = [
+            (
+                f"Облака {_ru_num(hi['cloud_cover_pct'], 2)}% · Вода {_ru_num(hi['water_area_km2'], 2)} км² · Шир. {hi['water_width_proxy_m']:.0f} м",
+                (14, 116, 144, 245),
+            ),
+            (
+                f"Облака {_ru_num(lo['cloud_cover_pct'], 2)}% · Вода {_ru_num(lo['water_area_km2'], 2)} км² · Шир. {lo['water_width_proxy_m']:.0f} м",
+                (180, 83, 9, 245),
+            ),
+            (
+                f"Обнажённые отмели: {_ru_num(dl['exposed_shoals_km2'], 2)} км² (нетто {_ru_num(net_water_delta, 2, signed=True)} км² воды)",
+                (190, 18, 60, 248),
+            ),
+        ]
+        for idx, (sub_pill, pill_bg) in enumerate(pills):
+            px = margin_x + idx * (panel_w + gap_x)
+            tb_sub = draw.textbbox((0, 0), sub_pill, font=f_small_b)
+            sw = min(panel_w - 24, (tb_sub[2] - tb_sub[0]) + 22)
+            _draw_rounded_pill(
+                draw,
+                (px + 12, panel_top + 12, px + 12 + sw, panel_top + 42),
+                fill=pill_bg,
+                outline=(248, 250, 252, 130),
+                radius=8,
+            )
+            draw.text((px + 23, panel_top + 18), sub_pill, font=f_small_b, fill=(255, 255, 255, 255))
+
+    # Clear lower area cleanly (strictly below y=652, never touching panel images y=158..650!)
+    draw.rectangle((0, panel_top + panel_h + 2, canvas_w, canvas_h), fill=(11, 18, 32, 255))
+
+    # Subtitle caption bar directly under panels (strictly within each panel width)
+    cap_y = panel_top + panel_h + 10
+    captions = [
+        f"STAC: {hi['stac_id']}",
+        f"STAC: {lo['stac_id']}",
+        (
+            f"Створ: {_ru_num(BBOX[0], 2)}–{_ru_num(BBOX[2], 2)}°E, "
+            f"{_ru_num(BBOX[1], 2)}–{_ru_num(BBOX[3], 2)}°N "
+            f"({_ru_num(grid_area_km2, 1)} км²) · {_ru_int(meta['transects_count'])} сеч."
+        ),
+    ]
+    for idx, cap in enumerate(captions):
+        px = margin_x + idx * (panel_w + gap_x)
+        draw.text((px, cap_y), cap, font=f_mono, fill=(148, 163, 184, 255))
+
+    # Bottom KPI Strip (4 crisp metric cards filling y=694..858, removing 100px bottom void)
+    kpi_top = cap_y + 34
+    kpi_h = 164
+    kpi_gap = 20
+    kpi_w = (canvas_w - 2 * margin_x - 3 * kpi_gap) // 4
+
+    kpis = [
+        (
+            f"{_ru_num(dl['water_area_change_pct'], 1, signed=True)}%",
+            "ПЛОЩАДЬ ОТКРЫТОЙ ВОДЫ",
+            f"{_ru_num(hi['water_area_km2'], 2)} → {_ru_num(lo['water_area_km2'], 2)} км² (нетто {_ru_num(net_water_delta, 2, signed=True)} км²)",
+            f"Доля водного зеркала: {_ru_num(hi['water_pixel_ratio'] * 100, 2)}% → {_ru_num(lo['water_pixel_ratio'] * 100, 2)}%",
+            (251, 113, 133, 255),
+            (190, 18, 60, 155),
+        ),
+        (
+            f"{_ru_num(dl['width_change_pct'], 1, signed=True)}%",
+            "ШИРИНА СУДОХОДНОГО ФАРВАТЕРА",
+            f"{_ru_num(hi['water_width_proxy_m'], 1)} → {_ru_num(lo['water_width_proxy_m'], 1)} м ({_ru_num(width_drop_m, 1, signed=True)} м)",
+            f"Ортогональный промер по {_ru_int(meta['transects_count'])} створам русла",
+            (251, 146, 60, 255),
+            (194, 65, 12, 155),
+        ),
+        (
+            f"{_ru_num(dl['exposed_shoals_km2'], 2)} км²",
+            "ОБНАЖЁННЫЕ ПЕРЕКАТЫ И ОТМЕЛИ",
+            f"Осушено за {dl['days_between']} сут ({hi['date']} → {lo['date']})",
+            f"Баланс: {_ru_num(abs(net_water_delta), 2)} нетто + {_ru_num(shift_km2, 2)} км² смещение русла",
+            (250, 204, 21, 255),
+            (161, 98, 7, 155),
+        ),
+        (
+            f"{_ru_num(hi['cloud_cover_pct'], 2)}% / {_ru_num(lo['cloud_cover_pct'], 2)}%",
+            "ОБЛАЧНОСТЬ СЦЕН (ТАЙЛ 47WNM)",
+            "0,00% облаков в створе п. Тура · датчик Sentinel-2B L2A",
+            "Фильтр SCL · единая радиометрия без подгонки дат",
+            (56, 189, 248, 255),
+            (14, 116, 144, 160),
+        ),
+    ]
+
+    for idx, (val_str, title_str, desc_1, desc_2, val_color, border_color) in enumerate(kpis):
+        kx = margin_x + idx * (kpi_w + kpi_gap)
+        _draw_rounded_pill(
+            draw,
+            (kx, kpi_top, kx + kpi_w, kpi_top + kpi_h),
+            fill=(15, 23, 42, 255),
+            outline=border_color,
+            radius=14,
+            width=2,
+        )
+        draw.text((kx + 22, kpi_top + 16), title_str, font=f_kpi_lbl, fill=(148, 163, 184, 255))
+        draw.text((kx + 22, kpi_top + 44), val_str, font=f_kpi_val, fill=val_color)
+        draw.text((kx + 22, kpi_top + 104), desc_1, font=f_kpi_sub, fill=(226, 232, 240, 255))
+        draw.text((kx + 22, kpi_top + 128), desc_2, font=f_kpi_sub, fill=(148, 163, 184, 255))
+
+    # Structured Footer / Methodology Card (y=876..1016, crisp 24px bottom margin — zero dead void!)
+    foot_top = kpi_top + kpi_h + 18
+    foot_bot = canvas_h - 24
+    _draw_rounded_pill(
+        draw,
+        (margin_x, foot_top, canvas_w - margin_x, foot_bot),
+        fill=(15, 23, 42, 255),
+        outline=(51, 65, 85, 220),
+        radius=12,
+        width=2,
+    )
+    summary_clean = (
+        f"За {dl['days_between']} сут (11.06.2026 → 28.07.2026) площадь открытой воды в створе п. Тура сократилась на "
+        f"{_ru_num(abs(dl['water_area_change_pct']), 1)}% ({_ru_num(hi['water_area_km2'], 2)} → {_ru_num(lo['water_area_km2'], 2)} км², "
+        f"нетто {_ru_num(net_water_delta, 2, signed=True)} км²), ширина фарватера — на {_ru_num(abs(dl['width_change_pct']), 1)}% "
+        f"({_ru_num(hi['water_width_proxy_m'], 1)} → {_ru_num(lo['water_width_proxy_m'], 1)} м), обнажилось {_ru_num(dl['exposed_shoals_km2'], 2)} км² отмелей."
+    )
+    draw.text((margin_x + 22, foot_top + 18), "Вывод ДЗЗ:", font=f_foot_lead, fill=(103, 232, 249, 255))
+    draw.text((margin_x + 124, foot_top + 19), summary_clean, font=f_foot_body, fill=(241, 245, 249, 255))
+    draw.text(
+        (margin_x + 22, foot_top + 54),
+        (
+            f"Методика: Sentinel-2B L2A (тайл {meta['mgrs_tile']}, сетка 20 м WGS84): "
+            "BOA (DN−1000)/10000 · MNDWI=(B03−B11)/(B03+B11)>0, ρ_B11<0,045, ρ_B08<0,065, "
+            f"фильтр облаков/снега SCL · ширина фарватера по {_ru_int(meta['transects_count'])} ортогональным сечениям русла (общая валидная маска)."
+        ),
+        font=f_kpi_sub,
+        fill=(148, 163, 184, 255),
+    )
+    draw.text(
+        (margin_x + 22, foot_top + 88),
+        (
+            f"Источник: {meta['source']}  |  Баланс отмелей: {_ru_num(dl['exposed_shoals_km2'], 2)} = "
+            f"{_ru_num(abs(net_water_delta), 2)} нетто + {_ru_num(shift_km2, 2)} км² перераспред.  |  "
+            f"UTC: {meta['generated_at_utc']}  |  100% офлайн-предрасчёт"
+        ),
+        font=f_mono_b,
+        fill=(100, 116, 139, 255),
+    )
+
+
+def recompose_existing_figure_offline(meta_path: Path | None = None, png_path: Path = OUT_PNG) -> None:
+    """Offline refresh of typography, Russian decimal commas, and balanced footer on existing 1920x1040 PNG.
+
+    Preserves exact 1920x1040 dimensions and 100% untouched satellite panel pixels (y=206..650).
+    """
+    resolved_meta = meta_path or (ROOT / "data" / f"sentinel_{_resolve_default_sentinel_region_id()}.json")
+    meta = json.loads(resolved_meta.read_text(encoding="utf-8"))
+    grid = compute_grid_spec(list(meta.get("bbox", BBOX)), target_gsd_m=20.0)
+    with Image.open(png_path) as src:
+        canvas = src.convert("RGBA")
+    if canvas.size != (1920, 1040):
+        raise ValueError(f"Expected 1920x1040 Sentinel figure, got {canvas.size}")
+    _render_sentinel_chrome(canvas, meta, grid.area_km2, redraw_top_pills=True)
+    fd, tmp_name = tempfile.mkstemp(dir=png_path.parent, suffix=".png.tmp")
+    os.close(fd)
+    try:
+        canvas.convert("RGB").save(tmp_name, format="PNG", optimize=True)
+        os.replace(tmp_name, png_path)
+    except Exception:
+        if os.path.exists(tmp_name):
+            os.unlink(tmp_name)
+        raise
+
+
 def compose_comparison_figure(
     vis_high: Image.Image,
     vis_low: Image.Image,
@@ -806,100 +1022,7 @@ def compose_comparison_figure(
         # Crisp border around panel image
         p_draw.rectangle((px, panel_top, px + panel_w, panel_top + panel_h), outline=(51, 65, 85, 255), width=2)
 
-    # Subtitle caption bar directly under panels (strictly within each panel width)
-    cap_y = panel_top + panel_h + 12
-    captions = [
-        f"STAC: {hi['stac_id']}",
-        f"STAC: {lo['stac_id']}",
-        f"Створ: {BBOX[0]:.2f}–{BBOX[2]:.2f}°E, {BBOX[1]:.2f}–{BBOX[3]:.2f}°N ({grid.area_km2:.1f} км²) · {meta['transects_count']} сеч.",
-    ]
-    for idx, cap in enumerate(captions):
-        px = margin_x + idx * (panel_w + gap_x)
-        draw.text((px, cap_y), cap, font=f_mono, fill=(148, 163, 184, 255))
-
-    # Bottom KPI Strip (4 crisp metric cards)
-    kpi_top = cap_y + 38
-    kpi_h = 136
-    kpi_gap = 20
-    kpi_w = (canvas_w - 2 * margin_x - 3 * kpi_gap) // 4
-
-    width_drop_m = lo["water_width_proxy_m"] - hi["water_width_proxy_m"]
-    kpis = [
-        (
-            f"{dl['water_area_change_pct']:+.1f}%",
-            "ПЛОЩАДЬ ОТКРЫТОЙ ВОДЫ",
-            f"{hi['water_area_km2']:.2f} → {lo['water_area_km2']:.2f} км² (доля {hi['water_pixel_ratio']*100:.2f}% → {lo['water_pixel_ratio']*100:.2f}%)",
-            (251, 113, 133, 255),
-            (190, 18, 60, 140),
-        ),
-        (
-            f"{dl['width_change_pct']:+.1f}%",
-            "ШИРИНА СУДОХОДНОГО ФАРВАТЕРА",
-            f"{hi['water_width_proxy_m']:.1f} → {lo['water_width_proxy_m']:.1f} м ({width_drop_m:+.1f} м по ортог. сечениям)",
-            (251, 146, 60, 255),
-            (194, 65, 12, 140),
-        ),
-        (
-            f"{dl['exposed_shoals_km2']:.2f} км²",
-            "ОБНАЖЁННЫЕ ПЕРЕКАТЫ И ОТМЕЛИ",
-            f"Осушено за {dl['days_between']} сут ({hi['date']} → {lo['date']})",
-            (250, 204, 21, 255),
-            (161, 98, 7, 140),
-        ),
-        (
-            f"{hi['cloud_cover_pct']:.2f}% / {lo['cloud_cover_pct']:.2f}%",
-            "ОБЛАЧНОСТЬ СЦЕН (ТАЙЛ 47WNM)",
-            f"0.00% облаков в створе п. Тура · датчик Sentinel-2B L2A",
-            (56, 189, 248, 255),
-            (14, 116, 144, 150),
-        ),
-    ]
-
-    for idx, (val_str, title_str, desc_str, val_color, border_color) in enumerate(kpis):
-        kx = margin_x + idx * (kpi_w + kpi_gap)
-        _draw_rounded_pill(
-            draw,
-            (kx, kpi_top, kx + kpi_w, kpi_top + kpi_h),
-            fill=(15, 23, 42, 255),
-            outline=border_color,
-            radius=14,
-            width=2,
-        )
-        draw.text((kx + 22, kpi_top + 16), title_str, font=f_kpi_lbl, fill=(148, 163, 184, 255))
-        draw.text((kx + 22, kpi_top + 44), val_str, font=f_kpi_val, fill=val_color)
-        draw.text((kx + 22, kpi_top + 98), desc_str, font=f_kpi_sub, fill=(203, 213, 225, 255))
-
-    # Bottom technical summary & provenance footer bar
-    foot_y = kpi_top + kpi_h + 26
-    draw.line((margin_x, foot_y, canvas_w - margin_x, foot_y), fill=(30, 41, 59, 255), width=2)
-    draw.text(
-        (margin_x, foot_y + 16),
-        "Вывод ДЗЗ:",
-        font=f_small_b,
-        fill=(103, 232, 249, 255),
-    )
-    draw.text(
-        (margin_x + 98, foot_y + 16),
-        dl["summary_ru"],
-        font=f_small,
-        fill=(226, 232, 240, 255),
-    )
-    draw.text(
-        (margin_x, foot_y + 46),
-        (
-            f"Методика: Sentinel-2B L2A (тайл {meta['mgrs_tile']}, сетка 20 м WGS84): "
-            "BOA (DN−1000)/10000 · MNDWI=(B03−B11)/(B03+B11)>0, ρ_B11<0.045, ρ_B08<0.065, "
-            f"фильтр облаков/снега SCL · ширина фарватера по {meta['transects_count']} ортогональным сечениям русла."
-        ),
-        font=f_mono_sm,
-        fill=(148, 163, 184, 255),
-    )
-    draw.text(
-        (margin_x, foot_y + 70),
-        f"Источник: {meta['source']}  |  Сформировано (UTC): {meta['generated_at_utc']}  |  Офлайн-предрасчёт без live-вызовов в рантайме",
-        font=f_mono_b,
-        fill=(100, 116, 139, 255),
-    )
+    _render_sentinel_chrome(canvas, meta, grid.area_km2, redraw_top_pills=True)
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(dir=out_path.parent, suffix=".png.tmp")

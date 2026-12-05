@@ -129,8 +129,16 @@ export function DispatchPassport({
                 <div className="passport-wallet-val mono" data-testid="passport-live-cost">
                   {summary ? `${fmt(summary.total_cost_mln_rub)} млн ₽` : "—"}
                 </div>
-                <div className="meta-line" data-testid="passport-live-saving">
-                  {regionalSaving != null ? `Экономия vs 2026: ${fmtSigned(regionalSaving)} млн ₽ · ` : ""}
+                <div className="meta-line">
+                  {regionalSaving != null && (
+                    <>
+                      Экономия vs 2026:{" "}
+                      <span className="mono" data-testid="passport-live-saving">
+                        {fmtSigned(regionalSaving)} млн ₽
+                      </span>
+                      {" · "}
+                    </>
+                  )}
                   {summary?.cat1_timely_pre_freeze_pct != null
                     ? `Кат.1 до льда ${fmt(summary.cat1_timely_pre_freeze_pct)}% / всего ${fmt(summary.cat1_completion_pct)}%`
                     : summary

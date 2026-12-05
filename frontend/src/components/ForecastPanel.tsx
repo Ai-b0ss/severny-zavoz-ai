@@ -32,18 +32,6 @@ function fmtDayMonth(iso?: string | null): string {
   return `${parts[2]}.${parts[1]}`;
 }
 
-function daysBetweenIso(a?: string | null, b?: string | null): number | null {
-  if (!a || !b) return null;
-  const pa = a.split("-").map(Number);
-  const pb = b.split("-").map(Number);
-  if (pa.length !== 3 || pb.length !== 3 || pa.some(Number.isNaN) || pb.some(Number.isNaN)) {
-    return null;
-  }
-  const msA = Date.UTC(pa[0], pa[1] - 1, pa[2]);
-  const msB = Date.UTC(pb[0], pb[1] - 1, pb[2]);
-  return Math.round((msB - msA) / 86_400_000);
-}
-
 function exportSvgAsPng(svgEl: SVGSVGElement | null, filename: string) {
   if (!svgEl) return;
   const clone = svgEl.cloneNode(true) as SVGSVGElement;
@@ -284,7 +272,7 @@ export function ForecastPanel({
       ? Math.round(((pooledNaiveMae - pooledMae) / pooledNaiveMae) * 1000) / 10
       : null);
 
-  // Earliest CUSUM trigger date across region or nodes
+  // Earliest CUSUM trigger date across region or nodes + optional 2015–2025 historical trigger rate
   const cusumDate =
     forecast.cusum_early_drop_date ??
     forecast.nodes
@@ -292,7 +280,9 @@ export function ForecastPanel({
       .filter((d): d is string => Boolean(d))
       .sort()[0] ??
     null;
-  const cusumLeadToStorm = hasStorm ? daysBetweenIso(cusumDate, forecast.storm_date) : null;
+  const cusumHistRate = forecast.cusum_historical_trigger_rate_2015_2025 ?? null;
+  const cusumTrigSeasons = forecast.cusum_historical_triggered_2015_2025 ?? null;
+  const cusumTotalSeasons = forecast.cusum_historical_seasons_2015_2025 ?? null;
   const factDatesProv = forecast.fact_dates_provenance ?? "FACT_2026";
   const winterDiffersFromRiverIce =
     Boolean(forecast.predicted_winter_road_open_date) &&
@@ -411,18 +401,23 @@ export function ForecastPanel({
           </div>
         )}
 
-        {/* Honest per-basin alert timeline (zero storm-date trap!) */}
+        {/* Honest per-basin alert timeline (CUSUM hydrological detector clearly separated from synoptic storm) */}
         {(forecast.first_alert_date || cusumDate) && (
           <div className="val-row">
             {hasStorm ? (
               <span className="val-item highlight">
                 {cusumDate && (
                   <>
-                    CUSUM <strong>{fmtDayMonth(cusumDate)}</strong>
-                    {cusumLeadToStorm != null && cusumLeadToStorm > 0
-                      ? ` (−${cusumLeadToStorm} сут до шторма ${fmtDayMonth(forecast.storm_date)})`
-                      : ""}{" "}
-                    ·{" "}
+                    CUSUM: летний спад стока <strong>{fmtDayMonth(cusumDate)}</strong> (гидрологический детектор, не прогноз шторма {fmtDayMonth(forecast.storm_date)}
+                    {cusumHistRate != null && (
+                      <>
+                        ; 2015–2025:{" "}
+                        {cusumTrigSeasons != null && cusumTotalSeasons != null
+                          ? `${cusumTrigSeasons}/${cusumTotalSeasons} сез. (${Math.round(cusumHistRate * 100)}%)`
+                          : `${Math.round(cusumHistRate * 100)}% сез.`}
+                      </>
+                    )}
+                    ) ·{" "}
                   </>
                 )}
                 {forecast.first_alert_date && (
@@ -449,6 +444,11 @@ export function ForecastPanel({
                       {fmtDayMonth(forecast.historical_disruption_date ?? forecast.disruption_date)})
                     </>
                   )}
+                {cusumDate && cusumHistRate != null && (
+                  <>
+                    {" "}· CUSUM {fmtDayMonth(cusumDate)} (2015–2025: {Math.round(cusumHistRate * 100)}% сез.)
+                  </>
+                )}
               </span>
             )}
           </div>

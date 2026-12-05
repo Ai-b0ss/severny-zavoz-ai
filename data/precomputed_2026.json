@@ -28,6 +28,12 @@
       "first_alert_date": "2026-09-02",
       "cusum_early_drop_date": "2026-08-15",
       "cusum_lead_days_to_historical_disruption": 13,
+      "cusum_anchor_method": "train_climatology_freeze_minus_30d",
+      "cusum_historical_seasons_2015_2025": 11,
+      "cusum_historical_triggered_2015_2025": 9,
+      "cusum_historical_trigger_rate_2015_2025": 0.8182,
+      "cusum_non_drought_far_2015_2025": null,
+      "cusum_note_ru": "Page CUSUM (якорь — климатологический ледостав 2015–2024 минус 30 сут, без утечки факта 2026) детектирует гидрологический спад стока, а НЕ синоптические штормы; на истории 2015–2025 сработал в 9 из 11 летних сезонов (81.8%); в 2026 г. — 2026-08-15 (вспомогательный сигнал спада стока).",
       "crisis_peak_date": "2026-09-30",
       "hydro_onset_date": "2026-09-06",
       "hydro_trough_date": "2026-09-30",
@@ -36,7 +42,7 @@
       "lead_days_to_hydro_onset": 5,
       "lead_days_to_historical_disruption": -5,
       "summer_false_alarm_rate": 0.0,
-      "lead_warning_note_ru": "Шторм 2026-08-28 — синоптический удар (предел прогноза циклонов 3–5 сут, гидромодель не предсказывает шторм за 14 сут); CUSUM зафиксировал ускоренный спад стока 2026-08-15 (13 сут до шторма), а ML-модель P≥0.45 выдала сигнал 2026-09-02 — за 5 сут (медиана по станциям) до перехода Q<Q_p20 и за 27 сут до осеннего минимума глубин 2026-09-30 (FAR=0.0%).",
+      "lead_warning_note_ru": "Шторм 2026-08-28 — синоптический удар (предел прогноза циклонов 3–5 сут, гидромодель не предсказывает шторм за 14 сут); Вспомогательный гидродетектор CUSUM сработал на летнем спаде стока 2026-08-15 (на истории 2015–2025 срабатывает в 9/11 сезонов, синоптические штормы не прогнозирует), а ML-модель P≥0.45 выдала сигнал 2026-09-02 — за 5 сут (медиана по станциям) до перехода Q<Q_p20 и за 27 сут до осеннего минимума глубин 2026-09-30 (FAR=0.0%).",
       "overall_disruption_probability": 0.674,
       "overall_risk_level": "HIGH",
       "nodes": [
@@ -452,7 +458,7 @@
           "Sentinel-1 SAR RTC (всепогодный радарный ДЗЗ-контур при сплошной облачности)",
           "ААНИИ / NSIDC MASIE-NH (ледовые карты акватории СМП)"
         ],
-        "trained_at_utc": "2026-12-05T01:07:23.543807+00:00",
+        "trained_at_utc": "2026-12-05T02:00:23.492890+00:00",
         "provenance": "MODEL"
       },
       "provenance": "MODEL"
@@ -824,9 +830,9 @@
         "solver_diagnostics": {
           "backend": "scipy_highs_milp",
           "status": "OPTIMAL",
-          "milp_variables_count": 39,
-          "milp_integer_variables_count": 9,
-          "milp_constraints_count": 26,
+          "milp_variables_count": 42,
+          "milp_integer_variables_count": 12,
+          "milp_constraints_count": 29,
           "mip_gap": 0.0,
           "groundings_count": 0,
           "empty_return_checks_passed": 9,
@@ -1504,9 +1510,9 @@
         "solver_diagnostics": {
           "backend": "scipy_highs_milp",
           "status": "OPTIMAL",
-          "milp_variables_count": 39,
-          "milp_integer_variables_count": 9,
-          "milp_constraints_count": 26,
+          "milp_variables_count": 42,
+          "milp_integer_variables_count": 12,
+          "milp_constraints_count": 29,
           "mip_gap": 0.0,
           "groundings_count": 0,
           "empty_return_checks_passed": 8,
@@ -2106,6 +2112,12 @@
       "first_alert_date": "2026-06-14",
       "cusum_early_drop_date": "2026-06-22",
       "cusum_lead_days_to_historical_disruption": 34,
+      "cusum_anchor_method": "train_climatology_freeze_minus_30d",
+      "cusum_historical_seasons_2015_2025": 11,
+      "cusum_historical_triggered_2015_2025": 11,
+      "cusum_historical_trigger_rate_2015_2025": 1.0,
+      "cusum_non_drought_far_2015_2025": null,
+      "cusum_note_ru": "Page CUSUM (якорь — климатологический ледостав 2015–2024 минус 30 сут, без утечки факта 2026) детектирует гидрологический спад стока, а НЕ синоптические штормы; на истории 2015–2025 сработал в 11 из 11 летних сезонов (100.0%); в 2026 г. — 2026-06-22 (вспомогательный сигнал спада стока).",
       "crisis_peak_date": "2026-06-27",
       "hydro_onset_date": "2026-06-21",
       "hydro_trough_date": "2026-06-27",
@@ -2114,7 +2126,7 @@
       "lead_days_to_hydro_onset": 7,
       "lead_days_to_historical_disruption": 42,
       "summer_false_alarm_rate": 0.1481,
-      "lead_warning_note_ru": "Первый устойчивый гидрологический сигнал P≥0.45 — 2026-06-14: за 7 сут до перехода Q<Q_p20 (2026-06-21), за 13 сут до минимума стока (2026-06-27) и за 42 сут до фактического срыва навигации (2026-07-26); летний FAR=14.8%. CUSUM подтвердил спад 2026-06-22.",
+      "lead_warning_note_ru": "Первый устойчивый гидрологический сигнал P≥0.45 — 2026-06-14: за 7 сут до перехода Q<Q_p20 (2026-06-21), за 13 сут до минимума стока (2026-06-27) и за 42 сут до фактического срыва навигации (2026-07-26); летний FAR=14.8%. Вспомогательный CUSUM подтвердил спад стока 2026-06-22 (историческая частота 2015–2025: 11/11 сезонов).",
       "overall_disruption_probability": 0.907,
       "overall_risk_level": "CRITICAL",
       "nodes": [
@@ -2450,7 +2462,7 @@
           "Sentinel-1 SAR RTC (всепогодный радарный ДЗЗ-контур при сплошной облачности)",
           "ААНИИ / NSIDC MASIE-NH (ледовые карты акватории СМП)"
         ],
-        "trained_at_utc": "2026-12-05T01:07:23.543807+00:00",
+        "trained_at_utc": "2026-12-05T02:00:23.492890+00:00",
         "provenance": "MODEL"
       },
       "provenance": "MODEL"
@@ -2782,9 +2794,9 @@
         "solver_diagnostics": {
           "backend": "scipy_highs_milp",
           "status": "OPTIMAL",
-          "milp_variables_count": 26,
-          "milp_integer_variables_count": 6,
-          "milp_constraints_count": 17,
+          "milp_variables_count": 28,
+          "milp_integer_variables_count": 8,
+          "milp_constraints_count": 19,
           "mip_gap": 0.0,
           "groundings_count": 0,
           "empty_return_checks_passed": 4,
@@ -3281,9 +3293,9 @@
         "solver_diagnostics": {
           "backend": "scipy_highs_milp",
           "status": "OPTIMAL",
-          "milp_variables_count": 26,
-          "milp_integer_variables_count": 6,
-          "milp_constraints_count": 17,
+          "milp_variables_count": 28,
+          "milp_integer_variables_count": 8,
+          "milp_constraints_count": 19,
           "mip_gap": 0.0,
           "groundings_count": 0,
           "empty_return_checks_passed": 4,

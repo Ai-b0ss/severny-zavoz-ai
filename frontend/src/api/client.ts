@@ -157,6 +157,12 @@ export interface RegionForecast {
   computed_lead_warning_days?: number | null;
   first_alert_date?: string | null;
   cusum_early_drop_date?: string | null;
+  cusum_anchor_method?: string | null;
+  cusum_historical_trigger_rate_2015_2025?: number | null;
+  cusum_historical_triggered_2015_2025?: number | null;
+  cusum_historical_seasons_2015_2025?: number | null;
+  cusum_non_drought_far_2015_2025?: number | null;
+  cusum_note_ru?: string | null;
   crisis_peak_date?: string | null;
   hydro_onset_date?: string | null;
   hydro_trough_date?: string | null;

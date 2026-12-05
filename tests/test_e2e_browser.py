@@ -530,10 +530,14 @@ def test_milp_reroute_decision_proof_and_hitl(app_session: _AppSession):
         "HITL disposition stayed ACCEPTED after water_drop_cm=35 changed action parameters!"
     )
 
-    # 3. Verify DispatchPassport reflects live wd=35 dynamic saving (not frozen static default)
+    # 3. Verify DispatchPassport reflects live wd=35 dynamic negative saving directly in [data-testid="passport-live-saving"]
     page.locator('button[data-tab="contract"]').click()
-    page.wait_for_selector('[data-testid="dispatch-passport"] .passport-preview-card', timeout=10000)
-    passport_wd35 = page.locator('[data-testid="dispatch-passport"] .passport-preview-card').inner_text()
+    saving_wd35_el = page.locator('[data-testid="passport-live-saving"]').first
+    saving_wd35_el.wait_for(state="visible", timeout=10000)
+    saving_wd35_text = saving_wd35_el.inner_text().strip()
+    assert re.search(r"[−-]\s*\d", saving_wd35_text), (
+        f"Expected negative live saving in [data-testid='passport-live-saving'] at wd=35, got {saving_wd35_text!r}"
+    )
 
     # Return to 411-ФЗ tab, toggle lighterage off -> await real /reroute 200 + settled KPIs
     page.locator('button[data-tab="reroute"]').click()
@@ -553,14 +557,14 @@ def test_milp_reroute_decision_proof_and_hitl(app_session: _AppSession):
     _wait_settled_reroute_kpi(page, kpi_after_lgt)
 
     page.locator('button[data-tab="contract"]').click()
-    page.wait_for_selector('[data-testid="dispatch-passport"] .passport-preview-card', timeout=10000)
-    passport_wd0 = page.locator('[data-testid="dispatch-passport"] .passport-preview-card').inner_text()
-    assert passport_wd35 != passport_wd0, (
-        "DispatchPassport preview did not dynamically update savings between water_drop_cm=35 and 0"
+    saving_wd0_el = page.locator('[data-testid="passport-live-saving"]').first
+    saving_wd0_el.wait_for(state="visible", timeout=10000)
+    saving_wd0_text = saving_wd0_el.inner_text().strip()
+    assert saving_wd35_text != saving_wd0_text, (
+        f"DispatchPassport [data-testid='passport-live-saving'] did not update between wd=35 and wd=0: {saving_wd35_text!r}"
     )
-    # At wd=35, Yakutia plan exceeds 2026 baseline cost so Passport must show negative delta, not static +saving
-    assert "−" in passport_wd35 or "-" in passport_wd35, (
-        f"DispatchPassport at wd=35 failed to reflect negative delta vs 2026: {passport_wd35}"
+    assert re.search(r"\+\s*\d", saving_wd0_text), (
+        f"Expected positive live saving in [data-testid='passport-live-saving'] at wd=0, got {saving_wd0_text!r}"
     )
 
     app_session.assert_clean()

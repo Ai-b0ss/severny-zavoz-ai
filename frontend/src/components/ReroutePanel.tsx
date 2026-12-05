@@ -274,7 +274,12 @@ export function ReroutePanel({
               const barPct = Math.min(100, Math.max(12, Math.round(norm * 100)));
               return (
                 <div key={lv.id} className="cf-card" title={lv.explanation_ru}>
-                  <div className="cf-label">{label}</div>
+                  <div className="cf-label">
+                    {label}
+                    {lv.id === "no_winter_deferral" && (
+                      <span className="cf-sub-clarifier"> (стресс-оценка: 2-я кат. авиамостом)</span>
+                    )}
+                  </div>
                   <div className={`cf-val ${isCostIncrease ? "storm" : ""}`}>
                     {fmtSigned(costImpact)} млн ₽
                   </div>

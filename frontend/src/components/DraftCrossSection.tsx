@@ -12,9 +12,8 @@ const DEFAULT_UKC_CM = 15;
 
 /**
  * Parametric engineering SVG cross-section of limiting river shoal depth vs vessel draft.
- * Places vessel labels cleanly above hulls in a dedicated sky header band (zero overlap
- * with hull outlines, waterline, or storm-surge drawdown at any depth) and discloses
- * p50 (+TPC) loaded vs conformal p05 empty-return physics honestly.
+ * Scales vertically from live depth and required drafts so open water clearance
+ * (depth - draft) beneath passing vessels is visibly proportional and unambiguous.
  */
 export function DraftCrossSection({
   node,
@@ -29,12 +28,13 @@ export function DraftCrossSection({
   const lighterHullCm = Math.max(30, lighterReqCm - ukcCm);
   const stormSurgeCm = riskProfile?.storm_surge_cm ?? 0;
 
-  const maxScaleCm = Math.max(node.normal_depth_cm + 45, loadedReqCm + 55, 340);
+  // Scale tightly to active live depth & loaded draft so clearance (depth - draft) is crisp
+  const maxScaleCm = Math.max(liveDepthCm + 28, loadedReqCm + 18, 220);
   const svgW = 440;
-  const svgH = 198;
-  // Reserve y=0..56 cleanly for storm legend + above-hull vessel labels
-  const topY = 60;
-  const bedY = 168;
+  const svgH = 212;
+  // Dedicated top header band y=0..52 for storm legend + above-hull vessel labels
+  const topY = 54;
+  const bedY = 182;
   const usableH = bedY - topY;
   const pxPerCm = usableH / maxScaleCm;
 
@@ -61,8 +61,15 @@ export function DraftCrossSection({
   const tpcPct =
     riskProfile != null ? Math.round(riskProfile.tpc_load_ratio * 100) : null;
 
-  const v1CabinTopY = surfaceY - 17;
-  const v2CabinTopY = surfaceY - 14;
+  const v1CabinTopY = surfaceY - 16;
+  const v2CabinTopY = surfaceY - 13;
+
+  // Proportional hull bottoms: grounded ships stop cleanly at riverbed (+2px embed),
+  // passing vessels float strictly at their real depth-proportional Y leaving clear blue water below
+  const v1HullBottomY = loadedPasses ? loadedHullKeelY : Math.min(bedY + 2, loadedHullKeelY);
+  const v1UkcBottomY = loadedPasses ? loadedPassKeelY : Math.min(bedY + 6, loadedPassKeelY);
+  const v2HullBottomY = lighterPasses ? lighterHullKeelY : Math.min(bedY + 2, lighterHullKeelY);
+  const v2UkcBottomY = lighterPasses ? lighterPassKeelY : Math.min(bedY + 6, lighterPassKeelY);
 
   return (
     <div className="card" data-testid="draft-cross-section">
@@ -92,8 +99,8 @@ export function DraftCrossSection({
         >
           <defs>
             <linearGradient id="szWaterGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="var(--accent-primary)" stopOpacity="0.16" />
-              <stop offset="100%" stopColor="var(--accent-primary)" stopOpacity="0.05" />
+              <stop offset="0%" stopColor="var(--accent-primary)" stopOpacity="0.18" />
+              <stop offset="100%" stopColor="var(--accent-primary)" stopOpacity="0.08" />
             </linearGradient>
             <pattern
               id="szUkcHatch"
@@ -116,7 +123,7 @@ export function DraftCrossSection({
 
           <rect x="0" y="0" width={svgW} height={svgH} fill="transparent" />
 
-          {/* Dedicated top-right storm surge legend (strictly above vessel labels) */}
+          {/* Dedicated top-right storm surge legend */}
           {stormSurgeCm > 0 && surgeY < bedY - 4 && (
             <g>
               <line
@@ -146,7 +153,7 @@ export function DraftCrossSection({
           <g>
             <text
               x="100"
-              y="24"
+              y="23"
               textAnchor="middle"
               fill="var(--text-primary)"
               fontSize="10"
@@ -157,7 +164,7 @@ export function DraftCrossSection({
             </text>
             <text
               x="100"
-              y="36"
+              y="35"
               textAnchor="middle"
               fill={loadedPasses ? "var(--status-success)" : "var(--status-danger)"}
               fontSize="9.5"
@@ -166,10 +173,10 @@ export function DraftCrossSection({
             >
               {loadedHullCm}+{ukcCm} УКЦ = {loadedReqCm} см
             </text>
-            {v1CabinTopY > 42 && (
+            {v1CabinTopY > 40 && (
               <line
                 x1="100"
-                y1="40"
+                y1="39"
                 x2="100"
                 y2={v1CabinTopY - 2}
                 stroke="var(--border-strong)"
@@ -181,8 +188,8 @@ export function DraftCrossSection({
 
           <g>
             <text
-              x="261"
-              y="24"
+              x="258"
+              y="23"
               textAnchor="middle"
               fill="var(--text-primary)"
               fontSize="10"
@@ -192,8 +199,8 @@ export function DraftCrossSection({
               Лихтеровка
             </text>
             <text
-              x="261"
-              y="36"
+              x="258"
+              y="35"
               textAnchor="middle"
               fill={lighterPasses ? "var(--status-success)" : "var(--status-danger)"}
               fontSize="9.5"
@@ -202,11 +209,11 @@ export function DraftCrossSection({
             >
               {lighterHullCm}+{ukcCm} УКЦ = {lighterReqCm} см
             </text>
-            {v2CabinTopY > 42 && (
+            {v2CabinTopY > 40 && (
               <line
-                x1="261"
-                y1="40"
-                x2="261"
+                x1="258"
+                y1="39"
+                x2="258"
                 y2={v2CabinTopY - 2}
                 stroke="var(--border-strong)"
                 strokeWidth="1"
@@ -246,28 +253,37 @@ export function DraftCrossSection({
             />
           )}
 
-          {/* River bed shoal */}
-          <path
-            d={`M 0 ${bedY + 4} Q 95 ${bedY - 2}, 220 ${bedY} T 440 ${bedY + 4} L 440 ${svgH} L 0 ${svgH} Z`}
+          {/* Flat clean riverbed line (no curve bulging into vessel clearance gap) */}
+          <rect
+            x="0"
+            y={bedY}
+            width={svgW}
+            height={svgH - bedY}
             fill="var(--surface-sunken)"
+          />
+          <line
+            x1="0"
+            y1={bedY}
+            x2={svgW}
+            y2={bedY}
             stroke="var(--border-strong)"
-            strokeWidth="1.2"
+            strokeWidth="1.4"
           />
 
           {/* Vessel 1: Standard Loaded Ship + UKC +15 cm hatched band */}
           <g>
             <rect
               x="58"
-              y={Math.min(bedY + 2, loadedHullKeelY)}
+              y={v1HullBottomY}
               width="84"
-              height={Math.max(3, Math.min(bedY + 8, loadedPassKeelY) - Math.min(bedY + 2, loadedHullKeelY))}
+              height={Math.max(2, v1UkcBottomY - v1HullBottomY)}
               fill="url(#szUkcHatch)"
               stroke={loadedPasses ? "var(--status-warning)" : "var(--status-danger)"}
               strokeWidth="0.9"
               strokeDasharray="2 2"
             />
             <path
-              d={`M 50 ${surfaceY - 8} L 150 ${surfaceY - 8} L 142 ${Math.min(bedY + 2, loadedHullKeelY)} L 58 ${Math.min(bedY + 2, loadedHullKeelY)} Z`}
+              d={`M 50 ${surfaceY - 8} L 150 ${surfaceY - 8} L 142 ${v1HullBottomY} L 58 ${v1HullBottomY} Z`}
               fill={loadedPasses ? "var(--status-success-soft)" : "var(--status-danger-soft)"}
               stroke={loadedPasses ? "var(--status-success)" : "var(--status-danger)"}
               strokeWidth="1.8"
@@ -276,33 +292,43 @@ export function DraftCrossSection({
               x="85"
               y={v1CabinTopY}
               width="30"
-              height="9"
+              height="8"
               rx="2"
               fill={loadedPasses ? "var(--status-success)" : "var(--status-danger)"}
               opacity="0.88"
             />
+            {!loadedPasses && (
+              <line
+                x1="54"
+                y1={bedY}
+                x2="146"
+                y2={bedY}
+                stroke="var(--status-danger)"
+                strokeWidth="2.4"
+              />
+            )}
           </g>
 
-          {/* Vessel 2: Lighterage / Shallow Barge + UKC +15 cm hatched band */}
+          {/* Vessel 2: Lighterage / Shallow Barge + proportional UKC + visible open water clearance */}
           <g>
             <rect
-              x="218"
-              y={Math.min(bedY + 2, lighterHullKeelY)}
+              x="215"
+              y={v2HullBottomY}
               width="86"
-              height={Math.max(3, Math.min(bedY + 8, lighterPassKeelY) - Math.min(bedY + 2, lighterHullKeelY))}
+              height={Math.max(2, v2UkcBottomY - v2HullBottomY)}
               fill="url(#szUkcHatch)"
               stroke={lighterPasses ? "var(--status-warning)" : "var(--status-danger)"}
               strokeWidth="0.9"
               strokeDasharray="2 2"
             />
             <path
-              d={`M 212 ${surfaceY - 7} L 310 ${surfaceY - 7} L 304 ${Math.min(bedY + 2, lighterHullKeelY)} L 218 ${Math.min(bedY + 2, lighterHullKeelY)} Z`}
+              d={`M 209 ${surfaceY - 6} L 307 ${surfaceY - 6} L 301 ${v2HullBottomY} L 215 ${v2HullBottomY} Z`}
               fill={lighterPasses ? "var(--status-success-soft)" : "var(--status-danger-soft)"}
               stroke={lighterPasses ? "var(--status-success)" : "var(--status-danger)"}
               strokeWidth="1.8"
             />
             <rect
-              x="238"
+              x="235"
               y={v2CabinTopY}
               width="46"
               height="7"
@@ -310,23 +336,48 @@ export function DraftCrossSection({
               fill={lighterPasses ? "var(--status-warning)" : "var(--status-danger)"}
               opacity="0.9"
             />
+            {/* Open-water clearance bracket between UKC bottom and riverbed when passing */}
+            {lighterPasses && clearanceLighter > 0 && bedY - v2UkcBottomY >= 3 && (
+              <g>
+                <line
+                  x1="312"
+                  y1={v2UkcBottomY}
+                  x2="312"
+                  y2={bedY}
+                  stroke="var(--status-success)"
+                  strokeWidth="1.4"
+                />
+                <line x1="308" y1={v2UkcBottomY} x2="316" y2={v2UkcBottomY} stroke="var(--status-success)" strokeWidth="1.2" />
+                <line x1="308" y1={bedY} x2="316" y2={bedY} stroke="var(--status-success)" strokeWidth="1.2" />
+                <text
+                  x="319"
+                  y={Math.min(bedY - 2, (v2UkcBottomY + bedY) / 2 + 3)}
+                  fill="var(--status-success)"
+                  fontSize="8.8"
+                  fontWeight="700"
+                  fontFamily="var(--font-mono)"
+                >
+                  +{clearanceLighter}
+                </text>
+              </g>
+            )}
           </g>
 
           {/* Right-side engineering dimension gauge */}
           <g>
             <line
-              x1="360"
+              x1="364"
               y1={surfaceY}
-              x2="360"
+              x2="364"
               y2={bedY}
               stroke="var(--text-primary)"
               strokeWidth="1.3"
               strokeDasharray="3 2"
             />
-            <line x1="354" y1={surfaceY} x2="366" y2={surfaceY} stroke="var(--text-primary)" strokeWidth="1.5" />
-            <line x1="354" y1={bedY} x2="366" y2={bedY} stroke="var(--text-primary)" strokeWidth="1.5" />
+            <line x1="358" y1={surfaceY} x2="370" y2={surfaceY} stroke="var(--text-primary)" strokeWidth="1.5" />
+            <line x1="358" y1={bedY} x2="370" y2={bedY} stroke="var(--text-primary)" strokeWidth="1.5" />
             <text
-              x="370"
+              x="374"
               y={(surfaceY + bedY) / 2 - 2}
               fill="var(--text-primary)"
               fontSize="12"
@@ -336,7 +387,7 @@ export function DraftCrossSection({
               {liveDepthCm} см
             </text>
             <text
-              x="370"
+              x="374"
               y={(surfaceY + bedY) / 2 + 11}
               fill="var(--text-muted)"
               fontSize="9.5"
@@ -347,7 +398,7 @@ export function DraftCrossSection({
           </g>
 
           {/* Bed label */}
-          <text x="12" y={svgH - 8} fill="var(--text-muted)" fontSize="9.5" fontFamily="var(--font-mono)">
+          <text x="12" y={svgH - 10} fill="var(--text-muted)" fontSize="9.5" fontFamily="var(--font-mono)">
             Норма {node.normal_depth_cm} см · Проходная (с УКЦ +{ukcCm} см): {loadedReqCm} / {lighterReqCm} см
           </text>
         </svg>

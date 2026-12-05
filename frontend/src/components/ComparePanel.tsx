@@ -219,6 +219,7 @@ export function ComparePanel({ compare, sentinelAvailable }: ComparePanelProps) 
       base: `${fmt(b.aviation_tons)} т (${b.aviation_flights_count} р.)`,
       opt: `${fmt(o.aviation_tons)} т (${o.aviation_flights_count} р.)`,
       prov: aviaFactProv,
+      provLabel: `${aviaFactProv} / MODEL`,
       differs:
         f.emergency_aviation_flights !== b.aviation_flights_count ||
         b.aviation_flights_count !== o.aviation_flights_count,
@@ -429,7 +430,9 @@ export function ComparePanel({ compare, sentinelAvailable }: ComparePanelProps) 
                 <tr key={row.metric}>
                   <td>
                     <div style={{ fontWeight: 600 }}>{row.metric}</div>
-                    <span className={`badge badge-${row.prov}`} style={{ marginTop: 3 }}>{row.prov}</span>
+                    <span className={`badge badge-${row.prov}`} style={{ marginTop: 3 }}>
+                      {"provLabel" in row && row.provLabel ? row.provLabel : row.prov}
+                    </span>
                   </td>
                   <td className="mono num-col">{row.fact}</td>
                   <td className={`mono num-col ${row.bestCol === "base" ? "best-cell" : ""}`}>{row.base}</td>

@@ -264,6 +264,7 @@ export const DecisionProofPanel = memo(function DecisionProofPanel({
         className="solver-integrity-strip tabular-nums"
         data-testid="solver-integrity-strip"
       >
+        <span className="integrity-group" aria-label="Решатель">
         <span className="integrity-chip strong">
           <ShieldCheck size={13} aria-hidden="true" />
           {backend === "scipy_highs_milp" ? "HiGHS MILP" : "Фолбэк-солвер"}
@@ -271,18 +272,19 @@ export const DecisionProofPanel = memo(function DecisionProofPanel({
         <span className={`integrity-chip ${status === "OPTIMAL" ? "ok" : "warn"} mono tabular-nums`}>
           {status}
         </span>
-        <span className="integrity-chip mono tabular-nums">MIP Gap {fmt2(mipGapPct)}%</span>
+        <span className="integrity-chip quiet mono tabular-nums">gap {fmt2(mipGapPct)}%</span>
         {diag && diag.milp_variables_count > 0 && (
-          <span className="integrity-chip mono tabular-nums">
-            Переменных: {diag.milp_variables_count} ({diag.milp_integer_variables_count} цел.)
+          <span className="integrity-chip quiet mono tabular-nums">
+            {diag.milp_variables_count} пер. ({diag.milp_integer_variables_count} цел.)
           </span>
         )}
+        </span>
+        <span className="integrity-group" aria-label="Безопасность плана">
         <span
           className={`integrity-chip ${groundings === 0 ? "ok" : "danger"} mono tabular-nums`}
         >
           {groundings} посадок (p50 / p05 возвр.)
         </span>
-        <span className="integrity-chip mono tabular-nums">Баланс Δ={fmt(massErr)} т</span>
         <span className={`integrity-chip ${mandateOk ? "ok" : "danger"}`}>
           {mandateOk ? (
             <Check size={12} aria-hidden="true" />
@@ -300,6 +302,9 @@ export const DecisionProofPanel = memo(function DecisionProofPanel({
             {mandateWarnings.length})
           </span>
         )}
+        <span className="integrity-chip quiet mono tabular-nums">Δбаланс {fmt(massErr)} т</span>
+        </span>
+        <span className="integrity-group" aria-label="Устойчивость">
         {rob && (
           <span
             className={`integrity-chip ${rob.status === "ROBUST" ? "ok" : "warn"} mono tabular-nums`}
@@ -313,6 +318,7 @@ export const DecisionProofPanel = memo(function DecisionProofPanel({
         )}
         <span className={`badge badge-${diag?.provenance ?? "MODEL"} mono tabular-nums`}>
           {diag?.provenance ?? "MODEL"}
+        </span>
         </span>
       </div>
 

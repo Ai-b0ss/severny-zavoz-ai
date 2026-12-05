@@ -20,6 +20,7 @@ import { ContractPanel } from "./components/ContractPanel";
 import { DropInRegionModal } from "./components/DropInRegionModal";
 import { ForecastPanel } from "./components/ForecastPanel";
 import { QuickJumpModal } from "./components/QuickJumpModal";
+import { useSlidingIndicator } from "./utils/useSlidingIndicator";
 import { ReroutePanel } from "./components/ReroutePanel";
 import { StressTestPanel } from "./components/StressTestPanel";
 
@@ -98,6 +99,8 @@ export function App() {
   const [stressResetNonce, setStressResetNonce] = useState<number>(0);
   const [dockOpen, setDockOpen] = useState<boolean>(true);
   const [quickJumpOpen, setQuickJumpOpen] = useState<boolean>(false);
+  const dockTabsRef = useRef<HTMLDivElement | null>(null);
+  const tabIndicatorRef = useSlidingIndicator(dockTabsRef, activeTab);
   const [dropInOpen, setDropInOpen] = useState<boolean>(false);
   const [dropInToast, setDropInToast] = useState<{
     message: string;
@@ -652,6 +655,7 @@ export function App() {
           </div>
 
           <div
+            ref={dockTabsRef}
             className="dock-tabs"
             role="tablist"
             aria-label="Этапы диспетчерского конвейера"
@@ -712,6 +716,7 @@ export function App() {
             >
               Контракт
             </button>
+            <span ref={tabIndicatorRef} className="dock-tab-indicator" aria-hidden="true" />
           </div>
         </div>
 

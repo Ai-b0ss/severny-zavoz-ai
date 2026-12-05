@@ -36,7 +36,7 @@ const WATERFALL_CSS_VARS = [
   "--accent-primary",
   "--status-danger",
   "--status-success",
-  "--status-violet",
+  "--arctic-cyan",
   "--text-primary",
   "--text-muted",
   "--border-subtle",
@@ -68,10 +68,6 @@ const CELL_SUB_STYLE: React.CSSProperties = {
 const COMPACT_TABLE_STYLE: React.CSSProperties = { fontSize: 11.5 };
 const COMPACT_CELL_PAD: React.CSSProperties = { padding: "6px 6px" };
 const META_MT8_STYLE: React.CSSProperties = { marginTop: 8 };
-const CHANGED_SHOCKS_STYLE: React.CSSProperties = {
-  marginTop: 4,
-  color: "var(--status-warning)",
-};
 const SENS_BADGES_STYLE: React.CSSProperties = {
   display: "flex",
   gap: 6,
@@ -227,7 +223,7 @@ export const ComparePanel = memo(function ComparePanel({
         base: Math.min(baseCost, optCost),
         val: Math.abs(stepOptDelta),
         signedDelta: -stepOptDelta,
-        color: stepOptDelta >= 0 ? "var(--status-violet)" : "var(--status-danger)",
+        color: stepOptDelta >= 0 ? "var(--arctic-cyan)" : "var(--status-danger)",
         delta: true,
       },
       {
@@ -647,10 +643,7 @@ export const ComparePanel = memo(function ComparePanel({
                   <tr key={row.metric}>
                     <td style={COMPACT_CELL_PAD}>
                       <div style={METRIC_LABEL_STYLE}>{row.metric}</div>
-                      <span
-                        className={`badge badge-${row.prov} tabular-nums`}
-                        style={PROV_MT_STYLE}
-                      >
+                      <span className={`prov-text prov-text-${row.prov}`} style={PROV_MT_STYLE}>
                         {row.provLabel ?? row.prov}
                       </span>
                     </td>
@@ -816,19 +809,14 @@ export const ComparePanel = memo(function ComparePanel({
           </table>
         </div>
 
-        {robustness.robCons?.summary_ru && (
-          <div className="meta-line" style={META_MT8_STYLE}>
-            {robustness.robCons.summary_ru}
-          </div>
-        )}
-        {robustness.uniqueChanged.length > 0 && (
-          <div className="meta-line mono" style={CHANGED_SHOCKS_STYLE}>
-            Изменённые шоки: {robustness.uniqueChanged.join(", ")}
-          </div>
-        )}
-        <div className="meta-line" style={META_MT8_STYLE}>
+        {/* One compact caption instead of three separate footnotes */}
+        <p className="card-caption" style={META_MT8_STYLE}>
+          {robustness.robCons?.summary_ru && <>{robustness.robCons.summary_ru} </>}
+          {robustness.uniqueChanged.length > 0 && (
+            <span className="mono">Изменённые шоки: {robustness.uniqueChanged.join(", ")}. </span>
+          )}
           <strong>Фактура 2026:</strong> {f.provenance_notes}
-        </div>
+        </p>
       </div>
 
       {/* 4x5 Forecast -> Solver Sensitivity Matrix with clean loading/error states */}

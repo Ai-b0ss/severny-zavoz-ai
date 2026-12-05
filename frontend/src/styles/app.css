@@ -234,12 +234,14 @@ video {
   align-items: center;
   gap: 5px;
   white-space: nowrap;
-  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 
-.seg-btn:hover {
-  color: var(--text-primary);
-  background: var(--surface-hover);
+@media (hover: hover) and (pointer: fine) {
+  .seg-btn:hover {
+    color: var(--text-primary);
+    background: var(--surface-hover);
+  }
 }
 
 .seg-btn.active {
@@ -288,13 +290,15 @@ video {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease, border-color var(--dur-fast) ease;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
 }
 
-.icon-btn:hover {
-  background: var(--surface-subtle);
-  border-color: var(--border-strong);
-  color: var(--text-primary);
+@media (hover: hover) and (pointer: fine) {
+  .icon-btn:hover {
+    background: var(--surface-subtle);
+    border-color: var(--border-strong);
+    color: var(--text-primary);
+  }
 }
 
 /* Bottom flex bar: Legend + Seasonal Scrubber */
@@ -370,7 +374,7 @@ video {
 .swatch-avia { border-top: 2px dashed var(--map-avia); height: 0; }
 .swatch-rescued { background: var(--map-rescued); height: 3.5px; }
 .swatch-lighterage { border-top: 2.5px dashed var(--status-warning-solid); height: 0; }
-.swatch-sar { background: rgba(249, 115, 22, 0.45); border: 1.5px solid #ea580c; height: 9px; border-radius: 2px; }
+.swatch-sar { background: var(--status-sar-soft); border: 1.5px solid var(--status-sar-solid); height: 9px; border-radius: 2px; }
 .swatch-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--status-danger-solid); box-shadow: 0 0 0 3px var(--status-danger-soft); }
 
 .legend-flow-row {
@@ -403,11 +407,13 @@ video {
 
 .sar-shoal-svg-poly {
   cursor: pointer;
-  transition: fill-opacity var(--dur-fast) ease;
+  transition: fill-opacity var(--dur-fast) var(--ease-out);
 }
 
-.sar-shoal-svg-poly:hover {
-  fill-opacity: 0.68;
+@media (hover: hover) and (pointer: fine) {
+  .sar-shoal-svg-poly:hover {
+    fill-opacity: 0.68;
+  }
 }
 
 .map-layer-switcher .seg-btn-layer {
@@ -473,8 +479,8 @@ video {
   z-index: 21;
   max-width: 340px;
   background: var(--surface-raised);
-  border: 1px solid rgba(234, 88, 12, 0.42);
-  border-inline-start: 3px solid #ea580c;
+  border: 1px solid var(--status-sar-border);
+  border-inline-start: 3px solid var(--status-sar-solid);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-float);
   padding: 8px 11px;
@@ -536,16 +542,17 @@ video {
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  background: #ea580c;
+  background: var(--status-sar-solid);
   border: 1.5px solid #ffffff;
-  box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.28);
+  box-shadow: 0 0 0 3px var(--status-sar-soft);
 }
 
 .sar-marker-tag {
   background: var(--surface-raised);
-  border: 1px solid rgba(234, 88, 12, 0.5);
+  border: 1px solid var(--status-sar-border);
   color: var(--text-primary);
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 10px;
   font-weight: 600;
   padding: 1px 5px;
@@ -631,7 +638,7 @@ video {
   cursor: pointer;
   white-space: nowrap;
   text-align: center;
-  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 
 .scrubber-step:hover {
@@ -742,7 +749,7 @@ video {
   gap: 7px;
   box-shadow: var(--shadow-float);
   cursor: pointer;
-  transition: background-color var(--dur-fast) ease;
+  transition: background-color var(--dur-fast) var(--ease-out);
 }
 
 .dock-launcher:hover {
@@ -848,25 +855,24 @@ video {
 }
 
 /* At-a-Glance Executive Pipeline KPI Strip (always visible across tabs) */
+/* Flat instrument strip: 1px hairline gaps instead of padded mini-cards */
 .exec-kpi-strip {
   display: grid;
   grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.38fr) minmax(0, 0.85fr) minmax(0, 0.85fr);
-  background: var(--surface-subtle);
+  gap: 1px;
+  background: var(--border-subtle);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   overflow: hidden;
 }
 
 .exec-kpi-cell {
-  padding: 6px 7px;
+  padding: 4px 7px;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 1px;
-}
-
-.exec-kpi-cell + .exec-kpi-cell {
-  border-left: 1px solid var(--hairline);
+  gap: 0;
+  background: var(--surface-subtle);
 }
 
 .exec-kpi-label {
@@ -882,8 +888,8 @@ video {
 .exec-kpi-val {
   font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;
-  font-size: 13.5px;
-  line-height: 17px;
+  font-size: 13px;
+  line-height: 16px;
   font-weight: 600;
   letter-spacing: -0.015em;
   color: var(--text-primary);
@@ -952,7 +958,7 @@ video {
   gap: 4px;
   white-space: nowrap;
   scroll-snap-align: start;
-  transition: color var(--dur-fast) ease, background-color var(--dur-fast) ease;
+  transition: color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
 }
 
 .dock-tab-stress {
@@ -964,9 +970,11 @@ video {
   flex-shrink: 0;
 }
 
-.dock-tab:hover {
-  color: var(--text-primary);
-  background: var(--surface-hover);
+@media (hover: hover) and (pointer: fine) {
+  .dock-tab:hover {
+    color: var(--text-primary);
+    background: var(--surface-hover);
+  }
 }
 
 .dock-tab[aria-selected="true"],
@@ -995,6 +1003,9 @@ video {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  /* Cards adapt to the dock width (380..760px), not the viewport */
+  container-type: inline-size;
+  container-name: dock;
 }
 
 .dock-scroll > * {
@@ -1142,8 +1153,15 @@ video {
   letter-spacing: 0.01em;
 }
 
-.badge:not(:has(svg))::before,
-.prov-badge:not(:has(svg))::before {
+/* 6px markers only where they carry meaning: provenance (WCAG 1.4.1 shape coding).
+   Operational/technical badges stay text-only. */
+.badge-FACT_2026:not(:has(svg))::before,
+.badge-FACT_SENTINEL2_STAC:not(:has(svg))::before,
+.badge-MODEL:not(:has(svg))::before,
+.badge-ASSUMPTION:not(:has(svg))::before,
+.prov-fact:not(:has(svg))::before,
+.prov-model:not(:has(svg))::before,
+.prov-assumption:not(:has(svg))::before {
   content: "";
   width: 6px;
   height: 6px;
@@ -1221,7 +1239,8 @@ video {
   color: var(--text-muted);
   background: transparent;
   border-color: transparent;
-  padding: 0;
+  padding: 0 2px;
+  font-family: var(--font-mono);
   font-weight: 500;
 }
 
@@ -1254,7 +1273,7 @@ video {
   justify-content: center;
   gap: 6px;
   text-decoration: none;
-  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease, border-color var(--dur-fast) ease;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
 }
 
 .btn:hover {
@@ -1462,7 +1481,7 @@ video {
   border-radius: 0;
   padding: 10px 16px 10px 14px;
   cursor: pointer;
-  transition: background-color var(--dur-fast) ease, border-color var(--dur-fast) ease;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
 }
 
 .shoal-item:last-child {
@@ -1554,7 +1573,7 @@ video {
   border-left: 1px solid var(--status-danger-solid);
   border-right: 1px solid var(--status-danger-solid);
 }
-.gantt-seg.winter { background: var(--status-violet-solid); }
+.gantt-seg.winter { background: var(--status-winter); }
 
 .gantt-legend {
   display: flex;
@@ -1740,7 +1759,6 @@ video {
   height: 100%;
   border-radius: var(--radius-xs);
   background: var(--status-success-solid);
-  transition: width 320ms var(--ease-out);
 }
 
 .bar-fill.storm {
@@ -1838,7 +1856,8 @@ video {
 
 .code-editor {
   width: 100%;
-  min-height: 220px;
+  block-size: 180px;
+  min-height: 120px;
   background: var(--surface-subtle);
   color: var(--text-primary);
   border: 1px solid var(--border-strong);
@@ -1849,7 +1868,7 @@ video {
   line-height: 1.5;
   resize: vertical;
   outline: none;
-  transition: border-color var(--dur-fast) ease;
+  transition: border-color var(--dur-fast) var(--ease-out);
 }
 
 .code-editor:focus {
@@ -2130,7 +2149,7 @@ textarea:focus-visible,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) ease;
+  transition: transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 
 .sentinel-wipe-knob::after {
@@ -2165,7 +2184,7 @@ textarea:focus-visible,
 .sentinel-sar-box {
   background: var(--surface-subtle);
   border: 1px solid var(--prov-sar-border);
-  border-inline-start: 3px solid var(--status-violet);
+  border-inline-start: 3px solid var(--status-sar-solid);
   border-radius: var(--radius-md);
   padding: 9px 11px;
   margin-bottom: 10px;
@@ -2339,7 +2358,7 @@ textarea:focus-visible,
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  transition: background-color var(--dur-fast) ease, border-color var(--dur-fast) ease, color var(--dur-fast) ease;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 
 .hitl-btn:hover {
@@ -2410,6 +2429,24 @@ textarea:focus-visible,
   align-items: center;
   gap: 4px;
   white-space: nowrap;
+}
+
+/* Three calm clusters: solver │ safety │ robustness */
+.integrity-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+}
+.integrity-group + .integrity-group {
+  border-inline-start: 1px solid var(--border-subtle);
+  padding-inline-start: 10px;
+}
+.integrity-chip.quiet {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-weight: 500;
 }
 
 .integrity-chip.strong {
@@ -2638,9 +2675,10 @@ textarea:focus-visible,
   color: var(--status-success);
 }
 
+/* Attestation flags as an even two-row grid */
 .passport-attestation {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
   gap: 6px 12px;
   font-size: 10.5px;
   color: var(--text-secondary);
@@ -3074,7 +3112,7 @@ textarea:focus-visible,
   background: var(--surface-raised);
   padding: 14px 12px;
   cursor: pointer;
-  transition: border-color var(--dur-fast) ease, background-color var(--dur-fast) ease;
+  transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
 }
 
 .dropin-upload-zone:hover,
@@ -3176,7 +3214,7 @@ textarea:focus-visible,
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  transition: background-color var(--dur-fast) ease, border-color var(--dur-fast) ease, color var(--dur-fast) ease;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 
 .stress-preset-btn:hover {
@@ -3293,11 +3331,10 @@ textarea:focus-visible,
 
 .stress-seg {
   height: 100%;
-  transition: width 220ms var(--ease-out);
 }
 
 .stress-seg.river { background: var(--status-success-solid); }
-.stress-seg.winter { background: var(--status-violet-solid); }
+.stress-seg.winter { background: var(--status-winter); }
 .stress-seg.avia { background: var(--status-danger-solid); }
 
 .stress-modal-legend {
@@ -3325,7 +3362,7 @@ textarea:focus-visible,
 
 /* Agentic What-If Советник */
 .whatif-card {
-  border-inline-start: 3px solid var(--status-violet);
+  border-inline-start: 3px solid var(--arctic-cyan-solid);
   padding: 12px 14px;
 }
 
@@ -3376,7 +3413,7 @@ textarea:focus-visible,
   font-size: 12px;
   padding: 7px 10px;
   outline: none;
-  transition: border-color var(--dur-fast) ease, background-color var(--dur-fast) ease;
+  transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
 }
 
 .whatif-input:focus {
@@ -3384,10 +3421,16 @@ textarea:focus-visible,
   background: var(--surface-raised);
 }
 
+/* 2×2 grid of example queries, clamped to two lines each */
 .whatif-chips {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 5px;
+}
+@container dock (max-width: 420px) {
+  .whatif-chips {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .whatif-chip {
@@ -3401,13 +3444,20 @@ textarea:focus-visible,
   border-radius: var(--radius-sm);
   cursor: pointer;
   text-align: left;
-  transition: background-color var(--dur-fast) ease, border-color var(--dur-fast) ease, color var(--dur-fast) ease;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 
-.whatif-chip:hover:not(:disabled) {
-  background: var(--accent-soft);
-  border-color: var(--accent-border);
-  color: var(--accent-primary);
+@media (hover: hover) and (pointer: fine) {
+  .whatif-chip:hover:not(:disabled) {
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+    color: var(--accent-primary);
+  }
 }
 
 .whatif-error {
@@ -3656,14 +3706,23 @@ textarea:focus-visible,
   border-top: 1px solid var(--hairline);
 }
 
+/* Claims read as a quiet telemetry line, not a row of filled chips */
 .a2ui-claim-chip {
-  font-size: 10px;
-  color: var(--text-secondary);
-  background: var(--surface-sunken);
-  padding: 2px 6px;
-  border-radius: var(--radius-sm);
+  font-size: 10.5px;
+  color: var(--text-muted);
+  background: transparent;
+  padding: 0;
   max-width: 100%;
   overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.a2ui-claim-chip + .a2ui-claim-chip::before {
+  content: "·";
+  margin-inline-end: 6px;
+  color: var(--border-strong);
+}
+.a2ui-claim-chip strong {
+  color: var(--text-secondary);
 }
 
 /* ==================== LATCH HITL, ANTI-APPROVAL-FATIGUE & PARETO ==================== */
@@ -3686,7 +3745,7 @@ textarea:focus-visible,
   flex-direction: column;
   gap: 5px;
   min-width: 0;
-  transition: border-color var(--dur-fast) ease, background-color var(--dur-fast) ease;
+  transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
 }
 
 .pareto-strategy-card.active {
@@ -3979,6 +4038,449 @@ textarea:focus-visible,
   font-size: 10.5px;
   color: var(--text-secondary);
   padding: 2px 0;
+}
+
+
+/* ==================== GLOBE UI v5 — 3D ARCTIC GLOBE → 2D BASIN (MapLibre GL v5) ==================== */
+.map-stage {
+  container-type: inline-size;
+  container-name: mapstage;
+  background: var(--globe-space);
+  /* Markers flying around the globe must never make the stage scrollable */
+  overflow: clip;
+}
+
+/* Tactical markers belong to the 2D basin view; on the globe only basin beacons are interactive */
+.shoal-marker,
+.sar-shoal-marker {
+  transition: opacity var(--dur-base) var(--ease-out);
+}
+/* MapLibre writes inline opacity for globe occlusion, so hide via visibility */
+.map-stage[data-projection="globe"] .shoal-marker,
+.map-stage[data-projection="globe"] .sar-shoal-marker,
+.map-stage[data-projection="globe"] .maplibregl-popup {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.icon-btn.is-active {
+  color: var(--accent-primary);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+
+/* One-row topbar: brand mark + basin switcher, then view controls; text collapses by stage width */
+.map-topbar {
+  row-gap: 6px;
+}
+.map-topbar .brand-chip {
+  padding: 4px 10px 4px 5px;
+}
+.map-topbar .seg-btn-dropin {
+  color: var(--text-muted);
+}
+@container mapstage (max-width: 1180px) {
+  .map-topbar .brand-meta {
+    display: none;
+  }
+}
+@container mapstage (max-width: 980px) {
+  .map-topbar .brand-text {
+    display: none;
+  }
+  .map-topbar .brand-chip {
+    padding: 4px;
+  }
+  .map-layer-switcher .seg-btn-layer {
+    padding-inline: 6px;
+  }
+}
+
+/* Globe HUD — informational only, never intercepts clicks */
+/* Sits in the bottom bar between legend and scrubber, so it can never cover either */
+.map-bottom-bar > .globe-hud {
+  pointer-events: none;
+}
+.globe-hud {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-inline: auto;
+  align-self: flex-end;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 32px);
+  padding: 6px 12px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-glass);
+  -webkit-backdrop-filter: var(--backdrop-glass);
+  backdrop-filter: var(--backdrop-glass);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-float);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  pointer-events: none;
+  animation: kf-hud-in var(--dur-panel) var(--ease-out) both;
+}
+.globe-hud strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.globe-hud-label {
+  font-weight: 600;
+  color: var(--accent-primary);
+}
+.globe-hud-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--border-subtle);
+}
+.globe-hud-hint {
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@container mapstage (max-width: 1100px) {
+  .globe-hud-hint {
+    display: none;
+  }
+}
+@container mapstage (max-width: 760px) {
+  .globe-hud {
+    display: none;
+  }
+}
+@keyframes kf-hud-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.globe-beacon-card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: var(--layer-tooltip);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 9px;
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-float);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-primary);
+  pointer-events: none;
+  white-space: nowrap;
+}
+.globe-beacon-card span {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* No-WebGL orthographic globe */
+.map-fallback-globe {
+  background: var(--globe-space);
+}
+.ortho-limb {
+  fill: none;
+  stroke: var(--globe-limb);
+  stroke-width: 10;
+}
+.ortho-ocean {
+  fill: var(--map-ocean);
+  stroke: var(--map-coast);
+  stroke-width: 1;
+}
+.ortho-land {
+  fill: var(--map-land);
+  stroke: var(--map-coast);
+  stroke-width: 0.8;
+}
+.ortho-grid {
+  fill: none;
+  stroke: var(--map-coast);
+  stroke-width: 0.6;
+  opacity: 0.55;
+}
+.ortho-arc {
+  fill: none;
+  stroke: var(--globe-beacon);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-dasharray: 0.18 0.82;
+  opacity: 0.85;
+  animation: kf-ortho-arc 2.4s linear infinite;
+}
+@keyframes kf-ortho-arc {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.ortho-beacon {
+  cursor: pointer;
+}
+.ortho-beacon-halo {
+  fill: var(--globe-beacon);
+  fill-opacity: 0.18;
+  stroke: var(--globe-beacon);
+  stroke-width: 1.4;
+  transition: fill-opacity var(--dur-fast) var(--ease-out);
+}
+.ortho-beacon.active .ortho-beacon-halo {
+  fill-opacity: 0.3;
+  stroke-width: 2;
+}
+.ortho-beacon-core {
+  fill: var(--globe-beacon);
+  stroke: #ffffff;
+  stroke-width: 1.5;
+}
+.ortho-beacon-label {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  fill: var(--text-primary);
+  paint-order: stroke;
+  stroke: var(--surface-raised);
+  stroke-width: 3px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .ortho-beacon:hover .ortho-beacon-halo {
+    fill-opacity: 0.36;
+  }
+}
+.ortho-beacon:focus-visible {
+  outline: none;
+}
+.ortho-beacon:focus-visible .ortho-beacon-halo {
+  stroke: var(--accent-primary);
+  stroke-width: 3;
+}
+
+/* Map popups (shared by node and SAR popups) */
+.map-popup-body {
+  min-width: 228px;
+  font-size: 12px;
+  line-height: 17px;
+}
+.map-popup-title {
+  font-weight: 700;
+  font-size: 12.5px;
+  margin-bottom: 3px;
+  color: var(--text-primary);
+}
+.map-popup-meta {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+.map-popup-note {
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.map-popup-body .mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.map-sar-icon {
+  color: var(--status-sar-solid);
+  flex-shrink: 0;
+}
+
+/* Progressive disclosure for secondary technical detail */
+details.meta-disclosure {
+  margin-top: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+  padding-top: var(--space-2);
+}
+details.meta-disclosure > summary {
+  cursor: pointer;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  user-select: none;
+  min-block-size: 24px;
+}
+details.meta-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+details.meta-disclosure > summary::before {
+  content: "▸";
+  display: inline-block;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+details.meta-disclosure[open] > summary::before {
+  transform: rotate(90deg);
+}
+@media (hover: hover) and (pointer: fine) {
+  details.meta-disclosure > summary:hover {
+    color: var(--text-primary);
+  }
+}
+details.meta-disclosure > .meta-disclosure-body {
+  margin-top: 6px;
+  font-size: 11.5px;
+  line-height: 16px;
+  color: var(--text-secondary);
+}
+@media (pointer: coarse) {
+  details.meta-disclosure > summary {
+    min-block-size: var(--target-touch);
+  }
+}
+
+details.meta-disclosure-flush {
+  margin-top: 0;
+  border-top: none;
+  padding-top: 0;
+}
+details.meta-disclosure-flush > summary {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+/* Quiet monospace telemetry line (replaces rows of colored chips) */
+.telemetry-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--text-muted);
+}
+.telemetry-line > * + *::before {
+  content: "·";
+  margin-inline-end: 10px;
+  color: var(--border-strong);
+}
+.telemetry-line strong {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.draft-verdict-sub {
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.draft-verdict-sub.is-danger,
+.telemetry-line .telemetry-danger,
+.telemetry-line .telemetry-danger strong {
+  color: var(--status-danger);
+}
+
+.draft-physics-footer.telemetry-line {
+  justify-content: flex-start;
+}
+
+.action-anchor-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+.action-telemetry {
+  margin-top: 4px;
+}
+.telemetry-prov {
+  letter-spacing: 0.02em;
+}
+
+/* Quiet provenance text marker for table cells (shape-coded, WCAG 1.4.1) */
+.prov-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 14px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-muted);
+}
+.prov-text::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.prov-text-FACT_2026,
+.prov-text-FACT_SENTINEL2_STAC {
+  color: var(--prov-fact-fg);
+}
+.prov-text-MODEL {
+  color: var(--prov-model-fg);
+}
+.prov-text-MODEL::before {
+  background: transparent;
+  border: 1.25px solid currentColor;
+}
+.prov-text-ASSUMPTION {
+  color: var(--prov-assumption-fg);
+}
+.prov-text-ASSUMPTION::before {
+  border-radius: 1px;
+}
+.card-caption {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 16px;
+  color: var(--text-muted);
+  text-wrap: pretty;
+}
+.card-caption strong {
+  color: var(--text-secondary);
+}
+
+/* Sliding tab indicator (WAAPI clip-path, see utils/useSlidingIndicator.ts) */
+.dock-tabs {
+  position: relative;
+}
+.dock-tab-indicator {
+  position: absolute;
+  inset: auto 0 0 0;
+  block-size: 3px;
+  background: var(--accent-primary);
+  pointer-events: none;
+  clip-path: inset(0 100% 0 0);
+}
+.dock-tabs.has-indicator .dock-tab::after {
+  content: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .globe-hud {
+    animation: none;
+  }
+  .ortho-arc {
+    animation: none;
+    stroke-dasharray: none;
+    opacity: 0.5;
+  }
 }
 
 /* ==================== RESPONSIVE 1366px LAPTOP & MOBILE SAFETY ==================== */

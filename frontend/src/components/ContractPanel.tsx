@@ -233,7 +233,7 @@ export function ContractPanel({
         </div>
 
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
-          <button type="button" className="btn btn-primary btn-xs" onClick={() => void runValidation(editorText)}>
+          <button type="button" className="btn btn-xs" onClick={() => void runValidation(editorText)}>
             Проверить
           </button>
           <button

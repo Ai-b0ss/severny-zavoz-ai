@@ -1,6 +1,6 @@
 # Северный завоз — Enterprise Arctic Dispatch Design System (`DESIGN.md`)
 
-**Версия:** 2.0 (Arctic Command Center)  
+**Версия:** 2.1 (ГК Т1 · Globe UI v5) — рабочий стандарт навыка дизайна: `.interface-design/system.md`  
 **Контур:** Федеральный закон № 411-ФЗ · Советчик диспетчера (Shadow Mode) · `OFFLINE_MODE=1`  
 **Целевые экраны:** Проектор жюри (`1440×900` / `1920×1080`) и мобильный QR-экран (`390×844`) + печатный Паспорт решения (A4 Portrait)
 
@@ -29,20 +29,20 @@
 
 Поддерживаются две темы с мгновенным переключением (`:root[data-theme="light"]` и `:root[data-theme="dark"]`, CSS `color-scheme` + `<meta name="color-scheme" content="light dark">`):
 
-- **Light (Daylight / Projector Clarity):** светлый арктический холст `#f1f5f9` + чисто-белые виджеты `#ffffff` с глубоким тёмно-синим шрифтом `#0f172a` для максимальной разборчивости на ярких конференц-проекторах.
-- **Dark (Arctic Command Center):** глубокий полярно-ночной холст `#0b1120` + приподнятые аналитические панели `#121b2d` и вложенные полосы `#18243b` для длительной работы в диспетчерской.
+- **Light (Daylight / Projector Clarity):** светлый арктический холст `#f4f7fa` + чисто-белые виджеты `#ffffff` с глубоким тёмно-синим шрифтом `#0f172a` для максимальной разборчивости на ярких конференц-проекторах.
+- **Dark (Arctic Command Center):** глубокий полярно-ночной холст `#08111f` + приподнятые аналитические панели `#0f1c30` и вложенные полосы `#15253e` для длительной работы в диспетчерской.
 
 ### 2.1 Таблица верифицированного контраста (Light Theme — Projector)
 
 | Токен / Пара | Foreground | Background | Контраст | Стандарт WCAG 2.1 |
 | :--- | :---: | :---: | :---: | :--- |
 | `--text-primary` / `--surface-raised` | `#0f172a` | `#ffffff` | **17.85 : 1** | AAA (≥ 7.0) |
-| `--text-primary` / `--surface-paper` | `#0f172a` | `#f1f5f9` | **16.30 : 1** | AAA (≥ 7.0) |
+| `--text-primary` / `--surface-paper` | `#0f172a` | `#f4f7fa` | **16.60 : 1** | AAA (≥ 7.0) |
 | `--text-secondary` / `--surface-raised` | `#334155` | `#ffffff` | **10.35 : 1** | AAA (≥ 7.0) |
 | `--text-secondary` / `--surface-subtle` | `#334155` | `#f4f7fb` | **9.64 : 1** | AAA (≥ 7.0) |
 | `--text-muted` / `--surface-raised` | `#475569` | `#ffffff` | **7.58 : 1** | AAA (≥ 7.0) |
 | `--text-muted` / `--surface-subtle` | `#475569` | `#f4f7fb` | **7.05 : 1** | AAA (≥ 7.0) |
-| `--text-muted` / `--surface-paper` | `#475569` | `#f1f5f9` | **6.92 : 1** | AA (≥ 4.5) |
+| `--text-muted` / `--surface-subtle` | `#475569` | `#edf2f7` | **6.73 : 1** | AA (≥ 4.5) |
 | `--accent-primary` / `--surface-raised` | `#0056b3` | `#ffffff` | **7.04 : 1** | AAA (≥ 7.0) |
 | `--accent-primary` / `--accent-soft` | `#0056b3` | `#e6eef7` | **6.02 : 1** | AA (≥ 4.5) |
 | `#ffffff` / `--accent-solid` (кнопки) | `#ffffff` | `#0056b3` | **7.04 : 1** | AAA (≥ 7.0) |
@@ -54,34 +54,39 @@
 | `--status-danger` / `--surface-raised` | `#be123c` | `#ffffff` | **6.29 : 1** | AA (≥ 4.5) |
 | `--status-danger` / `--status-danger-soft` | `#be123c` | `#fce8ed` | **5.36 : 1** | AA (≥ 4.5) |
 | `#ffffff` / `--status-danger-solid` | `#ffffff` | `#be123c` | **6.29 : 1** | AA (≥ 4.5) |
-| `--status-violet` / `--surface-raised` | `#6d28d9` | `#ffffff` | **7.10 : 1** | AAA (≥ 7.0) |
-| `--status-violet` / `--status-violet-soft` | `#6d28d9` | `#f1e9fd` | **6.03 : 1** | AA (≥ 4.5) |
+| `--arctic-cyan` / `--surface-raised` | `#0369a1` | `#ffffff` | **5.93 : 1** | AA (≥ 4.5) |
+| `--arctic-cyan` / `--arctic-cyan-soft` | `#0369a1` | `#e0f2fe` | **5.17 : 1** | AA (≥ 4.5) |
+| `--status-winter` / `--surface-raised` | `#1d4ed8` | `#ffffff` | **6.70 : 1** | AA (≥ 4.5) |
+| `--status-sar` / `--surface-raised` | `#b83c0a` | `#ffffff` | **5.69 : 1** | AA (≥ 4.5) |
 | `--border-strong` / `--surface-raised` (UI) | `#7c8ca1` | `#ffffff` | **3.43 : 1** | AA Non-Text (≥ 3.0) |
 
 ### 2.2 Таблица верифицированного контраста (Dark Theme — Command Center)
 
 | Токен / Пара | Foreground | Background | Контраст | Стандарт WCAG 2.1 |
 | :--- | :---: | :---: | :---: | :--- |
-| `--text-primary` / `--surface-paper` | `#f1f5f9` | `#0b1120` | **17.19 : 1** | AAA (≥ 7.0) |
-| `--text-primary` / `--surface-raised` | `#f1f5f9` | `#121b2d` | **15.71 : 1** | AAA (≥ 7.0) |
-| `--text-secondary` / `--surface-raised` | `#cbd5e1` | `#121b2d` | **11.59 : 1** | AAA (≥ 7.0) |
+| `--text-primary` / `--surface-paper` | `#f1f5f9` | `#08111f` | **17.26 : 1** | AAA (≥ 7.0) |
+| `--text-primary` / `--surface-raised` | `#f1f5f9` | `#0f1c30` | **15.60 : 1** | AAA (≥ 7.0) |
+| `--text-secondary` / `--surface-raised` | `#cbd5e1` | `#0f1c30` | **11.51 : 1** | AAA (≥ 7.0) |
 | `--text-secondary` / `--surface-subtle` | `#cbd5e1` | `#18243b` | **10.44 : 1** | AAA (≥ 7.0) |
-| `--text-muted` / `--surface-raised` | `#94a3b8` | `#121b2d` | **6.71 : 1** | AA (≥ 4.5) |
+| `--text-muted` / `--surface-raised` | `#94a3b8` | `#0f1c30` | **6.66 : 1** | AA (≥ 4.5) |
 | `--text-muted` / `--surface-subtle` | `#94a3b8` | `#18243b` | **6.05 : 1** | AA (≥ 4.5) |
-| `--accent-primary` / `--surface-raised` | `#60a5fa` | `#121b2d` | **6.77 : 1** | AA (≥ 4.5) |
+| `--accent-primary` / `--surface-raised` | `#38bdf8` | `#0f1c30` | **7.98 : 1** | AAA (≥ 7.0) |
+| `--accent-primary` / `--surface-subtle` | `#38bdf8` | `#15253e` | **7.18 : 1** | AA (≥ 4.5) |
 | `--accent-primary` / `--accent-soft` | `#60a5fa` | `#192b4d` | **5.53 : 1** | AA (≥ 4.5) |
 | `#ffffff` / `--accent-solid` (кнопки) | `#ffffff` | `#1d6ce0` | **4.91 : 1** | AA (≥ 4.5) |
 | `#ffffff` / `--accent-hover` | `#ffffff` | `#1657b8` | **6.80 : 1** | AA (≥ 4.5) |
-| `--status-success` / `--surface-raised` | `#34d399` | `#121b2d` | **8.95 : 1** | AAA (≥ 7.0) |
+| `--status-success` / `--surface-raised` | `#34d399` | `#0f1c30` | **8.89 : 1** | AAA (≥ 7.0) |
 | `--status-success` / `--status-success-soft` | `#34d399` | `#12343a` | **6.92 : 1** | AA (≥ 4.5) |
-| `--status-warning` / `--surface-raised` | `#fbbf24` | `#121b2d` | **10.31 : 1** | AAA (≥ 7.0) |
+| `--status-warning` / `--surface-raised` | `#fbbf24` | `#0f1c30` | **10.23 : 1** | AAA (≥ 7.0) |
 | `--status-warning` / `--status-warning-soft` | `#fbbf24` | `#363028` | **7.81 : 1** | AAA (≥ 7.0) |
-| `--status-danger` / `--surface-raised` | `#fb7185` | `#121b2d` | **6.39 : 1** | AA (≥ 4.5) |
+| `--status-danger` / `--surface-raised` | `#fb7185` | `#0f1c30` | **6.35 : 1** | AA (≥ 4.5) |
 | `--status-danger` / `--status-danger-soft` | `#fb7185` | `#3b2136` | **5.36 : 1** | AA (≥ 4.5) |
 | `#ffffff` / `--status-danger-solid` | `#ffffff` | `#be123c` | **6.29 : 1** | AA (≥ 4.5) |
-| `--status-violet` / `--surface-raised` | `#c4b5fd` | `#121b2d` | **9.32 : 1** | AAA (≥ 7.0) |
-| `--status-violet` / `--status-violet-soft` | `#c4b5fd` | `#282751` | **7.59 : 1** | AAA (≥ 7.0) |
-| `--border-strong` / `--surface-raised` (UI) | `#5b708f` | `#121b2d` | **3.41 : 1** | AA Non-Text (≥ 3.0) |
+| `--status-winter` / `--surface-raised` | `#60a5fa` | `#0f1c30` | **6.72 : 1** | AA (≥ 4.5) |
+| `--status-sar` / `--surface-raised` | `#fb923c` | `#0f1c30` | **7.55 : 1** | AAA (≥ 7.0) |
+| `--border-strong` / `--surface-raised` (UI) | `#5b708f` | `#0f1c30` | **3.38 : 1** | AA Non-Text (≥ 3.0) |
+
+> **Ноль фиолетового (Правило №1 ГК Т1):** `--status-violet*` оставлены только как алиасы на `--arctic-cyan*`, чтобы не сломать селекторы. Зимник — стальной индиго `--status-winter`, Sentinel-1 SAR — радарный оранжевый `--status-sar` (карта и карточки). `--border-subtle`, `--surface-glass`, `--accent-soft` смешиваются через `color-mix(in oklab, …)`; `--border-strong` остаётся сплошным hex, чтобы держать порог 3:1.
 
 > **WCAG 1.4.1 & Forced Colors Mode:** Ни один статус не кодируется исключительно цветом. Все бейджи, вкладки и алерты дополняются формой границы (`solid` / `dashed` / `dotted`), пиктограммами и текстовыми метками. Поддерживаются `@media (forced-colors: active)` (системные ключевые слова `Canvas`, `CanvasText`, `Highlight`) и `@media (prefers-contrast: more)`.
 
@@ -144,7 +149,7 @@
 | `.badge-FACT_2026`, `.badge-FACT_SENTINEL2_STAC`, `.prov-fact` | Подтверждённые замеры 2026: гидропосты, архивные данные завоза, снимки ESA Copernicus Sentinel-2 L2A / Sentinel-1 SAR | Изумрудный tint (`--status-success-soft`), текст `--status-success`, **сплошная (`solid`)** рамка `1px`, сплошная точка-маркер |
 | `.badge-MODEL`, `.prov-model` | Прогноз walk-forward ML (глубины/p10–p90/p05) или оптимальный план солвера **HiGHS MILP** | Кобальтовый tint (`--accent-soft`), текст `--accent-primary`, **штриховая (`dashed`)** рамка `1px`, полый кольцевой маркер |
 | `.badge-ASSUMPTION`, `.prov-assumption` | Нормативные и тарифные допущения (ставки простоя, УКЦ +15 см, тарифные шоки) | Янтарный tint (`--status-warning-soft`), текст `--status-warning`, **точечная (`dotted`)** рамка `1px` |
-| `.badge-dzz`, `.badge-sar`, `.prov-sar` | Спутниковый контур ДЗЗ (`Sentinel-2 MNDWI` / всепогодный радар `Sentinel-1 SAR RTC C-band`) | Арктический фиолетовый tint (`--status-violet-soft`), текст `--status-violet`, сплошная рамка `1px` |
+| `.badge-dzz`, `.badge-sar`, `.prov-sar` | Спутниковый контур ДЗЗ (`Sentinel-2 MNDWI` / всепогодный радар `Sentinel-1 SAR RTC C-band`) | Радарный оранжевый tint (`--status-sar-soft`), текст `--status-sar`, сплошная рамка `1px` — тот же цвет, что у SAR-полигонов на карте |
 | `.badge-CRITICAL` / `.badge-danger` | Критический риск, нарушение контракта, блокировка осадки | Малиновый tint (`--status-danger-soft`), текст `--status-danger`, сплошная рамка `1px` |
 
 ---

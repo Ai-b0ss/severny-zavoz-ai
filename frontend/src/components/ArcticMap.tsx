@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronUp,
   Compass,
+  Globe2,
   Layers,
   Minus,
   Moon,
@@ -23,15 +24,35 @@ import {
   api,
   cleanNodeShort,
   fmtInt,
+  fmtSarArea,
+  fmtSarSignal,
   formatPeriodShort,
+  normalizeSarProps,
+  type NormalizedSarShoal,
   type ForecastNode,
   type RegionForecast,
   type RegionItem,
   RISK_LABEL_RU,
-  type SarShoalFeature,
   type SarShoalsGeoJson,
   type SeasonFilter,
 } from "../api/client";
+import {
+  BASIN_BEACON_COORDS,
+  GLOBE_CAMERA,
+  GLOBE_PROJECTION,
+  GLOBE_ZOOM_THRESHOLD,
+  QualityGovernor,
+  buildGraticule,
+  cometGradient,
+  densifyAviationCorridors,
+  goldenPhase,
+  isFatalMapError,
+  orthoPath,
+  projectOrthographic,
+  revealGradient,
+  watchMapVisibility,
+} from "../utils/globe";
+import { GLOBE_OVERVIEW_EVENT } from "./QuickJumpModal";
 
 export type MapCompareMode = "fact" | "plan" | "diff";
 export type MapLayerMode = "milp_flows" | "disruption_risk" | "sar_shoals";
@@ -60,22 +81,17 @@ export interface MapFlowSnapshot {
   byNode?: Record<string, NodeFlowBreakdown>;
 }
 
-const DASH_ANIM_SEQ: number[][] = [
-  [0, 4, 3],
-  [0.5, 4, 2.5],
-  [1, 4, 2],
-  [1.5, 4, 1.5],
-  [2, 4, 1],
-  [2.5, 4, 0.5],
-  [3, 4, 0],
-  [0, 0.5, 3, 3.5],
-  [0, 1, 3, 3],
-  [0, 1.5, 3, 2.5],
-  [0, 2, 3, 2],
-  [0, 2.5, 3, 1.5],
-  [0, 3, 3, 1],
-  [0, 3.5, 3, 0.5],
-];
+/** Flow pulse layers (line-gradient overlays on top of the static corridor dashes). */
+const FLOW_PULSE_LAYERS = [
+  "flow-pulse-river",
+  "flow-pulse-lighterage",
+  "flow-pulse-winter",
+  "flow-pulse-aviation",
+] as const;
+type FlowPulseLayer = (typeof FLOW_PULSE_LAYERS)[number];
+const FLOW_PULSE_PERIOD_MS = 3400;
+const FLOW_DRAW_MS = 900;
+const FINE_POINTER_QUERY = "(hover: hover) and (pointer: fine)";
 
 function computeFlowStrokeWidth(
   mode: "river" | "lighterage" | "winter_road" | "aviation",
@@ -313,21 +329,89 @@ function readMapColors() {
     riverGlow: g("--map-river-glow", "#4da3fe"),
     riverDim: g("--map-river-dim", "#9ab3c8"),
     smp: g("--map-smp", "#0284c7"),
-    winter: g("--map-winter", "#8f52cc"),
+    winter: g("--map-winter", "#1d4ed8"),
     avia: g("--map-avia", "#e9033a"),
     rescued: g("--map-rescued", "#30aa6e"),
     lighterage: g("--status-warning-solid", "#f59e0b"),
-    sarFill: "#f97316",
-    sarOutline: "#ea580c",
+    sarFill: g("--status-sar-solid", "#ea580c"),
+    sarOutline: g("--map-sar", "#ea580c"),
+    beacon: g("--globe-beacon", "#0284c7"),
+    sky: g("--globe-sky", "#dcebf8"),
+    horizon: g("--globe-horizon", "#eef6fc"),
+    accent: g("--accent-primary", "#0056b3"),
+  };
+}
+
+function isDarkTheme(): boolean {
+  return document.documentElement.getAttribute("data-theme") === "dark";
+}
+
+function skyFor(c: ReturnType<typeof readMapColors>) {
+  return {
+    "sky-color": c.sky,
+    "horizon-color": c.horizon,
+    "fog-color": c.horizon,
+    "sky-horizon-blend": 0.6,
+    "horizon-fog-blend": 0.5,
+    "fog-ground-blend": 0.9,
+    "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 0.85, 3.2, 0.35, 4.2, 0],
+  } as maplibregl.SkySpecification;
+}
+
+function blueMarblePaint(dark: boolean): Record<string, unknown> {
+  return {
+    "raster-opacity": dark
+      ? ["interpolate", ["linear"], ["zoom"], 1.5, 0.95, 3.8, 0.45, 5.0, 0.0]
+      : ["interpolate", ["linear"], ["zoom"], 1.5, 0.9, 3.8, 0.32, 5.0, 0.0],
+    "raster-brightness-min": dark ? 0.0 : 0.12,
+    "raster-brightness-max": dark ? 0.78 : 0.98,
+    "raster-saturation": dark ? -0.18 : -0.3,
+    "raster-contrast": dark ? 0.14 : 0.0,
   };
 }
 
 function buildStyleFromTokens(): StyleSpecification {
   const c = readMapColors();
+  const hasBlueMarble = typeof __BLUEMARBLE__ !== "undefined" && __BLUEMARBLE__;
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  const pulseBase = (id: FlowPulseLayer, source: string, filter: unknown[]): maplibregl.LineLayerSpecification => ({
+    id,
+    type: "line",
+    source,
+    filter: filter as maplibregl.FilterSpecification,
+    layout: { "line-cap": "round", "line-join": "round", visibility: "none" },
+    paint: {
+      "line-width": 3,
+      "line-opacity": 0.95,
+      "line-gradient": ["interpolate", ["linear"], ["line-progress"], 0, "rgba(0,0,0,0)", 1, "rgba(0,0,0,0)"],
+    },
+  });
+  // Land fades in while the Blue Marble raster dissolves (z2.6 → z4.4)
+  const landOpacity = hasBlueMarble
+    ? (["interpolate", ["linear"], ["zoom"], 2.6, 0.0, 4.4, 0.98] as unknown as number)
+    : 0.98;
   return {
     version: 8,
     name: "Arctic Basin Offline",
+    projection: GLOBE_PROJECTION as unknown as maplibregl.ProjectionSpecification,
+    sky: skyFor(c),
     sources: {
+      ...(hasBlueMarble
+        ? {
+            bluemarble: {
+              type: "raster" as const,
+              tiles: [`${origin}/map/tiles/bluemarble/{z}/{x}/{y}.webp`],
+              tileSize: 256,
+              minzoom: 0,
+              maxzoom: 4,
+            },
+          }
+        : {}),
+      graticule: { type: "geojson", data: buildGraticule() as unknown as GeoJSON.FeatureCollection },
+      "arctic-basins-beacons": {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] },
+      },
       "arctic-land": { type: "geojson", data: "/map/arctic_land.geojson" },
       "arctic-admin1": { type: "geojson", data: "/map/arctic_admin1.geojson" },
       "rivers-context": { type: "geojson", data: "/map/rivers_context.geojson" },
@@ -348,12 +432,38 @@ function buildStyleFromTokens(): StyleSpecification {
     },
     layers: [
       { id: "ocean-bg", type: "background", paint: { "background-color": c.ocean } },
-      { id: "arctic-land-fill", type: "fill", source: "arctic-land", paint: { "fill-color": c.land, "fill-opacity": 0.98 } },
+      ...(hasBlueMarble
+        ? [
+            {
+              id: "bluemarble-raster",
+              type: "raster" as const,
+              source: "bluemarble",
+              paint: {
+                ...blueMarblePaint(isDarkTheme()),
+                "raster-fade-duration": prefersReducedMotion() ? 0 : 180,
+              } as maplibregl.RasterLayerSpecification["paint"],
+            },
+          ]
+        : []),
+      {
+        id: "globe-graticule",
+        type: "line",
+        source: "graticule",
+        maxzoom: 4.6,
+        paint: {
+          "line-color": c.coast,
+          "line-width": 0.7,
+          "line-opacity": ["interpolate", ["linear"], ["zoom"], 1.4, 0.55, 3.4, 0.35, 4.4, 0],
+        },
+      },
+      { id: "arctic-land-fill", type: "fill", source: "arctic-land", paint: { "fill-color": c.land, "fill-opacity": landOpacity } },
       { id: "arctic-coastline", type: "line", source: "arctic-land", paint: { "line-color": c.coast, "line-width": 1.15 } },
       {
         id: "arctic-admin-borders",
         type: "line",
         source: "arctic-admin1",
+        // No political/admin lines on the globe — they appear only in the tactical view
+        minzoom: 3.6,
         paint: { "line-color": c.border, "line-width": 0.9, "line-dasharray": [4, 3], "line-opacity": 0.85 },
       },
       {
@@ -436,12 +546,16 @@ function buildStyleFromTokens(): StyleSpecification {
         filter: ["==", ["get", "kind"], "river"],
         paint: { "line-color": c.rescued, "line-width": 3.8, "line-opacity": 0.96 },
       },
+      pulseBase("flow-pulse-river", "rivers-target", ["==", ["get", "region_id"], "__none__"]),
+      pulseBase("flow-pulse-lighterage", "rivers-target", ["==", ["get", "region_id"], "__none__"]),
+      pulseBase("flow-pulse-winter", "corridors", ["==", ["get", "kind"], "__none__"]),
+      pulseBase("flow-pulse-aviation", "corridors", ["==", ["get", "kind"], "__none__"]),
       {
         id: "sar-shoals-fill",
         type: "fill",
         source: "sar-shoals-geo",
         layout: { visibility: "none" },
-        paint: { "fill-color": c.sarFill, "fill-opacity": 0.44 },
+        paint: { "fill-color": c.sarFill, "fill-opacity": 0.4 },
       },
       {
         id: "sar-shoals-outline",
@@ -475,6 +589,35 @@ function buildStyleFromTokens(): StyleSpecification {
             "#d97706",
             "#248a57",
           ],
+        },
+      },
+      {
+        id: "basin-beacon-halo",
+        type: "circle",
+        source: "arctic-basins-beacons",
+        maxzoom: 4.05,
+        paint: {
+          "circle-radius": ["case", ["boolean", ["feature-state", "hover"], false], 15, ["==", ["get", "active"], 1], 12, 9],
+          "circle-color": c.beacon,
+          "circle-opacity": ["interpolate", ["linear"], ["zoom"], 1.4, 0.22, 3.2, 0.16, 3.95, 0],
+          "circle-stroke-color": c.beacon,
+          "circle-stroke-width": ["case", ["boolean", ["feature-state", "hover"], false], 2, 1.2],
+          "circle-stroke-opacity": ["interpolate", ["linear"], ["zoom"], 1.4, 0.9, 3.2, 0.7, 3.95, 0],
+          "circle-pitch-alignment": "map",
+        },
+      },
+      {
+        id: "basin-beacon-core",
+        type: "circle",
+        source: "arctic-basins-beacons",
+        maxzoom: 4.05,
+        paint: {
+          "circle-radius": ["case", ["==", ["get", "active"], 1], 4.5, 3.5],
+          "circle-color": c.beacon,
+          "circle-stroke-color": "#ffffff",
+          "circle-stroke-width": 1.5,
+          "circle-opacity": ["interpolate", ["linear"], ["zoom"], 3.3, 1, 3.95, 0],
+          "circle-stroke-opacity": ["interpolate", ["linear"], ["zoom"], 3.3, 1, 3.95, 0],
         },
       },
     ],
@@ -521,7 +664,17 @@ export function ArcticMap({
   const [mapLayer, setMapLayer] = useState<MapLayerMode>("milp_flows");
   const [sarShoals, setSarShoals] = useState<SarShoalsGeoJson | null>(null);
   const [sarLoading, setSarLoading] = useState(false);
-  const [hoveredSar, setHoveredSar] = useState<SarShoalFeature | null>(null);
+  const [hoveredSar, setHoveredSar] = useState<NormalizedSarShoal | null>(null);
+  const introEnabled = useRef(!prefersReducedMotion()).current;
+  const introPendingRef = useRef(introEnabled);
+  const [projectionMode, setProjectionMode] = useState<"globe" | "mercator">(introEnabled ? "globe" : "mercator");
+  const [fallbackView, setFallbackView] = useState<"basin" | "globe">("basin");
+  const [hoveredBeacon, setHoveredBeacon] = useState<{ rid: string; name: string; x: number; y: number } | null>(null);
+  const onSelectRegionRef = useRef(onSelectRegion);
+  onSelectRegionRef.current = onSelectRegion;
+  const currentRegionRef = useRef(currentRegion);
+  currentRegionRef.current = currentRegion;
+  const flyToRegionRef = useRef<() => void>(() => undefined);
 
   const flowMetrics = useMemo(() => {
     const riverTons = Math.max(0, flowSnapshot?.riverTons ?? 0);
@@ -619,11 +772,27 @@ export function ArcticMap({
       setWebglUnavailable(true);
       return;
     }
-    const cam = resolvedCamera;
+    const cam = introEnabled ? GLOBE_CAMERA : resolvedCamera;
     let map: maplibregl.Map | null = null;
     let hoverRaf = 0;
     let pendingPt: maplibregl.Point | null = null;
     let moving = false;
+    let hoveredBeaconId: number | null = null;
+    let governor: QualityGovernor | null = null;
+    let stopVisibilityWatch: (() => void) | null = null;
+    const finePointer = Boolean(window.matchMedia?.(FINE_POINTER_QUERY).matches);
+
+    const clearBeaconHover = () => {
+      if (map && hoveredBeaconId !== null) {
+        try {
+          map.setFeatureState({ source: "arctic-basins-beacons", id: hoveredBeaconId }, { hover: false });
+        } catch {
+          /* style reloading */
+        }
+      }
+      hoveredBeaconId = null;
+      setHoveredBeacon(null);
+    };
 
     const syncTelemetry = () => {
       if (!map) return;
@@ -643,22 +812,53 @@ export function ArcticMap({
         pitch: prefersReducedMotion() ? 0 : cam.pitch,
         bearing: cam.bearing,
         attributionControl: false,
-        minZoom: 2.8,
+        minZoom: 1.4,
         maxZoom: 9.5,
+        pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
       });
       mapRef.current = map;
+      governor = new QualityGovernor(map);
+      const syncProjection = () => {
+        if (!map) return;
+        setProjectionMode(map.getZoom() < GLOBE_ZOOM_THRESHOLD ? "globe" : "mercator");
+      };
       map.on("load", () => {
         loadedRef.current = true;
         setLoaded(true);
         syncTelemetry();
+        syncProjection();
+        // Aviation corridors → smooth 24-segment great-circle arcs (same file, already cached)
+        void fetch("/map/corridors.geojson")
+          .then((r) => (r.ok ? r.json() : null))
+          .then((fc) => {
+            if (!fc || !map || !Array.isArray(fc.features)) return;
+            const src = map.getSource("corridors") as maplibregl.GeoJSONSource | undefined;
+            src?.setData(densifyAviationCorridors(fc) as unknown as GeoJSON.FeatureCollection);
+          })
+          .catch(() => undefined);
       });
+      map.on("zoom", syncProjection);
       map.on("movestart", () => {
         moving = true;
         setHoverText(null);
+        clearBeaconHover();
+        governor?.onMoveStart();
       });
       map.on("moveend", () => {
         moving = false;
         syncTelemetry();
+        syncProjection();
+        governor?.onMoveEnd();
+      });
+      map.on("click", "basin-beacon-halo", (ev) => {
+        const rid = String(ev.features?.[0]?.properties?.region_id ?? "");
+        if (!rid) return;
+        clearBeaconHover();
+        if (rid !== currentRegionRef.current) {
+          onSelectRegionRef.current(rid);
+        } else {
+          flyToRegionRef.current();
+        }
       });
       map.on("mousemove", (ev) => {
         if (moving || !loadedRef.current) return;
@@ -669,6 +869,36 @@ export function ArcticMap({
           if (!map || !pendingPt || moving) return;
           const pt = pendingPt;
           pendingPt = null;
+          // Globe view: GPU feature-state hover on basin beacons (fine pointers only)
+          if (map.getZoom() < 4.05 && map.getLayer("basin-beacon-halo")) {
+            const beacons = map.queryRenderedFeatures(
+              [
+                [pt.x - 8, pt.y - 8],
+                [pt.x + 8, pt.y + 8],
+              ],
+              { layers: ["basin-beacon-halo"] }
+            );
+            const b = beacons[0];
+            if (b && typeof b.id === "number") {
+              if (finePointer && hoveredBeaconId !== b.id) {
+                clearBeaconHover();
+                hoveredBeaconId = b.id;
+                map.setFeatureState({ source: "arctic-basins-beacons", id: b.id }, { hover: true });
+              }
+              if (finePointer) {
+                setHoveredBeacon({
+                  rid: String(b.properties?.region_id ?? ""),
+                  name: String(b.properties?.name ?? ""),
+                  x: pt.x,
+                  y: pt.y,
+                });
+              }
+              map.getCanvas().style.cursor = "pointer";
+              setHoverText(null);
+              return;
+            }
+            if (hoveredBeaconId !== null) clearBeaconHover();
+          }
           const queryLayers = [
             "sar-shoals-fill",
             "rivers-lighterage-flow",
@@ -695,27 +925,10 @@ export function ArcticMap({
           map.getCanvas().style.cursor = "pointer";
           const topFeat = feats[0];
           const props = (topFeat.properties ?? {}) as Record<string, unknown>;
-          if (topFeat.layer?.id === "sar-shoals-fill" && props.shoal_name_ru) {
-            setHoveredSar({
-              type: "Feature",
-              properties: {
-                id: String(props.id ?? ""),
-                shoal_name_ru: String(props.shoal_name_ru ?? "Отмель SAR"),
-                river: String(props.river ?? ""),
-                provenance: String(props.provenance ?? "FACT_SENTINEL1_SAR"),
-                sensor: String(props.sensor ?? "Sentinel-1 SAR RTC (VV/VH)"),
-                method: String(props.method ?? "2-stage local contrast (CPU)"),
-                area_km2: Number(props.area_km2 ?? 0),
-                orbit_date: String(props.orbit_date ?? ""),
-                cloud_cover_bypassed_pct: Number(props.cloud_cover_bypassed_pct ?? 0),
-                depth_risk_cm: Number(props.depth_risk_cm ?? 0),
-                summary_ru: props.summary_ru ? String(props.summary_ru) : undefined,
-              },
-              geometry: { type: "Polygon", coordinates: [] },
-            });
-            setHoverText(
-              `SAR VV/VH · ${String(props.shoal_name_ru)} · ${String(props.area_km2 ?? "?")} км² · облачность ${String(props.cloud_cover_bypassed_pct ?? "?")}%`
-            );
+          if (topFeat.layer?.id === "sar-shoals-fill") {
+            const sar = normalizeSarProps(props);
+            setHoveredSar(sar);
+            setHoverText(`SAR VV/VH · ${sar.name} · ${fmtSarArea(sar.areaKm2)} · ${fmtSarSignal(sar)}`);
             return;
           }
           setHoveredSar(null);
@@ -733,21 +946,28 @@ export function ArcticMap({
       map.on("mouseout", () => {
         setHoverText(null);
         setHoveredSar(null);
+        clearBeaconHover();
       });
       map.on("webglcontextlost", () => {
         setWebglUnavailable(true);
       });
       map.on("error", (ev) => {
-        const msg = String((ev as { error?: { message?: string } })?.error?.message ?? "").toLowerCase();
-        if (!loadedRef.current && (msg.includes("webgl") || msg.includes("context"))) {
+        if (isFatalMapError(ev as { error?: unknown; sourceId?: unknown; tile?: unknown }, loadedRef.current)) {
           setWebglUnavailable(true);
         }
       });
+      // Hidden tab → stop camera animation; rAF loops pause themselves on document.hidden
+      stopVisibilityWatch = watchMapVisibility(
+        () => map?.stop(),
+        () => undefined
+      );
     } catch {
       setWebglUnavailable(true);
     }
     return () => {
       if (hoverRaf) cancelAnimationFrame(hoverRaf);
+      governor?.dispose();
+      stopVisibilityWatch?.();
       markersRef.current.forEach((m) => m.remove());
       markersRef.current = [];
       sarMarkersRef.current.forEach((m) => m.remove());
@@ -802,6 +1022,23 @@ export function ArcticMap({
     map.setPaintProperty("corridor-winter_road", "line-color", c.winter);
     map.setPaintProperty("corridor-aviation", "line-color", c.avia);
     map.setPaintProperty("rivers-target-glow", "line-color", mapMode === "plan" ? c.rescued : c.riverGlow);
+    map.setPaintProperty("globe-graticule", "line-color", c.coast);
+    for (const lid of ["basin-beacon-halo", "basin-beacon-core"]) {
+      if (map.getLayer(lid)) map.setPaintProperty(lid, "circle-color", c.beacon);
+    }
+    if (map.getLayer("basin-beacon-halo")) map.setPaintProperty("basin-beacon-halo", "circle-stroke-color", c.beacon);
+    if (map.getLayer("sar-shoals-fill")) map.setPaintProperty("sar-shoals-fill", "fill-color", c.sarFill);
+    if (map.getLayer("sar-shoals-outline")) map.setPaintProperty("sar-shoals-outline", "line-color", c.sarOutline);
+    if (map.getLayer("bluemarble-raster")) {
+      for (const [k, v] of Object.entries(blueMarblePaint(theme === "dark"))) {
+        map.setPaintProperty("bluemarble-raster", k, v);
+      }
+    }
+    try {
+      map.setSky(skyFor(c));
+    } catch {
+      /* sky unsupported on this GPU path */
+    }
     if (map.getLayer("dynamic-river-core")) {
       map.setPaintProperty("dynamic-river-core", "line-color", mapMode === "plan" ? c.rescued : c.riverActive);
       map.setPaintProperty("dynamic-river-glow", "line-color", mapMode === "plan" ? c.rescued : c.riverGlow);
@@ -942,26 +1179,27 @@ export function ArcticMap({
     sarShoals.features.forEach((feat) => {
       const c = polygonCentroid(feat.geometry);
       if (!c) return;
-      const p = feat.properties;
+      const sar = normalizeSarProps(feat.properties);
       const el = document.createElement("div");
       el.className = "sar-shoal-marker";
       el.setAttribute("data-testid", "sar-shoal-marker");
-      el.setAttribute("data-sar-provenance", p.provenance || "FACT_SENTINEL1_SAR");
+      el.setAttribute("data-sar-provenance", sar.provenance);
       el.innerHTML = `
         <span class="sar-marker-dot"></span>
-        <span class="sar-marker-tag">SAR ${escapeHtml(p.area_km2)} км²</span>
+        <span class="sar-marker-tag">SAR ${escapeHtml(fmtSarArea(sar.areaKm2))}</span>
       `;
-      el.addEventListener("mouseenter", () => setHoveredSar(feat));
+      el.addEventListener("mouseenter", () => setHoveredSar(sar));
       el.addEventListener("mouseleave", () => setHoveredSar(null));
 
+      const cloud = sar.cloudPct !== null ? `${Math.round(sar.cloudPct)}%` : "—";
       const popup = new maplibregl.Popup({ offset: 14, closeOnClick: false }).setHTML(`
-        <div style="min-width:230px">
-          <div style="font-weight:700;font-size:12.5px;margin-bottom:4px">${escapeHtml(p.shoal_name_ru)}</div>
-          <div style="font-size:11px;opacity:0.8;margin-bottom:6px">${escapeHtml(p.sensor)} · ${escapeHtml(p.provenance)}</div>
-          <div>Река: <strong>${escapeHtml(p.river)}</strong> · Орбита: <strong class="mono">${escapeHtml(p.orbit_date)}</strong></div>
-          <div>Площадь отмели: <strong class="mono">${escapeHtml(p.area_km2)} км²</strong> · Риск глубины: <strong class="mono">${escapeHtml(p.depth_risk_cm)} см</strong></div>
-          <div>Пробита облачность: <strong class="mono">${escapeHtml(p.cloud_cover_bypassed_pct)}%</strong> · Метод: ${escapeHtml(p.method)}</div>
-          ${p.summary_ru ? `<div style="margin-top:5px;font-size:11px;opacity:0.88">${escapeHtml(p.summary_ru)}</div>` : ""}
+        <div class="map-popup-body">
+          <div class="map-popup-title">${escapeHtml(sar.name)}</div>
+          <div class="map-popup-meta">${escapeHtml(sar.sensor)} · ${escapeHtml(sar.provenance)}</div>
+          ${sar.river ? `<div>Река: <strong>${escapeHtml(sar.river)}</strong> · Орбита: <strong class="mono">${escapeHtml(sar.orbitDate)}</strong></div>` : `<div>Орбита: <strong class="mono">${escapeHtml(sar.orbitDate)}</strong></div>`}
+          <div>Площадь отмели: <strong class="mono">${escapeHtml(fmtSarArea(sar.areaKm2))}</strong> · <strong class="mono">${escapeHtml(fmtSarSignal(sar))}</strong></div>
+          <div>Облачность S2 в тот же день: <strong class="mono">${escapeHtml(cloud)}</strong> — радар её пробивает</div>
+          ${sar.summary ? `<div class="map-popup-note">${escapeHtml(sar.summary)}</div>` : ""}
         </div>
       `);
 
@@ -1104,61 +1342,107 @@ export function ArcticMap({
       if (map.getLayer("rivers-target-core")) {
         map.setPaintProperty("rivers-target-core", "line-opacity", targetRiverOpacity);
       }
+      for (const lid of FLOW_PULSE_LAYERS) {
+        if (map.getLayer(lid)) map.setLayoutProperty(lid, "visibility", "none");
+      }
       return;
     }
 
-    // Procedural f(t) animation: initial river reveal + gentle 12 fps flow dash motion
+    // Smooth native flows: 900 ms line-gradient "draw", then a calm 30 fps light pulse
+    // (lineMetrics + line-gradient — no deck.gl, sleeps on hidden tabs).
+    const dark = isDarkTheme();
+    const pulseSpecs: { id: FlowPulseLayer; show: boolean; color: string; width: number; filter: unknown[] }[] = [
+      {
+        id: "flow-pulse-river",
+        show: mapLayer === "milp_flows" && seasonFilter !== "winter",
+        color: dark ? "#e0f2fe" : "#ffffff",
+        width: Math.max(1.6, riverWidthActive * 0.62),
+        filter: ["==", ["get", "region_id"], currentRegion],
+      },
+      {
+        id: "flow-pulse-lighterage",
+        show: mapLayer === "milp_flows" && seasonFilter !== "winter" && flowMetrics.lighterageTons > 0.5,
+        color: c.lighterage,
+        width: Math.max(2.2, flowMetrics.lighterageWidth),
+        filter: ["==", ["get", "region_id"], currentRegion],
+      },
+      {
+        id: "flow-pulse-winter",
+        show: mapLayer === "milp_flows" && winterActive,
+        color: c.winter,
+        width: Math.max(2.2, dynWinW),
+        filter: ["all", ["==", ["get", "kind"], "winter_road"], ["==", ["get", "region_id"], currentRegion]],
+      },
+      {
+        id: "flow-pulse-aviation",
+        show: mapLayer === "milp_flows" && aviaActive,
+        color: c.avia,
+        width: Math.max(2.2, dynAviaW),
+        filter: ["all", ["==", ["get", "kind"], "aviation"], ["==", ["get", "region_id"], currentRegion]],
+      },
+    ];
+    const activePulses = pulseSpecs.filter((p) => p.show && map.getLayer(p.id));
+    for (const spec of pulseSpecs) {
+      if (!map.getLayer(spec.id)) continue;
+      map.setFilter(spec.id, spec.filter as maplibregl.FilterSpecification);
+      map.setPaintProperty(spec.id, "line-width", spec.width);
+      map.setLayoutProperty(spec.id, "visibility", spec.show ? "visible" : "none");
+    }
+
     let frame = 0;
-    let lastDashTick = 0;
-    let dashStep = 0;
+    let lastTick = 0;
     const start = performance.now();
     const animate = (now: number) => {
+      frame = 0;
+      if (!mapRef.current) return;
+      if (document.hidden) {
+        frame = requestAnimationFrame(animate);
+        return;
+      }
       const t = Math.min(1, (now - start) / 420);
       const eased = 1 - Math.pow(1 - t, 3);
-      if (t <= 1 && map.getLayer("rivers-target-core")) {
+      if (map.getLayer("rivers-target-core") && t <= 1) {
         map.setPaintProperty("rivers-target-core", "line-opacity", 0.25 + (targetRiverOpacity - 0.25) * eased);
       }
-      if (mapLayer === "milp_flows" && now - lastDashTick >= 90) {
-        lastDashTick = now;
-        dashStep = (dashStep + 1) % DASH_ANIM_SEQ.length;
-        const seq = DASH_ANIM_SEQ[dashStep];
-        if (flowMetrics.lighterageTons > 0.5 && map.getLayer("rivers-lighterage-flow")) {
-          map.setPaintProperty("rivers-lighterage-flow", "line-dasharray", seq);
-        }
-        if (aviaActive && map.getLayer("corridor-aviation")) {
-          map.setPaintProperty("corridor-aviation", "line-dasharray", seq);
-        }
-        if (winterActive && map.getLayer("corridor-winter_road")) {
-          map.setPaintProperty("corridor-winter_road", "line-dasharray", seq);
-        }
+      if (now - lastTick >= 33) {
+        lastTick = now;
+        const elapsed = now - start;
+        activePulses.forEach((spec, i) => {
+          const gradient =
+            elapsed < FLOW_DRAW_MS
+              ? revealGradient(elapsed / FLOW_DRAW_MS, spec.color)
+              : cometGradient(((elapsed - FLOW_DRAW_MS) / FLOW_PULSE_PERIOD_MS + goldenPhase(i)) % 1, spec.color);
+          map.setPaintProperty(spec.id, "line-gradient", gradient as maplibregl.ExpressionSpecification);
+        });
       }
-      if (mapLayer === "milp_flows" || t < 1) {
+      if (activePulses.length > 0 || t < 1) {
         frame = requestAnimationFrame(animate);
       }
     };
     frame = requestAnimationFrame(animate);
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+    };
   }, [currentRegion, mapMode, seasonFilter, loaded, allowLighterage, allowWinterRoad, mapLayer, flowMetrics]);
 
   // Fly / fitBounds to region whenever currentRegion or async dynamic camera updates
   const camKey = `${resolvedCamera.center[0].toFixed(3)},${resolvedCamera.center[1].toFixed(3)},${resolvedCamera.zoom.toFixed(2)},${resolvedCamera.bounds ? resolvedCamera.bounds.flat().map((v) => v.toFixed(2)).join(",") : "nobounds"}`;
 
-  useEffect(() => {
-    const cam = resolvedCamera;
-    setTelemetry({
-      zoom: cam.zoom.toFixed(2),
-      center: `${cam.center[0].toFixed(2)},${cam.center[1].toFixed(2)}`,
-    });
+  /** Descend to the active basin (globe → tactical mercator when coming from the overview). */
+  const flyToRegion = (opts: { intro?: boolean } = {}) => {
     const map = mapRef.current;
-    if (!map || !loaded) return;
+    if (!map) return;
+    const cam = resolvedCamera;
     const reduced = prefersReducedMotion();
+    const fromGlobe = map.getZoom() < GLOBE_ZOOM_THRESHOLD;
     if (cam.bounds) {
       map.fitBounds(cam.bounds, {
         padding: { top: 82, bottom: 96, left: 64, right: 112 },
         maxZoom: 6.75,
         pitch: is3D ? cam.pitch : 0,
         bearing: cam.bearing,
-        duration: reduced ? 0 : 750,
+        duration: reduced ? 0 : opts.intro ? 2400 : fromGlobe ? 1300 : 750,
+        essential: true,
       });
     } else if (reduced) {
       map.jumpTo({
@@ -1175,10 +1459,58 @@ export function ArcticMap({
         bearing: cam.bearing,
         speed: 1.15,
         curve: 1.35,
+        ...(opts.intro ? { duration: 2600 } : fromGlobe ? { duration: 1300 } : {}),
         essential: true,
       });
     }
+  };
+  flyToRegionRef.current = () => flyToRegion();
+
+  useEffect(() => {
+    const cam = resolvedCamera;
+    setTelemetry({
+      zoom: cam.zoom.toFixed(2),
+      center: `${cam.center[0].toFixed(2)},${cam.center[1].toFixed(2)}`,
+    });
+    const map = mapRef.current;
+    if (!map || !loaded) return;
+    if (introPendingRef.current) {
+      // Hero entry: hold the Arctic globe for a beat, then descend into the basin
+      introPendingRef.current = false;
+      const t = window.setTimeout(() => flyToRegion({ intro: true }), 450);
+      return () => window.clearTimeout(t);
+    }
+    flyToRegion();
   }, [currentRegion, loaded, camKey]);
+
+  // Basin beacons on the globe (one per built-in or dropped-in region)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !loaded) return;
+    const src = map.getSource("arctic-basins-beacons") as maplibregl.GeoJSONSource | undefined;
+    if (!src) return;
+    const features = regions.map((r, idx) => {
+      const coords: [number, number] = BASIN_BEACON_COORDS[r.region_id] ?? [r.center.lon, r.center.lat];
+      return {
+        type: "Feature" as const,
+        id: idx + 1,
+        properties: {
+          region_id: r.region_id,
+          name: r.short_name.split("(")[0].trim() || r.name,
+          active: r.region_id === currentRegion ? 1 : 0,
+        },
+        geometry: { type: "Point" as const, coordinates: coords },
+      };
+    });
+    src.setData({ type: "FeatureCollection", features });
+  }, [loaded, regions, currentRegion]);
+
+  // Analytical layers live in the tactical view: switching to SAR / risk on the globe descends first
+  useEffect(() => {
+    if (!loaded || mapLayer === "milp_flows") return;
+    const map = mapRef.current;
+    if (map && map.getZoom() < 3.8) flyToRegion();
+  }, [mapLayer, loaded]);
 
   // Resize MapLibre smoothly when dock width/state changes
   useEffect(() => {
@@ -1261,23 +1593,28 @@ export function ArcticMap({
   const handleResetView = () => {
     if (webglUnavailable) {
       setFallbackZoomDelta(0);
+      setFallbackView("basin");
+      return;
+    }
+    flyToRegion();
+  };
+
+  const handleGlobeOverview = () => {
+    if (webglUnavailable) {
+      setFallbackView((v) => (v === "globe" ? "basin" : "globe"));
       return;
     }
     const map = mapRef.current;
     if (!map) return;
-    const cam = resolvedCamera;
-    if (cam.bounds) {
-      map.fitBounds(cam.bounds, {
-        padding: { top: 82, bottom: 96, left: 64, right: 112 },
-        maxZoom: 6.75,
-        pitch: is3D ? cam.pitch : 0,
-        bearing: cam.bearing,
-        duration: prefersReducedMotion() ? 0 : 750,
-      });
-    } else if (prefersReducedMotion()) {
-      map.jumpTo({ center: cam.center, zoom: cam.zoom, pitch: is3D ? cam.pitch : 0, bearing: cam.bearing });
+    if (map.getZoom() < GLOBE_ZOOM_THRESHOLD) {
+      flyToRegion();
+      return;
+    }
+    const target = { ...GLOBE_CAMERA };
+    if (prefersReducedMotion()) {
+      map.jumpTo(target);
     } else {
-      map.flyTo({ center: cam.center, zoom: cam.zoom, pitch: is3D ? cam.pitch : 0, bearing: cam.bearing, speed: 1.15 });
+      map.flyTo({ ...target, speed: 1.4, curve: 1.25, duration: 1400, essential: true });
     }
   };
 
@@ -1302,6 +1639,14 @@ export function ArcticMap({
     setIs3D(next);
     mapRef.current?.easeTo({ pitch: next ? 24 : 0, duration: prefersReducedMotion() ? 0 : 350 });
   };
+
+  const globeOverviewRef = useRef(handleGlobeOverview);
+  globeOverviewRef.current = handleGlobeOverview;
+  useEffect(() => {
+    const onGlobe = () => globeOverviewRef.current();
+    window.addEventListener(GLOBE_OVERVIEW_EVENT, onGlobe);
+    return () => window.removeEventListener(GLOBE_OVERVIEW_EVENT, onGlobe);
+  }, []);
 
   const fbCam = resolvedCamera;
   const fbW = 960;
@@ -1332,6 +1677,10 @@ export function ArcticMap({
 
   const depthShiftLive = flowMetrics.isLiveOverride ? flowMetrics.depthShiftCm : 0;
   const sarCount = sarShoals?.features?.length ?? 0;
+  const projectionAttr = webglUnavailable ? (fallbackView === "globe" ? "globe" : "mercator") : projectionMode;
+  const showFallbackGlobe = webglUnavailable && fallbackView === "globe";
+  const activeRegionName =
+    regions.find((r) => r.region_id === currentRegion)?.short_name.split("(")[0].trim() ?? currentRegion;
 
   return (
     <div
@@ -1350,9 +1699,21 @@ export function ArcticMap({
       data-sar-shoals-count={String(sarCount)}
       data-zoom={zoomAttr}
       data-center={centerAttr}
+      data-projection={projectionAttr}
     >
       <div ref={containerRef} className="map-canvas" />
-      {webglUnavailable && (
+      {showFallbackGlobe && (
+        <OrthoGlobeFallback
+          fallbackGeo={fallbackGeo}
+          regions={regions}
+          currentRegion={currentRegion}
+          onPickRegion={(rid) => {
+            setFallbackView("basin");
+            if (rid !== currentRegion) onSelectRegion(rid);
+          }}
+        />
+      )}
+      {webglUnavailable && !showFallbackGlobe && (
         <div className="map-fallback" role="region" aria-label="Офлайн-карта арктического бассейна (SVG-режим)">
           <svg viewBox={`0 0 ${fbW} ${fbH}`} preserveAspectRatio="xMidYMid slice" className="map-fallback-svg">
             <rect x="0" y="0" width={fbW} height={fbH} fill="var(--map-ocean)" />
@@ -1553,17 +1914,17 @@ export function ArcticMap({
                   <path
                     key={`sar-poly-${p.id ?? idx}`}
                     d={dPath}
-                    fill="#f97316"
-                    fillOpacity="0.46"
-                    stroke="#ea580c"
+                    fill="var(--status-sar-solid)"
+                    fillOpacity="0.42"
+                    stroke="var(--map-sar)"
                     strokeWidth="2.2"
                     className="sar-shoal-svg-poly"
                     data-testid="sar-shoal-polygon"
                     data-sar-shoal={p.id ?? String(idx)}
-                    data-sar-provenance={p.provenance}
-                    onMouseEnter={() => setHoveredSar(feat)}
+                    data-sar-provenance={p.provenance ?? "FACT_SENTINEL1_SAR"}
+                    onMouseEnter={() => setHoveredSar(normalizeSarProps(p))}
                     onMouseLeave={() => setHoveredSar(null)}
-                    onClick={() => setHoveredSar(feat)}
+                    onClick={() => setHoveredSar(normalizeSarProps(p))}
                   />
                 );
               })}
@@ -1685,9 +2046,7 @@ export function ArcticMap({
             aria-label="Загрузить 3-й регион (Колыма / JSON)"
           >
             <PlusCircle size={13} />
-            <span>
-              3-й регион<span className="dropin-btn-extra"> (Колыма / JSON)</span>
-            </span>
+            <span>Бассейн</span>
           </button>
         </div>
 
@@ -1744,7 +2103,7 @@ export function ArcticMap({
             title="Зоны риска срыва навигации P ≥ 0.45"
           >
             <AlertTriangle size={12} />
-            <span>Риск срыва (P≥0.45)</span>
+            <span>Риск</span>
           </button>
           <button
             type="button"
@@ -1791,32 +2150,30 @@ export function ArcticMap({
           {hoveredSar ? (
             <>
               <div className="map-sar-head">
-                <strong>{hoveredSar.properties.shoal_name_ru}</strong>
-                <span className="badge badge-FACT_2026 mono" style={{ fontSize: 10 }}>
-                  {hoveredSar.properties.provenance}
-                </span>
+                <strong>{hoveredSar.name}</strong>
+                <span className="badge badge-sar mono">{hoveredSar.provenance}</span>
               </div>
               <div className="map-sar-meta mono">
-                <span>{hoveredSar.properties.sensor}</span>
-                <span>· {hoveredSar.properties.orbit_date}</span>
+                <span>{hoveredSar.sensor}</span>
+                <span>· {hoveredSar.orbitDate}</span>
               </div>
               <div className="map-sar-grid mono">
-                <span>Площадь: <strong>{hoveredSar.properties.area_km2} км²</strong></span>
-                <span>Глубина риска: <strong>{hoveredSar.properties.depth_risk_cm} см</strong></span>
-                <span>Облачность сквозь SAR: <strong>{hoveredSar.properties.cloud_cover_bypassed_pct}%</strong></span>
-                <span>Метод: {hoveredSar.properties.method}</span>
+                <span>Площадь: <strong>{fmtSarArea(hoveredSar.areaKm2)}</strong></span>
+                <span><strong>{fmtSarSignal(hoveredSar)}</strong></span>
+                <span>
+                  Облачность S2: <strong>{hoveredSar.cloudPct !== null ? `${Math.round(hoveredSar.cloudPct)}%` : "—"}</strong>
+                </span>
+                <span>{hoveredSar.detector}</span>
               </div>
-              {hoveredSar.properties.summary_ru && (
-                <div className="map-sar-desc">{hoveredSar.properties.summary_ru}</div>
-              )}
+              {hoveredSar.summary && <div className="map-sar-desc">{hoveredSar.summary}</div>}
             </>
           ) : (
             <div className="map-sar-summary-line">
-              <Radio size={13} style={{ color: "#ea580c", flexShrink: 0 }} />
+              <Radio size={13} className="map-sar-icon" aria-hidden="true" />
               <span>
-                <strong>Sentinel-1 SAR (VV/VH):</strong> {sarLoading ? "загрузка…" : `${sarCount} отмелей · 2-stage local contrast (CPU)`}
+                <strong>Sentinel-1 SAR (VV/VH):</strong> {sarLoading ? "загрузка…" : `${sarCount} отмелей · наведите на полигон`}
               </span>
-              <span className="badge badge-FACT_2026 mono" style={{ fontSize: 10 }}>FACT_SENTINEL1_SAR</span>
+              <span className="badge badge-sar mono">FACT_SENTINEL1_SAR</span>
             </div>
           )}
         </div>
@@ -1867,7 +2224,30 @@ export function ArcticMap({
         >
           <RotateCcw size={15} aria-hidden="true" />
         </button>
+        <button
+          type="button"
+          className={`icon-btn icon-btn-secondary ${projectionAttr === "globe" ? "is-active" : ""}`}
+          onClick={handleGlobeOverview}
+          title="Глобус Арктики (обзор)"
+          aria-label="Глобус Арктики (обзор)"
+          aria-pressed={projectionAttr === "globe"}
+          data-testid="map-globe-toggle-btn"
+        >
+          <Globe2 size={16} aria-hidden="true" />
+        </button>
       </div>
+
+      {hoveredBeacon && projectionAttr === "globe" && (
+        <div
+          className="globe-beacon-card"
+          style={{ transform: `translate3d(${Math.round(hoveredBeacon.x + 14)}px, ${Math.round(hoveredBeacon.y - 18)}px, 0)` }}
+          aria-hidden="true"
+        >
+          <strong>{hoveredBeacon.name}</strong>
+          <span>{hoveredBeacon.rid === currentRegion ? "Активный бассейн · клик — спуститься" : "Клик — перейти в бассейн"}</span>
+        </div>
+      )}
+
 
       {/* Bottom flex bar: collapsible legend + live flow telemetry + seasonal scrubber (never overlaps) */}
       <div className="map-bottom-bar">
@@ -1952,6 +2332,16 @@ export function ArcticMap({
           </div>
         </div>
 
+        {projectionAttr === "globe" && (
+          <div className="globe-hud" aria-live="polite">
+            <span className="globe-hud-label">Глобус Арктики</span>
+            <span className="globe-hud-sep" aria-hidden="true" />
+            <span>
+              Бассейн: <strong>{activeRegionName}</strong>
+            </span>
+            <span className="globe-hud-hint">выберите маяк или прокрутите колесо</span>
+          </div>
+        )}
         <div className="season-scrubber">
           <div className="scrubber-meta">
             <select
@@ -1987,6 +2377,112 @@ export function ArcticMap({
           <PanelRightOpen size={15} /> Открыть аналитику
         </button>
       )}
+    </div>
+  );
+}
+
+const ORTHO_W = 960;
+const ORTHO_H = 640;
+const ORTHO_CENTER: [number, number] = [118, 72];
+
+interface OrthoGlobeProps {
+  fallbackGeo: FallbackGeoData | null;
+  regions: RegionItem[];
+  currentRegion: string;
+  onPickRegion: (rid: string) => void;
+}
+
+/** No-WebGL globe: orthographic SVG hemisphere of the Arctic with 60/70/80°N grid and basin beacons. */
+function OrthoGlobeFallback({ fallbackGeo, regions, currentRegion, onPickRegion }: OrthoGlobeProps) {
+  const r = 290;
+  const cx = ORTHO_W / 2;
+  const cy = ORTHO_H / 2 + 20;
+  const graticule = useMemo(() => {
+    const paths: string[] = [];
+    for (const lat of [60, 70, 80]) {
+      const coords: number[][] = [];
+      for (let lon = -180; lon <= 180; lon += 3) coords.push([lon, lat]);
+      paths.push(orthoPath(coords, ORTHO_CENTER, r, cx, cy));
+    }
+    for (let lon = -180; lon < 180; lon += 30) {
+      const coords: number[][] = [];
+      for (let lat = 40; lat <= 90; lat += 2) coords.push([lon, lat]);
+      paths.push(orthoPath(coords, ORTHO_CENTER, r, cx, cy));
+    }
+    return paths;
+  }, [cx, cy]);
+  const land = useMemo(() => {
+    if (!fallbackGeo) return [] as string[];
+    return fallbackGeo.land.flatMap((f) => {
+      const g = f.geometry;
+      if (!g) return [];
+      const polys =
+        g.type === "Polygon" ? [g.coordinates as number[][][]] : g.type === "MultiPolygon" ? (g.coordinates as number[][][][]) : [];
+      return polys.map((poly) => orthoPath(poly[0] ?? [], ORTHO_CENTER, r, cx, cy, true));
+    });
+  }, [fallbackGeo, cx, cy]);
+  const beacons = regions
+    .map((reg) => {
+      const ll = BASIN_BEACON_COORDS[reg.region_id] ?? [reg.center.lon, reg.center.lat];
+      const pt = projectOrthographic(ll[0], ll[1], ORTHO_CENTER, r, cx, cy);
+      return pt ? { reg, pt } : null;
+    })
+    .filter((b): b is { reg: RegionItem; pt: [number, number] } => b !== null);
+  const hub = projectOrthographic(132, 72.5, ORTHO_CENTER, r, cx, cy);
+
+  return (
+    <div className="map-fallback map-fallback-globe" role="region" aria-label="Глобус Арктики (SVG-режим)">
+      <svg viewBox={`0 0 ${ORTHO_W} ${ORTHO_H}`} preserveAspectRatio="xMidYMid meet" className="map-fallback-svg">
+        <circle cx={cx} cy={cy} r={r + 6} className="ortho-limb" />
+        <circle cx={cx} cy={cy} r={r} className="ortho-ocean" />
+        {land.map((d, i) => (
+          <path key={`ol-${i}`} d={d} className="ortho-land" />
+        ))}
+        {graticule.map((d, i) => (
+          <path key={`og-${i}`} d={d} className="ortho-grid" />
+        ))}
+        {hub &&
+          beacons.map(({ reg, pt }, i) => {
+            const mx = (hub[0] + pt[0]) / 2;
+            const my = Math.min(hub[1], pt[1]) - 46;
+            return (
+              <path
+                key={`arc-${reg.region_id}`}
+                d={`M${hub[0].toFixed(1)},${hub[1].toFixed(1)} Q${mx.toFixed(1)},${my.toFixed(1)} ${pt[0].toFixed(1)},${pt[1].toFixed(1)}`}
+                pathLength={1}
+                className="ortho-arc"
+                style={{ animationDelay: `${(-goldenPhase(i) * 2.4).toFixed(2)}s` }}
+              />
+            );
+          })}
+        {beacons.map(({ reg, pt }) => {
+          const active = reg.region_id === currentRegion;
+          const label = reg.short_name.split("(")[0].trim();
+          return (
+            <g
+              key={reg.region_id}
+              className={`ortho-beacon ${active ? "active" : ""}`}
+              role="button"
+              tabIndex={0}
+              aria-label={`Перейти в бассейн: ${label}`}
+              data-globe-beacon={reg.region_id}
+              onClick={() => onPickRegion(reg.region_id)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onPickRegion(reg.region_id);
+                }
+              }}
+            >
+              <circle cx={pt[0]} cy={pt[1]} r={active ? 13 : 10} className="ortho-beacon-halo" />
+              <circle cx={pt[0]} cy={pt[1]} r={active ? 5 : 4} className="ortho-beacon-core" />
+              <text x={pt[0] + 16} y={pt[1] + 4} className="ortho-beacon-label">
+                {label}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
     </div>
   );
 }

@@ -710,12 +710,24 @@ export const SentinelCompareSlider = memo(function SentinelCompareSlider({
               · шир. {fmt(scene.water_width_proxy_m)} м · пикс. воды{" "}
               {fmt2(scene.water_pixel_ratio * 100)}%
             </div>
-            <div className="sentinel-stac mono" style={STAC_WRAP_STYLE} title={scene.stac_id}>
-              {scene.stac_id}
-            </div>
           </div>
         ))}
       </div>
+      <details className="meta-disclosure">
+        <summary>Метаданные орбит (STAC ID)</summary>
+        <div className="meta-disclosure-body">
+          {derived.scenes.map(({ key, scene }) => (
+            <div key={key} className="sentinel-stac mono" style={STAC_WRAP_STYLE}>
+              {scene.phase}: {scene.stac_id}
+            </div>
+          ))}
+          {derived.sarRecord && (
+            <div className="sentinel-stac mono" style={STAC_WRAP_STYLE}>
+              Sentinel-1 SAR: {derived.sarRecord.sceneId}
+            </div>
+          )}
+        </div>
+      </details>
 
       {/* All-Weather Sentinel-1 SAR C-Band Cross-Sensor Radar Verification */}
       <div className="sentinel-sar-box" data-testid="sentinel-sar-panel">
@@ -767,13 +779,6 @@ export const SentinelCompareSlider = memo(function SentinelCompareSlider({
             </div>
             <div className="meta-line tabular-nums">
               {derived.sarRecord.crossCheckNote}.
-            </div>
-            <div
-              className="sentinel-stac mono"
-              style={STAC_WRAP_STYLE}
-              title={derived.sarRecord.sceneId}
-            >
-              {derived.sarRecord.sceneId}
             </div>
           </>
         ) : (

@@ -886,7 +886,7 @@ export function StressTestPanel({
             </div>
             <div className="stress-modal-legend mono">
               <span><i className="dot-mini" style={{ background: "var(--status-success-solid)" }} />Река: {fmtInt(Math.round(r.river_tons))} т ({fmtSigned(r.river_tons - r.baseline.river_tons)})</span>
-              <span><i className="dot-mini" style={{ background: "var(--status-violet-solid)" }} />Зимник: {fmtInt(Math.round(r.winter_road_tons))} т ({fmtSigned(r.winter_road_tons - r.baseline.winter_road_tons)})</span>
+              <span><i className="dot-mini" style={{ background: "var(--status-winter)" }} />Зимник: {fmtInt(Math.round(r.winter_road_tons))} т ({fmtSigned(r.winter_road_tons - r.baseline.winter_road_tons)})</span>
               <span><i className="dot-mini" style={{ background: "var(--status-danger-solid)" }} />Авиа: {fmt(r.aviation_tons)} т / {r.aviation_flights} р. ({fmtSigned(r.aviation_flights - r.baseline.aviation_flights)} р.)</span>
             </div>
             {r.explanation_ru && (

@@ -2,6 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Compass, Layers, MapPin, Search, SlidersHorizontal, Zap } from "lucide-react";
 import type { ForecastNode, RegionItem } from "../api/client";
 
+/** Window event that asks the map to rise to the Arctic globe overview. */
+export const GLOBE_OVERVIEW_EVENT = "severny:globe-overview";
+
 export interface QuickJumpAction {
   id: string;
   group: "Регионы" | "Стресс-пресеты жюри" | "Лимитирующие узлы" | "Разделы";
@@ -51,6 +54,14 @@ export function QuickJumpModal({
         run: () => onSelectRegion(r.region_id),
       });
     }
+    out.push({
+      id: "globe-overview",
+      group: "Регионы",
+      label: "Глобус Арктики (обзор)",
+      detail: "3D-глобус со всеми бассейнами · колесо мыши — обратно в 2D-карту",
+      keywords: "глобус арктика обзор мир весь globe earth".toLowerCase(),
+      run: () => window.dispatchEvent(new CustomEvent(GLOBE_OVERVIEW_EVENT)),
+    });
 
     out.push(
       {

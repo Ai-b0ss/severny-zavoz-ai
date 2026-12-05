@@ -814,25 +814,32 @@ export function ReroutePanel({
                       {fmt(a.tons)} т · {fmt(a.cost_mln_rub)} млн ₽
                     </span>
                   </div>
-                  <div className="meta-line" style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+                  {/* Two anchor badges (category + draft check); everything else is quiet telemetry */}
+                  <div className="action-anchor-row">
                     <span className={`badge ${a.cargo_category === 1 ? "badge-success" : "badge-warning"}`}>
                       Кат. {a.cargo_category} (411-ФЗ)
                     </span>
-                    <span className="badge badge-quiet">Срок {a.lead_time_days} сут</span>
-                    {(a.voyages_count ?? 0) > 0 && (
-                      <span className="badge badge-quiet mono">{a.voyages_count} рейс.</span>
-                    )}
                     {hasDraftCheck && (
                       <span className="badge badge-success mono">
                         <Check size={11} /> {a.physical_depth_cm} ≥ {a.required_draft_cm} см
                       </span>
                     )}
-                    {hasReturnCheck && (
-                      <span className="badge badge-MODEL mono">
-                        Возврат {a.return_depth_cm} ≥ {a.required_empty_draft_cm} см ✓
+                  </div>
+                  <div className="telemetry-line action-telemetry">
+                    <span>
+                      срок <strong>{a.lead_time_days} сут</strong>
+                    </span>
+                    {(a.voyages_count ?? 0) > 0 && (
+                      <span>
+                        <strong>{a.voyages_count}</strong> рейс.
                       </span>
                     )}
-                    <span className={`badge badge-${a.provenance}`}>{a.provenance}</span>
+                    {hasReturnCheck && (
+                      <span>
+                        возврат <strong>{a.return_depth_cm} ≥ {a.required_empty_draft_cm} см</strong> ✓
+                      </span>
+                    )}
+                    <span className="telemetry-prov">{a.provenance}</span>
                   </div>
                   <div className="meta-line">{a.explanation_ru}</div>
 

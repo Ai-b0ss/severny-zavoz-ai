@@ -42,7 +42,14 @@ import {
   loadBlueMarbleTile,
   GLOBE_CAMERA,
   GLOBE_PROJECTION,
-  GLOBE_ZOOM_THRESHOLD,
+  GLOBE_EXIT_ZOOM,
+  GLOBE_DESCENT,
+  GLOBE_SPIN_DEG_PER_S,
+  GLOBE_SPIN_RESUME_MS,
+  nextProjectionMode,
+  smoothstep,
+  globeSlant,
+  labelVisibleOnGlobe,
   QualityGovernor,
   buildGraticule,
   cometGradient,
@@ -317,6 +324,8 @@ interface ArcticMapProps {
   onOpenDropIn: () => void;
   flowSnapshot?: MapFlowSnapshot | null;
   onResetFlowOverride?: () => void;
+  /** Globe ↔ tactical map state (the shell hides the dock over the globe). */
+  onProjectionChange?: (mode: "globe" | "mercator") => void;
 }
 
 function readMapColors() {
@@ -675,6 +684,7 @@ export function ArcticMap({
   onOpenDropIn,
   flowSnapshot = null,
   onResetFlowOverride,
+  onProjectionChange,
 }: ArcticMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -851,7 +861,8 @@ export function ArcticMap({
       governor = new QualityGovernor(map);
       const syncProjection = () => {
         if (!map) return;
-        setProjectionMode(map.getZoom() < GLOBE_ZOOM_THRESHOLD ? "globe" : "mercator");
+        const z = map.getZoom();
+        setProjectionMode((prev) => nextProjectionMode(prev, z));
       };
       map.on("load", () => {
         loadedRef.current = true;
@@ -1466,14 +1477,17 @@ export function ArcticMap({
     if (!map) return;
     const cam = resolvedCamera;
     const reduced = prefersReducedMotion();
-    const fromGlobe = map.getZoom() < GLOBE_ZOOM_THRESHOLD;
+    const fromGlobe = map.getZoom() < GLOBE_EXIT_ZOOM + 0.6;
+    // Intro keeps a slower hero descent; every other globe → basin hop is a quick 520 ms swoop.
+    const duration = opts.intro ? 2400 : fromGlobe ? GLOBE_DESCENT.duration : undefined;
     if (cam.bounds) {
       map.fitBounds(cam.bounds, {
         padding: { top: 82, bottom: 96, left: 64, right: 112 },
         maxZoom: 6.75,
         pitch: is3D ? cam.pitch : 0,
         bearing: cam.bearing,
-        duration: reduced ? 0 : opts.intro ? 2400 : fromGlobe ? 1300 : 750,
+        duration: reduced ? 0 : (duration ?? 750),
+        easing: smoothstep,
         essential: true,
       });
     } else if (reduced) {
@@ -1489,9 +1503,10 @@ export function ArcticMap({
         zoom: cam.zoom,
         pitch: is3D ? cam.pitch : 0,
         bearing: cam.bearing,
-        speed: 1.15,
-        curve: 1.35,
-        ...(opts.intro ? { duration: 2600 } : fromGlobe ? { duration: 1300 } : {}),
+        speed: fromGlobe ? GLOBE_DESCENT.speed : 1.15,
+        curve: fromGlobe ? GLOBE_DESCENT.curve : 1.35,
+        easing: smoothstep,
+        ...(duration ? { duration } : {}),
         essential: true,
       });
     }
@@ -1537,6 +1552,139 @@ export function ArcticMap({
     src.setData({ type: "FeatureCollection", features });
   }, [loaded, regions, currentRegion]);
 
+  // Report globe ↔ tactical state to the shell (dock hides over the globe)
+  const onProjectionChangeRef = useRef(onProjectionChange);
+  onProjectionChangeRef.current = onProjectionChange;
+  useEffect(() => {
+    onProjectionChangeRef.current?.(webglUnavailable ? "mercator" : projectionMode);
+  }, [projectionMode, webglUnavailable]);
+
+  // Calm idle spin over the globe (~5°/s). It is one long linear easeTo per 60° segment, so
+  // React never re-renders per frame; the first pointer/wheel/key/focus stops it instantly and
+  // it resumes only after GLOBE_SPIN_RESUME_MS of idleness while still on the globe.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !loaded || projectionMode !== "globe" || webglUnavailable || prefersReducedMotion()) return;
+    const container = map.getContainer();
+    let spinning = false;
+    let disposed = false;
+    let resumeTimer = 0;
+    const SEGMENT_DEG = 60;
+
+    const spinSegment = () => {
+      if (disposed || document.visibilityState !== "visible") return;
+      if (map.isMoving() || map.getZoom() >= GLOBE_EXIT_ZOOM) return schedule(1500);
+      const c = map.getCenter();
+      spinning = true;
+      map.easeTo({
+        center: [c.lng + SEGMENT_DEG, c.lat],
+        duration: (SEGMENT_DEG / GLOBE_SPIN_DEG_PER_S) * 1000,
+        easing: (t) => t,
+        essential: false,
+      });
+      map.once("moveend", () => {
+        const wasOurs = spinning;
+        spinning = false;
+        // Defer: if a programmatic flight interrupted us, it is moving by then and we back off.
+        if (wasOurs && !disposed && !resumeTimer) schedule(0);
+      });
+    };
+    const schedule = (ms: number) => {
+      window.clearTimeout(resumeTimer);
+      resumeTimer = window.setTimeout(() => {
+        resumeTimer = 0;
+        spinSegment();
+      }, ms);
+    };
+    const stop = () => {
+      if (spinning) {
+        spinning = false;
+        map.stop();
+      }
+      schedule(GLOBE_SPIN_RESUME_MS);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Shift" || e.key === "Alt" || e.key === "Meta") return;
+      stop();
+    };
+    container.addEventListener("pointerdown", stop, true);
+    container.addEventListener("pointermove", stop, { passive: true });
+    container.addEventListener("wheel", stop, { capture: true, passive: true });
+    container.addEventListener("touchstart", stop, { capture: true, passive: true });
+    window.addEventListener("keydown", onKey, true);
+    document.addEventListener("focusin", stop, true);
+    document.addEventListener("visibilitychange", stop);
+    // Let the arrival flight (globe overview / zoom-out) settle before the first turn
+    schedule(1800);
+
+    return () => {
+      disposed = true;
+      window.clearTimeout(resumeTimer);
+      if (spinning) {
+        spinning = false;
+        map.stop();
+      }
+      container.removeEventListener("pointerdown", stop, true);
+      container.removeEventListener("pointermove", stop);
+      container.removeEventListener("wheel", stop, true);
+      container.removeEventListener("touchstart", stop, true);
+      window.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("focusin", stop, true);
+      document.removeEventListener("visibilitychange", stop);
+    };
+  }, [loaded, projectionMode, webglUnavailable]);
+
+  // Horizon label culling on the globe (amCharts-style): labels facing away from the camera or
+  // without enough pixel budget fade out; overlapping survivors yield to the riskier node.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !loaded) return;
+    let raf = 0;
+    const CULL_BELOW_ZOOM = 3.6;
+    const cull = () => {
+      raf = 0;
+      const zoom = map.getZoom();
+      const els = markersRef.current.map((m) => m.getElement());
+      if (zoom >= CULL_BELOW_ZOOM) {
+        for (const el of els) el.classList.remove("is-culled");
+        return;
+      }
+      const center = map.getCenter();
+      const onSphere = zoom < GLOBE_EXIT_ZOOM + 0.65;
+      const candidates = markersRef.current
+        .map((m) => {
+          const el = m.getElement();
+          const ll = m.getLngLat();
+          const slant = onSphere ? globeSlant(ll.lng, ll.lat, center.lng, center.lat) : 1;
+          const label = el.dataset.label ?? "";
+          const importance = Number(el.dataset.importance ?? "0.5");
+          return { el, ll, slant, label, importance, ok: labelVisibleOnGlobe(label, importance, slant, zoom) };
+        })
+        .sort((a, b) => b.importance - a.importance);
+      const placed: { x0: number; x1: number; y0: number; y1: number }[] = [];
+      for (const c of candidates) {
+        let visible = c.ok;
+        if (visible) {
+          const pt = map.project(c.ll);
+          const halfW = (c.label.length * 6.6 + 64) / 2;
+          const box = { x0: pt.x - halfW, x1: pt.x + halfW, y0: pt.y - 13, y1: pt.y + 13 };
+          visible = !placed.some((p) => box.x0 < p.x1 && box.x1 > p.x0 && box.y0 < p.y1 && box.y1 > p.y0);
+          if (visible) placed.push(box);
+        }
+        c.el.classList.toggle("is-culled", !visible);
+      }
+    };
+    const request = () => {
+      if (!raf) raf = requestAnimationFrame(cull);
+    };
+    map.on("move", request);
+    request();
+    return () => {
+      map.off("move", request);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [loaded, forecast, seasonIndex, selectedNodeId, mapLayer, is3D]);
+
   // Analytical layers live in the tactical view: switching to SAR / risk on the globe descends first
   useEffect(() => {
     if (!loaded || mapLayer === "milp_flows") return;
@@ -1575,6 +1723,9 @@ export function ArcticMap({
 
       const el = document.createElement("div");
       el.className = `shoal-marker ${selectedNodeId === n.node_id ? "selected" : ""} ${riskHighlight ? "risk-alert" : ""}`;
+      // Globe label budget (horizon culling): label text + importance = disruption risk
+      el.dataset.label = cleanNodeShort(n.node_name);
+      el.dataset.importance = String(0.35 + 0.65 * Math.min(1, Math.max(0, n.disruption_probability)));
       el.setAttribute("data-node-id", n.node_id);
       el.setAttribute("data-disruption-prob", String(n.disruption_probability));
       el.innerHTML = `
@@ -1614,7 +1765,7 @@ export function ArcticMap({
         if (prefersReducedMotion()) {
           map.jumpTo({ center: [n.lon, n.lat], zoom: 6.1, pitch: is3D ? 30 : 0 });
         } else {
-          map.flyTo({ center: [n.lon, n.lat], zoom: 6.1, pitch: is3D ? 30 : 0, speed: 1.2, essential: true });
+          map.flyTo({ center: [n.lon, n.lat], zoom: 6.1, pitch: is3D ? 30 : 0, speed: 1.2, easing: smoothstep, essential: true });
         }
       });
 
@@ -1638,7 +1789,7 @@ export function ArcticMap({
     }
     const map = mapRef.current;
     if (!map) return;
-    if (map.getZoom() < GLOBE_ZOOM_THRESHOLD) {
+    if (map.getZoom() < GLOBE_EXIT_ZOOM) {
       flyToRegion();
       return;
     }
@@ -1646,7 +1797,7 @@ export function ArcticMap({
     if (prefersReducedMotion()) {
       map.jumpTo(target);
     } else {
-      map.flyTo({ ...target, speed: 1.4, curve: 1.25, duration: 1400, essential: true });
+      map.flyTo({ ...target, curve: GLOBE_DESCENT.curve, duration: 900, easing: smoothstep, essential: true });
     }
   };
 

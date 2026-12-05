@@ -51,8 +51,12 @@
 - **Hover Guard:** Wrap `:hover` styles in `@media (hover: hover) and (pointer: fine)`.
 
 ## 6. Globe → Basin Entry (MapLibre GL v5)
-- Projection is a zoom expression: `vertical-perspective` (sphere) up to zoom 3.0, `mercator` from zoom 4.0 — scroll-zoom itself unrolls the globe into the tactical 2D map; zooming back out rolls it up again.
-- `.map-stage[data-projection="globe" | "mercator"]` mirrors the current state (threshold 3.5).
+- Projection is a zoom expression: `vertical-perspective` (sphere) up to zoom 2.3, `mercator` from zoom 3.0 — scroll-zoom itself unrolls the globe into the tactical 2D map; zooming back out rolls it up again.
+- `.map-stage[data-projection="globe" | "mercator"]` mirrors the current state with hysteresis: globe → 2D at zoom ≥ 2.35, 2D → globe below 2.3.
+- Globe state: the dispatcher dock steps aside (`.shell.globe-view`, 240ms `cubic-bezier(0.16, 1, 0.3, 1)`) and is `inert`; the dock toggle / Ctrl+K / node click "peek" it back. It returns on descent.
+- Descent hops: 520ms, `curve 1.25`, `speed 1.85`, smoothstep easing `t²(3−2t)` (no rubber-band tail); shortest-longitude rotation. Only the hero intro is slower (2.4s).
+- Idle spin ~5°/s (one linear `easeTo` per 60° → zero per-frame React renders); stops instantly on pointer, wheel, touch, any key (incl. Ctrl+K) or focus; resumes after 7s idle. Off under reduced motion.
+- Horizon label culling below zoom 3.6: `slant = dot(nodeNormal, cameraDir) > 0.18` and `√(importance·slant)·2^zoom·20 ≥ len·4.4`, importance = disruption risk; overlapping survivors yield to the riskier node.
 - Basin beacons (circle layer, GPU `feature-state` hover) are the only interactive objects on the globe; click → `flyTo` region camera.
 - Offline NASA Blue Marble raster lives in `frontend/public/map/tiles/bluemarble/{z}/{x}/{y}.webp` (served by the existing `/map` mount). The build sets `__BLUEMARBLE__` only when the pyramid exists, so a checkout without tiles never issues a 404.
 - No political borders on the globe. No neon, no glow stacks inside the dispatcher dock.

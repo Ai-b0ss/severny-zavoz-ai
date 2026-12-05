@@ -4056,7 +4056,6 @@ textarea:focus-visible,
   transition: opacity var(--dur-base) var(--ease-out);
 }
 /* MapLibre writes inline opacity for globe occlusion, so hide via visibility */
-.map-stage[data-projection="globe"] .shoal-marker,
 .map-stage[data-projection="globe"] .sar-shoal-marker,
 .map-stage[data-projection="globe"] .maplibregl-popup {
   visibility: hidden;
@@ -4454,6 +4453,22 @@ details.meta-disclosure-flush > summary {
 }
 .card-caption strong {
   color: var(--text-secondary);
+}
+
+/* Globe view: dock steps aside so the whole Earth is visible, slides back in on descent */
+.shell.globe-view {
+  transition: grid-template-columns 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Horizon label culling on the globe (see labelVisibleOnGlobe) */
+.shoal-marker {
+  transition: opacity var(--dur-fast) var(--ease-out), visibility 0s;
+}
+.shoal-marker.is-culled {
+  opacity: 0 !important;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity var(--dur-fast) var(--ease-out), visibility 0s linear var(--dur-fast);
 }
 
 /* Anti-flicker loading: skeleton appears only if loading lasts > 200 ms */

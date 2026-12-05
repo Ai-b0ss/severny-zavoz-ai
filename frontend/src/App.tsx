@@ -111,6 +111,15 @@ export function App() {
   const [activeStressFlow, setActiveStressFlow] = useState<MapFlowSnapshot | null>(null);
   const [stressResetNonce, setStressResetNonce] = useState<number>(0);
   const [dockOpen, setDockOpen] = useState<boolean>(true);
+  // Over the 3D globe the dock steps aside (whole Earth visible) and slides back in on descent.
+  // `globeDockPeek` = the operator explicitly asked for the dock while still on the globe.
+  const [globeView, setGlobeView] = useState(false);
+  const [globeDockPeek, setGlobeDockPeek] = useState(false);
+  const dockVisible = dockOpen && (!globeView || globeDockPeek);
+  const handleProjectionChange = useCallback((mode: "globe" | "mercator") => {
+    setGlobeView(mode === "globe");
+    if (mode !== "globe") setGlobeDockPeek(false);
+  }, []);
   const [quickJumpOpen, setQuickJumpOpen] = useState<boolean>(false);
   const dockTabsRef = useRef<HTMLDivElement | null>(null);
   const tabIndicatorRef = useSlidingIndicator(dockTabsRef, activeTab);
@@ -324,6 +333,7 @@ export function App() {
     (node: ForecastNode) => {
       setSelectedNodeId(node.node_id);
       if (!dockOpen) setDockOpen(true);
+      setGlobeDockPeek(true);
     },
     [dockOpen]
   );
@@ -336,6 +346,7 @@ export function App() {
   const handleSelectTab = useCallback((tab: DockTab) => {
     setActiveTab(tab);
     if (!dockOpen) setDockOpen(true);
+    setGlobeDockPeek(true);
     if (tab === "reroute" || tab === "stress") setMapMode("plan");
     if (tab === "compare") setMapMode("diff");
   }, [dockOpen]);
@@ -458,7 +469,19 @@ export function App() {
     [regionsQuery.data]
   );
 
-  const handleToggleDock = useCallback(() => setDockOpen((v) => !v), []);
+  const handleToggleDock = useCallback(() => {
+    if (globeView) {
+      // On the globe the button peeks / hides the dock without touching the saved preference
+      if (!dockOpen) {
+        setDockOpen(true);
+        setGlobeDockPeek(true);
+      } else {
+        setGlobeDockPeek((v) => !v);
+      }
+      return;
+    }
+    setDockOpen((v) => !v);
+  }, [globeView, dockOpen]);
   const handleOpenDropIn = useCallback(() => setDropInOpen(true), []);
   const handleCloseDropIn = useCallback(() => setDropInOpen(false), []);
   const handleCloseQuickJump = useCallback(() => setQuickJumpOpen(false), []);
@@ -540,7 +563,7 @@ export function App() {
 
   return (
     <div
-      className={`shell ${!dockOpen ? "dock-collapsed" : ""} ${resizing ? "resizing" : ""}`}
+      className={`shell ${!dockVisible ? "dock-collapsed" : ""} ${globeView ? "globe-view" : ""} ${resizing ? "resizing" : ""}`}
       style={{ ["--dock-width" as string]: `${dockWidth}px` }}
     >
       <ArcticMap
@@ -558,8 +581,9 @@ export function App() {
         onSeasonIndexChange={setSeasonIndex}
         theme={theme}
         onToggleTheme={toggleTheme}
-        dockOpen={dockOpen}
+        dockOpen={dockVisible}
         onToggleDock={handleToggleDock}
+        onProjectionChange={handleProjectionChange}
         allowLighterage={request.allow_lighterage}
         allowWinterRoad={request.allow_winter_road}
         onOpenDropIn={handleOpenDropIn}
@@ -594,7 +618,11 @@ export function App() {
         </div>
       )}
 
-      <aside className="panel-dock" aria-label="Рабочая панель аналитики">
+      <aside
+        className="panel-dock"
+        aria-label="Рабочая панель аналитики"
+        inert={globeView && !dockVisible ? true : undefined}
+      >
         <div className="panel-resizer" onPointerDown={onResizeStart} title="Перетащите для изменения ширины панели" />
 
         <div className="dock-header">

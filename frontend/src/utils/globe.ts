@@ -16,17 +16,59 @@ export const GLOBE_CAMERA = {
   bearing: 0,
 };
 
-/** Below this zoom the stage reports `data-projection="globe"`. */
-export const GLOBE_ZOOM_THRESHOLD = 3.5;
+/**
+ * Globe ↔ basin threshold (Google Earth / MapLibre v5 "press-down" model):
+ * the sphere flattens into the tactical 2D map once zoom reaches 2.35 and rolls back
+ * into the globe when zooming out below 2.3 — a small hysteresis band so the dock and
+ * HUD never flicker while the wheel hovers around the threshold.
+ */
+export const GLOBE_ENTER_ZOOM = 2.3;
+export const GLOBE_EXIT_ZOOM = 2.35;
+
+export function nextProjectionMode(prev: "globe" | "mercator", zoom: number): "globe" | "mercator" {
+  if (prev === "globe") return zoom >= GLOBE_EXIT_ZOOM ? "mercator" : "globe";
+  return zoom < GLOBE_ENTER_ZOOM ? "globe" : "mercator";
+}
 
 /**
- * Sphere up to z3, plain mercator from z4: scroll-zoom itself unrolls the globe into the
- * tactical 2D map and rolls it back up on zoom-out. Region cameras (z ≥ 4.15) stay pure mercator,
- * so every existing fitBounds/flyTo frame is unchanged.
+ * Pure sphere below z2.3, unrolled to plain mercator by z3: scroll-zoom itself flattens the
+ * globe into the tactical 2D map and rolls it back up on zoom-out. Region cameras (z ≥ 4.15)
+ * stay pure mercator, so every existing fitBounds/flyTo frame is unchanged.
  */
 export const GLOBE_PROJECTION = {
-  type: ["interpolate", ["linear"], ["zoom"], 3, "vertical-perspective", 4, "mercator"],
+  type: ["interpolate", ["linear"], ["zoom"], GLOBE_ENTER_ZOOM, "vertical-perspective", 3, "mercator"],
 } as const;
+
+/** Calm idle rotation over the globe (earth3dmap-style, slower than amCharts' 12°/s). */
+export const GLOBE_SPIN_DEG_PER_S = 5;
+/** Idle time after the last interaction before the globe resumes spinning. */
+export const GLOBE_SPIN_RESUME_MS = 7000;
+
+/** Cubic Hermite smoothstep — no rubber-band tail at the end of a camera flight. */
+export const smoothstep = (t: number): number => t * t * (3 - 2 * t);
+
+/** Globe → basin descent timings (blueprint §D: 380–520 ms, curve 1.25, speed 1.85). */
+export const GLOBE_DESCENT = { duration: 520, curve: 1.25, speed: 1.85 } as const;
+
+/**
+ * Horizon slant of a point on the globe as seen from the camera centre:
+ * dot(nodeNormal, cameraDirection) ∈ [-1, 1]; 1 = straight below the camera, ≤ 0 = behind the limb.
+ */
+export function globeSlant(lon: number, lat: number, centerLon: number, centerLat: number): number {
+  const p1 = lat * D2R;
+  const p2 = centerLat * D2R;
+  return Math.sin(p1) * Math.sin(p2) + Math.cos(p1) * Math.cos(p2) * Math.cos((lon - centerLon) * D2R);
+}
+
+/**
+ * amCharts-style label budget: a label survives only if it faces the camera (slant > 0.18)
+ * and its importance × slant, scaled by zoom, buys enough pixels for its text length.
+ */
+export function labelVisibleOnGlobe(label: string, importance: number, slant: number, zoom: number): boolean {
+  if (slant <= 0.18) return false;
+  const zoomScale = 2 ** zoom * 20;
+  return Math.sqrt(Math.max(0, importance) * slant) * zoomScale >= label.length * 4.4;
+}
 
 /** Fallback beacon coordinates for basins that the API does not frame precisely. */
 export const BASIN_BEACON_COORDS: Record<string, [number, number]> = {

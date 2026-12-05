@@ -94,6 +94,9 @@ export interface MapColors {
   riverActive: string;
   riverGlow: string;
   riverDim: string;
+  riverBed: string;
+  riverAttention: string;
+  riverCritical: string;
   smp: string;
   winter: string;
   avia: string;
@@ -122,7 +125,10 @@ export function readMapColors(): MapColors {
     riverCtx: g("--map-river-ctx", "#96c2e8"),
     riverActive: g("--map-river-active", "#017bfe"),
     riverGlow: g("--map-river-glow", "#4da3fe"),
-    riverDim: g("--map-river-dim", "#9ab3c8"),
+    riverDim: g("--map-river-dim", "#a7b5bd"),
+    riverBed: g("--map-river-ctx", "#9cc3d6"),
+    riverAttention: g("--map-river-attention", "#d9870f"),
+    riverCritical: g("--map-river-critical", "#a52d25"),
     smp: g("--map-smp", "#0284c7"),
     winter: g("--map-winter", "#1d4ed8"),
     avia: g("--map-avia", "#e9033a"),
@@ -149,9 +155,10 @@ export function mapColorsFor(mode: BasemapMode): MapColors {
   const g = (v: string, fb: string) => cs.getPropertyValue(v).trim() || fb;
   return {
     ...base,
-    riverActive: g("--map-hybrid-river", "#4cc9ff"),
-    riverGlow: g("--map-hybrid-river", "#4cc9ff"),
-    riverDim: g("--map-hybrid-river-dim", "#9cc7de"),
+    riverActive: g("--map-hybrid-river", "#0099e6"),
+    riverGlow: g("--map-hybrid-river", "#0099e6"),
+    riverDim: g("--map-hybrid-river-dim", "#9fb4bf"),
+    riverBed: g("--map-hybrid-river-bed", "#7fcff2"),
     rescued: g("--map-hybrid-rescued", "#4ee3a0"),
     smp: g("--map-hybrid-smp", "#8fdcff"),
     winter: g("--map-hybrid-winter", "#b4ccff"),
@@ -184,13 +191,17 @@ function globeRasterPaint(mode: BasemapMode, dark: boolean): Record<string, unkn
   };
 }
 
-/** Muted imagery so tundra texture never competes with the data drawn on top. */
+/**
+ * One calm tactical surface: slightly desaturated, a touch of contrast so channels and sandbars
+ * read, and linear resampling so overzoomed pixels blend instead of turning into blocks.
+ */
 function satellitePaint(dark: boolean): Record<string, unknown> {
   return {
-    "raster-saturation": dark ? -0.3 : -0.25,
+    "raster-saturation": -0.18,
+    "raster-contrast": 0.08,
     "raster-brightness-min": dark ? 0.0 : 0.01,
-    "raster-brightness-max": dark ? 0.84 : 0.96,
-    "raster-contrast": dark ? 0.1 : 0.08,
+    "raster-brightness-max": dark ? 0.86 : 0.97,
+    "raster-resampling": "linear",
   };
 }
 
@@ -245,12 +256,15 @@ export function basemapRules(mode: BasemapMode, dark: boolean, hasGlobeRaster: b
   paint("dynamic-corridor-smp", { "line-color": c.smp });
   paint("dynamic-corridor-winter", { "line-color": c.winter });
   paint("dynamic-corridor-aviation", { "line-color": c.avia });
-  paint("rivers-target-casing", { "line-color": c.casing, "line-opacity": hybrid ? 0.55 : 0 });
+  paint("rivers-target-casing", { "line-color": c.riverBed });
+  paint("river-status-line", {
+    "line-color": ["match", ["get", "status"], "critical", c.riverCritical, c.riverAttention],
+  });
   paint("dynamic-river-casing", { "line-color": c.casing, "line-opacity": hybrid ? 0.55 : 0 });
   paint("sar-shoals-casing", { "line-color": c.casing, "line-opacity": hybrid ? 0.75 : 0 });
   paint("sar-shoals-fill", { "fill-color": c.sarFill, "fill-opacity": hybrid ? 0.3 : 0.4 });
   paint("sar-shoals-outline", { "line-color": c.sarOutline });
-  for (const layer of ["place-port-labels", "place-shoal-labels"]) {
+  for (const layer of ["place-port-labels", "place-shoal-labels", "place-river-labels"]) {
     paint(layer, { "text-color": c.label, "text-halo-color": c.labelHalo });
   }
   paint("place-port-dots", { "circle-color": c.label, "circle-stroke-color": c.labelHalo });

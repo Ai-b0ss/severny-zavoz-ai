@@ -1,0 +1,73 @@
+/* Elevation, radius, spacing and layering tokens.
+ * No thick borders, no heavy drop shadows: surfaces are separated by a 1px inner ring.
+ */
+
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 10px;
+  --radius-widget: 8px;
+  --radius-hud: 10px;
+  --radius-pill: 9999px;
+
+  --target-size: 28px;
+  --target-touch: 44px;
+  --hud-control: 40px;
+  --hud-gap: 16px;
+
+  --layer-base: 0;
+  --layer-raised: 1;
+  --layer-sticky: 10;
+  --layer-map-controls: 20;
+  --layer-header: 30;
+  --layer-popover: 40;
+  --layer-dialog: 50;
+  --layer-toast: 55;
+  --layer-tooltip: 60;
+
+  --backdrop-glass: blur(14px) saturate(1.35);
+
+  --shadow-ring: inset 0 0 0 1px var(--border-strong);
+  --shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-control: 0 1px 2px rgba(0, 0, 0, 0.06);
+  --shadow-float: inset 0 1px 0 var(--sheen), 0 0 0 1px var(--border-strong), 0 12px 32px -8px rgba(0, 0, 0, 0.22);
+}
+
+:root[data-theme="dark"] {
+  --shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-control: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-float: inset 0 1px 0 var(--sheen), 0 0 0 1px var(--border-strong), 0 12px 32px -8px rgba(0, 0, 0, 0.5);
+}
+
+@media (pointer: coarse) {
+  :root {
+    --target-size: 44px;
+  }
+}
+
+/* The one floating HUD surface every island over the map is built from */
+.floatingSurface {
+  background: var(--surface-hud);
+  -webkit-backdrop-filter: var(--backdrop-glass);
+  backdrop-filter: var(--backdrop-glass);
+  box-shadow: var(--shadow-float);
+  border: 0;
+  border-radius: var(--radius-hud);
+  color: var(--text-primary);
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .floatingSurface {
+    background: var(--surface-raised);
+  }
+}

@@ -1,6 +1,6 @@
 /**
  * Port and limiting-shoal labels drawn by MapLibre itself. The style declares no glyph server,
- * so every glyph is rasterised locally from the bundled Inter font (100% offline).
+ * so every glyph is rasterised locally from the bundled Manrope font (100% offline).
  *
  * Collision protection: the HTML node markers are invisible to MapLibre's placement, so each
  * forecast node also gets a transparent "mask" symbol that keeps these labels out of its pill.
@@ -21,7 +21,7 @@ const PORTS: { name: string; lon: number; lat: number; rank: number }[] = [
   { name: "Черский", lon: 161.33, lat: 68.75, rank: 1 },
 ];
 
-const LABEL_FONT = ["Inter Variable SemiBold", "Inter Variable"];
+const LABEL_FONT = ["Manrope Variable SemiBold", "Manrope Variable"];
 const MASK_IMAGE = "node-label-mask";
 
 export const PLACE_SOURCE = "place-labels-geo";
@@ -31,9 +31,32 @@ export function placeSource(): maplibregl.GeoJSONSourceSpecification {
 }
 
 export function placeLayers(): maplibregl.LayerSpecification[] {
-  const text = { "text-font": LABEL_FONT, "text-max-width": 14, "text-padding": 4 };
-  const halo = { "text-halo-width": 1.6, "text-halo-blur": 0.4 };
+  const text = {
+    "text-font": LABEL_FONT,
+    "text-max-width": 14,
+    "text-padding": 4,
+    "text-allow-overlap": false,
+    "text-ignore-placement": false,
+  };
+  const halo = { "text-halo-width": 1.5, "text-halo-blur": 0.3 };
   return [
+    {
+      id: "place-river-labels",
+      type: "symbol",
+      source: "rivers-target",
+      minzoom: 4.6,
+      layout: {
+        ...text,
+        "symbol-placement": "line",
+        "symbol-spacing": 420,
+        "text-field": ["get", "river_ru"],
+        "text-size": ["interpolate", ["linear"], ["zoom"], 4.6, 11, 10, 13],
+        "text-letter-spacing": 0.06,
+        "text-max-angle": 30,
+        "text-keep-upright": true,
+      },
+      paint: { ...halo, "text-opacity": 0.92 },
+    },
     {
       id: "place-port-dots",
       type: "circle",
@@ -90,7 +113,7 @@ export async function preparePlaceLabels(map: maplibregl.Map): Promise<void> {
     map.addImage(MASK_IMAGE, { width: 170, height: 28, data: new Uint8Array(170 * 28 * 4) });
   }
   try {
-    await document.fonts?.load('600 24px "Inter Variable"', "Нижняя Тунгуска");
+    await document.fonts?.load('600 24px "Manrope Variable"', "Нижняя Тунгуска");
   } catch {
     /* the system sans-serif fallback is still legible */
   }

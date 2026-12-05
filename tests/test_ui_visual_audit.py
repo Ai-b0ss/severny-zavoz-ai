@@ -314,6 +314,10 @@ def _create_audit_session(
 
     page.goto(base_url, wait_until="domcontentloaded", timeout=25000)
     page.wait_for_selector(".panel-dock", timeout=15000)
+    # The tactical HUD starts with the inspector collapsed to its KPI pill on the "Окна" tab;
+    # the analytical suites start from the open inspector on the forecast tab.
+    page.locator(".dock-launcher").click()
+    page.locator('button[data-tab="forecast"]').click()
     page.wait_for_selector(".kpi-grid", timeout=15000)
     page.wait_for_selector('[data-map-surface="true"]', timeout=15000)
     _wait_settled(page)

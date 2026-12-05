@@ -1,0 +1,59 @@
+/* Typography tokens — exactly two bundled families (100% offline):
+ *   Manrope Variable  — interface text, weights 400..600 only
+ *   IBM Plex Mono     — every readout: depths (см), money (млн ₽), dates, flights, percentages
+ */
+
+/* Metric-adjusted local fallbacks so text never reflows while the bundled fonts load */
+@font-face {
+  font-family: "Manrope Fallback";
+  src: local("Arial"), local("Segoe UI"), local("Liberation Sans");
+  size-adjust: 103%;
+  ascent-override: 104%;
+  descent-override: 29%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "IBM Plex Mono Fallback";
+  src: local("Consolas"), local("DejaVu Sans Mono"), local("Liberation Mono");
+  size-adjust: 100%;
+  ascent-override: 102%;
+  descent-override: 27%;
+  line-gap-override: 0%;
+}
+
+:root {
+  --font-sans: "Manrope Variable", "Manrope", "Manrope Fallback", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", "IBM Plex Mono Fallback", ui-monospace, monospace;
+
+  /* Weight ceiling is 600: nothing in the HUD shouts */
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-strong: 600;
+
+  /* Type scale (px) */
+  --text-2xs: 10px;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-base: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-xl: 20px;
+
+  --leading-tight: 1.2;
+  --leading-base: 1.45;
+
+  --tracking-readout: -0.035em;
+  --tracking-label: 0.01em;
+}
+
+/* Every number is a readout: monospaced, tabular, tight */
+.mono,
+.readout,
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+.mono,
+.readout {
+  font-family: var(--font-mono);
+  letter-spacing: var(--tracking-readout);
+}

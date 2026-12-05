@@ -7142,6 +7142,34 @@
             "type": "boolean",
             "title": "Pareto Mode",
             "default": false
+          },
+          "wind_speed_ms": {
+            "type": "number",
+            "maximum": 35.0,
+            "minimum": 0.0,
+            "title": "Wind Speed Ms",
+            "default": 0.0
+          },
+          "wind_direction_deg": {
+            "type": "number",
+            "exclusiveMaximum": 360.0,
+            "minimum": 0.0,
+            "title": "Wind Direction Deg",
+            "default": 180.0
+          },
+          "fuel_shortage_pct": {
+            "type": "number",
+            "maximum": 80.0,
+            "minimum": 0.0,
+            "title": "Fuel Shortage Pct",
+            "default": 0.0
+          },
+          "vessel_breakdown_count": {
+            "type": "integer",
+            "maximum": 20.0,
+            "minimum": 0.0,
+            "title": "Vessel Breakdown Count",
+            "default": 0
           }
         },
         "type": "object",
@@ -8341,6 +8369,12 @@
             "minimum": 0.0,
             "title": "Storm Surge Cm"
           },
+          "wind_setdown_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Wind Setdown Cm",
+            "default": 0
+          },
           "effective_trough_p05_cm": {
             "type": "integer",
             "minimum": 0.0,
@@ -8461,6 +8495,38 @@
             "title": "Aviation Tariff Pct",
             "description": "Изменение тарифа авиации, % (−20..+40)",
             "default": 0.0
+          },
+          "wind_speed_ms": {
+            "type": "number",
+            "maximum": 35.0,
+            "minimum": 0.0,
+            "title": "Wind Speed Ms",
+            "description": "Скорость ветра на устьевом баре, м/с (0..35; сгонный эффект на Яне/Индигирке)",
+            "default": 0.0
+          },
+          "wind_direction_deg": {
+            "type": "number",
+            "exclusiveMaximum": 360.0,
+            "minimum": 0.0,
+            "title": "Wind Direction Deg",
+            "description": "Метеонаправление ветра, град (180° = южный сгонный ветер на арктических устьях)",
+            "default": 180.0
+          },
+          "fuel_shortage_pct": {
+            "type": "number",
+            "maximum": 80.0,
+            "minimum": 0.0,
+            "title": "Fuel Shortage Pct",
+            "description": "Дефицит бункера / нормирование ГСМ, % (0..80)",
+            "default": 0.0
+          },
+          "vessel_breakdown_count": {
+            "type": "integer",
+            "maximum": 20.0,
+            "minimum": 0.0,
+            "title": "Vessel Breakdown Count",
+            "description": "Выход из строя судов активного речного/лихтерного флота, ед. (0..20)",
+            "default": 0
           },
           "scenario": {
             "type": "string",
@@ -8610,6 +8676,26 @@
             "type": "integer",
             "minimum": 0.0,
             "title": "Groundings Count"
+          },
+          "max_wind_setdown_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Max Wind Setdown Cm",
+            "default": 0
+          },
+          "water_fleet_capacity_factor": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Water Fleet Capacity Factor",
+            "default": 1.0
+          },
+          "motorized_fuel_capacity_factor": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Motorized Fuel Capacity Factor",
+            "default": 1.0
           },
           "baseline": {
             "$ref": "#/components/schemas/StressKpiSnapshot"

@@ -226,8 +226,8 @@ def load_deck_variables(
     yak, evk = pre["yakutia_2026"], pre["evenkia_2026"]
     yak_cmp, evk_cmp = yak["compare_2026"], evk["compare_2026"]
     yak_aswas, evk_aswas = yak_cmp["as_was_2026"], evk_cmp["as_was_2026"]
-    yak_b, yak_o = yak_cmp["baseline_scenario"], yak_cmp["optimistic_scenario"]
-    evk_b, evk_o = evk_cmp["baseline_scenario"], evk_cmp["optimistic_scenario"]
+    yak_b = yak_cmp["baseline_scenario"]
+    evk_b = evk_cmp["baseline_scenario"]
     yak_d, evk_d = yak_cmp["deltas"], evk_cmp["deltas"]
 
     t26_sel = ml["test_2026"]["selected_summary"]
@@ -239,26 +239,24 @@ def load_deck_variables(
     p_stress = float(STATIC_BUSINESS_VARS["stress_freq_prob"])
 
     lorp_b = float(yak_b["fleet_metrics"]["demurrage_saving_mln_rub"])
-    lorp_o = float(yak_o["fleet_metrics"]["demurrage_saving_mln_rub"])
     lorp_days_b = float(yak_b["fleet_metrics"]["saved_vessel_days"])
-    lorp_days_o = float(yak_o["fleet_metrics"]["saved_vessel_days"])
-    payback_ev_lo = tco / (lorp_o * p_stress)
-    payback_ev_hi = tco / (lorp_b * p_stress)
+    payback_ev_b = tco / (lorp_b * p_stress)
+    lorp_b_stress = round(lorp_b * 0.8, 2)
+    lorp_b_stress_net = round(lorp_b_stress - tco_stress, 2)
 
     erp_b = float(evk_b["fleet_metrics"]["demurrage_saving_mln_rub"])
-    erp_o = float(evk_o["fleet_metrics"]["demurrage_saving_mln_rub"])
     erp_days_b = float(evk_b["fleet_metrics"]["saved_vessel_days"])
-    erp_days_o = float(evk_o["fleet_metrics"]["saved_vessel_days"])
+    erp_b_stress = round(erp_b * 0.8, 2)
 
     yak_save_b = float(yak_d["baseline_cost_saving_mln_rub"])
-    yak_save_o = float(yak_d["optimistic_cost_saving_mln_rub"])
     yak_avia_b = float(yak_d["baseline_aviation_cost_saving_mln_rub"])
-    yak_avia_o = float(yak_d["optimistic_aviation_cost_saving_mln_rub"])
+    yak_save_b_stress = round(yak_save_b * 0.8, 1)
+    yak_avia_b_stress = round(yak_avia_b * 0.8, 1)
 
     evk_save_b = float(evk_d["baseline_cost_saving_mln_rub"])
-    evk_save_o = float(evk_d["optimistic_cost_saving_mln_rub"])
     evk_avia_b = float(evk_d["baseline_aviation_cost_saving_mln_rub"])
-    evk_avia_o = float(evk_d["optimistic_aviation_cost_saving_mln_rub"])
+    evk_save_b_stress = round(evk_save_b * 0.8, 1)
+    evk_avia_b_stress = round(evk_avia_b * 0.8, 1)
 
     s_hi, s_lo, s_dl = sent["high_water"], sent["low_water"], sent["delta"]
     s_yak = sens["regions"]["yakutia_2026"]
@@ -267,51 +265,39 @@ def load_deck_variables(
         "tco": tco,
         "tco_stress": tco_stress,
         "lorp_b": lorp_b,
-        "lorp_o": lorp_o,
         "lorp_days_b": lorp_days_b,
-        "lorp_days_o": lorp_days_o,
         "lorp_roi_b_pct": (lorp_b - tco) / tco * 100.0,
-        "lorp_roi_o_pct": (lorp_o - tco) / tco * 100.0,
-        "payback_ev_lo": payback_ev_lo,
-        "payback_ev_hi": payback_ev_hi,
-        "payback_unified": f"< 1 сез. стресс · {fmt_ru(payback_ev_lo, 1)}–{fmt_ru(payback_ev_hi, 1)} г. EV",
-        "lorp_o_stress_net": lorp_o * 0.8 - tco_stress,
+        "payback_ev_b": payback_ev_b,
+        "payback_unified": f"< 1 сез. стресс · {fmt_ru(payback_ev_b, 1)} г. EV",
+        "lorp_b_stress": lorp_b_stress,
+        "lorp_b_stress_net": lorp_b_stress_net,
         "erp_b": erp_b,
-        "erp_o": erp_o,
         "erp_days_b": erp_days_b,
-        "erp_days_o": erp_days_o,
+        "erp_b_stress": erp_b_stress,
         "yak_aswas_cost": float(yak_aswas["estimated_total_cost_mln_rub"]),
         "yak_b_cost": float(yak_b["summary"]["total_cost_mln_rub"]),
-        "yak_o_cost": float(yak_o["summary"]["total_cost_mln_rub"]),
         "yak_save_b": yak_save_b,
-        "yak_save_o": yak_save_o,
+        "yak_save_b_stress": yak_save_b_stress,
         "yak_avia_b": yak_avia_b,
-        "yak_avia_o": yak_avia_o,
+        "yak_avia_b_stress": yak_avia_b_stress,
         "yak_fl_aswas": int(yak_aswas["emergency_aviation_flights"]),
         "yak_fl_b": int(yak_b["summary"]["aviation_flights_count"]),
-        "yak_fl_o": int(yak_o["summary"]["aviation_flights_count"]),
         "yak_fl_saved_b": int(yak_d["baseline_avia_flights_avoided"]),
-        "yak_fl_saved_o": int(yak_d["optimistic_avia_flights_avoided"]),
         "yak_cat1_b": float(yak_d["cat1_timely_baseline_pct"]),
-        "yak_cat1_o": float(yak_d["cat1_timely_optimistic_pct"]),
         "evk_aswas_cost": float(evk_aswas["estimated_total_cost_mln_rub"]),
         "evk_b_cost": float(evk_b["summary"]["total_cost_mln_rub"]),
-        "evk_o_cost": float(evk_o["summary"]["total_cost_mln_rub"]),
         "evk_save_b": evk_save_b,
-        "evk_save_o": evk_save_o,
+        "evk_save_b_stress": evk_save_b_stress,
         "evk_avia_b": evk_avia_b,
-        "evk_avia_o": evk_avia_o,
+        "evk_avia_b_stress": evk_avia_b_stress,
         "evk_fl_aswas": int(evk_aswas["emergency_aviation_flights"]),
         "evk_fl_b": int(evk_b["summary"]["aviation_flights_count"]),
-        "evk_fl_o": int(evk_o["summary"]["aviation_flights_count"]),
         "evk_fl_saved_b": int(evk_d["baseline_avia_flights_avoided"]),
-        "evk_fl_saved_o": int(evk_d["optimistic_avia_flights_avoided"]),
         "evk_cat1_b": float(evk_d["cat1_timely_baseline_pct"]),
-        "evk_cat1_o": float(evk_d["cat1_timely_optimistic_pct"]),
         "k2_total_b": yak_save_b + evk_save_b,
-        "k2_total_o": yak_save_o + evk_save_o,
+        "k2_total_b_stress": round((yak_save_b + evk_save_b) * 0.8, 1),
         "k2_avia_b": yak_avia_b + evk_avia_b,
-        "k2_avia_o": yak_avia_o + evk_avia_o,
+        "k2_avia_b_stress": round((yak_avia_b + evk_avia_b) * 0.8, 1),
         "ml_mae_cm": float(t26_sel["mae_depth_cm"]),
         "ml_pers_mae_cm": float(t26_pers_reg["mae_depth_cm"]),
         "ml_auc": float(t26_sel["roc_auc_disruption"]),
@@ -410,10 +396,9 @@ def render_deck_html(
             f"</tr>"
         )
 
-    yak_x_lo = v["yak_save_b"] / v["tco"]
-    yak_x_hi = v["yak_save_o"] / v["tco"]
-    evk_x_lo = v["evk_save_b"] / v["tco"]
-    evk_x_hi = v["evk_save_o"] / v["tco"]
+    yak_x_b = v["yak_save_b"] / v["tco"]
+    evk_x_b = v["evk_save_b"] / v["tco"]
+    yak_x_stress = v["yak_save_b_stress"] / v["tco_stress"]
 
     return f"""<!DOCTYPE html>
 <html lang="ru">
@@ -1038,19 +1023,19 @@ def render_deck_html(
 
     <div class="cover-kpi-row">
       <div class="cover-kpi">
-        <div class="stat-label">Якутия · Бюджет К2</div>
-        <div class="stat-num cyan">+{fmt_ru(v['yak_save_b'], 1)}–{fmt_ru(v['yak_save_o'], 1)} млн ₽</div>
-        <div class="stat-sub">−{v['yak_fl_saved_b']}…{v['yak_fl_saved_o']} авиарейсов Ан-26 (MODEL)</div>
+        <div class="stat-label">Якутия · Бюджет К2 (14 сут)</div>
+        <div class="stat-num cyan">+{fmt_ru(v['yak_save_b'], 1)} млн ₽</div>
+        <div class="stat-sub">−{v['yak_fl_saved_b']} авиарейсов Ан-26 · стресс −20%: +{fmt_ru(v['yak_save_b_stress'], 1)}</div>
       </div>
       <div class="cover-kpi">
-        <div class="stat-label">Эвенкия · Бюджет К2</div>
-        <div class="stat-num cyan">+{fmt_ru(v['evk_save_b'], 1)}–{fmt_ru(v['evk_save_o'], 1)} млн ₽</div>
-        <div class="stat-sub">Спасено {v['evk_fl_saved_b']}–{v['evk_fl_saved_o']} из {v['evk_fl_aswas']} реальных рейсов</div>
+        <div class="stat-label">Эвенкия · Бюджет К2 (14 сут)</div>
+        <div class="stat-num cyan">+{fmt_ru(v['evk_save_b'], 1)} млн ₽</div>
+        <div class="stat-sub">Спасено {v['evk_fl_saved_b']} из {v['evk_fl_aswas']} рейсов · стресс −20%: +{fmt_ru(v['evk_save_b_stress'], 1)}</div>
       </div>
       <div class="cover-kpi">
-        <div class="stat-label">ПАО «ЛОРП» · P&amp;L К1</div>
-        <div class="stat-num white">+{fmt_ru(v['lorp_b'], 1)}–{fmt_ru(v['lorp_o'], 1)} млн ₽</div>
-        <div class="stat-sub">{fmt_ru(v['lorp_days_b'], 1)}–{fmt_ru(v['lorp_days_o'], 1)} судо-сут · {esc(v['payback_unified'])}</div>
+        <div class="stat-label">ПАО «ЛОРП» · P&amp;L К1 (14 сут)</div>
+        <div class="stat-num white">+{fmt_ru(v['lorp_b'], 1)} млн ₽</div>
+        <div class="stat-sub">{fmt_ru(v['lorp_days_b'], 1)} судо-сут · {esc(v['payback_unified'])}</div>
       </div>
       <div class="cover-kpi">
         <div class="stat-label">ML Holdout 2026 + ДЗЗ</div>
@@ -1191,7 +1176,7 @@ def render_deck_html(
           <circle cx="1394" cy="80" r="22" fill="#059669"/>
           <path d="M1384 81 L1394 70 L1404 81 V90 H1384 Z" fill="#FFFFFF"/>
           <text x="1372" y="132" font-family="Inter, sans-serif" font-size="22" font-weight="800" fill="#0B0D11">Посёлки 411-ФЗ</text>
-          <text x="1372" y="160" font-family="Inter, sans-serif" font-size="16" fill="#047857" font-weight="700">89–96% 1-й кат. до льда</text>
+          <text x="1372" y="160" font-family="Inter, sans-serif" font-size="16" fill="#047857" font-weight="700">88,9–91,3% 1-й кат. до льда</text>
           <text x="1372" y="188" font-family="JetBrains Mono, monospace" font-size="14" font-weight="700" fill="#475569">0 посадок на мель</text>
         </svg>
       </div>
@@ -1270,7 +1255,7 @@ def render_deck_html(
               <div><div class="mono" style="font-size:13px; color:var(--t1-cyan-deep); font-weight:700;">08:10 · ПЛАН</div><div style="font-size:15.5px; margin-top:4px;">Отдаёт график капитанам</div></div>
             </div>
             <div style="font-size:19px; font-weight:800; color:var(--t1-cyan-deep);">
-              Эффект ЛОРП: −{fmt_ru(v['lorp_days_b'], 1)}…{fmt_ru(v['lorp_days_o'], 1)} судо-сут (+{fmt_ru(v['lorp_b'], 1)}–{fmt_ru(v['lorp_o'], 1)} млн ₽)
+              Эффект ЛОРП (14 сут): −{fmt_ru(v['lorp_days_b'], 1)} судо-сут (+{fmt_ru(v['lorp_b'], 1)} млн ₽)
             </div>
           </div>
         </div>
@@ -1297,7 +1282,7 @@ def render_deck_html(
               <div><div class="mono" style="font-size:13px; color:var(--ok); font-weight:700;">ШАГ 3 · ЗАЩИТА</div><div style="font-size:15.5px; margin-top:4px;">Подпись Паспорта УКЭП</div></div>
             </div>
             <div style="font-size:19px; font-weight:800; color:var(--ok);">
-              Эффект бюджета К2: +{fmt_ru(v['k2_total_b'], 1)}–{fmt_ru(v['k2_total_o'], 1)} млн ₽ (Якутия + Эвенкия)
+              Эффект бюджета К2 (14 сут): +{fmt_ru(v['k2_total_b'], 1)} млн ₽ (Якутия + Эвенкия)
             </div>
           </div>
         </div>
@@ -1358,10 +1343,10 @@ def render_deck_html(
         <div class="pipe-col final">
           <div class="pipe-num">04 · ДЕНЬГИ</div>
           <div class="pipe-title">Было vs Стало</div>
-          <div class="pipe-metric">+{fmt_ru(v['k2_total_b'], 0)}–{fmt_ru(v['k2_total_o'], 0)} млн ₽</div>
+          <div class="pipe-metric">+{fmt_ru(v['k2_total_b'], 1)} млн ₽</div>
           <ul style="gap:16px;">
-            <li>Кошелёк 1 (ЛОРП): +{fmt_ru(v['lorp_b'], 1)}–{fmt_ru(v['lorp_o'], 1)} млн ₽ на сокращении простоев.</li>
-            <li>Кошелёк 2 (бюджет): снято 49–74% аварийных рейсов Ан-26.</li>
+            <li>Кошелёк 1 (ЛОРП): +{fmt_ru(v['lorp_b'], 1)} млн ₽ на сокращении простоев (14 сут).</li>
+            <li>Кошелёк 2 (бюджет): снято 49–56% аварийных рейсов Ан-26.</li>
             <li>Теневая цена 1 см переката для приоритета земснарядов.</li>
           </ul>
           <div class="pipe-foot">Паспорт решения 411-ФЗ под УКЭП</div>
@@ -1504,13 +1489,13 @@ def render_deck_html(
     {top_bar(8, "Ретроспектива 2026: «Было vs Стало»")}
 
     <div class="body" style="gap:24px;">
-      <h2>Ретроспектива 2026: на 49–74% меньше авиарейсов и до 96% грузов до льда</h2>
+      <h2>Ретроспектива 2026 (горизонт ≤ 14 сут): −49…−56% авиарейсов и до 91,3% грузов до льда</h2>
 
       <div class="grid-2">
         <div class="panel">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
             <h3 style="margin:0;">Якутия · Авиарейсы Ан-26</h3>
-            <span class="badge b-ok">−56…−68%</span>
+            <span class="badge b-ok">−56% (14 сут)</span>
           </div>
           <div class="bar-list">
             <div class="bar-row">
@@ -1519,14 +1504,9 @@ def render_deck_html(
               <div class="bar-val">{v['yak_fl_aswas']}* рейс.</div>
             </div>
             <div class="bar-row">
-              <div class="bar-lbl">С системой · 14 сут</div>
+              <div class="bar-lbl">С системой · Осторожный (14 сут)</div>
               <div class="bar-track"><div class="bar-fill" style="width:{round(v['yak_fl_b']/v['yak_fl_aswas']*100)}%; background:#00AAE6;">−{v['yak_fl_saved_b']}</div></div>
               <div class="bar-val">{v['yak_fl_b']} рейс.</div>
-            </div>
-            <div class="bar-row">
-              <div class="bar-lbl">С системой · 14 сут (с резервом)</div>
-              <div class="bar-track"><div class="bar-fill" style="width:{round(v['yak_fl_o']/v['yak_fl_aswas']*100)}%; background:#059669;">−{v['yak_fl_saved_o']}</div></div>
-              <div class="bar-val">{v['yak_fl_o']} рейс.</div>
             </div>
           </div>
         </div>
@@ -1534,7 +1514,7 @@ def render_deck_html(
         <div class="panel">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
             <h3 style="margin:0;">Эвенкия · Реальные 57 рейсов Ан-26</h3>
-            <span class="badge b-cyan">−49…−74%</span>
+            <span class="badge b-cyan">−49% (14 сут)</span>
           </div>
           <div class="bar-list">
             <div class="bar-row">
@@ -1543,14 +1523,9 @@ def render_deck_html(
               <div class="bar-val">{v['evk_fl_aswas']} рейс.</div>
             </div>
             <div class="bar-row">
-              <div class="bar-lbl">С системой · 14 сут</div>
+              <div class="bar-lbl">С системой · Осторожный (14 сут)</div>
               <div class="bar-track"><div class="bar-fill" style="width:{round(v['evk_fl_b']/v['evk_fl_aswas']*100)}%; background:#00AAE6;">−{v['evk_fl_saved_b']}</div></div>
               <div class="bar-val">{v['evk_fl_b']} рейс.</div>
-            </div>
-            <div class="bar-row">
-              <div class="bar-lbl">14 сут + ДЗЗ Sentinel-1/2</div>
-              <div class="bar-track"><div class="bar-fill" style="width:{round(v['evk_fl_o']/v['evk_fl_aswas']*100)}%; background:#059669;">−{v['evk_fl_saved_o']}</div></div>
-              <div class="bar-val">{v['evk_fl_o']} рейс.</div>
             </div>
           </div>
         </div>
@@ -1560,11 +1535,11 @@ def render_deck_html(
         <table class="compact">
           <thead>
             <tr>
-              <th style="width:36%;">Денежная сводка по регионам (HiGHS MILP)</th>
-              <th class="num" style="width:17%;">Затраты итого</th>
-              <th class="num" style="width:19%;">Экономия К2 итого</th>
-              <th class="num" style="width:15%;">Экономия авиа</th>
-              <th class="num" style="width:13%;">1-я кат. до льда</th>
+              <th style="width:34%;">Денежная сводка по регионам (HiGHS MILP · ≤ 14 сут)</th>
+              <th class="num" style="width:15%;">Затраты итого</th>
+              <th class="num" style="width:21%;">Экономия К2 (14 сут / стресс −20%)</th>
+              <th class="num" style="width:16%;">Экономия авиа</th>
+              <th class="num" style="width:14%;">1-я кат. до льда</th>
             </tr>
           </thead>
           <tbody>
@@ -1576,11 +1551,11 @@ def render_deck_html(
               <td class="num nowrap">72% / 61,3%</td>
             </tr>
             <tr class="row-hl">
-              <td><strong>Якутия · 14 сут (база / с резервом)</strong> <span class="badge b-cyan">MODEL</span></td>
-              <td class="num nowrap"><strong>{fmt_ru(v['yak_b_cost'], 1)} / {fmt_ru(v['yak_o_cost'], 1)}</strong></td>
-              <td class="num nowrap"><strong style="color:var(--ok);">+{fmt_ru(v['yak_save_b'], 1)} / +{fmt_ru(v['yak_save_o'], 1)} млн ₽</strong></td>
-              <td class="num nowrap">+{fmt_ru(v['yak_avia_b'], 1)} / +{fmt_ru(v['yak_avia_o'], 1)}</td>
-              <td class="num nowrap"><strong>{fmt_ru(v['yak_cat1_b'], 1)}–{fmt_ru(v['yak_cat1_o'], 1)}%</strong></td>
+              <td><strong>Якутия · Осторожный (14 сут)</strong> <span class="badge b-cyan">MODEL</span></td>
+              <td class="num nowrap"><strong>{fmt_ru(v['yak_b_cost'], 1)} млн ₽</strong></td>
+              <td class="num nowrap"><strong style="color:var(--ok);">+{fmt_ru(v['yak_save_b'], 1)}</strong> / +{fmt_ru(v['yak_save_b_stress'], 1)} млн ₽</td>
+              <td class="num nowrap">+{fmt_ru(v['yak_avia_b'], 1)} млн ₽</td>
+              <td class="num nowrap"><strong>{fmt_ru(v['yak_cat1_b'], 1)}%</strong></td>
             </tr>
             <tr>
               <td><strong>Эвенкия · Факт 2026</strong> <span class="badge b-ok">FACT_2026</span></td>
@@ -1590,16 +1565,16 @@ def render_deck_html(
               <td class="num nowrap">Стоп 26.07</td>
             </tr>
             <tr class="row-hl">
-              <td><strong>Эвенкия · 14 сут (база / + ДЗЗ)</strong> <span class="badge b-warn">MODEL/ASSUMP</span></td>
-              <td class="num nowrap"><strong>{fmt_ru(v['evk_b_cost'], 1)} / {fmt_ru(v['evk_o_cost'], 1)}</strong></td>
-              <td class="num nowrap"><strong style="color:var(--t1-cyan-deep);">+{fmt_ru(v['evk_save_b'], 1)} / +{fmt_ru(v['evk_save_o'], 1)} млн ₽</strong></td>
-              <td class="num nowrap">+{fmt_ru(v['evk_avia_b'], 1)} / +{fmt_ru(v['evk_avia_o'], 1)}</td>
-              <td class="num nowrap"><strong>{fmt_ru(v['evk_cat1_b'], 1)}–{fmt_ru(v['evk_cat1_o'], 1)}%</strong></td>
+              <td><strong>Эвенкия · Осторожный (14 сут)</strong> <span class="badge b-cyan">MODEL</span></td>
+              <td class="num nowrap"><strong>{fmt_ru(v['evk_b_cost'], 1)} млн ₽</strong></td>
+              <td class="num nowrap"><strong style="color:var(--t1-cyan-deep);">+{fmt_ru(v['evk_save_b'], 1)}</strong> / +{fmt_ru(v['evk_save_b_stress'], 1)} млн ₽</td>
+              <td class="num nowrap">+{fmt_ru(v['evk_avia_b'], 1)} млн ₽</td>
+              <td class="num nowrap"><strong>{fmt_ru(v['evk_cat1_b'], 1)}%</strong></td>
             </tr>
           </tbody>
         </table>
         <div style="margin-top:10px; font-size:14.5px; color:var(--muted);">
-          *По Якутии факт — тоннаж 72%/61,3% и недовоз 56&nbsp;тыс.&nbsp;т; 105 рейсов — модельная оценка. По Эвенкии <strong>57 рейсов Ан-26</strong> — подтверждённый факт 2026. Итого К2: <strong>+{fmt_ru(v['k2_total_b'], 1)}–{fmt_ru(v['k2_total_o'], 1)} млн ₽</strong>.
+          *По Якутии факт — тоннаж 72%/61,3% и недовоз 56&nbsp;тыс.&nbsp;т; 105 рейсов — модельная оценка. По Эвенкии <strong>57 рейсов Ан-26</strong> — подтверждённый факт 2026. Итого К2 (14 сут): <strong>+{fmt_ru(v['k2_total_b'], 1)} млн ₽</strong> (стресс −20%: <strong>+{fmt_ru(v['k2_total_b_stress'], 1)} млн ₽</strong>).
         </div>
       </div>
     </div>
@@ -1610,7 +1585,7 @@ def render_deck_html(
     {top_bar(9, "Экономика: смета TCO и два кошелька")}
 
     <div class="body">
-      <h2>Пилот за {fmt_ru(v['tco'], 1)} млн ₽ окупается внутри P&amp;L ЛОРП и даёт до 48× эффекта бюджету</h2>
+      <h2>Пилот за {fmt_ru(v['tco'], 1)} млн ₽ окупается внутри P&amp;L ЛОРП и даёт до 33× эффекта бюджету</h2>
 
       <div class="grid-2-40" style="flex:1; align-items:stretch;">
         <div class="panel" style="display:flex; flex-direction:column; justify-content:space-between;">
@@ -1658,13 +1633,13 @@ def render_deck_html(
 
         <div style="display:flex; flex-direction:column; justify-content:space-between; gap:20px;">
           <div>
-            <h3>Два кошелька раздельно · Якутия и Эвенкия</h3>
+            <h3>Два кошелька раздельно · Якутия и Эвенкия (горизонт ≤ 14 сут)</h3>
             <table class="compact">
               <thead>
                 <tr>
                   <th>Регион и кошелёк</th>
                   <th class="num">14 сут</th>
-                  <th class="num">14 сут + ДЗЗ</th>
+                  <th class="num">Стресс −20%</th>
                   <th class="num" style="padding-right:18px;">ROI 1-го сез.</th>
                   <th style="padding-left:8px;">Payback</th>
                 </tr>
@@ -1673,29 +1648,29 @@ def render_deck_html(
                 <tr class="row-hl">
                   <td><strong>Якутия · К1 ПАО «ЛОРП»</strong><span class="td-sub">~25 судов × 247 тыс. ₽/сут</span></td>
                   <td class="num nowrap"><strong>+{fmt_ru(v['lorp_b'], 1)} млн</strong></td>
-                  <td class="num nowrap"><strong>+{fmt_ru(v['lorp_o'], 1)} млн</strong></td>
-                  <td class="num nowrap" style="padding-right:18px;"><strong style="color:var(--ok);">+{fmt_ru(v['lorp_roi_b_pct'], 0)}…+{fmt_ru(v['lorp_roi_o_pct'], 0)}%</strong></td>
-                  <td class="nowrap" style="padding-left:8px;"><strong>&lt;1 сез.</strong> / {fmt_ru(v['payback_ev_lo'], 1)}–{fmt_ru(v['payback_ev_hi'], 1)} г. EV</td>
+                  <td class="num nowrap"><strong>+{fmt_ru(v['lorp_b_stress'], 2)} млн</strong></td>
+                  <td class="num nowrap" style="padding-right:18px;"><strong style="color:var(--ok);">+{fmt_ru(v['lorp_roi_b_pct'], 0)}%</strong></td>
+                  <td class="nowrap" style="padding-left:8px;"><strong>&lt;1 сез.</strong> / {fmt_ru(v['payback_ev_b'], 1)} г. EV</td>
                 </tr>
                 <tr>
                   <td><strong>Якутия · К2 Бюджет РС(Я)</strong></td>
                   <td class="num nowrap"><strong>+{fmt_ru(v['yak_save_b'], 1)} млн</strong></td>
-                  <td class="num nowrap"><strong>+{fmt_ru(v['yak_save_o'], 1)} млн</strong></td>
-                  <td class="num nowrap" style="padding-right:18px;"><strong>{fmt_ru(yak_x_lo, 0)}–{fmt_ru(yak_x_hi, 0)}×</strong></td>
+                  <td class="num nowrap"><strong>+{fmt_ru(v['yak_save_b_stress'], 1)} млн</strong></td>
+                  <td class="num nowrap" style="padding-right:18px;"><strong>{fmt_ru(yak_x_b, 1)}×</strong></td>
                   <td class="nowrap" style="padding-left:8px;"><strong>&lt;1 мес.</strong> межени</td>
                 </tr>
                 <tr>
                   <td><strong>Эвенкия · К1 АО «ЕРП»</strong><span class="td-sub">~12 судов × 210 тыс. ₽/сут</span></td>
                   <td class="num nowrap">+{fmt_ru(v['erp_b'], 1)} млн</td>
-                  <td class="num nowrap">+{fmt_ru(v['erp_o'], 1)} млн</td>
+                  <td class="num nowrap">+{fmt_ru(v['erp_b_stress'], 2)} млн</td>
                   <td class="num nowrap" style="padding-right:18px;">Софин. с К2</td>
                   <td class="nowrap" style="padding-left:8px;">В связке К1+К2</td>
                 </tr>
                 <tr>
                   <td><strong>Эвенкия · К2 Бюджет края</strong></td>
                   <td class="num nowrap"><strong>+{fmt_ru(v['evk_save_b'], 1)} млн</strong></td>
-                  <td class="num nowrap"><strong>+{fmt_ru(v['evk_save_o'], 1)} млн</strong></td>
-                  <td class="num nowrap" style="padding-right:18px;"><strong style="color:var(--t1-cyan-deep);">{fmt_ru(evk_x_lo, 1)}–{fmt_ru(evk_x_hi, 1)}×</strong></td>
+                  <td class="num nowrap"><strong>+{fmt_ru(v['evk_save_b_stress'], 1)} млн</strong></td>
+                  <td class="num nowrap" style="padding-right:18px;"><strong style="color:var(--t1-cyan-deep);">{fmt_ru(evk_x_b, 1)}×</strong></td>
                   <td class="nowrap" style="padding-left:8px;"><strong>&lt;1 сез.</strong> / &lt;5 мес. EV</td>
                 </tr>
               </tbody>
@@ -1703,31 +1678,31 @@ def render_deck_html(
           </div>
 
           <div class="panel" style="padding:20px 24px;">
-            <div class="stat-label" style="margin-bottom:12px;">Масштаб выгоды против стоимости пилота (14 сут + ДЗЗ)</div>
+            <div class="stat-label" style="margin-bottom:12px;">Масштаб выгоды против стоимости пилота (Осторожный 14 сут)</div>
             <div class="bar-list" style="gap:10px;">
               <div class="bar-row roi">
                 <div class="bar-lbl">TCO Пилота 2027</div>
-                <div class="bar-track"><div class="bar-fill" style="width:6%; background:#0B0D11;"></div></div>
+                <div class="bar-track"><div class="bar-fill" style="width:8%; background:#0B0D11;"></div></div>
                 <div class="bar-val">{fmt_ru(v['tco'], 1)} млн ₽ (1×)</div>
               </div>
               <div class="bar-row roi">
                 <div class="bar-lbl">К1 · ПАО «ЛОРП»</div>
-                <div class="bar-track"><div class="bar-fill" style="width:15%; background:#00AAE6; color:#0B0D11;">2×</div></div>
-                <div class="bar-val">+{fmt_ru(v['lorp_o'], 1)} млн ₽</div>
+                <div class="bar-track"><div class="bar-fill" style="width:14%; background:#00AAE6; color:#0B0D11;">1,3×</div></div>
+                <div class="bar-val">+{fmt_ru(v['lorp_b'], 1)} млн ₽</div>
               </div>
               <div class="bar-row roi">
                 <div class="bar-lbl">К2 · Бюджет Эвенкии</div>
-                <div class="bar-track"><div class="bar-fill" style="width:36%; background:#0062FF;">14×</div></div>
-                <div class="bar-val">+{fmt_ru(v['evk_save_o'], 1)} млн ₽</div>
+                <div class="bar-track"><div class="bar-fill" style="width:34%; background:#0062FF;">9,3×</div></div>
+                <div class="bar-val">+{fmt_ru(v['evk_save_b'], 1)} млн ₽</div>
               </div>
               <div class="bar-row roi">
                 <div class="bar-lbl">К2 · Бюджет Якутии</div>
-                <div class="bar-track"><div class="bar-fill" style="width:100%; background:#059669;">48× покрытия TCO</div></div>
-                <div class="bar-val">+{fmt_ru(v['yak_save_o'], 1)} млн ₽</div>
+                <div class="bar-track"><div class="bar-fill" style="width:100%; background:#059669;">33× покрытия TCO</div></div>
+                <div class="bar-val">+{fmt_ru(v['yak_save_b'], 1)} млн ₽</div>
               </div>
             </div>
-            <div style="margin-top:12px; font-size:15px; color:var(--ok); font-weight:700;">
-              Стресс-тест (−20% эффекта и TCO 12 млн ₽): ЛОРП остаётся в плюсе +{fmt_ru(v['lorp_o_stress_net'], 2)} млн ₽ без рубля из бюджета.
+            <div style="margin-top:12px; font-size:14.5px; color:var(--ok); font-weight:700;">
+              Стресс-тест (−20% эффекта и +20% TCO = 12,0 млн ₽): ЛОРП +{fmt_ru(v['lorp_b_stress'], 2)} млн ₽ ({fmt_ru(v['lorp_b_stress_net'], 2)} млн standalone), при этом К2 Якутии экономит +{fmt_ru(v['yak_save_b_stress'], 1)} млн ₽ ({fmt_ru(yak_x_stress, 1)}× к стресс-TCO) — обоснование софинансирования.
             </div>
           </div>
         </div>
@@ -1889,14 +1864,14 @@ def render_deck_html(
         <div style="display:flex; flex-direction:column; justify-content:space-between; gap:20px;">
           <div class="grid-3">
             <div class="panel dark" style="padding:22px 24px;">
-              <div class="stat-label">Кошелёк 1 · ЛОРП</div>
-              <div class="stat-num md cyan">+{fmt_ru(v['lorp_b'], 1)}–{fmt_ru(v['lorp_o'], 1)} млн</div>
+              <div class="stat-label">Кошелёк 1 · ЛОРП (14 сут)</div>
+              <div class="stat-num md cyan">+{fmt_ru(v['lorp_b'], 1)} млн</div>
               <div class="stat-sub">{esc(v['payback_unified'])}</div>
             </div>
             <div class="panel dark" style="padding:22px 24px;">
-              <div class="stat-label">Кошелёк 2 · Бюджеты</div>
-              <div class="stat-num md" style="color:#34D399;">+{fmt_ru(v['k2_total_b'], 0)}–{fmt_ru(v['k2_total_o'], 0)} млн</div>
-              <div class="stat-sub">Якутия +{fmt_ru(v['yak_save_b'], 0)}–{fmt_ru(v['yak_save_o'], 0)} · Эвенкия +{fmt_ru(v['evk_save_b'], 0)}–{fmt_ru(v['evk_save_o'], 0)}</div>
+              <div class="stat-label">Кошелёк 2 · Бюджеты (14 сут)</div>
+              <div class="stat-num md" style="color:#34D399;">+{fmt_ru(v['k2_total_b'], 1)} млн</div>
+              <div class="stat-sub">Якутия +{fmt_ru(v['yak_save_b'], 1)} · Эвенкия +{fmt_ru(v['evk_save_b'], 1)} · стресс −20%: +{fmt_ru(v['k2_total_b_stress'], 1)}</div>
             </div>
             <div class="panel dark" style="padding:22px 24px;">
               <div class="stat-label">Рынок для ГК Т1 (411-ФЗ)</div>

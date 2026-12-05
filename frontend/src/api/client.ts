@@ -1328,12 +1328,12 @@ export const formatPeriodShort = (period: string): string =>
 
 export const SCENARIO_LABEL_RU: Record<"baseline" | "optimistic", string> = {
   baseline: "Осторожный (14 сут)",
-  optimistic: "Базовый (21 сут + ДЗЗ)",
+  optimistic: "Осторожный (14 сут + ДЗЗ)",
 };
 
 export const SCENARIO_SHORT_RU: Record<"baseline" | "optimistic", string> = {
   baseline: "Осторожный (14с)",
-  optimistic: "Базовый (21с+ДЗЗ)",
+  optimistic: "Осторожный (14с+ДЗЗ)",
 };
 
 export function scenarioLabelForRegion(
@@ -1341,9 +1341,12 @@ export function scenarioLabelForRegion(
   sentinelAvailable?: boolean,
   explicitLabel?: string | null
 ): string {
-  if (explicitLabel && explicitLabel.trim()) return explicitLabel.trim();
+  const cleaned = explicitLabel?.trim();
+  if (cleaned && !/\b(2\d|[3-9]\d)\s*(сут|дн|день|с\b)/i.test(cleaned)) {
+    return cleaned;
+  }
   if (scenario === "baseline") return "Осторожный (14 сут)";
-  return sentinelAvailable ? "Базовый (21 сут + ДЗЗ)" : "Базовый (21 сут)";
+  return sentinelAvailable ? "Осторожный (14 сут + ДЗЗ)" : "Осторожный (14 сут)";
 }
 
 export function scenarioShortForRegion(
@@ -1351,7 +1354,7 @@ export function scenarioShortForRegion(
   sentinelAvailable?: boolean
 ): string {
   if (scenario === "baseline") return "Осторожный (14с)";
-  return sentinelAvailable ? "Базовый (21с+ДЗЗ)" : "Базовый (21с)";
+  return sentinelAvailable ? "Осторожный (14с+ДЗЗ)" : "Осторожный (14с)";
 }
 
 export const SEASON_LABEL_RU: Record<SeasonFilter, string> = {

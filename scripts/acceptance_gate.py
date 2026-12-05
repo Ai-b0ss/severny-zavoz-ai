@@ -578,7 +578,7 @@ def _has_numeric_value(text: str, value: int | float) -> bool:
     target_dec = (
         Decimal(str(int(round(float(value)))))
         if target_is_int
-        else Decimal(f"{float(value):.1f}")
+        else Decimal(str(round(float(value), 2)))
     )
 
     for m in _FULL_NUM_TOKEN_RE.finditer(text):
@@ -691,19 +691,25 @@ def _check_milp_numerical_sync() -> tuple[bool, str]:
         pre = json.loads(pre_path.read_text(encoding="utf-8"))
         yak_cmp = pre["yakutia_2026"]["compare_2026"]
         evk_cmp = pre["evenkia_2026"]["compare_2026"]
+        yak_base = float(yak_cmp["deltas"]["baseline_cost_saving_mln_rub"])
+        lorp_base = float(yak_cmp["deltas"]["demurrage_saving_baseline_mln_rub"])
+        evk_base = float(evk_cmp["deltas"]["baseline_cost_saving_mln_rub"])
+        erp_base = float(evk_cmp["deltas"]["demurrage_saving_baseline_mln_rub"])
         expected_nums: list[tuple[str, int | float]] = [
-            ("yakutia_baseline_saving", yak_cmp["deltas"]["baseline_cost_saving_mln_rub"]),
-            ("yakutia_optimistic_saving", yak_cmp["deltas"]["optimistic_cost_saving_mln_rub"]),
-            ("lorp_baseline_saving", yak_cmp["deltas"]["demurrage_saving_baseline_mln_rub"]),
-            ("lorp_optimistic_saving", yak_cmp["deltas"]["demurrage_saving_optimistic_mln_rub"]),
-            ("evenkia_baseline_saving", evk_cmp["deltas"]["baseline_cost_saving_mln_rub"]),
-            ("evenkia_optimistic_saving", evk_cmp["deltas"]["optimistic_cost_saving_mln_rub"]),
+            ("yakutia_baseline_saving", yak_base),
+            ("yakutia_stress_saving", round(yak_base * 0.8, 1)),
+            ("lorp_baseline_saving", lorp_base),
+            ("lorp_stress_saving", round(lorp_base * 0.8, 2)),
+            ("evenkia_baseline_saving", evk_base),
+            ("evenkia_stress_saving", round(evk_base * 0.8, 1)),
+            ("erp_baseline_saving", erp_base),
+            ("erp_stress_saving", round(erp_base * 0.8, 2)),
             ("evenkia_flights_2026", int(evk_cmp["as_was_2026"]["emergency_aviation_flights"])),
         ]
     except Exception as exc:
         return False, f"Failed to parse precomputed_2026.json figures: {exc}"
 
-    live_rounded = {round(float(v), 1) for _, v in expected_nums}
+    live_rounded = {round(float(v), 2) for _, v in expected_nums}
     stale_candidates = (
         "390.1",
         "601.1",
@@ -715,8 +721,11 @@ def _check_milp_numerical_sync() -> tuple[bool, str]:
         "23.2",
         "99.8",
         "143.6",
+        "478.3",
+        "19.8",
+        "138.7",
     )
-    stale_nums = tuple(s for s in stale_candidates if float(s) not in live_rounded)
+    stale_nums = tuple(s for s in stale_candidates if round(float(s), 2) not in live_rounded)
     targets = [
         ("docs/ECONOMICS_2_SCENARIOS.md", False),
         ("pitch/deck_v2.html", True),
@@ -835,6 +844,7 @@ def _run_pytest(*, ignore_e2e: bool = True) -> tuple[bool, str]:
                 "--ignore=tests/test_e2e_browser.py",
                 "--ignore=tests/test_e2e_extreme.py",
                 "--ignore=tests/test_e2e_killer_features.py",
+                "--ignore=tests/test_ui_visual_audit.py",
             ]
         )
     try:

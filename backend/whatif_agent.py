@@ -123,7 +123,7 @@ RUN_STRESS_TEST_TOOL_SCHEMA: dict[str, Any] = {
                 "scenario": {
                     "type": "string",
                     "enum": ["baseline", "optimistic"],
-                    "description": "Lead-warning scenario: baseline (14d) or optimistic (21d).",
+                    "description": "Lead-warning scenario: baseline (<= 14d) or legacy extended (optimistic).",
                 },
             },
             "required": ["region_id", "depth_shift_cm", "freeze_shift_days", "aviation_tariff_pct"],
@@ -1391,7 +1391,7 @@ def _scenario_label(
     if avia_pct != 0:
         a_s = "+" if avia_pct > 0 else "−"
         parts.append(f"авиа {a_s}{abs(avia_pct):.0f}%")
-    scen_ru = "Оптимист. (21с)" if scenario == "optimistic" else "Базовый (14с)"
+    scen_ru = "Расширенный с ДЗЗ (≤ 14 сут)" if scenario == "optimistic" else "Осторожный (≤ 14 сут)"
     if parts:
         return f"{scen_ru}: {', '.join(parts)}"
     return scen_ru
@@ -1450,19 +1450,19 @@ def _extract_compare_args(
                 },
             }
 
-    # Policy scenario comparison (baseline 14d vs optimistic 21d)
+    # Policy scenario comparison (baseline <= 14d vs legacy optimistic routing)
     if mentions_opt and (mentions_base or base_parsed.depth_shift_cm == 0):
         return {
             "region_id": rid,
             "scenario_a": {
-                "label_ru": "Базовый / Осторожный (14 сут)",
+                "label_ru": "Осторожный (≤ 14 сут)",
                 "depth_shift_cm": base_parsed.depth_shift_cm,
                 "freeze_shift_days": base_parsed.freeze_shift_days,
                 "aviation_tariff_pct": base_parsed.aviation_tariff_pct,
                 "scenario": "baseline",
             },
             "scenario_b": {
-                "label_ru": "Оптимистичный с ДЗЗ (21 сут)",
+                "label_ru": "Расширенный с ДЗЗ (≤ 14 сут)",
                 "depth_shift_cm": base_parsed.depth_shift_cm,
                 "freeze_shift_days": base_parsed.freeze_shift_days,
                 "aviation_tariff_pct": base_parsed.aviation_tariff_pct,
@@ -1495,22 +1495,22 @@ def _extract_compare_args(
             },
         }
 
-    # Default comparison: baseline (14d) vs optimistic (21d)
+    # Default comparison: Осторожный (<= 14d) vs Стресс (−20% / −20 см)
     return {
         "region_id": rid,
         "scenario_a": {
-            "label_ru": "Базовый / Осторожный (14 сут)",
+            "label_ru": "Осторожный (≤ 14 сут)",
             "depth_shift_cm": 0.0,
             "freeze_shift_days": 0,
             "aviation_tariff_pct": 0.0,
             "scenario": "baseline",
         },
         "scenario_b": {
-            "label_ru": "Оптимистичный с ДЗЗ (21 сут)",
-            "depth_shift_cm": 0.0,
+            "label_ru": "Стресс (−20% / −20 см)",
+            "depth_shift_cm": -20.0,
             "freeze_shift_days": 0,
             "aviation_tariff_pct": 0.0,
-            "scenario": "optimistic",
+            "scenario": "baseline",
         },
     }
 
@@ -2133,8 +2133,8 @@ def execute_find_breaking_point_tool(
             ]
         )
         action_ru = (
-            f"Снизить базовую нагрузку на авиамост ({stress_res.baseline.aviation_flights} рейс.) за счёт перехода "
-            f"на раннее предупреждение (21 сут / ДЗЗ) и приоритизации речной паузки на «{stress_res.critical_shoal.limiting_shoal}»."
+            f"Снизить базовую нагрузку на авиамост ({stress_res.baseline.aviation_flights} рейс.) за счёт "
+            f"раннего предупреждения (≤ 14 сут) и приоритизации речной паузки на «{stress_res.critical_shoal.limiting_shoal}»."
         )
     else:
         title_card = f"Устойчивость подтверждена до −50 см ({metric_label_ru})"
@@ -2885,7 +2885,7 @@ def build_suggested_queries(region: dict[str, Any]) -> list[str]:
         f"Что если {shoal_short} просядет на 30 см и авиа подорожает на 20%?",
         f"На какой отметке падения уровня воды ({short_name}) лихтеровка исчерпается и авиация превысит 40 рейсов?",
         f"Почему выбрана такая схема завоза на р. {river} и какие теневые цены узких мест?",
-        f"Сравни базовый (14 сут) и оптимистичный (21 сут) сценарии для {short_name}",
+        f"Сравни осторожный (≤ 14 сут) и стресс-сценарий (глубина −20 см) для {short_name}",
     ]
 
 
@@ -3202,7 +3202,11 @@ def run_whatif_agent(
 
     if selected_tool == "compare_counterfactuals":
         scen_a = tool_args_raw.get("scenario_a") if isinstance(tool_args_raw.get("scenario_a"), dict) else {"scenario": "baseline"}
-        scen_b = tool_args_raw.get("scenario_b") if isinstance(tool_args_raw.get("scenario_b"), dict) else {"scenario": "optimistic"}
+        scen_b = (
+            tool_args_raw.get("scenario_b")
+            if isinstance(tool_args_raw.get("scenario_b"), dict)
+            else {"label_ru": "Стресс (−20% / −20 см)", "depth_shift_cm": -20.0, "scenario": "baseline"}
+        )
         cmp_out = execute_compare_counterfactuals_tool(
             target_region,
             scenario_a=scen_a,

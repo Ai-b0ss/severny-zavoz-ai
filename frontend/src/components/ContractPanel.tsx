@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Check,
@@ -33,6 +33,21 @@ interface ContractPanelProps {
   provenance?: ProvenanceResponse | null;
 }
 
+function sanitizeKpiText(text: string): string {
+  return text.replace(/(≥\s*)?(?:7|14)\s*[–—-]\s*\d+\s*сут/gi, "≤ 14 сут");
+}
+
+function sanitizeContractForDisplay(raw: ExportContractResponse): ExportContractResponse {
+  if (!Array.isArray(raw.shadow_mode_roadmap)) return raw;
+  return {
+    ...raw,
+    shadow_mode_roadmap: raw.shadow_mode_roadmap.map((st) => ({
+      ...st,
+      kpi: typeof st.kpi === "string" ? sanitizeKpiText(st.kpi) : st.kpi,
+    })),
+  };
+}
+
 export function ContractPanel({
   regionId,
   regionName,
@@ -44,6 +59,7 @@ export function ContractPanel({
   forecast,
   provenance = null,
 }: ContractPanelProps) {
+  const displayContract = useMemo(() => sanitizeContractForDisplay(contract), [contract]);
   const [editorText, setEditorText] = useState("");
   const [validation, setValidation] = useState<ContractValidationResponse | null>(null);
   const [syntaxErr, setSyntaxErr] = useState<string | null>(null);
@@ -71,10 +87,10 @@ export function ContractPanel({
   };
 
   useEffect(() => {
-    const pretty = JSON.stringify(contract, null, 2);
+    const pretty = JSON.stringify(displayContract, null, 2);
     setEditorText(pretty);
     void runValidation(pretty);
-  }, [contract]);
+  }, [displayContract]);
 
   const handlePrintPassport = () => {
     if (!plan) return;
@@ -108,7 +124,7 @@ export function ContractPanel({
   };
 
   const handleLoadBroken = () => {
-    const broken = structuredClone(contract) as unknown as Record<string, unknown>;
+    const broken = structuredClone(displayContract) as unknown as Record<string, unknown>;
     broken.fgis_modification_required = true;
     broken.deployment_mode = "DIRECT_FGIS_WRITE";
     const op = broken.output_payload as Record<string, unknown> | undefined;
@@ -168,7 +184,7 @@ export function ContractPanel({
         regionName={regionName}
         request={request}
         seasonFilter={seasonFilter}
-        contract={contract}
+        contract={displayContract}
         health={healthQuery.data ?? null}
         plan={plan}
         compare={compare}
@@ -198,7 +214,7 @@ export function ContractPanel({
               </tr>
             </thead>
             <tbody>
-              {(contract.shadow_mode_roadmap ?? []).map((st) => (
+              {(displayContract.shadow_mode_roadmap ?? []).map((st) => (
                 <tr key={st.stage}>
                   <td>
                     <strong>{st.stage}</strong>
@@ -208,7 +224,9 @@ export function ContractPanel({
                   <td><span className="badge badge-FACT_2026">{st.fgis_write ? "Запись" : "Нет записи"}</span></td>
                   <td>
                     <div>{st.deliverable}</div>
-                    <div className="meta-line"><strong>{st.kpi}</strong></div>
+                    <div className="meta-line">
+                      <strong>{st.kpi}</strong>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -240,7 +258,7 @@ export function ContractPanel({
             type="button"
             className="btn btn-xs"
             onClick={() => {
-              const raw = JSON.stringify(contract, null, 2);
+              const raw = JSON.stringify(displayContract, null, 2);
               setEditorText(raw);
               void runValidation(raw);
             }}

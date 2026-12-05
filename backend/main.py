@@ -7,6 +7,7 @@ import json
 import math
 import os
 import re
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
@@ -17,6 +18,21 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from backend.dropin_region import (
+    DropInDeleteResponse,
+    DropInRegionPayload,
+    build_kolyma_2026_template,
+    get_cached_dynamic_sensitivity,
+    get_dynamic_geojson,
+    get_dynamic_regions,
+    list_dynamic_region_ids,
+    normalize_dropin_region,
+    register_dynamic_region,
+    set_cached_dynamic_sensitivity,
+    unregister_dynamic_region,
+)
+from backend.stress_test import StressTestRequest, StressTestResponse, run_stress_test
+from backend.whatif_agent import WhatIfAgentRequest, WhatIfAgentResponse, run_whatif_agent
 from ml.features import ALERT_THRESHOLD
 from ml.forecast_model import build_region_forecast
 from solver.models import (
@@ -256,6 +272,7 @@ class RegionListItem(BaseModel):
     provenance: Provenance
     season_filter: SeasonFilter
     season_meta: dict[str, Any] | None = None
+    is_dynamic: bool = False
 
 
 class GeoGeometry(BaseModel):
@@ -592,6 +609,21 @@ class SimulateRegionResponse(BaseModel):
     provenance: Provenance = "MODEL"
 
 
+class DropInRegionResponse(BaseModel):
+    region_id: str
+    region_name: str
+    short_name: str
+    is_dynamic: bool = True
+    registered: bool = True
+    solve_time_ms: float = Field(ge=0.0)
+    total_time_ms: float = Field(ge=0.0)
+    region_summary: RegionListItem
+    forecast: ForecastResponse
+    plan: ReroutePlan
+    message_ru: str
+    provenance: Provenance = "MODEL"
+
+
 class ExportContractResponse(BaseModel):
     contract_version: str
     generated_at_utc: str
@@ -678,7 +710,7 @@ app = FastAPI(title="Северный завоз AI — Команда #3 «Ай
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins(),
-    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Accept"],
 )
 
@@ -739,12 +771,46 @@ def _load_regions() -> dict[str, dict[str, Any]]:
     return result
 
 
+def _load_all_regions() -> dict[str, dict[str, Any]]:
+    combined = dict(_load_regions())
+    dynamic = get_dynamic_regions()
+    if dynamic:
+        combined.update(dynamic)
+    return combined
+
+
 def _get(rid: str) -> dict[str, Any]:
-    regs = _load_regions()
+    regs = _load_all_regions()
     if rid not in regs:
         safe_rid = rid[:64]
         raise HTTPException(status_code=404, detail=f"Регион '{safe_rid}' не найден")
     return regs[rid]
+
+
+def _region_list_item(r: dict[str, Any], season: SeasonFilter = "all") -> dict[str, Any]:
+    row = {
+        k: r[k]
+        for k in (
+            "region_id",
+            "name",
+            "short_name",
+            "year",
+            "rivers",
+            "center",
+            "planned_tons",
+            "delivered_fact_tons",
+            "fact_completion_pct",
+            "provenance",
+        )
+    }
+    carrier = r.get("carrier") or {}
+    row["sentinel_available"] = bool(r.get("sentinel_available", False))
+    row["total_arctic_fleet_vessels"] = carrier.get("total_arctic_fleet_vessels")
+    row["affected_vessels_count"] = carrier.get("affected_vessels_count")
+    row["season_filter"] = season
+    row["season_meta"] = _season_meta(r, season)
+    row["is_dynamic"] = bool(r.get("is_dynamic", False))
+    return row
 
 
 def _resolve_geo_path(region_id: str, region: dict[str, Any]) -> Path:
@@ -892,11 +958,15 @@ def _apply_season_to_forecast(
     responses={503: {"model": ErrorResponse, "description": "Сервис деградирован или реестр недоступен"}},
 )
 def health() -> HealthResponse:
-    regs = _load_regions()
+    regs = _load_all_regions()
     if len(regs) == 0:
         raise HTTPException(status_code=503, detail="Реестр регионов пуст")
     geo_ready = all(
-        (GEO_DIR / (r.get("geojson_file") or GEO_FILE_BY_REGION.get(rid, f"{rid}.geojson"))).is_file()
+        (
+            get_dynamic_geojson(rid) is not None
+            if r.get("is_dynamic")
+            else (GEO_DIR / (r.get("geojson_file") or GEO_FILE_BY_REGION.get(rid, f"{rid}.geojson"))).is_file()
+        )
         for rid, r in regs.items()
     )
     frontend_ready = (FRONTEND_DIR / "static_app" / "index.html").is_file() or (
@@ -923,35 +993,150 @@ def list_regions(
     ),
 ) -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
-    for r in _load_regions().values():
+    for r in _load_all_regions().values():
         fleet_types = {f.get("type") for f in r.get("fleet", []) if isinstance(f, dict)}
         if season == "navigation" and not ({"RIVER_STANDARD", "LIGHTERAGE_BARGE"} & fleet_types):
             continue
         if season in ("winter", "winter_road") and "WINTER_ROAD" not in fleet_types:
             continue
-        row = {
-            k: r[k]
-            for k in (
-                "region_id",
-                "name",
-                "short_name",
-                "year",
-                "rivers",
-                "center",
-                "planned_tons",
-                "delivered_fact_tons",
-                "fact_completion_pct",
-                "provenance",
-            )
-        }
-        carrier = r.get("carrier") or {}
-        row["sentinel_available"] = bool(r.get("sentinel_available", False))
-        row["total_arctic_fleet_vessels"] = carrier.get("total_arctic_fleet_vessels")
-        row["affected_vessels_count"] = carrier.get("affected_vessels_count")
-        row["season_filter"] = season
-        row["season_meta"] = _season_meta(r, season)
-        items.append(row)
+        items.append(_region_list_item(r, season))
     return items
+
+
+@app.get(
+    "/api/regions/template/kolyma_2026",
+    response_model=DropInRegionPayload,
+    responses={200: {"description": "Готовый синтетический JSON-шаблон 3-го региона (Колымский бассейн)"}},
+)
+def get_kolyma_template() -> dict[str, Any]:
+    """Return a physically accurate synthetic JSON template for the Kolyma basin (kolyma_2026)."""
+    return build_kolyma_2026_template()
+
+
+@app.post(
+    "/api/regions/drop-in",
+    response_model=DropInRegionResponse,
+    responses={422: {"model": ErrorResponse, "description": "Некорректная JSON-конфигурация бассейна"}},
+)
+def post_dropin_region(payload: DropInRegionPayload) -> DropInRegionResponse:
+    """Validate, register in session memory, forecast & optimize a new Arctic basin on-the-fly."""
+    t_total = time.perf_counter()
+    builtin_ids = set(_load_regions().keys())
+    try:
+        region_dict, geojson_dict = normalize_dropin_region(payload, builtin_ids)
+        fc = build_region_forecast(region_dict, water_drop_cm=0)
+        default_req = RerouteRequest(
+            water_drop_cm=0,
+            early_warning_days=14,
+            storm_disruption=True,
+            allow_lighterage=True,
+            allow_winter_road=True,
+            scenario="baseline",
+        )
+        t_solve = time.perf_counter()
+        plan = solve_reroute(region_dict, default_req, forecast=fc, with_counterfactuals=True)
+        solve_ms = round((time.perf_counter() - t_solve) * 1000.0, 2)
+    except (AttributeError, KeyError, OverflowError, TypeError, ValueError, ValidationError) as exc:
+        raise HTTPException(status_code=422, detail=f"Ошибка конфигурации региона: {exc}") from exc
+
+    register_dynamic_region(region_dict, geojson_dict)
+    total_ms = round((time.perf_counter() - t_total) * 1000.0, 2)
+    summary_item = RegionListItem.model_validate(_region_list_item(region_dict, "all"))
+    return DropInRegionResponse.model_validate(
+        {
+            "region_id": region_dict["region_id"],
+            "region_name": region_dict["name"],
+            "short_name": region_dict["short_name"],
+            "is_dynamic": True,
+            "registered": True,
+            "solve_time_ms": solve_ms,
+            "total_time_ms": total_ms,
+            "region_summary": summary_item,
+            "forecast": fc,
+            "plan": plan,
+            "message_ru": (
+                f"Бассейн «{region_dict['short_name']}» ({region_dict['region_id']}) подключён в сессию без правки кода; "
+                f"прогноз и HiGHS MILP рассчитаны за {solve_ms:.1f} мс."
+            ),
+            "provenance": "MODEL",
+        }
+    )
+
+
+@app.delete(
+    "/api/regions/drop-in/{region_id}",
+    response_model=DropInDeleteResponse,
+    responses={
+        404: {"model": ErrorResponse, "description": "Динамический регион не найден"},
+        422: {"model": ErrorResponse, "description": "Нельзя удалить встроенный эталонный регион"},
+    },
+)
+def delete_dropin_region(region_id: str) -> DropInDeleteResponse:
+    """Unload a dynamically added session region without touching built-in regions."""
+    if region_id in _load_regions():
+        raise HTTPException(
+            status_code=422,
+            detail=f"Встроенный эталонный регион '{region_id}' нельзя удалить из реестра",
+        )
+    removed = unregister_dynamic_region(region_id)
+    if not removed:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Динамический регион '{region_id[:64]}' не найден в текущей сессии",
+        )
+    return DropInDeleteResponse(
+        region_id=region_id,
+        removed=True,
+        remaining_dynamic_regions=list_dynamic_region_ids(),
+    )
+
+
+@app.get(
+    "/api/plan/{region_id}",
+    response_model=ReroutePlan,
+    responses={404: {"model": ErrorResponse, "description": "Регион не найден"}},
+)
+def get_region_plan(
+    region_id: str,
+    scenario: Literal["baseline", "optimistic"] = Query(default="baseline"),
+    water_drop_cm: int = Query(default=0, ge=0, le=120),
+    early_warning_days: int = Query(default=14, ge=3, le=35),
+) -> ReroutePlan:
+    """Return HiGHS MILP reroute plan for any built-in or dynamically dropped-in region."""
+    region = _get(region_id)
+    req = RerouteRequest(
+        water_drop_cm=water_drop_cm,
+        early_warning_days=early_warning_days,
+        storm_disruption=True,
+        allow_lighterage=True,
+        allow_winter_road=True,
+        scenario=scenario,
+    )
+    fc = build_region_forecast(region, water_drop_cm=req.water_drop_cm)
+    return solve_reroute(region, req, forecast=fc, with_counterfactuals=True)
+
+
+@app.post(
+    "/api/stress-test",
+    response_model=StressTestResponse,
+    responses={404: {"model": ErrorResponse, "description": "Регион не найден"}},
+)
+def post_stress_test(req: StressTestRequest) -> StressTestResponse:
+    """Live interactive HiGHS MILP stress-test («Сломай наш план») across built-in & dynamic basins."""
+    region = _get(req.region_id)
+    return run_stress_test(region, req)
+
+
+@app.post(
+    "/api/whatif-agent",
+    response_model=WhatIfAgentResponse,
+    responses={404: {"model": ErrorResponse, "description": "Регион не найден"}},
+)
+def post_whatif_agent(req: WhatIfAgentRequest) -> WhatIfAgentResponse:
+    """Agentic What-If advisor with optional LLM tool-calling and 100% offline deterministic NLU."""
+    _get(req.region_id)
+    all_regions = _load_all_regions()
+    return run_whatif_agent(req, all_regions, _get)
 
 
 @app.get(
@@ -973,11 +1158,15 @@ def get_region_geo(
     ),
 ) -> dict[str, Any]:
     region = _get(region_id)
-    geo_path = _resolve_geo_path(region_id, region)
-    try:
-        data = json.loads(geo_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise HTTPException(status_code=500, detail="Повреждён файл GeoJSON") from exc
+    dyn_geo = get_dynamic_geojson(region_id)
+    if dyn_geo is not None:
+        data = dyn_geo
+    else:
+        geo_path = _resolve_geo_path(region_id, region)
+        try:
+            data = json.loads(geo_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise HTTPException(status_code=500, detail="Повреждён файл GeoJSON") from exc
     allowed_kinds = SEASON_SPECS[season]["geo_kinds"]
     if allowed_kinds is not None and isinstance(data.get("features"), list):
         data["features"] = [
@@ -1064,11 +1253,18 @@ def get_region_sensitivity(region_id: str) -> dict[str, Any]:
         entry.setdefault("provenance", "MODEL")
         return entry
 
-    # Universal on-the-fly fallback for any new region added to data/regions_2026.json
+    # Universal on-the-fly fallback for any new region (cached in memory for dynamic basins)
+    if region.get("is_dynamic"):
+        cached_dyn = get_cached_dynamic_sensitivity(region_id)
+        if cached_dyn is not None:
+            return cached_dyn
+
     from scripts.benchmark_solver import run_benchmark_for_region
 
     entry = run_benchmark_for_region(region)
     entry["generated_at"] = datetime.now(timezone.utc).isoformat()
+    if region.get("is_dynamic"):
+        set_cached_dynamic_sensitivity(region_id, entry)
     return entry
 
 

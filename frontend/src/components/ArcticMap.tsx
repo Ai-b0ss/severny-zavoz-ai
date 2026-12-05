@@ -11,10 +11,12 @@ import {
   PanelRightClose,
   PanelRightOpen,
   Plus,
+  PlusCircle,
   RotateCcw,
   Sun,
 } from "lucide-react";
 import {
+  api,
   cleanNodeShort,
   formatPeriodShort,
   type ForecastNode,
@@ -183,6 +185,7 @@ interface ArcticMapProps {
   onToggleDock: () => void;
   allowLighterage: boolean;
   allowWinterRoad: boolean;
+  onOpenDropIn: () => void;
 }
 
 function readMapColors() {
@@ -215,6 +218,10 @@ function buildStyleFromTokens(): StyleSpecification {
       "rivers-context": { type: "geojson", data: "/map/rivers_context.geojson" },
       "rivers-target": { type: "geojson", data: "/map/rivers_target.geojson", lineMetrics: true },
       corridors: { type: "geojson", data: "/map/corridors.geojson", lineMetrics: true },
+      "dynamic-region-geo": {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] },
+      },
     },
     layers: [
       { id: "ocean-bg", type: "background", paint: { "background-color": c.ocean } },
@@ -265,6 +272,41 @@ function buildStyleFromTokens(): StyleSpecification {
         source: "rivers-target",
         paint: { "line-color": c.riverActive, "line-width": 3.5, "line-opacity": 0.96 },
       },
+      {
+        id: "dynamic-corridor-winter",
+        type: "line",
+        source: "dynamic-region-geo",
+        filter: ["==", ["get", "kind"], "winter_road"],
+        paint: { "line-color": c.winter, "line-width": 2.4, "line-dasharray": [3, 3], "line-opacity": 0.88 },
+      },
+      {
+        id: "dynamic-corridor-aviation",
+        type: "line",
+        source: "dynamic-region-geo",
+        filter: ["==", ["get", "kind"], "aviation"],
+        paint: { "line-color": c.avia, "line-width": 2.2, "line-dasharray": [2, 4], "line-opacity": 0.82 },
+      },
+      {
+        id: "dynamic-corridor-smp",
+        type: "line",
+        source: "dynamic-region-geo",
+        filter: ["==", ["get", "kind"], "smp"],
+        paint: { "line-color": c.smp, "line-width": 2.4, "line-dasharray": [6, 4], "line-opacity": 0.85 },
+      },
+      {
+        id: "dynamic-river-glow",
+        type: "line",
+        source: "dynamic-region-geo",
+        filter: ["==", ["get", "kind"], "river"],
+        paint: { "line-color": c.riverGlow, "line-width": 9, "line-blur": 5, "line-opacity": 0.42 },
+      },
+      {
+        id: "dynamic-river-core",
+        type: "line",
+        source: "dynamic-region-geo",
+        filter: ["==", ["get", "kind"], "river"],
+        paint: { "line-color": c.rescued, "line-width": 3.8, "line-opacity": 0.96 },
+      },
     ],
   };
 }
@@ -288,6 +330,7 @@ export function ArcticMap({
   onToggleDock,
   allowLighterage,
   allowWinterRoad,
+  onOpenDropIn,
 }: ArcticMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -296,10 +339,16 @@ export function ArcticMap({
   const [loaded, setLoaded] = useState(false);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
   const [fallbackGeo, setFallbackGeo] = useState<FallbackGeoData | null>(null);
+  const [dynamicGeoFeatures, setDynamicGeoFeatures] = useState<FallbackGeoFeature[]>([]);
   const [fallbackZoomDelta, setFallbackZoomDelta] = useState(0);
   const [legendOpen, setLegendOpen] = useState(true);
   const [is3D, setIs3D] = useState(true);
   const [hoverText, setHoverText] = useState<string | null>(null);
+
+  const isDynamicRegion = useMemo(() => {
+    const reg = regions.find((item) => item.region_id === currentRegion);
+    return Boolean(reg?.is_dynamic) || (!REGION_CAMERAS[currentRegion] && currentRegion !== "yakutia_2026" && currentRegion !== "evenkia_2026");
+  }, [regions, currentRegion]);
 
   const resolvedCamera = useMemo<CameraSpec>(() => {
     if (REGION_CAMERAS[currentRegion]) return REGION_CAMERAS[currentRegion];
@@ -419,6 +468,7 @@ export function ArcticMap({
           pendingPt = null;
           const queryLayers = [
             "rivers-target-core",
+            "dynamic-river-core",
             "corridor-smp",
             "corridor-winter_road",
             "corridor-aviation",
@@ -518,7 +568,51 @@ export function ArcticMap({
     map.setPaintProperty("corridor-winter_road", "line-color", c.winter);
     map.setPaintProperty("corridor-aviation", "line-color", c.avia);
     map.setPaintProperty("rivers-target-glow", "line-color", mapMode === "plan" ? c.rescued : c.riverGlow);
+    if (map.getLayer("dynamic-river-core")) {
+      map.setPaintProperty("dynamic-river-core", "line-color", mapMode === "plan" ? c.rescued : c.riverActive);
+      map.setPaintProperty("dynamic-river-glow", "line-color", mapMode === "plan" ? c.rescued : c.riverGlow);
+      map.setPaintProperty("dynamic-corridor-winter", "line-color", c.winter);
+      map.setPaintProperty("dynamic-corridor-aviation", "line-color", c.avia);
+      map.setPaintProperty("dynamic-corridor-smp", "line-color", c.smp);
+    }
   }, [theme, loaded, mapMode]);
+
+  // Fetch and render live GeoJSON for dynamically loaded 3rd/4th basins
+  useEffect(() => {
+    const map = mapRef.current;
+    const clearSource = () => {
+      setDynamicGeoFeatures([]);
+      if (map && loaded) {
+        const src = map.getSource("dynamic-region-geo") as maplibregl.GeoJSONSource | undefined;
+        src?.setData({ type: "FeatureCollection", features: [] });
+      }
+    };
+    if (!isDynamicRegion) {
+      clearSource();
+      return;
+    }
+    let cancelled = false;
+    void api
+      .geo(currentRegion, seasonFilter)
+      .then((fc) => {
+        if (cancelled) return;
+        const feats = Array.isArray(fc?.features) ? fc.features : [];
+        setDynamicGeoFeatures(feats);
+        if (map && loaded) {
+          const src = map.getSource("dynamic-region-geo") as maplibregl.GeoJSONSource | undefined;
+          src?.setData({
+            type: "FeatureCollection",
+            features: feats as unknown as GeoJSON.Feature[],
+          });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) clearSource();
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isDynamicRegion, currentRegion, seasonFilter, loaded]);
 
   // Apply active region filters, compare mode styling, and reduced-motion-safe line reveal
   useEffect(() => {
@@ -870,6 +964,42 @@ export function ArcticMap({
                     </g>
                   );
                 })}
+                {isDynamicRegion &&
+                  dynamicGeoFeatures.map((feat, i) => {
+                    const kind = String(feat.properties?.kind ?? "");
+                    const dPath = featureToSvgPath(feat, fbCam.center, fbZoom, fbW, fbH);
+                    if (!dPath) return null;
+                    if (kind === "river") {
+                      const activeStroke = mapMode === "plan" ? "var(--map-rescued)" : "var(--map-river-active)";
+                      return (
+                        <g key={`dyn-riv-${i}`}>
+                          <path d={dPath} fill="none" stroke={activeStroke} strokeWidth="8" opacity="0.24" strokeLinecap="round" />
+                          <path d={dPath} fill="none" stroke={activeStroke} strokeWidth="3.6" opacity="0.96" strokeLinecap="round" />
+                        </g>
+                      );
+                    }
+                    if (kind === "winter_road" || kind === "aviation" || kind === "smp") {
+                      const stroke =
+                        kind === "smp"
+                          ? "var(--map-smp)"
+                          : kind === "winter_road"
+                            ? "var(--map-winter)"
+                            : "var(--map-avia)";
+                      const dash = kind === "smp" ? "8 5" : kind === "winter_road" ? "4 4" : "3 5";
+                      return (
+                        <path
+                          key={`dyn-cor-${i}`}
+                          d={dPath}
+                          fill="none"
+                          stroke={stroke}
+                          strokeWidth="2.4"
+                          strokeDasharray={dash}
+                          opacity={corridorOpacity(kind)}
+                        />
+                      );
+                    }
+                    return null;
+                  })}
               </>
             ) : (
               <>
@@ -967,8 +1097,22 @@ export function ArcticMap({
               title={r.name}
             >
               {r.short_name.split("(")[0].trim()}
+              {r.is_dynamic && <span className="dynamic-region-dot" title="Динамически загруженный бассейн" />}
             </button>
           ))}
+          <button
+            type="button"
+            data-testid="open-dropin-region-btn"
+            className="seg-btn seg-btn-dropin"
+            onClick={onOpenDropIn}
+            title="Загрузить 3-й регион (Колыма / свой JSON) без правки кода"
+            aria-label="Загрузить 3-й регион (Колыма / JSON)"
+          >
+            <PlusCircle size={13} />
+            <span>
+              3-й регион<span className="dropin-btn-extra"> (Колыма / JSON)</span>
+            </span>
+          </button>
         </div>
 
         <div className="segmented segmented-glass" role="group" aria-label="Режим карты">

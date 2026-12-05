@@ -31,6 +31,7 @@ export interface RegionItem {
   delivered_fact_tons: number;
   fact_completion_pct: number;
   sentinel_available?: boolean;
+  is_dynamic?: boolean;
   total_arctic_fleet_vessels?: number | null;
   affected_vessels_count?: number | null;
   provenance: Provenance;
@@ -561,19 +562,222 @@ export interface ContractValidationResponse {
   errors: string[];
 }
 
-async function getJson<T>(url: string): Promise<T> {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+export interface StressTestRequest {
+  region_id: string;
+  depth_shift_cm: number;
+  freeze_shift_days: number;
+  aviation_tariff_pct: number;
+  scenario?: "baseline" | "optimistic";
+}
+
+export interface StressTestKpiSnapshot {
+  total_cost_rub: number;
+  total_cost_mln_rub: number;
+  river_tons: number;
+  standard_river_tons: number;
+  accelerated_river_tons: number;
+  lighterage_tons: number;
+  winter_road_tons: number;
+  aviation_tons: number;
+  aviation_flights: number;
+  deficit_tons: number;
+  cat1_completion_pct: number;
+  cat1_timely_pre_freeze_pct: number;
+  navigable_days: number;
+  groundings_count: number;
+  freeze_up_date: string;
+  dead_gap_days: number;
+}
+
+export interface StressDraftCrossSectionItem {
+  node_id: string;
+  node_name: string;
+  river: string;
+  limiting_shoal: string;
+  hydropost_status: string;
+  normal_depth_cm: number;
+  baseline_depth_cm: number;
+  stressed_depth_cm: number;
+  depth_p10_cm: number;
+  depth_p05_cm: number;
+  depth_p02_cm: number;
+  storm_surge_cm: number;
+  effective_trough_p05_cm: number;
+  effective_trough_p02_cm: number;
+  std_loaded_req_cm: number;
+  std_empty_req_cm: number;
+  lgt_loaded_req_cm: number;
+  lgt_empty_req_cm: number;
+  lgt_return_depth_cm: number;
+  tpc_load_ratio: number;
+  standard_passes: boolean;
+  lighterage_passes: boolean;
+  navigable_window_days: number;
+  depth_deficit_cm: number;
+}
+
+export interface StressVoyageItem {
+  node_id: string;
+  node_name: string;
+  river: string;
+  measure_type: MeasureType;
+  measure_label_ru: string;
+  cargo_category: 1 | 2 | 3;
+  tons: number;
+  voyages_count: number;
+  cost_mln_rub: number;
+  lead_time_days: number;
+  physical_depth_cm: number;
+  required_draft_cm: number;
+  explanation_ru: string;
+}
+
+export type StressStatusBadge =
+  | "STABLE"
+  | "ADAPTED"
+  | "HIGH_STRESS"
+  | "CRITICAL_AIRLIFT";
+
+export interface StressTestResponse {
+  region_id: string;
+  region_name: string;
+  scenario: "baseline" | "optimistic" | string;
+  inputs: StressTestRequest;
+  solver_backend: string;
+  solver_status: string;
+  solve_time_ms: number;
+  total_time_ms: number;
+  total_cost_rub: number;
+  total_cost_mln_rub: number;
+  baseline_cost_rub: number;
+  baseline_cost_mln_rub: number;
+  as_was_2026_cost_rub: number;
+  delta_cost_rub: number;
+  delta_cost_mln_rub: number;
+  delta_cost_pct: number;
+  savings_vs_baseline_rub: number;
+  savings_vs_baseline_mln_rub: number;
+  river_tons: number;
+  aviation_tons: number;
+  aviation_flights: number;
+  winter_road_tons: number;
+  lighterage_tons: number;
+  deficit_tons: number;
+  navigable_days: number;
+  groundings_count: number;
+  baseline: StressTestKpiSnapshot;
+  stressed: StressTestKpiSnapshot;
+  draft_cross_section: StressDraftCrossSectionItem[];
+  critical_shoal: StressDraftCrossSectionItem | null;
+  voyages: StressVoyageItem[];
+  rejected_measures: RejectedMeasure[];
+  status_badge: StressStatusBadge;
+  status_label_ru: string;
+  explanation_ru: string;
+  provenance: Provenance;
+}
+
+export interface WhatIfAgentRequest {
+  region_id: string;
+  query: string;
+  scenario?: "baseline" | "optimistic";
+}
+
+export interface WhatIfParsedParams {
+  region_id: string;
+  depth_shift_cm: number;
+  freeze_shift_days: number;
+  aviation_tariff_pct: number;
+  scenario: "baseline" | "optimistic" | string;
+  region_switched: boolean;
+  matched_rules: string[];
+}
+
+export interface WhatIfToolCall {
+  name: string;
+  arguments: StressTestRequest;
+}
+
+export interface WhatIfAgentResponse {
+  mode: "offline_deterministic" | "llm_tool_calling" | string;
+  llm_model: string | null;
+  query: string;
+  parsed_params: WhatIfParsedParams;
+  tool_call: WhatIfToolCall;
+  stress_result: StressTestResponse;
+  answer_ru: string;
+  recommended_action_ru: string;
+  suggested_queries: string[];
+  provenance: Provenance;
+}
+
+export interface DropInRegionResponse {
+  region_id: string;
+  region_name: string;
+  short_name: string;
+  is_dynamic: boolean;
+  registered: boolean;
+  solve_time_ms: number;
+  total_time_ms: number;
+  region_summary: RegionItem;
+  forecast: RegionForecast;
+  plan: ReroutePlan;
+  message_ru: string;
+  provenance: Provenance;
+}
+
+export interface DropInDeleteResponse {
+  region_id: string;
+  removed: boolean;
+  remaining_dynamic_regions: string[];
+}
+
+async function parseErrorDetail(r: Response): Promise<string> {
+  try {
+    const body = (await r.json()) as { detail?: unknown };
+    if (typeof body?.detail === "string" && body.detail.trim()) {
+      return body.detail.trim();
+    }
+    if (Array.isArray(body?.detail)) {
+      const parts = body.detail
+        .map((item) => {
+          if (typeof item === "string") return item;
+          if (item && typeof item === "object") {
+            const obj = item as { loc?: unknown[]; msg?: string };
+            const loc = Array.isArray(obj.loc) ? obj.loc.filter((x) => x !== "body").join(".") : "";
+            return loc ? `${loc}: ${obj.msg ?? "некорректное значение"}` : (obj.msg ?? "ошибка валидации");
+          }
+          return "";
+        })
+        .filter(Boolean);
+      if (parts.length > 0) return parts.slice(0, 4).join("; ");
+    }
+  } catch {
+    /* ignore */
+  }
+  return `HTTP ${r.status}`;
+}
+
+async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
+  const r = await fetch(url, { signal });
+  if (!r.ok) throw new Error(await parseErrorDetail(r));
   return r.json() as Promise<T>;
 }
 
-async function postJson<T>(url: string, body: unknown): Promise<T> {
+async function postJson<T>(url: string, body: unknown, signal?: AbortSignal): Promise<T> {
   const r = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    signal,
   });
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  if (!r.ok) throw new Error(await parseErrorDetail(r));
+  return r.json() as Promise<T>;
+}
+
+async function deleteJson<T>(url: string): Promise<T> {
+  const r = await fetch(url, { method: "DELETE" });
+  if (!r.ok) throw new Error(await parseErrorDetail(r));
   return r.json() as Promise<T>;
 }
 
@@ -581,6 +785,10 @@ export const api = {
   health: () => getJson<HealthResponse>("/api/health"),
   regions: (season: SeasonFilter = "all") =>
     getJson<RegionItem[]>(`/api/regions?season=${season}`),
+  geo: (rid: string, season: SeasonFilter = "all") =>
+    getJson<{ type: string; features?: Array<{ properties?: Record<string, unknown>; geometry?: { type: string; coordinates: unknown } }> }>(
+      `/api/regions/${encodeURIComponent(rid)}/geo?season=${season}`
+    ),
   forecast: (rid: string, waterDropCm: number, season: SeasonFilter = "all") =>
     getJson<RegionForecast>(
       `/api/regions/${rid}/forecast?water_drop_cm=${waterDropCm}&season=${season}`
@@ -591,6 +799,16 @@ export const api = {
     postJson<CounterfactualResponse>(`/api/regions/${rid}/counterfactuals`, req),
   compare2026: (rid: string) =>
     getJson<Compare2026Response>(`/api/regions/${rid}/compare-2026`),
+  stressTest: (req: StressTestRequest, signal?: AbortSignal) =>
+    postJson<StressTestResponse>("/api/stress-test", req, signal),
+  whatIfAgent: (req: WhatIfAgentRequest, signal?: AbortSignal) =>
+    postJson<WhatIfAgentResponse>("/api/whatif-agent", req, signal),
+  regionTemplateKolyma: () =>
+    getJson<Record<string, unknown>>("/api/regions/template/kolyma_2026"),
+  dropInRegion: (payload: Record<string, unknown>) =>
+    postJson<DropInRegionResponse>("/api/regions/drop-in", payload),
+  removeDropInRegion: (rid: string) =>
+    deleteJson<DropInDeleteResponse>(`/api/regions/drop-in/${encodeURIComponent(rid)}`),
   sensitivity: async (rid: string): Promise<RegionSensitivityResponse | null> => {
     try {
       const r = await fetch(`/api/regions/${rid}/sensitivity`);

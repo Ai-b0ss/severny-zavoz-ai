@@ -18,8 +18,9 @@ interface QuickJumpModalProps {
   nodes: ForecastNode[];
   onSelectRegion: (rid: string) => void;
   onSelectNode: (node: ForecastNode) => void;
-  onSelectTab: (tab: "forecast" | "reroute" | "compare" | "contract") => void;
+  onSelectTab: (tab: "forecast" | "reroute" | "stress" | "compare" | "contract") => void;
   onApplyPreset: (presetId: "storm_yana_30" | "lowwater_evenkia_20" | "no_lighterage" | "reset_default") => void;
+  onOpenDropIn?: () => void;
 }
 
 export function QuickJumpModal({
@@ -31,6 +32,7 @@ export function QuickJumpModal({
   onSelectNode,
   onSelectTab,
   onApplyPreset,
+  onOpenDropIn,
 }: QuickJumpModalProps) {
   const [query, setQuery] = useState("");
   const [activeIdx, setActiveIdx] = useState(0);
@@ -99,9 +101,10 @@ export function QuickJumpModal({
       });
     }
 
-    const tabs: Array<{ id: "forecast" | "reroute" | "compare" | "contract"; label: string; detail: string }> = [
+    const tabs: Array<{ id: "forecast" | "reroute" | "stress" | "compare" | "contract"; label: string; detail: string }> = [
       { id: "forecast", label: "Вкладка: Прогноз и ДЗЗ", detail: "Гидрограф p10–p90, профиль УКЦ, Sentinel-2" },
       { id: "reroute", label: "Вкладка: 411-ФЗ и MILP", detail: "HiGHS MILP, теневые цены ₽/см, журнал HITL" },
+      { id: "stress", label: "Вкладка: Стресс-тест / What-If Советник", detail: "Ползунки глубины, ледостава, авиа + диалоговый советник HiGHS MILP" },
       { id: "compare", label: "Вкладка: Ретроспектива 2026", detail: "57 рейсов Эвенкии, устойчивость MILP, матрица 4×5" },
       { id: "contract", label: "Вкладка: Контракт и Паспорт А4", detail: "Shadow Mode, валидатор JSON, печать паспорта" },
     ];
@@ -116,8 +119,19 @@ export function QuickJumpModal({
       });
     }
 
+    if (onOpenDropIn) {
+      out.push({
+        id: "action-dropin-region",
+        group: "Регионы",
+        label: "+ Подключить 3-й регион (Колыма / JSON)",
+        detail: "Загрузка Колымского бассейна в 1 клик или произвольного JSON без правки кода",
+        keywords: "3 регион колыма json загрузить drop-in бассейн зырянка черский".toLowerCase(),
+        run: onOpenDropIn,
+      });
+    }
+
     return out;
-  }, [regions, nodes, onSelectRegion, onSelectNode, onSelectTab, onApplyPreset]);
+  }, [regions, nodes, onSelectRegion, onSelectNode, onSelectTab, onApplyPreset, onOpenDropIn]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

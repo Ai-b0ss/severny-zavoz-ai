@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, Command, RefreshCw } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { AlertTriangle, Check, Command, Flame, RefreshCw, X } from "lucide-react";
 import {
   api,
   fmt,
+  type DropInRegionResponse,
   type ForecastNode,
   type RerouteRequest,
   type SeasonFilter,
@@ -11,11 +12,13 @@ import {
 import { ArcticMap, type MapCompareMode } from "./components/ArcticMap";
 import { ComparePanel } from "./components/ComparePanel";
 import { ContractPanel } from "./components/ContractPanel";
+import { DropInRegionModal } from "./components/DropInRegionModal";
 import { ForecastPanel } from "./components/ForecastPanel";
 import { QuickJumpModal } from "./components/QuickJumpModal";
 import { ReroutePanel } from "./components/ReroutePanel";
+import { StressTestPanel } from "./components/StressTestPanel";
 
-type DockTab = "forecast" | "reroute" | "compare" | "contract";
+type DockTab = "forecast" | "reroute" | "stress" | "compare" | "contract";
 
 const DEFAULT_REQUEST: RerouteRequest = {
   water_drop_cm: 0,
@@ -76,6 +79,7 @@ function PanelError({
 }
 
 export function App() {
+  const queryClient = useQueryClient();
   const [currentRegion, setCurrentRegion] = useState<string>("yakutia_2026");
   const [activeTab, setActiveTab] = useState<DockTab>("forecast");
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
@@ -85,6 +89,11 @@ export function App() {
   const [request, setRequest] = useState<RerouteRequest>(DEFAULT_REQUEST);
   const [dockOpen, setDockOpen] = useState<boolean>(true);
   const [quickJumpOpen, setQuickJumpOpen] = useState<boolean>(false);
+  const [dropInOpen, setDropInOpen] = useState<boolean>(false);
+  const [dropInToast, setDropInToast] = useState<{
+    message: string;
+    regionId: string;
+  } | null>(null);
   const [dockWidth, setDockWidth] = useState<number>(() => {
     try {
       const saved = Number(localStorage.getItem("sz-dock-width"));
@@ -230,9 +239,46 @@ export function App() {
   const handleSelectTab = useCallback((tab: DockTab) => {
     setActiveTab(tab);
     if (!dockOpen) setDockOpen(true);
-    if (tab === "reroute") setMapMode("plan");
+    if (tab === "reroute" || tab === "stress") setMapMode("plan");
     if (tab === "compare") setMapMode("diff");
   }, [dockOpen]);
+
+  const handleDropInLoaded = useCallback(
+    (res: DropInRegionResponse) => {
+      void queryClient.invalidateQueries({ queryKey: ["regions"] });
+      void queryClient.invalidateQueries({ queryKey: ["forecast", res.region_id] });
+      void queryClient.invalidateQueries({ queryKey: ["reroute", res.region_id] });
+      void queryClient.invalidateQueries({ queryKey: ["counterfactuals", res.region_id] });
+      void queryClient.invalidateQueries({ queryKey: ["compare2026", res.region_id] });
+      void queryClient.invalidateQueries({ queryKey: ["exportContract", res.region_id] });
+      setCurrentRegion(res.region_id);
+      setSelectedNodeId(null);
+      setDockOpen(true);
+      setDropInToast({
+        regionId: res.region_id,
+        message: `Бассейн «${res.short_name || res.region_name}» загружен без правки кода за ${fmt(res.solve_time_ms)} мс`,
+      });
+    },
+    [queryClient]
+  );
+
+  const handleDropInRemoved = useCallback(
+    (rid: string) => {
+      void queryClient.invalidateQueries({ queryKey: ["regions"] });
+      if (currentRegion === rid) {
+        setCurrentRegion("yakutia_2026");
+        setSelectedNodeId(null);
+      }
+      setDropInToast(null);
+    },
+    [queryClient, currentRegion]
+  );
+
+  useEffect(() => {
+    if (!dropInToast) return;
+    const t = window.setTimeout(() => setDropInToast(null), 9000);
+    return () => window.clearTimeout(t);
+  }, [dropInToast]);
 
   const handleApplyPreset = useCallback(
     (presetId: "storm_yana_30" | "lowwater_evenkia_20" | "no_lighterage" | "reset_default") => {
@@ -311,7 +357,35 @@ export function App() {
         onToggleDock={() => setDockOpen((v) => !v)}
         allowLighterage={request.allow_lighterage}
         allowWinterRoad={request.allow_winter_road}
+        onOpenDropIn={() => setDropInOpen(true)}
       />
+
+      {dropInToast && (
+        <div className="dropin-toast" role="status" aria-live="polite" data-testid="dropin-toast">
+          <span className="dropin-toast-icon">
+            <Check size={14} />
+          </span>
+          <span className="dropin-toast-text">{dropInToast.message}</span>
+          <button
+            type="button"
+            className="btn btn-xs"
+            onClick={() => {
+              handleSelectRegion(dropInToast.regionId);
+              handleSelectTab("stress");
+            }}
+          >
+            Стресс-тест
+          </button>
+          <button
+            type="button"
+            className="dropin-toast-close"
+            onClick={() => setDropInToast(null)}
+            aria-label="Скрыть уведомление"
+          >
+            <X size={13} />
+          </button>
+        </div>
+      )}
 
       <aside className="panel-dock" aria-label="Рабочая панель аналитики">
         <div className="panel-resizer" onPointerDown={onResizeStart} title="Перетащите для изменения ширины панели" />
@@ -367,6 +441,16 @@ export function App() {
               onClick={() => handleSelectTab("reroute")}
             >
               411-ФЗ
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "stress"}
+              data-tab="stress"
+              className={`dock-tab dock-tab-stress ${activeTab === "stress" ? "active" : ""}`}
+              onClick={() => handleSelectTab("stress")}
+            >
+              <Flame size={12} /> Стресс-тест
             </button>
             <button
               type="button"
@@ -442,6 +526,23 @@ export function App() {
               <PanelSkeleton label="Расчёт плана корректировки 411-ФЗ" />
             ))}
 
+          {activeTab === "stress" && (
+            <StressTestPanel
+              regionId={currentRegion}
+              regionName={activeRegionObj?.name ?? currentRegion}
+              scenario={request.scenario}
+              onChangeScenario={(nextScenario) =>
+                setRequest((prev) => ({
+                  ...prev,
+                  scenario: nextScenario,
+                  early_warning_days: nextScenario === "optimistic" ? 21 : 14,
+                }))
+              }
+              onSwitchRegion={handleSelectRegion}
+              selectedNodeId={selectedNodeId}
+            />
+          )}
+
           {activeTab === "compare" &&
             (compareQuery.isError ? (
               <PanelError
@@ -491,6 +592,16 @@ export function App() {
         onSelectNode={handleSelectNode}
         onSelectTab={handleSelectTab}
         onApplyPreset={handleApplyPreset}
+        onOpenDropIn={() => setDropInOpen(true)}
+      />
+
+      <DropInRegionModal
+        open={dropInOpen}
+        onClose={() => setDropInOpen(false)}
+        dynamicRegions={(regionsQuery.data ?? []).filter((r) => r.is_dynamic)}
+        onLoaded={handleDropInLoaded}
+        onSelectRegion={handleSelectRegion}
+        onRemoved={handleDropInRemoved}
       />
     </div>
   );

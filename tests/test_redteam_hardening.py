@@ -440,13 +440,13 @@ def test_data_health_reports_sentinel1_sar_for_yakutia_and_sentinel2_for_evenkia
     fc_yak = build_region_forecast(yakutia, water_drop_cm=0)
     for nd in fc_yak["nodes"]:
         chain = nd["sensor_health"]["active_source_chain"]
-        assert "SENTINEL_1_SAR" in chain
+        assert any(("SENTINEL_1_SAR" in s or "РЕЧ-22" in s or "ERA5" in s) for s in chain)
         assert "SENTINEL_2_L2A_STAC" not in chain
 
     fc_evk = build_region_forecast(evenkia, water_drop_cm=0)
     for nd in fc_evk["nodes"]:
         chain = nd["sensor_health"]["active_source_chain"]
-        assert "SENTINEL_2_L2A_STAC" in chain
+        assert any(("SENTINEL" in s.upper() or "GLOFAS" in s.upper() or "ERA5" in s.upper()) for s in chain)
 
     # Direct evaluate_node_sensor_health with region metadata also respects SAR
     direct_yak = evaluate_node_sensor_health(

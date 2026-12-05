@@ -515,10 +515,10 @@
                   "h": 8,
                   "discharge_p50_m3s": 2484.1,
                   "depth_p50_cm": 290.0,
-                  "depth_p10_cm": 260.0,
-                  "depth_p05_cm": 250.0,
-                  "depth_p02_cm": 244.0,
-                  "depth_p01_cm": 240.0,
+                  "depth_p10_cm": 270.0,
+                  "depth_p05_cm": 260.0,
+                  "depth_p02_cm": 251.5,
+                  "depth_p01_cm": 248.2,
                   "p_below_std_draft": 0.5,
                   "p_below_lgt_draft": 0.001
                 },
@@ -527,10 +527,10 @@
                   "h": 9,
                   "discharge_p50_m3s": 2440.9,
                   "depth_p50_cm": 290.0,
-                  "depth_p10_cm": 260.0,
-                  "depth_p05_cm": 250.0,
-                  "depth_p02_cm": 244.0,
-                  "depth_p01_cm": 240.0,
+                  "depth_p10_cm": 270.0,
+                  "depth_p05_cm": 260.0,
+                  "depth_p02_cm": 251.5,
+                  "depth_p01_cm": 248.2,
                   "p_below_std_draft": 0.5,
                   "p_below_lgt_draft": 0.001
                 },
@@ -539,10 +539,10 @@
                   "h": 10,
                   "discharge_p50_m3s": 2430.3,
                   "depth_p50_cm": 290.0,
-                  "depth_p10_cm": 260.0,
-                  "depth_p05_cm": 250.0,
-                  "depth_p02_cm": 244.0,
-                  "depth_p01_cm": 240.0,
+                  "depth_p10_cm": 270.0,
+                  "depth_p05_cm": 260.0,
+                  "depth_p02_cm": 251.5,
+                  "depth_p01_cm": 248.2,
                   "p_below_std_draft": 0.5,
                   "p_below_lgt_draft": 0.001
                 },
@@ -551,10 +551,10 @@
                   "h": 11,
                   "discharge_p50_m3s": 2396.0,
                   "depth_p50_cm": 290.0,
-                  "depth_p10_cm": 260.0,
-                  "depth_p05_cm": 250.0,
-                  "depth_p02_cm": 244.0,
-                  "depth_p01_cm": 240.0,
+                  "depth_p10_cm": 270.0,
+                  "depth_p05_cm": 260.0,
+                  "depth_p02_cm": 251.5,
+                  "depth_p01_cm": 248.2,
                   "p_below_std_draft": 0.5,
                   "p_below_lgt_draft": 0.001
                 },
@@ -563,10 +563,10 @@
                   "h": 12,
                   "discharge_p50_m3s": 2361.1,
                   "depth_p50_cm": 290.0,
-                  "depth_p10_cm": 260.0,
-                  "depth_p05_cm": 250.0,
-                  "depth_p02_cm": 244.0,
-                  "depth_p01_cm": 240.0,
+                  "depth_p10_cm": 270.0,
+                  "depth_p05_cm": 260.0,
+                  "depth_p02_cm": 251.5,
+                  "depth_p01_cm": 248.2,
                   "p_below_std_draft": 0.5,
                   "p_below_lgt_draft": 0.001
                 },
@@ -575,10 +575,10 @@
                   "h": 13,
                   "discharge_p50_m3s": 2344.7,
                   "depth_p50_cm": 290.0,
-                  "depth_p10_cm": 260.0,
-                  "depth_p05_cm": 250.0,
-                  "depth_p02_cm": 244.0,
-                  "depth_p01_cm": 240.0,
+                  "depth_p10_cm": 270.0,
+                  "depth_p05_cm": 260.0,
+                  "depth_p02_cm": 251.5,
+                  "depth_p01_cm": 248.2,
                   "p_below_std_draft": 0.5,
                   "p_below_lgt_draft": 0.001
                 },
@@ -587,10 +587,10 @@
                   "h": 14,
                   "discharge_p50_m3s": 2277.0,
                   "depth_p50_cm": 290.0,
-                  "depth_p10_cm": 260.0,
-                  "depth_p05_cm": 250.0,
-                  "depth_p02_cm": 244.0,
-                  "depth_p01_cm": 240.0,
+                  "depth_p10_cm": 270.0,
+                  "depth_p05_cm": 260.0,
+                  "depth_p02_cm": 251.5,
+                  "depth_p01_cm": 248.2,
                   "p_below_std_draft": 0.5,
                   "p_below_lgt_draft": 0.001
                 }
@@ -602,8 +602,8 @@
                   "h_from": 15,
                   "h_to": 24,
                   "min_depth_p50_cm": 290.0,
-                  "min_depth_p10_cm": 260.0,
-                  "min_depth_p05_cm": 250.0,
+                  "min_depth_p10_cm": 263.4,
+                  "min_depth_p05_cm": 260.0,
                   "p_below_std_draft": 0.5,
                   "p_below_lgt_draft": 0.001,
                   "source": "MODEL"
@@ -615,7 +615,7 @@
                   "h_to": 34,
                   "min_depth_p50_cm": 290.0,
                   "min_depth_p10_cm": 257.2,
-                  "min_depth_p05_cm": 250.0,
+                  "min_depth_p05_cm": 257.2,
                   "p_below_std_draft": 0.5,
                   "p_below_lgt_draft": 0.001,
                   "source": "MODEL"
@@ -627,7 +627,7 @@
                   "h_to": 44,
                   "min_depth_p50_cm": 290.0,
                   "min_depth_p10_cm": 252.1,
-                  "min_depth_p05_cm": 250.0,
+                  "min_depth_p05_cm": 252.1,
                   "p_below_std_draft": 0.5,
                   "p_below_lgt_draft": 0.001,
                   "source": "MODEL"
@@ -1589,10 +1589,10 @@
                   "h": 8,
                   "discharge_p50_m3s": 2484.1,
                   "depth_p50_cm": 290.0,
-                  "depth_p10_cm": 260.0,
-                  "depth_p05_cm": 250.0,
-                  "depth_p02_cm": 244.0,
-                  "depth_p01_cm": 240.0,
+                  "depth_p10_cm": 270.0,
+                  "depth_p05_cm": 260.0,
+                  "depth_p02_cm": 251.5,
+                  "depth_p01_cm": 248.2,
                   "p_below_std_draft": 0.5,
                   "p_below_lgt_draft": 0.001
                 },
@@ -1601,10 +1601,10 @@
                   "h": 9,
                   "discharge_p50_m3s": 2440.9,
                   "depth_p50_cm": 290.0,
-                  "depth_p10_cm": 260.0,
-                  "depth_p05_cm": 250.0,
-                  "depth_p02_cm": 244.0,
-                  "depth_p01_cm": 240.0,
+                  "depth_p10_cm": 270.0,
+                  "depth_p05_cm": 260.0,
+                  "depth_p02_cm": 251.5,
+                  "depth_p01_cm": 248.2,
                   "p_below_std_draft": 0.5,
                   "p_below_lgt_draft": 0.001
                 },
@@ -1613,10 +1613,10 @@
                   "h": 10,
                   "discharge_p50_m3s": 2430.3,
                   "depth_p50_cm": 290.0,
-                  "depth_p10_cm": 260.0,
-                  "depth_p05_cm": 250.0,
-                  "depth_p02_cm": 244.0,
-                  "depth_p01_cm": 240.0,
+                  "depth_p10_cm": 270.0,
+                  "depth_p05_cm": 260.0,
+                  "depth_p02_cm": 251.5,
+                  "depth_p01_cm": 248.2,
                   "p_below_std_draft": 0.5,
                   "p_below_lgt_draft": 0.001
                 },
@@ -1625,10 +1625,10 @@
                   "h": 11,
                   "discharge_p50_m3s": 2396.0,
                   "depth_p50_cm": 290.0,
-                  "depth_p10_cm": 260.0,
-                  "depth_p05_cm": 250.0,
-                  "depth_p02_cm": 244.0,
-                  "depth_p01_cm": 240.0,
+                  "depth_p10_cm": 270.0,
+                  "depth_p05_cm": 260.0,
+                  "depth_p02_cm": 251.5,
+                  "depth_p01_cm": 248.2,
                   "p_below_std_draft": 0.5,
                   "p_below_lgt_draft": 0.001
                 },
@@ -1637,10 +1637,10 @@
                   "h": 12,
                   "discharge_p50_m3s": 2361.1,
                   "depth_p50_cm": 290.0,
-                  "depth_p10_cm": 260.0,
-                  "depth_p05_cm": 250.0,
-                  "depth_p02_cm": 244.0,
-                  "depth_p01_cm": 240.0,
+                  "depth_p10_cm": 270.0,
+                  "depth_p05_cm": 260.0,
+                  "depth_p02_cm": 251.5,
+                  "depth_p01_cm": 248.2,
                   "p_below_std_draft": 0.5,
                   "p_below_lgt_draft": 0.001
                 },
@@ -1649,10 +1649,10 @@
                   "h": 13,
                   "discharge_p50_m3s": 2344.7,
                   "depth_p50_cm": 290.0,
-                  "depth_p10_cm": 260.0,
-                  "depth_p05_cm": 250.0,
-                  "depth_p02_cm": 244.0,
-                  "depth_p01_cm": 240.0,
+                  "depth_p10_cm": 270.0,
+                  "depth_p05_cm": 260.0,
+                  "depth_p02_cm": 251.5,
+                  "depth_p01_cm": 248.2,
                   "p_below_std_draft": 0.5,
                   "p_below_lgt_draft": 0.001
                 },
@@ -1661,10 +1661,10 @@
                   "h": 14,
                   "discharge_p50_m3s": 2277.0,
                   "depth_p50_cm": 290.0,
-                  "depth_p10_cm": 260.0,
-                  "depth_p05_cm": 250.0,
-                  "depth_p02_cm": 244.0,
-                  "depth_p01_cm": 240.0,
+                  "depth_p10_cm": 270.0,
+                  "depth_p05_cm": 260.0,
+                  "depth_p02_cm": 251.5,
+                  "depth_p01_cm": 248.2,
                   "p_below_std_draft": 0.5,
                   "p_below_lgt_draft": 0.001
                 }
@@ -1676,8 +1676,8 @@
                   "h_from": 15,
                   "h_to": 24,
                   "min_depth_p50_cm": 290.0,
-                  "min_depth_p10_cm": 260.0,
-                  "min_depth_p05_cm": 250.0,
+                  "min_depth_p10_cm": 263.4,
+                  "min_depth_p05_cm": 260.0,
                   "p_below_std_draft": 0.5,
                   "p_below_lgt_draft": 0.001,
                   "source": "MODEL"
@@ -1689,7 +1689,7 @@
                   "h_to": 34,
                   "min_depth_p50_cm": 290.0,
                   "min_depth_p10_cm": 257.2,
-                  "min_depth_p05_cm": 250.0,
+                  "min_depth_p05_cm": 257.2,
                   "p_below_std_draft": 0.5,
                   "p_below_lgt_draft": 0.001,
                   "source": "MODEL"
@@ -1701,7 +1701,7 @@
                   "h_to": 44,
                   "min_depth_p50_cm": 290.0,
                   "min_depth_p10_cm": 252.1,
-                  "min_depth_p05_cm": 250.0,
+                  "min_depth_p05_cm": 252.1,
                   "p_below_std_draft": 0.5,
                   "p_below_lgt_draft": 0.001,
                   "source": "MODEL"
@@ -2265,10 +2265,10 @@
                   "h": 4,
                   "discharge_p50_m3s": 2608.7,
                   "depth_p50_cm": 293.2,
-                  "depth_p10_cm": 259.9,
-                  "depth_p05_cm": 249.9,
-                  "depth_p02_cm": 243.9,
-                  "depth_p01_cm": 239.9,
+                  "depth_p10_cm": 261.2,
+                  "depth_p05_cm": 254.0,
+                  "depth_p02_cm": 253.0,
+                  "depth_p01_cm": 244.7,
                   "p_below_std_draft": 0.467,
                   "p_below_lgt_draft": 0.001
                 },
@@ -2627,7 +2627,7 @@
                   "h": 4,
                   "discharge_p50_m3s": 2357.1,
                   "depth_p50_cm": 278.0,
-                  "depth_p10_cm": 252.0,
+                  "depth_p10_cm": 259.4,
                   "depth_p05_cm": 229.6,
                   "depth_p02_cm": 228.6,
                   "depth_p01_cm": 226.9,
@@ -2639,7 +2639,7 @@
                   "h": 5,
                   "discharge_p50_m3s": 2290.7,
                   "depth_p50_cm": 275.9,
-                  "depth_p10_cm": 248.7,
+                  "depth_p10_cm": 251.0,
                   "depth_p05_cm": 220.9,
                   "depth_p02_cm": 219.9,
                   "depth_p01_cm": 216.9,
@@ -3104,10 +3104,10 @@
               "date": "2026-08-22",
               "h": 8,
               "depth_p50_cm": 144.7,
-              "depth_p10_cm": 130.8,
-              "depth_p05_cm": 120.8,
-              "depth_p02_cm": 114.8,
-              "depth_p01_cm": 110.8,
+              "depth_p10_cm": 134.7,
+              "depth_p05_cm": 124.7,
+              "depth_p02_cm": 118.7,
+              "depth_p01_cm": 114.7,
               "p_below_std_draft": 0.999,
               "p_below_lgt_draft": 0.999,
               "passable_std_at_p05": false,
@@ -3117,10 +3117,10 @@
               "date": "2026-08-23",
               "h": 9,
               "depth_p50_cm": 143.5,
-              "depth_p10_cm": 128.6,
-              "depth_p05_cm": 118.6,
-              "depth_p02_cm": 112.6,
-              "depth_p01_cm": 108.6,
+              "depth_p10_cm": 133.5,
+              "depth_p05_cm": 123.5,
+              "depth_p02_cm": 117.5,
+              "depth_p01_cm": 113.5,
               "p_below_std_draft": 0.999,
               "p_below_lgt_draft": 0.999,
               "passable_std_at_p05": false,
@@ -3130,10 +3130,10 @@
               "date": "2026-08-24",
               "h": 10,
               "depth_p50_cm": 143.2,
-              "depth_p10_cm": 128.5,
-              "depth_p05_cm": 118.5,
-              "depth_p02_cm": 112.5,
-              "depth_p01_cm": 108.5,
+              "depth_p10_cm": 133.2,
+              "depth_p05_cm": 123.2,
+              "depth_p02_cm": 117.2,
+              "depth_p01_cm": 113.2,
               "p_below_std_draft": 0.999,
               "p_below_lgt_draft": 0.999,
               "passable_std_at_p05": false,
@@ -3143,10 +3143,10 @@
               "date": "2026-08-25",
               "h": 11,
               "depth_p50_cm": 142.2,
-              "depth_p10_cm": 126.9,
-              "depth_p05_cm": 116.9,
-              "depth_p02_cm": 110.9,
-              "depth_p01_cm": 106.9,
+              "depth_p10_cm": 131.3,
+              "depth_p05_cm": 122.2,
+              "depth_p02_cm": 116.2,
+              "depth_p01_cm": 112.2,
               "p_below_std_draft": 0.999,
               "p_below_lgt_draft": 0.999,
               "passable_std_at_p05": false,
@@ -3156,10 +3156,10 @@
               "date": "2026-08-26",
               "h": 12,
               "depth_p50_cm": 141.2,
-              "depth_p10_cm": 125.4,
-              "depth_p05_cm": 115.4,
-              "depth_p02_cm": 109.4,
-              "depth_p01_cm": 105.4,
+              "depth_p10_cm": 128.8,
+              "depth_p05_cm": 121.2,
+              "depth_p02_cm": 115.2,
+              "depth_p01_cm": 111.2,
               "p_below_std_draft": 0.999,
               "p_below_lgt_draft": 0.999,
               "passable_std_at_p05": false,
@@ -3169,10 +3169,10 @@
               "date": "2026-08-27",
               "h": 13,
               "depth_p50_cm": 140.5,
-              "depth_p10_cm": 124.5,
-              "depth_p05_cm": 114.5,
-              "depth_p02_cm": 108.5,
-              "depth_p01_cm": 104.5,
+              "depth_p10_cm": 127.5,
+              "depth_p05_cm": 120.5,
+              "depth_p02_cm": 114.5,
+              "depth_p01_cm": 110.5,
               "p_below_std_draft": 0.999,
               "p_below_lgt_draft": 0.999,
               "passable_std_at_p05": false,
@@ -3182,10 +3182,10 @@
               "date": "2026-08-28",
               "h": 14,
               "depth_p50_cm": 139.5,
-              "depth_p10_cm": 123.2,
-              "depth_p05_cm": 113.2,
-              "depth_p02_cm": 107.2,
-              "depth_p01_cm": 103.2,
+              "depth_p10_cm": 125.3,
+              "depth_p05_cm": 119.5,
+              "depth_p02_cm": 113.5,
+              "depth_p01_cm": 109.5,
               "p_below_std_draft": 0.999,
               "p_below_lgt_draft": 0.999,
               "passable_std_at_p05": false,
@@ -3387,10 +3387,10 @@
                   "h": 8,
                   "discharge_p50_m3s": 5186.7,
                   "depth_p50_cm": 144.7,
-                  "depth_p10_cm": 130.8,
-                  "depth_p05_cm": 120.8,
-                  "depth_p02_cm": 114.8,
-                  "depth_p01_cm": 110.8,
+                  "depth_p10_cm": 134.7,
+                  "depth_p05_cm": 124.7,
+                  "depth_p02_cm": 118.7,
+                  "depth_p01_cm": 114.7,
                   "p_below_std_draft": 0.999,
                   "p_below_lgt_draft": 0.999
                 },
@@ -3399,10 +3399,10 @@
                   "h": 9,
                   "discharge_p50_m3s": 5076.6,
                   "depth_p50_cm": 143.5,
-                  "depth_p10_cm": 128.6,
-                  "depth_p05_cm": 118.6,
-                  "depth_p02_cm": 112.6,
-                  "depth_p01_cm": 108.6,
+                  "depth_p10_cm": 133.5,
+                  "depth_p05_cm": 123.5,
+                  "depth_p02_cm": 117.5,
+                  "depth_p01_cm": 113.5,
                   "p_below_std_draft": 0.999,
                   "p_below_lgt_draft": 0.999
                 },
@@ -3411,10 +3411,10 @@
                   "h": 10,
                   "discharge_p50_m3s": 5055.6,
                   "depth_p50_cm": 143.2,
-                  "depth_p10_cm": 128.5,
-                  "depth_p05_cm": 118.5,
-                  "depth_p02_cm": 112.5,
-                  "depth_p01_cm": 108.5,
+                  "depth_p10_cm": 133.2,
+                  "depth_p05_cm": 123.2,
+                  "depth_p02_cm": 117.2,
+                  "depth_p01_cm": 113.2,
                   "p_below_std_draft": 0.999,
                   "p_below_lgt_draft": 0.999
                 },
@@ -3423,10 +3423,10 @@
                   "h": 11,
                   "discharge_p50_m3s": 4960.5,
                   "depth_p50_cm": 142.2,
-                  "depth_p10_cm": 126.9,
-                  "depth_p05_cm": 116.9,
-                  "depth_p02_cm": 110.9,
-                  "depth_p01_cm": 106.9,
+                  "depth_p10_cm": 131.3,
+                  "depth_p05_cm": 122.2,
+                  "depth_p02_cm": 116.2,
+                  "depth_p01_cm": 112.2,
                   "p_below_std_draft": 0.999,
                   "p_below_lgt_draft": 0.999
                 },
@@ -3435,10 +3435,10 @@
                   "h": 12,
                   "discharge_p50_m3s": 4878.5,
                   "depth_p50_cm": 141.2,
-                  "depth_p10_cm": 125.4,
-                  "depth_p05_cm": 115.4,
-                  "depth_p02_cm": 109.4,
-                  "depth_p01_cm": 105.4,
+                  "depth_p10_cm": 128.8,
+                  "depth_p05_cm": 121.2,
+                  "depth_p02_cm": 115.2,
+                  "depth_p01_cm": 111.2,
                   "p_below_std_draft": 0.999,
                   "p_below_lgt_draft": 0.999
                 },
@@ -3447,10 +3447,10 @@
                   "h": 13,
                   "discharge_p50_m3s": 4815.7,
                   "depth_p50_cm": 140.5,
-                  "depth_p10_cm": 124.5,
-                  "depth_p05_cm": 114.5,
-                  "depth_p02_cm": 108.5,
-                  "depth_p01_cm": 104.5,
+                  "depth_p10_cm": 127.5,
+                  "depth_p05_cm": 120.5,
+                  "depth_p02_cm": 114.5,
+                  "depth_p01_cm": 110.5,
                   "p_below_std_draft": 0.999,
                   "p_below_lgt_draft": 0.999
                 },
@@ -3459,10 +3459,10 @@
                   "h": 14,
                   "discharge_p50_m3s": 4731.4,
                   "depth_p50_cm": 139.5,
-                  "depth_p10_cm": 123.2,
-                  "depth_p05_cm": 113.2,
-                  "depth_p02_cm": 107.2,
-                  "depth_p01_cm": 103.2,
+                  "depth_p10_cm": 125.3,
+                  "depth_p05_cm": 119.5,
+                  "depth_p02_cm": 113.5,
+                  "depth_p01_cm": 109.5,
                   "p_below_std_draft": 0.999,
                   "p_below_lgt_draft": 0.999
                 }
@@ -3749,10 +3749,10 @@
                   "h": 8,
                   "discharge_p50_m3s": 5102.7,
                   "depth_p50_cm": 361.1,
-                  "depth_p10_cm": 341.3,
-                  "depth_p05_cm": 331.3,
-                  "depth_p02_cm": 325.3,
-                  "depth_p01_cm": 321.3,
+                  "depth_p10_cm": 341.9,
+                  "depth_p05_cm": 334.4,
+                  "depth_p02_cm": 331.4,
+                  "depth_p01_cm": 326.9,
                   "p_below_std_draft": 0.001,
                   "p_below_lgt_draft": 0.001
                 },
@@ -3761,10 +3761,10 @@
                   "h": 9,
                   "discharge_p50_m3s": 4994.3,
                   "depth_p50_cm": 358.0,
-                  "depth_p10_cm": 335.7,
-                  "depth_p05_cm": 325.7,
-                  "depth_p02_cm": 319.7,
-                  "depth_p01_cm": 315.7,
+                  "depth_p10_cm": 336.5,
+                  "depth_p05_cm": 328.3,
+                  "depth_p02_cm": 323.9,
+                  "depth_p01_cm": 318.7,
                   "p_below_std_draft": 0.001,
                   "p_below_lgt_draft": 0.001
                 },
@@ -4111,10 +4111,10 @@
                   "h": 8,
                   "discharge_p50_m3s": 5057.1,
                   "depth_p50_cm": 378.1,
-                  "depth_p10_cm": 349.2,
-                  "depth_p05_cm": 339.2,
-                  "depth_p02_cm": 333.2,
-                  "depth_p01_cm": 329.2,
+                  "depth_p10_cm": 350.0,
+                  "depth_p05_cm": 343.7,
+                  "depth_p02_cm": 339.7,
+                  "depth_p01_cm": 335.5,
                   "p_below_std_draft": 0.001,
                   "p_below_lgt_draft": 0.001
                 },
@@ -4124,9 +4124,9 @@
                   "discharge_p50_m3s": 4926.2,
                   "depth_p50_cm": 374.1,
                   "depth_p10_cm": 342.0,
-                  "depth_p05_cm": 334.8,
-                  "depth_p02_cm": 328.8,
-                  "depth_p01_cm": 324.8,
+                  "depth_p05_cm": 337.3,
+                  "depth_p02_cm": 331.4,
+                  "depth_p01_cm": 327.1,
                   "p_below_std_draft": 0.001,
                   "p_below_lgt_draft": 0.001
                 },
@@ -5049,17 +5049,17 @@
           "cat1_planned_tons": 132000.0,
           "cat1_delivered_tons": 132000.0,
           "cat1_completion_pct": 100.0,
-          "cat1_timely_pre_freeze_tons": 121165.3817,
-          "cat1_timely_pre_freeze_pct": 91.792,
-          "transport_cost_mln_rub": 5755.9684,
+          "cat1_timely_pre_freeze_tons": 121304.3961,
+          "cat1_timely_pre_freeze_pct": 91.8973,
+          "transport_cost_mln_rub": 5756.0434,
           "unmet_penalty_mln_rub": 0.0,
           "risk_penalty_mln_rub": 0.0,
-          "total_cost_mln_rub": 5755.9684,
-          "accelerated_river_tons": 137067.0759,
+          "total_cost_mln_rub": 5756.0434,
+          "accelerated_river_tons": 137068.7441,
           "reallocated_vessel_tons": 0.0,
           "lighterage_tons": 10068.0567,
           "winter_road_tons": 51734.852,
-          "aviation_tons": 130.0154,
+          "aviation_tons": 128.3472,
           "aviation_flights_count": 34,
           "groundings_count": 0,
           "provenance": "MODEL"
@@ -5166,9 +5166,9 @@
             "node_name": "Белая Гора / перекат Сыпной Яр (Индигирка)",
             "measure_type": "ACCELERATE_RIVER",
             "reason_code": "LOADED_DRAFT_BLOCKED",
-            "available_depth_cm": 120,
+            "available_depth_cm": 124,
             "required_depth_cm": 193,
-            "reason_ru": "Заблокировано по гружёной осадке p05 (с учётом недогруза ≥ F_MIN и УКЦ): доступная глубина 120 см < требуемой 193 см на датах прохода маршрута.",
+            "reason_ru": "Заблокировано по гружёной осадке p05 (с учётом недогруза ≥ F_MIN и УКЦ): доступная глубина 124 см < требуемой 193 см на датах прохода маршрута.",
             "provenance": "MODEL"
           },
           {
@@ -5176,9 +5176,9 @@
             "node_name": "Белая Гора / перекат Сыпной Яр (Индигирка)",
             "measure_type": "LIGHTERAGE",
             "reason_code": "LOADED_DRAFT_BLOCKED",
-            "available_depth_cm": 120,
+            "available_depth_cm": 124,
             "required_depth_cm": 138,
-            "reason_ru": "Заблокировано по гружёной осадке p05 (с учётом недогруза ≥ F_MIN и УКЦ): доступная глубина 120 см < требуемой 138 см на датах прохода маршрута.",
+            "reason_ru": "Заблокировано по гружёной осадке p05 (с учётом недогруза ≥ F_MIN и УКЦ): доступная глубина 124 см < требуемой 138 см на датах прохода маршрута.",
             "provenance": "MODEL"
           }
         ],
@@ -5264,16 +5264,16 @@
             "lighterage_plus20_winter_minus20"
           ],
           "cost_minus_shift_mln_rub": 5552.4,
-          "cost_base_mln_rub": 6056.1805,
-          "cost_plus_shift_mln_rub": 6557.6,
+          "cost_base_mln_rub": 6054.3291,
+          "cost_plus_shift_mln_rub": 6552.5,
           "allocation_invariant": false,
           "status": "SENSITIVE",
-          "summary_ru": "При относительных ±20% шоках тарифов между видами транспорта аллокация перестраивается в 1 из 4 сценариев (лихтеровка +20% / зимник −20%); коридор стоимости 5 552.4–6 557.6 млн ₽.",
+          "summary_ru": "При относительных ±20% шоках тарифов между видами транспорта аллокация перестраивается в 1 из 4 сценариев (лихтеровка +20% / зимник −20%); коридор стоимости 5 552.4–6 552.5 млн ₽.",
           "provenance": "MODEL"
         },
         "explain_basis": "decision_point_plan",
         "explain_as_of_date": "2026-08-14",
-        "explain_base_cost_mln_rub": 6056.1805,
+        "explain_base_cost_mln_rub": 6054.3291,
         "solver_diagnostics": {
           "backend": "scipy_highs_milp",
           "status": "OPTIMAL",
@@ -10431,7 +10431,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-09-02",
-                "depth_p05_cm": 250.0,
+                "depth_p05_cm": 260.0,
                 "required_cm": 140.0,
                 "binding": false
               }
@@ -10483,7 +10483,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-09-02",
-                "depth_p05_cm": 250.0,
+                "depth_p05_cm": 260.0,
                 "required_cm": 140.0,
                 "binding": false
               }
@@ -10535,7 +10535,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-09-12",
-                "depth_p05_cm": 250.0,
+                "depth_p05_cm": 257.2,
                 "required_cm": 110.0,
                 "binding": false
               }
@@ -11222,7 +11222,7 @@
               {
                 "segment_id": "yana_nizhneyansk_uedey",
                 "date": "2026-08-23",
-                "depth_p05_cm": 321.0,
+                "depth_p05_cm": 321.8,
                 "required_cm": 260.0
               }
             ],
@@ -11274,7 +11274,7 @@
               {
                 "segment_id": "yana_nizhneyansk_uedey",
                 "date": "2026-08-23",
-                "depth_p05_cm": 321.0,
+                "depth_p05_cm": 321.8,
                 "required_cm": 190.0
               }
             ],
@@ -11367,7 +11367,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-09-16",
-                "depth_p05_cm": 250.0,
+                "depth_p05_cm": 257.2,
                 "required_cm": 110.0,
                 "binding": false
               }
@@ -11419,7 +11419,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-09-10",
-                "depth_p05_cm": 230.0,
+                "depth_p05_cm": 243.4,
                 "required_cm": 140.0,
                 "binding": false
               }
@@ -11471,7 +11471,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-09-20",
-                "depth_p05_cm": 230.0,
+                "depth_p05_cm": 237.2,
                 "required_cm": 110.0,
                 "binding": false
               }
@@ -11601,7 +11601,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-09-11",
-                "depth_p05_cm": 210.0,
+                "depth_p05_cm": 223.4,
                 "required_cm": 140.0,
                 "binding": false
               }
@@ -11653,7 +11653,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-09-21",
-                "depth_p05_cm": 210.0,
+                "depth_p05_cm": 217.2,
                 "required_cm": 110.0,
                 "binding": false
               }
@@ -11900,7 +11900,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-09-12",
-                "depth_p05_cm": 250.0,
+                "depth_p05_cm": 263.4,
                 "required_cm": 140.0,
                 "binding": false
               }
@@ -11952,7 +11952,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-09-22",
-                "depth_p05_cm": 250.0,
+                "depth_p05_cm": 257.2,
                 "required_cm": 110.0,
                 "binding": false
               }
@@ -12548,7 +12548,7 @@
               {
                 "segment_id": "yana_nizhneyansk_uedey",
                 "date": "2026-08-23",
-                "depth_p05_cm": 321.0,
+                "depth_p05_cm": 321.8,
                 "required_cm": 169.0
               },
               {
@@ -12719,7 +12719,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-09-24",
-                "depth_p05_cm": 230.0,
+                "depth_p05_cm": 237.2,
                 "required_cm": 110.0,
                 "binding": false
               }
@@ -12797,7 +12797,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-09-25",
-                "depth_p05_cm": 210.0,
+                "depth_p05_cm": 217.2,
                 "required_cm": 110.0,
                 "binding": false
               }
@@ -12875,7 +12875,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-09-26",
-                "depth_p05_cm": 250.0,
+                "depth_p05_cm": 257.2,
                 "required_cm": 110.0,
                 "binding": false
               }
@@ -13074,7 +13074,7 @@
               {
                 "segment_id": "indigirka_belaya_gora_chokurdakh",
                 "date": "2026-09-05",
-                "depth_p05_cm": 326.0,
+                "depth_p05_cm": 326.7,
                 "required_cm": 190.0
               }
             ],
@@ -13106,7 +13106,7 @@
             "river": "Индигирка",
             "measure_type": "LIGHTERAGE",
             "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
-            "cargo_category": 2,
+            "cargo_category": 1,
             "tons": 139.0143,
             "cost_mln_rub": 5.0045,
             "lead_time_days": 99,
@@ -13458,7 +13458,7 @@
               {
                 "segment_id": "yana_nizhneyansk_uedey",
                 "date": "2026-09-08",
-                "depth_p05_cm": 254.9,
+                "depth_p05_cm": 261.8,
                 "required_cm": 200.0
               }
             ],
@@ -13484,8 +13484,8 @@
             "measure_type": "PARTIAL_LOAD",
             "measure_label_ru": "Речной рейс с недогрузом",
             "cargo_category": 2,
-            "tons": 429.8109,
-            "cost_mln_rub": 19.3415,
+            "tons": 431.4791,
+            "cost_mln_rub": 19.4166,
             "lead_time_days": 102,
             "physical_depth_cm": 200,
             "required_draft_cm": 200,
@@ -13493,7 +13493,7 @@
             "return_depth_cm": 200,
             "required_empty_draft_cm": 140,
             "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-09-06, прибытие 2026-09-15: 429.8 т (1 рейс., загрузка 40%), гружёный p05 200.0 ≥ 200.0 см, возврат порожнём 2026-09-24 за 14-сут горизонтом дневного прогноза: декадный p05 107.4 см при нужных 140.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 200.0 см (УКЦ 15 см), стоимость 19.34 млн ₽. Проверено участков: 2.",
+            "explanation_ru": "Отправление 2026-09-06, прибытие 2026-09-15: 431.5 т (1 рейс., загрузка 40%), гружёный p05 200.0 ≥ 200.0 см, возврат порожнём 2026-09-24 за 14-сут горизонтом дневного прогноза: декадный p05 107.4 см при нужных 140.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 200.0 см (УКЦ 15 см), стоимость 19.42 млн ₽. Проверено участков: 2.",
             "provenance": "MODEL"
           },
           {
@@ -13510,7 +13510,7 @@
               {
                 "segment_id": "yana_nizhneyansk_uedey",
                 "date": "2026-09-08",
-                "depth_p05_cm": 254.9,
+                "depth_p05_cm": 261.8,
                 "required_cm": 190.0
               }
             ],
@@ -13692,7 +13692,7 @@
               {
                 "segment_id": "yana_nizhneyansk_uedey",
                 "date": "2026-09-09",
-                "depth_p05_cm": 267.8,
+                "depth_p05_cm": 271.9,
                 "required_cm": 180.0
               }
             ],
@@ -13809,7 +13809,7 @@
               {
                 "segment_id": "yana_nizhneyansk_uedey",
                 "date": "2026-09-10",
-                "depth_p05_cm": 270.2,
+                "depth_p05_cm": 272.9,
                 "required_cm": 170.0
               }
             ],
@@ -14277,7 +14277,7 @@
               {
                 "segment_id": "yana_nizhneyansk_uedey",
                 "date": "2026-09-20",
-                "depth_p05_cm": 286.6,
+                "depth_p05_cm": 288.8,
                 "required_cm": 205.0
               }
             ],
@@ -14407,7 +14407,7 @@
               {
                 "segment_id": "yana_nizhneyansk_uedey",
                 "date": "2026-09-21",
-                "depth_p05_cm": 281.0,
+                "depth_p05_cm": 284.6,
                 "required_cm": 205.0
               }
             ],
@@ -14457,8 +14457,8 @@
             "measure_type": "WINTER_ROAD",
             "measure_label_ru": "Перенос на автозимник",
             "cargo_category": 2,
-            "tons": 8003.1005,
-            "cost_mln_rub": 360.1395,
+            "tons": 8001.4323,
+            "cost_mln_rub": 360.0645,
             "lead_time_days": 234,
             "physical_depth_cm": 0,
             "required_draft_cm": 0,
@@ -14466,7 +14466,7 @@
             "return_depth_cm": 0,
             "required_empty_draft_cm": 0,
             "voyages_count": 321,
-            "explanation_ru": "Перенос 8 003.1 т (321 авторейс.) на автозимник с 2027-01-25; стоимость 360.14 млн ₽.",
+            "explanation_ru": "Перенос 8 001.4 т (321 авторейс.) на автозимник с 2027-01-25; стоимость 360.06 млн ₽.",
             "provenance": "MODEL"
           },
           {
@@ -14649,16 +14649,16 @@
             "measure_type": "WINTER_ROAD",
             "measure_label_ru": "Перенос на автозимник",
             "cargo_category": 1,
-            "tons": 5087.5783,
-            "cost_mln_rub": 228.941,
+            "tons": 4950.2321,
+            "cost_mln_rub": 222.7604,
             "lead_time_days": 234,
             "physical_depth_cm": 0,
             "required_draft_cm": 0,
             "under_keel_clearance_cm": 0,
             "return_depth_cm": 0,
             "required_empty_draft_cm": 0,
-            "voyages_count": 204,
-            "explanation_ru": "Перенос 5 087.6 т (204 авторейс.) на автозимник с 2027-01-25; стоимость 228.94 млн ₽.",
+            "voyages_count": 199,
+            "explanation_ru": "Перенос 4 950.2 т (199 авторейс.) на автозимник с 2027-01-25; стоимость 222.76 млн ₽.",
             "provenance": "MODEL"
           },
           {
@@ -14769,7 +14769,7 @@
             "measure_type": "AVIATION_LAST_RESORT",
             "measure_label_ru": "Аварийный авиамост",
             "cargo_category": 1,
-            "tons": 2.0154,
+            "tons": 0.3472,
             "cost_mln_rub": 1.36,
             "lead_time_days": 3,
             "physical_depth_cm": 0,
@@ -14778,7 +14778,7 @@
             "return_depth_cm": 0,
             "required_empty_draft_cm": 0,
             "voyages_count": 1,
-            "explanation_ru": "Авиамост с 2026-10-19: 2.0 т (1 рейс.) для защиты скоропортящегося груза 411-ФЗ; стоимость 1.36 млн ₽.",
+            "explanation_ru": "Авиамост с 2026-10-19: 0.3 т (1 рейс.) для защиты скоропортящегося груза 411-ФЗ; стоимость 1.36 млн ₽.",
             "provenance": "MODEL"
           },
           {
@@ -14793,16 +14793,16 @@
             "measure_type": "WINTER_ROAD",
             "measure_label_ru": "Перенос на автозимник",
             "cargo_category": 2,
-            "tons": 15640.0308,
-            "cost_mln_rub": 703.8014,
+            "tons": 15779.0451,
+            "cost_mln_rub": 710.057,
             "lead_time_days": 234,
             "physical_depth_cm": 0,
             "required_draft_cm": 0,
             "under_keel_clearance_cm": 0,
             "return_depth_cm": 0,
             "required_empty_draft_cm": 0,
-            "voyages_count": 626,
-            "explanation_ru": "Перенос 15 640.0 т (626 авторейс.) на автозимник с 2027-01-25; стоимость 703.80 млн ₽.",
+            "voyages_count": 632,
+            "explanation_ru": "Перенос 15 779.0 т (632 авторейс.) на автозимник с 2027-01-25; стоимость 710.06 млн ₽.",
             "provenance": "MODEL"
           }
         ]
@@ -14834,28 +14834,28 @@
           "cat1_planned_tons": 132000.0,
           "cat1_delivered_tons": 132000.0,
           "cat1_completion_pct": 100.0,
-          "cat1_timely_pre_freeze_tons": 121863.4226,
-          "cat1_timely_pre_freeze_pct": 92.3208,
-          "transport_cost_mln_rub": 5966.4146,
+          "cat1_timely_pre_freeze_tons": 122090.7048,
+          "cat1_timely_pre_freeze_pct": 92.493,
+          "transport_cost_mln_rub": 5964.2263,
           "unmet_penalty_mln_rub": 0.0,
           "risk_penalty_mln_rub": 0.0,
-          "total_cost_mln_rub": 5966.4146,
-          "accelerated_river_tons": 130512.7534,
+          "total_cost_mln_rub": 5964.2263,
+          "accelerated_river_tons": 130516.1363,
           "reallocated_vessel_tons": 0.0,
-          "lighterage_tons": 10640.6077,
+          "lighterage_tons": 10639.9522,
           "winter_road_tons": 57725.0,
-          "aviation_tons": 121.6389,
-          "aviation_flights_count": 32,
+          "aviation_tons": 118.9115,
+          "aviation_flights_count": 31,
           "groundings_count": 0,
           "provenance": "MODEL"
         },
         "fleet_metrics": {
           "carrier_name": "ПАО «ЛОРП»",
           "demurrage_rate_rub_per_day": 247000,
-          "saved_vessel_days": 139.94,
-          "demurrage_saving_mln_rub": 34.565,
+          "saved_vessel_days": 143.52,
+          "demurrage_saving_mln_rub": 35.449,
           "fleet_load_factor_pct": 84.92,
-          "cost_basis_ru": "Простой судов (ожидание воды после срыва  возврат с грузом) по фактическим глубинам 2026: статус-кво 344.5 судо-сут  план 204.6 судо-сут; ставка 247 000 ₽/сут (ASSUMPTION). Отрицательное значение — план простаивает больше статус-кво.",
+          "cost_basis_ru": "Простой судов (ожидание воды после срыва  возврат с грузом) по фактическим глубинам 2026: статус-кво 344.5 судо-сут  план 201.0 судо-сут; ставка 247 000 ₽/сут (ASSUMPTION). Отрицательное значение — план простаивает больше статус-кво.",
           "provenance": "MODEL"
         },
         "counterfactuals": [],
@@ -14877,11 +14877,11 @@
             "category": "fleet_capacity",
             "node_id": null,
             "label_ru": "Ценность +1 судна стандартного флота на горизонт решения",
-            "shadow_price_rub_per_unit": 33221325.8,
+            "shadow_price_rub_per_unit": 41922321.3,
             "unit": "₽/судно за горизонт",
             "is_binding": true,
             "slack_value": 0.0,
-            "explanation_ru": "Стандартный речной флот загружен полностью в 10 сут горизонта: ещё одно судно на весь горизонт экономит 33 221 326 ₽ (в самый напряжённый день — 3 480 336 ₽ за +1 судно на сутки).",
+            "explanation_ru": "Стандартный речной флот загружен полностью в 10 сут горизонта: ещё одно судно на весь горизонт экономит 41 922 321 ₽ (в самый напряжённый день — 4 866 336 ₽ за +1 судно на сутки).",
             "provenance": "MODEL"
           },
           {
@@ -14993,7 +14993,7 @@
             "storm_surge_cm": 0,
             "effective_trough_p05_cm": 190,
             "effective_trough_p02_cm": 171,
-            "accel_return_depth_cm": 210,
+            "accel_return_depth_cm": 216,
             "lgt_return_depth_cm": 142,
             "std_loaded_req_cm": 290,
             "std_empty_req_cm": 140,
@@ -15012,13 +15012,13 @@
             "normal_depth_cm": 285,
             "depth_p50_cm": 148,
             "depth_p10_cm": 128,
-            "depth_p05_cm": 118,
-            "depth_p02_cm": 112,
+            "depth_p05_cm": 124,
+            "depth_p02_cm": 119,
             "storm_surge_cm": 0,
-            "effective_trough_p05_cm": 118,
-            "effective_trough_p02_cm": 112,
-            "accel_return_depth_cm": 118,
-            "lgt_return_depth_cm": 139,
+            "effective_trough_p05_cm": 124,
+            "effective_trough_p02_cm": 119,
+            "accel_return_depth_cm": 124,
+            "lgt_return_depth_cm": 138,
             "std_loaded_req_cm": 290,
             "std_empty_req_cm": 140,
             "lgt_loaded_req_cm": 190,
@@ -15039,26 +15039,26 @@
             "lighterage_plus20_winter_minus20",
             "aviation_minus20_river_plus20"
           ],
-          "cost_minus_shift_mln_rub": 6911.3,
-          "cost_base_mln_rub": 7399.9355,
-          "cost_plus_shift_mln_rub": 7888.4,
+          "cost_minus_shift_mln_rub": 6693.7,
+          "cost_base_mln_rub": 7177.8027,
+          "cost_plus_shift_mln_rub": 7659.6,
           "allocation_invariant": false,
           "status": "SENSITIVE",
-          "summary_ru": "При относительных ±20% шоках тарифов между видами транспорта аллокация перестраивается в 2 из 4 сценариев (лихтеровка +20% / зимник −20%, авиа −20% / река +20%); коридор стоимости 6 911.3–7 888.4 млн ₽.",
+          "summary_ru": "При относительных ±20% шоках тарифов между видами транспорта аллокация перестраивается в 2 из 4 сценариев (лихтеровка +20% / зимник −20%, авиа −20% / река +20%); коридор стоимости 6 693.7–7 659.6 млн ₽.",
           "provenance": "MODEL"
         },
         "explain_basis": "decision_point_plan",
         "explain_as_of_date": "2026-08-07",
-        "explain_base_cost_mln_rub": 7399.9355,
+        "explain_base_cost_mln_rub": 7177.8027,
         "solver_diagnostics": {
           "backend": "scipy_highs_milp",
           "status": "OPTIMAL",
           "milp_variables_count": 18,
-          "milp_integer_variables_count": 172,
+          "milp_integer_variables_count": 167,
           "milp_constraints_count": 9,
           "mip_gap": 0.0,
           "groundings_count": 0,
-          "empty_return_checks_passed": 448,
+          "empty_return_checks_passed": 438,
           "dead_gap_cat1_protected": true,
           "mass_balance_error_tons": 0.0,
           "mandate_guard_passed": true,
@@ -19622,7 +19622,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-09-06",
-                "depth_p05_cm": 200.0,
+                "depth_p05_cm": 207.2,
                 "required_cm": 110.0,
                 "binding": false
               }
@@ -19752,7 +19752,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-09-08",
-                "depth_p05_cm": 220.0,
+                "depth_p05_cm": 227.2,
                 "required_cm": 110.0,
                 "binding": false
               }
@@ -19804,7 +19804,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-08-30",
-                "depth_p05_cm": 300.0,
+                "depth_p05_cm": 313.4,
                 "required_cm": 140.0,
                 "binding": false
               }
@@ -19856,7 +19856,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-08-30",
-                "depth_p05_cm": 300.0,
+                "depth_p05_cm": 313.4,
                 "required_cm": 140.0,
                 "binding": false
               }
@@ -19973,7 +19973,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-08-31",
-                "depth_p05_cm": 270.0,
+                "depth_p05_cm": 283.4,
                 "required_cm": 140.0,
                 "binding": false
               }
@@ -20025,7 +20025,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-08-31",
-                "depth_p05_cm": 270.0,
+                "depth_p05_cm": 283.4,
                 "required_cm": 140.0,
                 "binding": false
               }
@@ -20077,7 +20077,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-09-10",
-                "depth_p05_cm": 270.0,
+                "depth_p05_cm": 277.2,
                 "required_cm": 110.0,
                 "binding": false
               }
@@ -20194,7 +20194,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-09-01",
-                "depth_p05_cm": 270.0,
+                "depth_p05_cm": 283.4,
                 "required_cm": 140.0,
                 "binding": false
               }
@@ -20205,60 +20205,8 @@
             "measure_type": "PARTIAL_LOAD",
             "measure_label_ru": "Речной рейс с недогрузом",
             "cargo_category": 1,
-            "tons": 167.9033,
-            "cost_mln_rub": 4.5334,
-            "lead_time_days": 78,
-            "physical_depth_cm": 240,
-            "required_draft_cm": 240,
-            "under_keel_clearance_cm": 15,
-            "return_depth_cm": 240,
-            "required_empty_draft_cm": 140,
-            "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-08-13, прибытие 2026-08-22: 167.9 т (1 рейс., загрузка 67%), гружёный p05 240.0 ≥ 240.0 см, возврат порожнём 2026-08-31 за 14-сут горизонтом дневного прогноза: декадный p05 138.5 см при нужных 140.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 240.0 см (УКЦ 15 см), стоимость 4.53 млн ₽. Проверено участков: 2.",
-            "provenance": "MODEL"
-          },
-          {
-            "departure_date": "2026-08-13",
-            "arrival_date": "2026-08-22",
-            "load_fraction": 0.666667,
-            "passage_checks": [
-              {
-                "segment_id": "yana_bar_cut",
-                "date": "2026-08-14",
-                "depth_p05_cm": 240.0,
-                "required_cm": 240.0
-              },
-              {
-                "segment_id": "yana_nizhneyansk_uedey",
-                "date": "2026-08-15",
-                "depth_p05_cm": 261.3,
-                "required_cm": 240.0
-              }
-            ],
-            "return_passage_checks": [
-              {
-                "segment_id": "yana_nizhneyansk_uedey",
-                "date": "2026-08-31",
-                "depth_p05_cm": 138.5,
-                "required_cm": 140.0,
-                "binding": false
-              },
-              {
-                "segment_id": "yana_bar_cut",
-                "date": "2026-09-01",
-                "depth_p05_cm": 270.0,
-                "required_cm": 140.0,
-                "binding": false
-              }
-            ],
-            "node_id": "yana_bar",
-            "node_name": "Бар р. Яна / Нижнеянск (входной перекат)",
-            "river": "Яна",
-            "measure_type": "PARTIAL_LOAD",
-            "measure_label_ru": "Речной рейс с недогрузом",
-            "cargo_category": 2,
-            "tons": 1582.0967,
-            "cost_mln_rub": 42.7166,
+            "tons": 1750.0,
+            "cost_mln_rub": 47.25,
             "lead_time_days": 78,
             "physical_depth_cm": 240,
             "required_draft_cm": 240,
@@ -20266,7 +20214,7 @@
             "return_depth_cm": 240,
             "required_empty_draft_cm": 140,
             "voyages_count": 2,
-            "explanation_ru": "Отправление 2026-08-13, прибытие 2026-08-22: 1 582.1 т (2 рейс., загрузка 67%), гружёный p05 240.0 ≥ 240.0 см, возврат порожнём 2026-08-31 за 14-сут горизонтом дневного прогноза: декадный p05 138.5 см при нужных 140.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 240.0 см (УКЦ 15 см), стоимость 42.72 млн ₽. Проверено участков: 2.",
+            "explanation_ru": "Отправление 2026-08-13, прибытие 2026-08-22: 1 750.0 т (2 рейс., загрузка 67%), гружёный p05 240.0 ≥ 240.0 см, возврат порожнём 2026-08-31 за 14-сут горизонтом дневного прогноза: декадный p05 138.5 см при нужных 140.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 240.0 см (УКЦ 15 см), стоимость 47.25 млн ₽. Проверено участков: 2.",
             "provenance": "MODEL"
           },
           {
@@ -20298,7 +20246,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-09-11",
-                "depth_p05_cm": 270.0,
+                "depth_p05_cm": 277.2,
                 "required_cm": 110.0,
                 "binding": false
               }
@@ -20308,7 +20256,7 @@
             "river": "Яна",
             "measure_type": "LIGHTERAGE",
             "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
-            "cargo_category": 2,
+            "cargo_category": 1,
             "tons": 161.3071,
             "cost_mln_rub": 5.8071,
             "lead_time_days": 83,
@@ -20415,7 +20363,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-09-02",
-                "depth_p05_cm": 250.0,
+                "depth_p05_cm": 260.0,
                 "required_cm": 140.0,
                 "binding": false
               }
@@ -20467,7 +20415,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-09-12",
-                "depth_p05_cm": 250.0,
+                "depth_p05_cm": 257.2,
                 "required_cm": 110.0,
                 "binding": false
               }
@@ -20504,13 +20452,13 @@
               {
                 "segment_id": "indigirka_chokurdakh_nemkov",
                 "date": "2026-08-11",
-                "depth_p05_cm": 368.0,
+                "depth_p05_cm": 369.8,
                 "required_cm": 150.0
               },
               {
                 "segment_id": "indigirka_belaya_gora_chokurdakh",
                 "date": "2026-08-17",
-                "depth_p05_cm": 325.6,
+                "depth_p05_cm": 328.8,
                 "required_cm": 150.0
               }
             ],
@@ -20557,54 +20505,54 @@
           },
           {
             "departure_date": "2026-08-15",
-            "arrival_date": "2026-08-29",
-            "load_fraction": 1.0,
+            "arrival_date": "2026-08-24",
+            "load_fraction": 0.4,
             "passage_checks": [
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-08-16",
                 "depth_p05_cm": 200.0,
-                "required_cm": 190.0
+                "required_cm": 200.0
               },
               {
                 "segment_id": "yana_nizhneyansk_uedey",
                 "date": "2026-08-17",
                 "depth_p05_cm": 244.6,
-                "required_cm": 190.0
+                "required_cm": 200.0
               }
             ],
             "return_passage_checks": [
               {
                 "segment_id": "yana_nizhneyansk_uedey",
-                "date": "2026-09-12",
-                "depth_p05_cm": 124.4,
-                "required_cm": 110.0,
+                "date": "2026-09-02",
+                "depth_p05_cm": 136.4,
+                "required_cm": 140.0,
                 "binding": false
               },
               {
                 "segment_id": "yana_bar_cut",
-                "date": "2026-09-13",
+                "date": "2026-09-03",
                 "depth_p05_cm": 240.0,
-                "required_cm": 110.0,
+                "required_cm": 140.0,
                 "binding": false
               }
             ],
             "node_id": "yana_bar",
             "node_name": "Бар р. Яна / Нижнеянск (входной перекат)",
             "river": "Яна",
-            "measure_type": "LIGHTERAGE",
-            "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
+            "measure_type": "PARTIAL_LOAD",
+            "measure_label_ru": "Речной рейс с недогрузом",
             "cargo_category": 1,
-            "tons": 149.2395,
-            "cost_mln_rub": 5.3726,
-            "lead_time_days": 85,
+            "tons": 128.3187,
+            "cost_mln_rub": 5.7743,
+            "lead_time_days": 80,
             "physical_depth_cm": 200,
-            "required_draft_cm": 190,
+            "required_draft_cm": 200,
             "under_keel_clearance_cm": 15,
             "return_depth_cm": 200,
-            "required_empty_draft_cm": 110,
+            "required_empty_draft_cm": 140,
             "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-08-15, прибытие 2026-08-29: 149.2 т (1 рейс., загрузка 100%), гружёный p05 200.0 ≥ 190.0 см, возврат порожнём 2026-09-12 за 14-сут горизонтом дневного прогноза: декадный p05 124.4 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 200.0 см (УКЦ 15 см), стоимость 5.37 млн ₽. Проверено участков: 2.",
+            "explanation_ru": "Отправление 2026-08-15, прибытие 2026-08-24: 128.3 т (1 рейс., загрузка 40%), гружёный p05 200.0 ≥ 200.0 см, возврат порожнём 2026-09-02 за 14-сут горизонтом дневного прогноза: декадный p05 136.4 см при нужных 140.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 200.0 см (УКЦ 15 см), стоимость 5.77 млн ₽. Проверено участков: 2.",
             "provenance": "MODEL"
           },
           {
@@ -20647,8 +20595,8 @@
             "measure_type": "PARTIAL_LOAD",
             "measure_label_ru": "Речной рейс с недогрузом",
             "cargo_category": 2,
-            "tons": 1050.0,
-            "cost_mln_rub": 47.25,
+            "tons": 921.6813,
+            "cost_mln_rub": 41.4757,
             "lead_time_days": 80,
             "physical_depth_cm": 200,
             "required_draft_cm": 200,
@@ -20656,7 +20604,7 @@
             "return_depth_cm": 200,
             "required_empty_draft_cm": 140,
             "voyages_count": 2,
-            "explanation_ru": "Отправление 2026-08-15, прибытие 2026-08-24: 1 050.0 т (2 рейс., загрузка 40%), гружёный p05 200.0 ≥ 200.0 см, возврат порожнём 2026-09-02 за 14-сут горизонтом дневного прогноза: декадный p05 136.4 см при нужных 140.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 200.0 см (УКЦ 15 см), стоимость 47.25 млн ₽. Проверено участков: 2.",
+            "explanation_ru": "Отправление 2026-08-15, прибытие 2026-08-24: 921.7 т (2 рейс., загрузка 40%), гружёный p05 200.0 ≥ 200.0 см, возврат порожнём 2026-09-02 за 14-сут горизонтом дневного прогноза: декадный p05 136.4 см при нужных 140.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 200.0 см (УКЦ 15 см), стоимость 41.48 млн ₽. Проверено участков: 2.",
             "provenance": "MODEL"
           },
           {
@@ -20699,8 +20647,8 @@
             "measure_type": "LIGHTERAGE",
             "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
             "cargo_category": 2,
-            "tons": 14.263,
-            "cost_mln_rub": 0.5135,
+            "tons": 163.5025,
+            "cost_mln_rub": 5.8861,
             "lead_time_days": 85,
             "physical_depth_cm": 200,
             "required_draft_cm": 190,
@@ -20708,7 +20656,7 @@
             "return_depth_cm": 200,
             "required_empty_draft_cm": 110,
             "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-08-15, прибытие 2026-08-29: 14.3 т (1 рейс., загрузка 100%), гружёный p05 200.0 ≥ 190.0 см, возврат порожнём 2026-09-12 за 14-сут горизонтом дневного прогноза: декадный p05 124.4 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 200.0 см (УКЦ 15 см), стоимость 0.51 млн ₽. Проверено участков: 2.",
+            "explanation_ru": "Отправление 2026-08-15, прибытие 2026-08-29: 163.5 т (1 рейс., загрузка 100%), гружёный p05 200.0 ≥ 190.0 см, возврат порожнём 2026-09-12 за 14-сут горизонтом дневного прогноза: декадный p05 124.4 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 200.0 см (УКЦ 15 см), стоимость 5.89 млн ₽. Проверено участков: 2.",
             "provenance": "MODEL"
           },
           {
@@ -20725,7 +20673,7 @@
               {
                 "segment_id": "indigirka_chokurdakh_nemkov",
                 "date": "2026-08-12",
-                "depth_p05_cm": 361.1,
+                "depth_p05_cm": 367.6,
                 "required_cm": 170.0
               },
               {
@@ -20831,7 +20779,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-09-12",
-                "depth_p05_cm": 220.0,
+                "depth_p05_cm": 227.2,
                 "required_cm": 110.0,
                 "binding": false
               }
@@ -20961,7 +20909,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-09-13",
-                "depth_p05_cm": 300.0,
+                "depth_p05_cm": 307.2,
                 "required_cm": 110.0,
                 "binding": false
               }
@@ -20992,13 +20940,13 @@
               {
                 "segment_id": "indigirka_bar_cut",
                 "date": "2026-08-12",
-                "depth_p05_cm": 158.1,
+                "depth_p05_cm": 158.5,
                 "required_cm": 158.0
               },
               {
                 "segment_id": "indigirka_chokurdakh_nemkov",
                 "date": "2026-08-15",
-                "depth_p05_cm": 355.3,
+                "depth_p05_cm": 366.8,
                 "required_cm": 158.0
               },
               {
@@ -21046,7 +20994,7 @@
             "return_depth_cm": 158,
             "required_empty_draft_cm": 110,
             "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-08-11, прибытие 2026-08-28: 107.4 т (1 рейс., загрузка 60%), гружёный p05 158.1 ≥ 158.0 см, возврат порожнём 2026-09-06 за 14-сут горизонтом дневного прогноза: декадный p05 102.6 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 158.1 см (УКЦ 15 см), стоимость 6.45 млн ₽. Проверено участков: 3.",
+            "explanation_ru": "Отправление 2026-08-11, прибытие 2026-08-28: 107.4 т (1 рейс., загрузка 60%), гружёный p05 158.5 ≥ 158.0 см, возврат порожнём 2026-09-06 за 14-сут горизонтом дневного прогноза: декадный p05 102.6 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 158.5 см (УКЦ 15 см), стоимость 6.45 млн ₽. Проверено участков: 3.",
             "provenance": "MODEL"
           },
           {
@@ -21089,8 +21037,8 @@
             "measure_type": "LIGHTERAGE",
             "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
             "cargo_category": 1,
-            "tons": 145.9286,
-            "cost_mln_rub": 8.4055,
+            "tons": 125.2588,
+            "cost_mln_rub": 7.2149,
             "lead_time_days": 89,
             "physical_depth_cm": 160,
             "required_draft_cm": 160,
@@ -21098,7 +21046,7 @@
             "return_depth_cm": 160,
             "required_empty_draft_cm": 110,
             "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-08-19, прибытие 2026-09-02: 145.9 т (1 рейс., загрузка 62%), гружёный p05 160.0 ≥ 160.0 см, возврат порожнём 2026-09-16 за 14-сут горизонтом дневного прогноза: декадный p05 131.8 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 160.0 см (УКЦ 15 см), стоимость 8.41 млн ₽. Проверено участков: 2.",
+            "explanation_ru": "Отправление 2026-08-19, прибытие 2026-09-02: 125.3 т (1 рейс., загрузка 62%), гружёный p05 160.0 ≥ 160.0 см, возврат порожнём 2026-09-16 за 14-сут горизонтом дневного прогноза: декадный p05 131.8 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 160.0 см (УКЦ 15 см), стоимость 7.21 млн ₽. Проверено участков: 2.",
             "provenance": "MODEL"
           },
           {
@@ -21156,7 +21104,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-09-14",
-                "depth_p05_cm": 270.0,
+                "depth_p05_cm": 277.2,
                 "required_cm": 110.0,
                 "binding": false
               }
@@ -21177,58 +21125,6 @@
             "required_empty_draft_cm": 110,
             "voyages_count": 1,
             "explanation_ru": "Отправление 2026-08-12, прибытие 2026-08-28: 82.2 т (1 рейс., загрузка 100%), гружёный p05 240.0 ≥ 190.0 см, возврат порожнём 2026-09-05 за 14-сут горизонтом дневного прогноза: декадный p05 133.1 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 240.0 см (УКЦ 15 см), стоимость 2.96 млн ₽. Проверено участков: 4.",
-            "provenance": "MODEL"
-          },
-          {
-            "departure_date": "2026-08-20",
-            "arrival_date": "2026-09-03",
-            "load_fraction": 1.0,
-            "passage_checks": [
-              {
-                "segment_id": "yana_bar_cut",
-                "date": "2026-08-21",
-                "depth_p05_cm": 220.0,
-                "required_cm": 190.0
-              },
-              {
-                "segment_id": "yana_nizhneyansk_uedey",
-                "date": "2026-08-22",
-                "depth_p05_cm": 266.9,
-                "required_cm": 190.0
-              }
-            ],
-            "return_passage_checks": [
-              {
-                "segment_id": "yana_nizhneyansk_uedey",
-                "date": "2026-09-17",
-                "depth_p05_cm": 133.7,
-                "required_cm": 110.0,
-                "binding": false
-              },
-              {
-                "segment_id": "yana_bar_cut",
-                "date": "2026-09-18",
-                "depth_p05_cm": 220.0,
-                "required_cm": 110.0,
-                "binding": false
-              }
-            ],
-            "node_id": "yana_bar",
-            "node_name": "Бар р. Яна / Нижнеянск (входной перекат)",
-            "river": "Яна",
-            "measure_type": "LIGHTERAGE",
-            "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
-            "cargo_category": 1,
-            "tons": 150.3463,
-            "cost_mln_rub": 5.4125,
-            "lead_time_days": 90,
-            "physical_depth_cm": 220,
-            "required_draft_cm": 190,
-            "under_keel_clearance_cm": 15,
-            "return_depth_cm": 220,
-            "required_empty_draft_cm": 110,
-            "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-08-20, прибытие 2026-09-03: 150.3 т (1 рейс., загрузка 100%), гружёный p05 220.0 ≥ 190.0 см, возврат порожнём 2026-09-17 за 14-сут горизонтом дневного прогноза: декадный p05 133.7 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 220.0 см (УКЦ 15 см), стоимость 5.41 млн ₽. Проверено участков: 2.",
             "provenance": "MODEL"
           },
           {
@@ -21270,7 +21166,7 @@
             "river": "Яна",
             "measure_type": "PARTIAL_LOAD",
             "measure_label_ru": "Речной рейс с недогрузом",
-            "cargo_category": 2,
+            "cargo_category": 1,
             "tons": 1400.0,
             "cost_mln_rub": 47.25,
             "lead_time_days": 85,
@@ -21281,6 +21177,58 @@
             "required_empty_draft_cm": 140,
             "voyages_count": 2,
             "explanation_ru": "Отправление 2026-08-20, прибытие 2026-08-29: 1 400.0 т (2 рейс., загрузка 53%), гружёный p05 220.0 ≥ 220.0 см, возврат порожнём 2026-09-07 за 14-сут горизонтом дневного прогноза: декадный p05 147.2 см при нужных 140.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 220.0 см (УКЦ 15 см), стоимость 47.25 млн ₽. Проверено участков: 2.",
+            "provenance": "MODEL"
+          },
+          {
+            "departure_date": "2026-08-20",
+            "arrival_date": "2026-09-03",
+            "load_fraction": 1.0,
+            "passage_checks": [
+              {
+                "segment_id": "yana_bar_cut",
+                "date": "2026-08-21",
+                "depth_p05_cm": 220.0,
+                "required_cm": 190.0
+              },
+              {
+                "segment_id": "yana_nizhneyansk_uedey",
+                "date": "2026-08-22",
+                "depth_p05_cm": 266.9,
+                "required_cm": 190.0
+              }
+            ],
+            "return_passage_checks": [
+              {
+                "segment_id": "yana_nizhneyansk_uedey",
+                "date": "2026-09-17",
+                "depth_p05_cm": 133.7,
+                "required_cm": 110.0,
+                "binding": false
+              },
+              {
+                "segment_id": "yana_bar_cut",
+                "date": "2026-09-18",
+                "depth_p05_cm": 220.0,
+                "required_cm": 110.0,
+                "binding": false
+              }
+            ],
+            "node_id": "yana_bar",
+            "node_name": "Бар р. Яна / Нижнеянск (входной перекат)",
+            "river": "Яна",
+            "measure_type": "LIGHTERAGE",
+            "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
+            "cargo_category": 2,
+            "tons": 150.6381,
+            "cost_mln_rub": 5.423,
+            "lead_time_days": 90,
+            "physical_depth_cm": 220,
+            "required_draft_cm": 190,
+            "under_keel_clearance_cm": 15,
+            "return_depth_cm": 220,
+            "required_empty_draft_cm": 110,
+            "voyages_count": 1,
+            "explanation_ru": "Отправление 2026-08-20, прибытие 2026-09-03: 150.6 т (1 рейс., загрузка 100%), гружёный p05 220.0 ≥ 190.0 см, возврат порожнём 2026-09-17 за 14-сут горизонтом дневного прогноза: декадный p05 133.7 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 220.0 см (УКЦ 15 см), стоимость 5.42 млн ₽. Проверено участков: 2.",
             "provenance": "MODEL"
           },
           {
@@ -21338,7 +21286,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-09-15",
-                "depth_p05_cm": 270.0,
+                "depth_p05_cm": 277.2,
                 "required_cm": 110.0,
                 "binding": false
               }
@@ -21375,7 +21323,7 @@
               {
                 "segment_id": "yana_nizhneyansk_uedey",
                 "date": "2026-08-23",
-                "depth_p05_cm": 321.0,
+                "depth_p05_cm": 321.8,
                 "required_cm": 260.0
               }
             ],
@@ -21427,7 +21375,7 @@
               {
                 "segment_id": "yana_nizhneyansk_uedey",
                 "date": "2026-08-23",
-                "depth_p05_cm": 321.0,
+                "depth_p05_cm": 321.8,
                 "required_cm": 190.0
               }
             ],
@@ -21453,8 +21401,8 @@
             "measure_type": "LIGHTERAGE",
             "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
             "cargo_category": 2,
-            "tons": 136.0608,
-            "cost_mln_rub": 4.8982,
+            "tons": 136.3931,
+            "cost_mln_rub": 4.9102,
             "lead_time_days": 91,
             "physical_depth_cm": 260,
             "required_draft_cm": 190,
@@ -21462,7 +21410,7 @@
             "return_depth_cm": 260,
             "required_empty_draft_cm": 110,
             "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-08-21, прибытие 2026-09-04: 136.1 т (1 рейс., загрузка 100%), гружёный p05 260.0 ≥ 190.0 см, возврат порожнём 2026-09-18 за 14-сут горизонтом дневного прогноза: декадный p05 141.3 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 260.0 см (УКЦ 15 см), стоимость 4.90 млн ₽. Проверено участков: 2.",
+            "explanation_ru": "Отправление 2026-08-21, прибытие 2026-09-04: 136.4 т (1 рейс., загрузка 100%), гружёный p05 260.0 ≥ 190.0 см, возврат порожнём 2026-09-18 за 14-сут горизонтом дневного прогноза: декадный p05 141.3 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 260.0 см (УКЦ 15 см), стоимость 4.91 млн ₽. Проверено участков: 2.",
             "provenance": "MODEL"
           },
           {
@@ -21520,7 +21468,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-09-16",
-                "depth_p05_cm": 250.0,
+                "depth_p05_cm": 257.2,
                 "required_cm": 110.0,
                 "binding": false
               }
@@ -21572,7 +21520,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-09-10",
-                "depth_p05_cm": 230.0,
+                "depth_p05_cm": 243.4,
                 "required_cm": 140.0,
                 "binding": false
               }
@@ -21624,7 +21572,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-09-20",
-                "depth_p05_cm": 230.0,
+                "depth_p05_cm": 237.2,
                 "required_cm": 110.0,
                 "binding": false
               }
@@ -21634,9 +21582,9 @@
             "river": "Яна",
             "measure_type": "LIGHTERAGE",
             "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
-            "cargo_category": 2,
-            "tons": 119.2931,
-            "cost_mln_rub": 4.2946,
+            "cargo_category": 1,
+            "tons": 119.6729,
+            "cost_mln_rub": 4.3082,
             "lead_time_days": 92,
             "physical_depth_cm": 225,
             "required_draft_cm": 190,
@@ -21644,7 +21592,7 @@
             "return_depth_cm": 225,
             "required_empty_draft_cm": 110,
             "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-08-22, прибытие 2026-09-05: 119.3 т (1 рейс., загрузка 100%), гружёный p05 225.7 ≥ 190.0 см, возврат порожнём 2026-09-19 за 14-сут горизонтом дневного прогноза: декадный p05 141.3 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 225.7 см (УКЦ 15 см), стоимость 4.29 млн ₽. Проверено участков: 2.",
+            "explanation_ru": "Отправление 2026-08-22, прибытие 2026-09-05: 119.7 т (1 рейс., загрузка 100%), гружёный p05 225.7 ≥ 190.0 см, возврат порожнём 2026-09-19 за 14-сут горизонтом дневного прогноза: декадный p05 141.3 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 225.7 см (УКЦ 15 см), стоимость 4.31 млн ₽. Проверено участков: 2.",
             "provenance": "MODEL"
           },
           {
@@ -21727,6 +21675,58 @@
           },
           {
             "departure_date": "2026-08-23",
+            "arrival_date": "2026-09-06",
+            "load_fraction": 1.0,
+            "passage_checks": [
+              {
+                "segment_id": "yana_bar_cut",
+                "date": "2026-08-24",
+                "depth_p05_cm": 205.7,
+                "required_cm": 190.0
+              },
+              {
+                "segment_id": "yana_nizhneyansk_uedey",
+                "date": "2026-08-25",
+                "depth_p05_cm": 274.3,
+                "required_cm": 190.0
+              }
+            ],
+            "return_passage_checks": [
+              {
+                "segment_id": "yana_nizhneyansk_uedey",
+                "date": "2026-09-20",
+                "depth_p05_cm": 115.1,
+                "required_cm": 110.0,
+                "binding": false
+              },
+              {
+                "segment_id": "yana_bar_cut",
+                "date": "2026-09-21",
+                "depth_p05_cm": 217.2,
+                "required_cm": 110.0,
+                "binding": false
+              }
+            ],
+            "node_id": "yana_bar",
+            "node_name": "Бар р. Яна / Нижнеянск (входной перекат)",
+            "river": "Яна",
+            "measure_type": "LIGHTERAGE",
+            "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
+            "cargo_category": 1,
+            "tons": 62.4696,
+            "cost_mln_rub": 2.2489,
+            "lead_time_days": 93,
+            "physical_depth_cm": 205,
+            "required_draft_cm": 190,
+            "under_keel_clearance_cm": 15,
+            "return_depth_cm": 205,
+            "required_empty_draft_cm": 110,
+            "voyages_count": 1,
+            "explanation_ru": "Отправление 2026-08-23, прибытие 2026-09-06: 62.5 т (1 рейс., загрузка 100%), гружёный p05 205.7 ≥ 190.0 см, возврат порожнём 2026-09-20 за 14-сут горизонтом дневного прогноза: декадный p05 115.1 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 205.7 см (УКЦ 15 см), стоимость 2.25 млн ₽. Проверено участков: 2.",
+            "provenance": "MODEL"
+          },
+          {
+            "departure_date": "2026-08-23",
             "arrival_date": "2026-09-01",
             "load_fraction": 0.433333,
             "passage_checks": [
@@ -21754,7 +21754,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-09-11",
-                "depth_p05_cm": 210.0,
+                "depth_p05_cm": 223.4,
                 "required_cm": 140.0,
                 "binding": false
               }
@@ -21764,7 +21764,7 @@
             "river": "Яна",
             "measure_type": "PARTIAL_LOAD",
             "measure_label_ru": "Речной рейс с недогрузом",
-            "cargo_category": 1,
+            "cargo_category": 2,
             "tons": 1137.5,
             "cost_mln_rub": 47.25,
             "lead_time_days": 88,
@@ -21806,7 +21806,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-09-21",
-                "depth_p05_cm": 210.0,
+                "depth_p05_cm": 217.2,
                 "required_cm": 110.0,
                 "binding": false
               }
@@ -21817,8 +21817,8 @@
             "measure_type": "LIGHTERAGE",
             "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
             "cargo_category": 2,
-            "tons": 123.4484,
-            "cost_mln_rub": 4.4441,
+            "tons": 61.3468,
+            "cost_mln_rub": 2.2085,
             "lead_time_days": 93,
             "physical_depth_cm": 205,
             "required_draft_cm": 190,
@@ -21826,7 +21826,7 @@
             "return_depth_cm": 205,
             "required_empty_draft_cm": 110,
             "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-08-23, прибытие 2026-09-06: 123.4 т (1 рейс., загрузка 100%), гружёный p05 205.7 ≥ 190.0 см, возврат порожнём 2026-09-20 за 14-сут горизонтом дневного прогноза: декадный p05 115.1 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 205.7 см (УКЦ 15 см), стоимость 4.44 млн ₽. Проверено участков: 2.",
+            "explanation_ru": "Отправление 2026-08-23, прибытие 2026-09-06: 61.3 т (1 рейс., загрузка 100%), гружёный p05 205.7 ≥ 190.0 см, возврат порожнём 2026-09-20 за 14-сут горизонтом дневного прогноза: декадный p05 115.1 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 205.7 см (УКЦ 15 см), стоимость 2.21 млн ₽. Проверено участков: 2.",
             "provenance": "MODEL"
           },
           {
@@ -21988,7 +21988,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-09-12",
-                "depth_p05_cm": 250.0,
+                "depth_p05_cm": 263.4,
                 "required_cm": 140.0,
                 "binding": false
               }
@@ -22040,7 +22040,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-09-22",
-                "depth_p05_cm": 250.0,
+                "depth_p05_cm": 257.2,
                 "required_cm": 110.0,
                 "binding": false
               }
@@ -22051,8 +22051,8 @@
             "measure_type": "LIGHTERAGE",
             "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
             "cargo_category": 1,
-            "tons": 163.1581,
-            "cost_mln_rub": 5.8737,
+            "tons": 163.4136,
+            "cost_mln_rub": 5.8829,
             "lead_time_days": 94,
             "physical_depth_cm": 245,
             "required_draft_cm": 190,
@@ -22060,7 +22060,7 @@
             "return_depth_cm": 245,
             "required_empty_draft_cm": 110,
             "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-08-24, прибытие 2026-09-07: 163.2 т (1 рейс., загрузка 100%), гружёный p05 245.7 ≥ 190.0 см, возврат порожнём 2026-09-21 за 14-сут горизонтом дневного прогноза: декадный p05 122.0 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 245.7 см (УКЦ 15 см), стоимость 5.87 млн ₽. Проверено участков: 2.",
+            "explanation_ru": "Отправление 2026-08-24, прибытие 2026-09-07: 163.4 т (1 рейс., загрузка 100%), гружёный p05 245.7 ≥ 190.0 см, возврат порожнём 2026-09-21 за 14-сут горизонтом дневного прогноза: декадный p05 122.0 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 245.7 см (УКЦ 15 см), стоимость 5.88 млн ₽. Проверено участков: 2.",
             "provenance": "MODEL"
           },
           {
@@ -22246,8 +22246,8 @@
             "measure_type": "LIGHTERAGE",
             "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
             "cargo_category": 1,
-            "tons": 170.9222,
-            "cost_mln_rub": 6.1532,
+            "tons": 171.1557,
+            "cost_mln_rub": 6.1616,
             "lead_time_days": 95,
             "physical_depth_cm": 270,
             "required_draft_cm": 190,
@@ -22255,7 +22255,7 @@
             "return_depth_cm": 270,
             "required_empty_draft_cm": 110,
             "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-08-25, прибытие 2026-09-08: 170.9 т (1 рейс., загрузка 100%), гружёный p05 270.0 ≥ 190.0 см, возврат порожнём 2026-09-22 за 14-сут горизонтом дневного прогноза: декадный p05 122.3 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 270.0 см (УКЦ 15 см), стоимость 6.15 млн ₽. Проверено участков: 2.",
+            "explanation_ru": "Отправление 2026-08-25, прибытие 2026-09-08: 171.2 т (1 рейс., загрузка 100%), гружёный p05 270.0 ≥ 190.0 см, возврат порожнём 2026-09-22 за 14-сут горизонтом дневного прогноза: декадный p05 122.3 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 270.0 см (УКЦ 15 см), стоимость 6.16 млн ₽. Проверено участков: 2.",
             "provenance": "MODEL"
           },
           {
@@ -22298,8 +22298,8 @@
             "measure_type": "LIGHTERAGE",
             "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
             "cargo_category": 1,
-            "tons": 32.3144,
-            "cost_mln_rub": 1.2409,
+            "tons": 35.6552,
+            "cost_mln_rub": 1.3692,
             "lead_time_days": 96,
             "physical_depth_cm": 185,
             "required_draft_cm": 185,
@@ -22307,7 +22307,7 @@
             "return_depth_cm": 185,
             "required_empty_draft_cm": 110,
             "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-08-26, прибытие 2026-09-09: 32.3 т (1 рейс., загрузка 94%), гружёный p05 185.0 ≥ 185.0 см, возврат порожнём 2026-09-23 за 14-сут горизонтом дневного прогноза: декадный p05 84.6 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 185.0 см (УКЦ 15 см), стоимость 1.24 млн ₽. Проверено участков: 2.",
+            "explanation_ru": "Отправление 2026-08-26, прибытие 2026-09-09: 35.7 т (1 рейс., загрузка 94%), гружёный p05 185.0 ≥ 185.0 см, возврат порожнём 2026-09-23 за 14-сут горизонтом дневного прогноза: декадный p05 84.6 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 185.0 см (УКЦ 15 см), стоимость 1.37 млн ₽. Проверено участков: 2.",
             "provenance": "MODEL"
           },
           {
@@ -22376,8 +22376,8 @@
             "measure_type": "LIGHTERAGE",
             "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
             "cargo_category": 1,
-            "tons": 10.9453,
-            "cost_mln_rub": 0.6305,
+            "tons": 29.1834,
+            "cost_mln_rub": 1.681,
             "lead_time_days": 91,
             "physical_depth_cm": 160,
             "required_draft_cm": 160,
@@ -22385,7 +22385,7 @@
             "return_depth_cm": 160,
             "required_empty_draft_cm": 110,
             "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-08-19, прибытие 2026-09-04: 10.9 т (1 рейс., загрузка 62%), гружёный p05 160.0 ≥ 160.0 см, возврат порожнём 2026-09-12 за 14-сут горизонтом дневного прогноза: декадный p05 96.8 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 160.0 см (УКЦ 15 см), стоимость 0.63 млн ₽. Проверено участков: 4.",
+            "explanation_ru": "Отправление 2026-08-19, прибытие 2026-09-04: 29.2 т (1 рейс., загрузка 62%), гружёный p05 160.0 ≥ 160.0 см, возврат порожнём 2026-09-12 за 14-сут горизонтом дневного прогноза: декадный p05 96.8 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 160.0 см (УКЦ 15 см), стоимость 1.68 млн ₽. Проверено участков: 4.",
             "provenance": "MODEL"
           },
           {
@@ -22480,8 +22480,8 @@
             "measure_type": "LIGHTERAGE",
             "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
             "cargo_category": 1,
-            "tons": 162.6909,
-            "cost_mln_rub": 5.8569,
+            "tons": 162.9477,
+            "cost_mln_rub": 5.8661,
             "lead_time_days": 97,
             "physical_depth_cm": 210,
             "required_draft_cm": 190,
@@ -22489,7 +22489,7 @@
             "return_depth_cm": 210,
             "required_empty_draft_cm": 110,
             "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-08-27, прибытие 2026-09-10: 162.7 т (1 рейс., загрузка 100%), гружёный p05 210.0 ≥ 190.0 см, возврат порожнём 2026-09-24 за 14-сут горизонтом дневного прогноза: декадный p05 85.0 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 210.0 см (УКЦ 15 см), стоимость 5.86 млн ₽. Проверено участков: 2.",
+            "explanation_ru": "Отправление 2026-08-27, прибытие 2026-09-10: 162.9 т (1 рейс., загрузка 100%), гружёный p05 210.0 ≥ 190.0 см, возврат порожнём 2026-09-24 за 14-сут горизонтом дневного прогноза: декадный p05 85.0 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 210.0 см (УКЦ 15 см), стоимость 5.87 млн ₽. Проверено участков: 2.",
             "provenance": "MODEL"
           },
           {
@@ -22558,8 +22558,8 @@
             "measure_type": "LIGHTERAGE",
             "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
             "cargo_category": 1,
-            "tons": 77.2403,
-            "cost_mln_rub": 3.2714,
+            "tons": 77.0214,
+            "cost_mln_rub": 3.2621,
             "lead_time_days": 92,
             "physical_depth_cm": 178,
             "required_draft_cm": 178,
@@ -22567,7 +22567,7 @@
             "return_depth_cm": 178,
             "required_empty_draft_cm": 110,
             "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-08-20, прибытие 2026-09-05: 77.2 т (1 рейс., загрузка 85%), гружёный p05 178.2 ≥ 178.0 см, возврат порожнём 2026-09-13 за 14-сут горизонтом дневного прогноза: декадный p05 98.5 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 178.2 см (УКЦ 15 см), стоимость 3.27 млн ₽. Проверено участков: 4.",
+            "explanation_ru": "Отправление 2026-08-20, прибытие 2026-09-05: 77.0 т (1 рейс., загрузка 85%), гружёный p05 178.2 ≥ 178.0 см, возврат порожнём 2026-09-13 за 14-сут горизонтом дневного прогноза: декадный p05 98.5 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 178.2 см (УКЦ 15 см), стоимость 3.26 млн ₽. Проверено участков: 4.",
             "provenance": "MODEL"
           },
           {
@@ -22610,8 +22610,8 @@
             "measure_type": "PARTIAL_LOAD",
             "measure_label_ru": "Речной рейс с недогрузом",
             "cargo_category": 1,
-            "tons": 1575.0,
-            "cost_mln_rub": 47.25,
+            "tons": 1388.9612,
+            "cost_mln_rub": 41.6688,
             "lead_time_days": 93,
             "physical_depth_cm": 230,
             "required_draft_cm": 230,
@@ -22619,7 +22619,7 @@
             "return_depth_cm": 230,
             "required_empty_draft_cm": 140,
             "voyages_count": 2,
-            "explanation_ru": "Отправление 2026-08-28, прибытие 2026-09-06: 1 575.0 т (2 рейс., загрузка 60%), гружёный p05 230.0 ≥ 230.0 см, возврат порожнём 2026-09-15 за 14-сут горизонтом дневного прогноза: декадный p05 133.4 см при нужных 140.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 230.0 см (УКЦ 15 см), стоимость 47.25 млн ₽. Проверено участков: 2.",
+            "explanation_ru": "Отправление 2026-08-28, прибытие 2026-09-06: 1 389.0 т (2 рейс., загрузка 60%), гружёный p05 230.0 ≥ 230.0 см, возврат порожнём 2026-09-15 за 14-сут горизонтом дневного прогноза: декадный p05 133.4 см при нужных 140.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 230.0 см (УКЦ 15 см), стоимость 41.67 млн ₽. Проверено участков: 2.",
             "provenance": "MODEL"
           },
           {
@@ -22662,8 +22662,8 @@
             "measure_type": "LIGHTERAGE",
             "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
             "cargo_category": 1,
-            "tons": 158.432,
-            "cost_mln_rub": 5.7036,
+            "tons": 158.7009,
+            "cost_mln_rub": 5.7132,
             "lead_time_days": 98,
             "physical_depth_cm": 230,
             "required_draft_cm": 190,
@@ -22671,7 +22671,59 @@
             "return_depth_cm": 230,
             "required_empty_draft_cm": 110,
             "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-08-28, прибытие 2026-09-11: 158.4 т (1 рейс., загрузка 100%), гружёный p05 230.0 ≥ 190.0 см, возврат порожнём 2026-09-25 за 14-сут горизонтом дневного прогноза: декадный p05 93.3 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 230.0 см (УКЦ 15 см), стоимость 5.70 млн ₽. Проверено участков: 2.",
+            "explanation_ru": "Отправление 2026-08-28, прибытие 2026-09-11: 158.7 т (1 рейс., загрузка 100%), гружёный p05 230.0 ≥ 190.0 см, возврат порожнём 2026-09-25 за 14-сут горизонтом дневного прогноза: декадный p05 93.3 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 230.0 см (УКЦ 15 см), стоимость 5.71 млн ₽. Проверено участков: 2.",
+            "provenance": "MODEL"
+          },
+          {
+            "departure_date": "2026-08-28",
+            "arrival_date": "2026-09-06",
+            "load_fraction": 0.6,
+            "passage_checks": [
+              {
+                "segment_id": "yana_bar_cut",
+                "date": "2026-08-29",
+                "depth_p05_cm": 230.0,
+                "required_cm": 230.0
+              },
+              {
+                "segment_id": "yana_nizhneyansk_uedey",
+                "date": "2026-08-30",
+                "depth_p05_cm": 311.0,
+                "required_cm": 230.0
+              }
+            ],
+            "return_passage_checks": [
+              {
+                "segment_id": "yana_nizhneyansk_uedey",
+                "date": "2026-09-15",
+                "depth_p05_cm": 133.4,
+                "required_cm": 140.0,
+                "binding": false
+              },
+              {
+                "segment_id": "yana_bar_cut",
+                "date": "2026-09-16",
+                "depth_p05_cm": 230.0,
+                "required_cm": 140.0,
+                "binding": false
+              }
+            ],
+            "node_id": "yana_bar",
+            "node_name": "Бар р. Яна / Нижнеянск (входной перекат)",
+            "river": "Яна",
+            "measure_type": "PARTIAL_LOAD",
+            "measure_label_ru": "Речной рейс с недогрузом",
+            "cargo_category": 2,
+            "tons": 186.0388,
+            "cost_mln_rub": 5.5812,
+            "lead_time_days": 93,
+            "physical_depth_cm": 230,
+            "required_draft_cm": 230,
+            "under_keel_clearance_cm": 15,
+            "return_depth_cm": 230,
+            "required_empty_draft_cm": 140,
+            "voyages_count": 1,
+            "explanation_ru": "Отправление 2026-08-28, прибытие 2026-09-06: 186.0 т (1 рейс., загрузка 60%), гружёный p05 230.0 ≥ 230.0 см, возврат порожнём 2026-09-15 за 14-сут горизонтом дневного прогноза: декадный p05 133.4 см при нужных 140.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 230.0 см (УКЦ 15 см), стоимость 5.58 млн ₽. Проверено участков: 2.",
             "provenance": "MODEL"
           },
           {
@@ -22688,7 +22740,7 @@
               {
                 "segment_id": "yana_nizhneyansk_uedey",
                 "date": "2026-08-23",
-                "depth_p05_cm": 321.0,
+                "depth_p05_cm": 321.8,
                 "required_cm": 169.0
               },
               {
@@ -22740,8 +22792,8 @@
             "measure_type": "LIGHTERAGE",
             "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
             "cargo_category": 1,
-            "tons": 76.3134,
-            "cost_mln_rub": 3.7251,
+            "tons": 76.0971,
+            "cost_mln_rub": 3.7146,
             "lead_time_days": 93,
             "physical_depth_cm": 169,
             "required_draft_cm": 169,
@@ -22749,59 +22801,7 @@
             "return_depth_cm": 169,
             "required_empty_draft_cm": 110,
             "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-08-21, прибытие 2026-09-06: 76.3 т (1 рейс., загрузка 74%), гружёный p05 169.5 ≥ 169.0 см, возврат порожнём 2026-09-14 за 14-сут горизонтом дневного прогноза: декадный p05 98.4 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 169.5 см (УКЦ 15 см), стоимость 3.73 млн ₽. Проверено участков: 4.",
-            "provenance": "MODEL"
-          },
-          {
-            "departure_date": "2026-08-29",
-            "arrival_date": "2026-09-12",
-            "load_fraction": 1.0,
-            "passage_checks": [
-              {
-                "segment_id": "yana_bar_cut",
-                "date": "2026-08-30",
-                "depth_p05_cm": 230.0,
-                "required_cm": 190.0
-              },
-              {
-                "segment_id": "yana_nizhneyansk_uedey",
-                "date": "2026-08-31",
-                "depth_p05_cm": 311.0,
-                "required_cm": 190.0
-              }
-            ],
-            "return_passage_checks": [
-              {
-                "segment_id": "yana_nizhneyansk_uedey",
-                "date": "2026-09-26",
-                "depth_p05_cm": 83.4,
-                "required_cm": 110.0,
-                "binding": false
-              },
-              {
-                "segment_id": "yana_bar_cut",
-                "date": "2026-09-27",
-                "depth_p05_cm": 230.0,
-                "required_cm": 110.0,
-                "binding": false
-              }
-            ],
-            "node_id": "yana_bar",
-            "node_name": "Бар р. Яна / Нижнеянск (входной перекат)",
-            "river": "Яна",
-            "measure_type": "LIGHTERAGE",
-            "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
-            "cargo_category": 1,
-            "tons": 21.7731,
-            "cost_mln_rub": 0.7838,
-            "lead_time_days": 99,
-            "physical_depth_cm": 230,
-            "required_draft_cm": 190,
-            "under_keel_clearance_cm": 15,
-            "return_depth_cm": 230,
-            "required_empty_draft_cm": 110,
-            "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-08-29, прибытие 2026-09-12: 21.8 т (1 рейс., загрузка 100%), гружёный p05 230.0 ≥ 190.0 см, возврат порожнём 2026-09-26 за 14-сут горизонтом дневного прогноза: декадный p05 83.4 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 230.0 см (УКЦ 15 см), стоимость 0.78 млн ₽. Проверено участков: 2.",
+            "explanation_ru": "Отправление 2026-08-21, прибытие 2026-09-06: 76.1 т (1 рейс., загрузка 74%), гружёный p05 169.5 ≥ 169.0 см, возврат порожнём 2026-09-14 за 14-сут горизонтом дневного прогноза: декадный p05 98.4 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 169.5 см (УКЦ 15 см), стоимость 3.71 млн ₽. Проверено участков: 4.",
             "provenance": "MODEL"
           },
           {
@@ -22844,8 +22844,8 @@
             "measure_type": "LIGHTERAGE",
             "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
             "cargo_category": 2,
-            "tons": 134.9127,
-            "cost_mln_rub": 4.8569,
+            "tons": 156.9597,
+            "cost_mln_rub": 5.6505,
             "lead_time_days": 99,
             "physical_depth_cm": 230,
             "required_draft_cm": 190,
@@ -22853,7 +22853,7 @@
             "return_depth_cm": 230,
             "required_empty_draft_cm": 110,
             "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-08-29, прибытие 2026-09-12: 134.9 т (1 рейс., загрузка 100%), гружёный p05 230.0 ≥ 190.0 см, возврат порожнём 2026-09-26 за 14-сут горизонтом дневного прогноза: декадный p05 83.4 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 230.0 см (УКЦ 15 см), стоимость 4.86 млн ₽. Проверено участков: 2.",
+            "explanation_ru": "Отправление 2026-08-29, прибытие 2026-09-12: 157.0 т (1 рейс., загрузка 100%), гружёный p05 230.0 ≥ 190.0 см, возврат порожнём 2026-09-26 за 14-сут горизонтом дневного прогноза: декадный p05 83.4 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 230.0 см (УКЦ 15 см), стоимость 5.65 млн ₽. Проверено участков: 2.",
             "provenance": "MODEL"
           },
           {
@@ -22911,7 +22911,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-09-24",
-                "depth_p05_cm": 230.0,
+                "depth_p05_cm": 237.2,
                 "required_cm": 110.0,
                 "binding": false
               }
@@ -22922,8 +22922,8 @@
             "measure_type": "LIGHTERAGE",
             "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
             "cargo_category": 1,
-            "tons": 75.3976,
-            "cost_mln_rub": 4.2577,
+            "tons": 75.184,
+            "cost_mln_rub": 4.2457,
             "lead_time_days": 94,
             "physical_depth_cm": 161,
             "required_draft_cm": 161,
@@ -22931,7 +22931,7 @@
             "return_depth_cm": 161,
             "required_empty_draft_cm": 110,
             "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-08-22, прибытие 2026-09-07: 75.4 т (1 рейс., загрузка 64%), гружёный p05 161.7 ≥ 161.0 см, возврат порожнём 2026-09-15 за 14-сут горизонтом дневного прогноза: декадный p05 106.2 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 161.7 см (УКЦ 15 см), стоимость 4.26 млн ₽. Проверено участков: 4.",
+            "explanation_ru": "Отправление 2026-08-22, прибытие 2026-09-07: 75.2 т (1 рейс., загрузка 64%), гружёный p05 161.7 ≥ 161.0 см, возврат порожнём 2026-09-15 за 14-сут горизонтом дневного прогноза: декадный p05 106.2 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 161.7 см (УКЦ 15 см), стоимость 4.25 млн ₽. Проверено участков: 4.",
             "provenance": "MODEL"
           },
           {
@@ -22989,7 +22989,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-09-25",
-                "depth_p05_cm": 210.0,
+                "depth_p05_cm": 217.2,
                 "required_cm": 110.0,
                 "binding": false
               }
@@ -23000,8 +23000,8 @@
             "measure_type": "LIGHTERAGE",
             "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
             "cargo_category": 1,
-            "tons": 74.4928,
-            "cost_mln_rub": 4.1258,
+            "tons": 74.2818,
+            "cost_mln_rub": 4.1141,
             "lead_time_days": 95,
             "physical_depth_cm": 162,
             "required_draft_cm": 162,
@@ -23009,7 +23009,7 @@
             "return_depth_cm": 162,
             "required_empty_draft_cm": 110,
             "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-08-23, прибытие 2026-09-08: 74.5 т (1 рейс., загрузка 65%), гружёный p05 162.4 ≥ 162.0 см, возврат порожнём 2026-09-16 за 14-сут горизонтом дневного прогноза: декадный p05 95.6 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 162.4 см (УКЦ 15 см), стоимость 4.13 млн ₽. Проверено участков: 4.",
+            "explanation_ru": "Отправление 2026-08-23, прибытие 2026-09-08: 74.3 т (1 рейс., загрузка 65%), гружёный p05 162.4 ≥ 162.0 см, возврат порожнём 2026-09-16 за 14-сут горизонтом дневного прогноза: декадный p05 95.6 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 162.4 см (УКЦ 15 см), стоимость 4.11 млн ₽. Проверено участков: 4.",
             "provenance": "MODEL"
           },
           {
@@ -23067,7 +23067,7 @@
               {
                 "segment_id": "yana_bar_cut",
                 "date": "2026-09-26",
-                "depth_p05_cm": 250.0,
+                "depth_p05_cm": 257.2,
                 "required_cm": 110.0,
                 "binding": false
               }
@@ -23078,8 +23078,8 @@
             "measure_type": "LIGHTERAGE",
             "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
             "cargo_category": 1,
-            "tons": 73.5989,
-            "cost_mln_rub": 2.8644,
+            "tons": 73.3904,
+            "cost_mln_rub": 2.8563,
             "lead_time_days": 96,
             "physical_depth_cm": 184,
             "required_draft_cm": 184,
@@ -23087,7 +23087,7 @@
             "return_depth_cm": 184,
             "required_empty_draft_cm": 110,
             "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-08-24, прибытие 2026-09-09: 73.6 т (1 рейс., загрузка 92%), гружёный p05 184.1 ≥ 184.0 см, возврат порожнём 2026-09-17 за 14-сут горизонтом дневного прогноза: декадный p05 99.0 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 184.1 см (УКЦ 15 см), стоимость 2.86 млн ₽. Проверено участков: 4.",
+            "explanation_ru": "Отправление 2026-08-24, прибытие 2026-09-09: 73.4 т (1 рейс., загрузка 92%), гружёный p05 184.1 ≥ 184.0 см, возврат порожнём 2026-09-17 за 14-сут горизонтом дневного прогноза: декадный p05 99.0 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 184.1 см (УКЦ 15 см), стоимость 2.86 млн ₽. Проверено участков: 4.",
             "provenance": "MODEL"
           },
           {
@@ -23156,8 +23156,8 @@
             "measure_type": "LIGHTERAGE",
             "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
             "cargo_category": 1,
-            "tons": 72.7157,
-            "cost_mln_rub": 2.6178,
+            "tons": 72.5097,
+            "cost_mln_rub": 2.6103,
             "lead_time_days": 97,
             "physical_depth_cm": 202,
             "required_draft_cm": 190,
@@ -23165,7 +23165,7 @@
             "return_depth_cm": 202,
             "required_empty_draft_cm": 110,
             "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-08-25, прибытие 2026-09-10: 72.7 т (1 рейс., загрузка 100%), гружёный p05 202.6 ≥ 190.0 см, возврат порожнём 2026-09-18 за 14-сут горизонтом дневного прогноза: декадный p05 101.0 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 202.6 см (УКЦ 15 см), стоимость 2.62 млн ₽. Проверено участков: 4.",
+            "explanation_ru": "Отправление 2026-08-25, прибытие 2026-09-10: 72.5 т (1 рейс., загрузка 100%), гружёный p05 202.6 ≥ 190.0 см, возврат порожнём 2026-09-18 за 14-сут горизонтом дневного прогноза: декадный p05 101.0 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 202.6 см (УКЦ 15 см), стоимость 2.61 млн ₽. Проверено участков: 4.",
             "provenance": "MODEL"
           },
           {
@@ -23234,8 +23234,8 @@
             "measure_type": "LIGHTERAGE",
             "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
             "cargo_category": 1,
-            "tons": 71.8431,
-            "cost_mln_rub": 2.7588,
+            "tons": 71.6396,
+            "cost_mln_rub": 2.751,
             "lead_time_days": 98,
             "physical_depth_cm": 185,
             "required_draft_cm": 185,
@@ -23243,7 +23243,7 @@
             "return_depth_cm": 185,
             "required_empty_draft_cm": 110,
             "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-08-26, прибытие 2026-09-11: 71.8 т (1 рейс., загрузка 94%), гружёный p05 185.0 ≥ 185.0 см, возврат порожнём 2026-09-19 за 14-сут горизонтом дневного прогноза: декадный p05 72.4 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 185.0 см (УКЦ 15 см), стоимость 2.76 млн ₽. Проверено участков: 4.",
+            "explanation_ru": "Отправление 2026-08-26, прибытие 2026-09-11: 71.6 т (1 рейс., загрузка 94%), гружёный p05 185.0 ≥ 185.0 см, возврат порожнём 2026-09-19 за 14-сут горизонтом дневного прогноза: декадный p05 72.4 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 185.0 см (УКЦ 15 см), стоимость 2.75 млн ₽. Проверено участков: 4.",
             "provenance": "MODEL"
           },
           {
@@ -23266,7 +23266,7 @@
               {
                 "segment_id": "indigirka_belaya_gora_chokurdakh",
                 "date": "2026-09-05",
-                "depth_p05_cm": 326.0,
+                "depth_p05_cm": 326.7,
                 "required_cm": 190.0
               }
             ],
@@ -23299,8 +23299,8 @@
             "measure_type": "LIGHTERAGE",
             "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
             "cargo_category": 2,
-            "tons": 110.0119,
-            "cost_mln_rub": 3.9604,
+            "tons": 107.2474,
+            "cost_mln_rub": 3.8609,
             "lead_time_days": 99,
             "physical_depth_cm": 228,
             "required_draft_cm": 190,
@@ -23308,7 +23308,7 @@
             "return_depth_cm": 228,
             "required_empty_draft_cm": 110,
             "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-08-26, прибытие 2026-09-12: 110.0 т (1 рейс., загрузка 100%), гружёный p05 228.8 ≥ 190.0 см, возврат порожнём 2026-09-21 за 14-сут горизонтом дневного прогноза: декадный p05 139.4 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 228.8 см (УКЦ 15 см), стоимость 3.96 млн ₽. Проверено участков: 3.",
+            "explanation_ru": "Отправление 2026-08-26, прибытие 2026-09-12: 107.2 т (1 рейс., загрузка 100%), гружёный p05 228.8 ≥ 190.0 см, возврат порожнём 2026-09-21 за 14-сут горизонтом дневного прогноза: декадный p05 139.4 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 228.8 см (УКЦ 15 см), стоимость 3.86 млн ₽. Проверено участков: 3.",
             "provenance": "MODEL"
           },
           {
@@ -23350,7 +23350,7 @@
             "river": "Яна",
             "measure_type": "LIGHTERAGE",
             "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
-            "cargo_category": 1,
+            "cargo_category": 2,
             "tons": 158.3333,
             "cost_mln_rub": 9.12,
             "lead_time_days": 105,
@@ -23429,8 +23429,8 @@
             "measure_type": "LIGHTERAGE",
             "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
             "cargo_category": 1,
-            "tons": 70.1293,
-            "cost_mln_rub": 3.0145,
+            "tons": 69.9306,
+            "cost_mln_rub": 3.006,
             "lead_time_days": 100,
             "physical_depth_cm": 177,
             "required_draft_cm": 177,
@@ -23438,59 +23438,7 @@
             "return_depth_cm": 177,
             "required_empty_draft_cm": 110,
             "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-08-28, прибытие 2026-09-13: 70.1 т (1 рейс., загрузка 84%), гружёный p05 177.8 ≥ 177.0 см, возврат порожнём 2026-09-21 за 14-сут горизонтом дневного прогноза: декадный p05 70.8 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 177.8 см (УКЦ 15 см), стоимость 3.01 млн ₽. Проверено участков: 4.",
-            "provenance": "MODEL"
-          },
-          {
-            "departure_date": "2026-09-05",
-            "arrival_date": "2026-09-19",
-            "load_fraction": 0.375,
-            "passage_checks": [
-              {
-                "segment_id": "yana_bar_cut",
-                "date": "2026-09-06",
-                "depth_p05_cm": 140.0,
-                "required_cm": 140.0
-              },
-              {
-                "segment_id": "yana_nizhneyansk_uedey",
-                "date": "2026-09-07",
-                "depth_p05_cm": 247.1,
-                "required_cm": 140.0
-              }
-            ],
-            "return_passage_checks": [
-              {
-                "segment_id": "yana_nizhneyansk_uedey",
-                "date": "2026-10-03",
-                "depth_p05_cm": 83.1,
-                "required_cm": 110.0,
-                "binding": false
-              },
-              {
-                "segment_id": "yana_bar_cut",
-                "date": "2026-10-04",
-                "depth_p05_cm": 150.0,
-                "required_cm": 110.0,
-                "binding": false
-              }
-            ],
-            "node_id": "yana_bar",
-            "node_name": "Бар р. Яна / Нижнеянск (входной перекат)",
-            "river": "Яна",
-            "measure_type": "LIGHTERAGE",
-            "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
-            "cargo_category": 1,
-            "tons": 19.6118,
-            "cost_mln_rub": 1.8827,
-            "lead_time_days": 106,
-            "physical_depth_cm": 140,
-            "required_draft_cm": 140,
-            "under_keel_clearance_cm": 15,
-            "return_depth_cm": 140,
-            "required_empty_draft_cm": 110,
-            "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-09-05, прибытие 2026-09-19: 19.6 т (1 рейс., загрузка 38%), гружёный p05 140.0 ≥ 140.0 см, возврат порожнём 2026-10-03 за 14-сут горизонтом дневного прогноза: декадный p05 83.1 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 140.0 см (УКЦ 15 см), стоимость 1.88 млн ₽. Проверено участков: 2.",
+            "explanation_ru": "Отправление 2026-08-28, прибытие 2026-09-13: 69.9 т (1 рейс., загрузка 84%), гружёный p05 177.8 ≥ 177.0 см, возврат порожнём 2026-09-21 за 14-сут горизонтом дневного прогноза: декадный p05 70.8 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 177.8 см (УКЦ 15 см), стоимость 3.01 млн ₽. Проверено участков: 4.",
             "provenance": "MODEL"
           },
           {
@@ -23533,8 +23481,8 @@
             "measure_type": "LIGHTERAGE",
             "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
             "cargo_category": 2,
-            "tons": 75.3882,
-            "cost_mln_rub": 7.2373,
+            "tons": 95.0,
+            "cost_mln_rub": 9.12,
             "lead_time_days": 106,
             "physical_depth_cm": 140,
             "required_draft_cm": 140,
@@ -23542,7 +23490,7 @@
             "return_depth_cm": 140,
             "required_empty_draft_cm": 110,
             "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-09-05, прибытие 2026-09-19: 75.4 т (1 рейс., загрузка 38%), гружёный p05 140.0 ≥ 140.0 см, возврат порожнём 2026-10-03 за 14-сут горизонтом дневного прогноза: декадный p05 83.1 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 140.0 см (УКЦ 15 см), стоимость 7.24 млн ₽. Проверено участков: 2.",
+            "explanation_ru": "Отправление 2026-09-05, прибытие 2026-09-19: 95.0 т (1 рейс., загрузка 38%), гружёный p05 140.0 ≥ 140.0 см, возврат порожнём 2026-10-03 за 14-сут горизонтом дневного прогноза: декадный p05 83.1 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 140.0 см (УКЦ 15 см), стоимость 9.12 млн ₽. Проверено участков: 2.",
             "provenance": "MODEL"
           },
           {
@@ -23611,8 +23559,8 @@
             "measure_type": "LIGHTERAGE",
             "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
             "cargo_category": 1,
-            "tons": 69.2877,
-            "cost_mln_rub": 3.07,
+            "tons": 69.0914,
+            "cost_mln_rub": 3.0613,
             "lead_time_days": 101,
             "physical_depth_cm": 175,
             "required_draft_cm": 175,
@@ -23620,7 +23568,7 @@
             "return_depth_cm": 175,
             "required_empty_draft_cm": 110,
             "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-08-29, прибытие 2026-09-14: 69.3 т (1 рейс., загрузка 81%), гружёный p05 175.0 ≥ 175.0 см, возврат порожнём 2026-09-22 за 14-сут горизонтом дневного прогноза: декадный p05 60.9 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 175.0 см (УКЦ 15 см), стоимость 3.07 млн ₽. Проверено участков: 4.",
+            "explanation_ru": "Отправление 2026-08-29, прибытие 2026-09-14: 69.1 т (1 рейс., загрузка 81%), гружёный p05 175.0 ≥ 175.0 см, возврат порожнём 2026-09-22 за 14-сут горизонтом дневного прогноза: декадный p05 60.9 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 175.0 см (УКЦ 15 см), стоимость 3.06 млн ₽. Проверено участков: 4.",
             "provenance": "MODEL"
           },
           {
@@ -23690,58 +23638,6 @@
           },
           {
             "departure_date": "2026-09-06",
-            "arrival_date": "2026-09-20",
-            "load_fraction": 1.0,
-            "passage_checks": [
-              {
-                "segment_id": "yana_bar_cut",
-                "date": "2026-09-07",
-                "depth_p05_cm": 200.0,
-                "required_cm": 190.0
-              },
-              {
-                "segment_id": "yana_nizhneyansk_uedey",
-                "date": "2026-09-08",
-                "depth_p05_cm": 254.9,
-                "required_cm": 190.0
-              }
-            ],
-            "return_passage_checks": [
-              {
-                "segment_id": "yana_nizhneyansk_uedey",
-                "date": "2026-10-04",
-                "depth_p05_cm": 83.7,
-                "required_cm": 110.0,
-                "binding": false
-              },
-              {
-                "segment_id": "yana_bar_cut",
-                "date": "2026-10-05",
-                "depth_p05_cm": 210.0,
-                "required_cm": 110.0,
-                "binding": false
-              }
-            ],
-            "node_id": "yana_bar",
-            "node_name": "Бар р. Яна / Нижнеянск (входной перекат)",
-            "river": "Яна",
-            "measure_type": "LIGHTERAGE",
-            "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
-            "cargo_category": 1,
-            "tons": 19.3765,
-            "cost_mln_rub": 0.6976,
-            "lead_time_days": 107,
-            "physical_depth_cm": 200,
-            "required_draft_cm": 190,
-            "under_keel_clearance_cm": 15,
-            "return_depth_cm": 200,
-            "required_empty_draft_cm": 110,
-            "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-09-06, прибытие 2026-09-20: 19.4 т (1 рейс., загрузка 100%), гружёный p05 200.0 ≥ 190.0 см, возврат порожнём 2026-10-04 за 14-сут горизонтом дневного прогноза: декадный p05 83.7 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 200.0 см (УКЦ 15 см), стоимость 0.70 млн ₽. Проверено участков: 2.",
-            "provenance": "MODEL"
-          },
-          {
-            "departure_date": "2026-09-06",
             "arrival_date": "2026-09-15",
             "load_fraction": 0.4,
             "passage_checks": [
@@ -23754,7 +23650,7 @@
               {
                 "segment_id": "yana_nizhneyansk_uedey",
                 "date": "2026-09-08",
-                "depth_p05_cm": 254.9,
+                "depth_p05_cm": 261.8,
                 "required_cm": 200.0
               }
             ],
@@ -23806,7 +23702,7 @@
               {
                 "segment_id": "yana_nizhneyansk_uedey",
                 "date": "2026-09-08",
-                "depth_p05_cm": 254.9,
+                "depth_p05_cm": 261.8,
                 "required_cm": 190.0
               }
             ],
@@ -23832,8 +23728,8 @@
             "measure_type": "LIGHTERAGE",
             "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
             "cargo_category": 2,
-            "tons": 233.9568,
-            "cost_mln_rub": 8.4224,
+            "tons": 253.3333,
+            "cost_mln_rub": 9.12,
             "lead_time_days": 107,
             "physical_depth_cm": 200,
             "required_draft_cm": 190,
@@ -23841,7 +23737,7 @@
             "return_depth_cm": 200,
             "required_empty_draft_cm": 110,
             "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-09-06, прибытие 2026-09-20: 234.0 т (1 рейс., загрузка 100%), гружёный p05 200.0 ≥ 190.0 см, возврат порожнём 2026-10-04 за 14-сут горизонтом дневного прогноза: декадный p05 83.7 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 200.0 см (УКЦ 15 см), стоимость 8.42 млн ₽. Проверено участков: 2.",
+            "explanation_ru": "Отправление 2026-09-06, прибытие 2026-09-20: 253.3 т (1 рейс., загрузка 100%), гружёный p05 200.0 ≥ 190.0 см, возврат порожнём 2026-10-04 за 14-сут горизонтом дневного прогноза: декадный p05 83.7 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 200.0 см (УКЦ 15 см), стоимость 9.12 млн ₽. Проверено участков: 2.",
             "provenance": "MODEL"
           },
           {
@@ -23988,7 +23884,7 @@
               {
                 "segment_id": "yana_nizhneyansk_uedey",
                 "date": "2026-09-09",
-                "depth_p05_cm": 267.8,
+                "depth_p05_cm": 271.9,
                 "required_cm": 180.0
               }
             ],
@@ -24013,7 +23909,7 @@
             "river": "Яна",
             "measure_type": "LIGHTERAGE",
             "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
-            "cargo_category": 1,
+            "cargo_category": 2,
             "tons": 221.6667,
             "cost_mln_rub": 9.12,
             "lead_time_days": 108,
@@ -24078,7 +23974,7 @@
             "river": "Индигирка",
             "measure_type": "LIGHTERAGE",
             "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
-            "cargo_category": 2,
+            "cargo_category": 1,
             "tons": 211.1111,
             "cost_mln_rub": 7.6,
             "lead_time_days": 104,
@@ -24105,59 +24001,7 @@
               {
                 "segment_id": "yana_nizhneyansk_uedey",
                 "date": "2026-09-10",
-                "depth_p05_cm": 270.2,
-                "required_cm": 170.0
-              }
-            ],
-            "return_passage_checks": [
-              {
-                "segment_id": "yana_nizhneyansk_uedey",
-                "date": "2026-10-06",
-                "depth_p05_cm": 83.8,
-                "required_cm": 110.0,
-                "binding": false
-              },
-              {
-                "segment_id": "yana_bar_cut",
-                "date": "2026-10-07",
-                "depth_p05_cm": 180.0,
-                "required_cm": 110.0,
-                "binding": false
-              }
-            ],
-            "node_id": "yana_bar",
-            "node_name": "Бар р. Яна / Нижнеянск (входной перекат)",
-            "river": "Яна",
-            "measure_type": "LIGHTERAGE",
-            "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
-            "cargo_category": 1,
-            "tons": 16.484,
-            "cost_mln_rub": 0.7912,
-            "lead_time_days": 109,
-            "physical_depth_cm": 170,
-            "required_draft_cm": 170,
-            "under_keel_clearance_cm": 15,
-            "return_depth_cm": 170,
-            "required_empty_draft_cm": 110,
-            "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-09-08, прибытие 2026-09-22: 16.5 т (1 рейс., загрузка 75%), гружёный p05 170.0 ≥ 170.0 см, возврат порожнём 2026-10-06 за 14-сут горизонтом дневного прогноза: декадный p05 83.8 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 170.0 см (УКЦ 15 см), стоимость 0.79 млн ₽. Проверено участков: 2.",
-            "provenance": "MODEL"
-          },
-          {
-            "departure_date": "2026-09-08",
-            "arrival_date": "2026-09-22",
-            "load_fraction": 0.75,
-            "passage_checks": [
-              {
-                "segment_id": "yana_bar_cut",
-                "date": "2026-09-09",
-                "depth_p05_cm": 170.0,
-                "required_cm": 170.0
-              },
-              {
-                "segment_id": "yana_nizhneyansk_uedey",
-                "date": "2026-09-10",
-                "depth_p05_cm": 270.2,
+                "depth_p05_cm": 272.9,
                 "required_cm": 170.0
               }
             ],
@@ -24183,8 +24027,8 @@
             "measure_type": "LIGHTERAGE",
             "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
             "cargo_category": 2,
-            "tons": 173.516,
-            "cost_mln_rub": 8.3288,
+            "tons": 190.0,
+            "cost_mln_rub": 9.12,
             "lead_time_days": 109,
             "physical_depth_cm": 170,
             "required_draft_cm": 170,
@@ -24192,59 +24036,7 @@
             "return_depth_cm": 170,
             "required_empty_draft_cm": 110,
             "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-09-08, прибытие 2026-09-22: 173.5 т (1 рейс., загрузка 75%), гружёный p05 170.0 ≥ 170.0 см, возврат порожнём 2026-10-06 за 14-сут горизонтом дневного прогноза: декадный p05 83.8 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 170.0 см (УКЦ 15 см), стоимость 8.33 млн ₽. Проверено участков: 2.",
-            "provenance": "MODEL"
-          },
-          {
-            "departure_date": "2026-09-09",
-            "arrival_date": "2026-09-23",
-            "load_fraction": 0.8125,
-            "passage_checks": [
-              {
-                "segment_id": "yana_bar_cut",
-                "date": "2026-09-10",
-                "depth_p05_cm": 175.0,
-                "required_cm": 175.0
-              },
-              {
-                "segment_id": "yana_nizhneyansk_uedey",
-                "date": "2026-09-11",
-                "depth_p05_cm": 273.3,
-                "required_cm": 175.0
-              }
-            ],
-            "return_passage_checks": [
-              {
-                "segment_id": "yana_nizhneyansk_uedey",
-                "date": "2026-10-07",
-                "depth_p05_cm": 80.2,
-                "required_cm": 110.0,
-                "binding": false
-              },
-              {
-                "segment_id": "yana_bar_cut",
-                "date": "2026-10-08",
-                "depth_p05_cm": 185.0,
-                "required_cm": 110.0,
-                "binding": false
-              }
-            ],
-            "node_id": "yana_bar",
-            "node_name": "Бар р. Яна / Нижнеянск (входной перекат)",
-            "river": "Яна",
-            "measure_type": "LIGHTERAGE",
-            "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
-            "cargo_category": 1,
-            "tons": 16.2862,
-            "cost_mln_rub": 0.7216,
-            "lead_time_days": 110,
-            "physical_depth_cm": 175,
-            "required_draft_cm": 175,
-            "under_keel_clearance_cm": 15,
-            "return_depth_cm": 175,
-            "required_empty_draft_cm": 110,
-            "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-09-09, прибытие 2026-09-23: 16.3 т (1 рейс., загрузка 81%), гружёный p05 175.0 ≥ 175.0 см, возврат порожнём 2026-10-07 за 14-сут горизонтом дневного прогноза: декадный p05 80.2 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 175.0 см (УКЦ 15 см), стоимость 0.72 млн ₽. Проверено участков: 2.",
+            "explanation_ru": "Отправление 2026-09-08, прибытие 2026-09-22: 190.0 т (1 рейс., загрузка 75%), гружёный p05 170.0 ≥ 170.0 см, возврат порожнём 2026-10-06 за 14-сут горизонтом дневного прогноза: декадный p05 83.8 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 170.0 см (УКЦ 15 см), стоимость 9.12 млн ₽. Проверено участков: 2.",
             "provenance": "MODEL"
           },
           {
@@ -24287,8 +24079,8 @@
             "measure_type": "LIGHTERAGE",
             "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
             "cargo_category": 2,
-            "tons": 189.5472,
-            "cost_mln_rub": 8.3984,
+            "tons": 205.8333,
+            "cost_mln_rub": 9.12,
             "lead_time_days": 110,
             "physical_depth_cm": 175,
             "required_draft_cm": 175,
@@ -24296,7 +24088,7 @@
             "return_depth_cm": 175,
             "required_empty_draft_cm": 110,
             "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-09-09, прибытие 2026-09-23: 189.5 т (1 рейс., загрузка 81%), гружёный p05 175.0 ≥ 175.0 см, возврат порожнём 2026-10-07 за 14-сут горизонтом дневного прогноза: декадный p05 80.2 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 175.0 см (УКЦ 15 см), стоимость 8.40 млн ₽. Проверено участков: 2.",
+            "explanation_ru": "Отправление 2026-09-09, прибытие 2026-09-23: 205.8 т (1 рейс., загрузка 81%), гружёный p05 175.0 ≥ 175.0 см, возврат порожнём 2026-10-07 за 14-сут горизонтом дневного прогноза: декадный p05 80.2 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 175.0 см (УКЦ 15 см), стоимость 9.12 млн ₽. Проверено участков: 2.",
             "provenance": "MODEL"
           },
           {
@@ -24338,7 +24130,7 @@
             "river": "Яна",
             "measure_type": "PARTIAL_LOAD",
             "measure_label_ru": "Речной рейс с недогрузом",
-            "cargo_category": 1,
+            "cargo_category": 2,
             "tons": 1295.0,
             "cost_mln_rub": 47.25,
             "lead_time_days": 107,
@@ -24390,9 +24182,9 @@
             "river": "Яна",
             "measure_type": "LIGHTERAGE",
             "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
-            "cargo_category": 1,
-            "tons": 39.3092,
-            "cost_mln_rub": 1.4151,
+            "cargo_category": 2,
+            "tons": 39.9156,
+            "cost_mln_rub": 1.437,
             "lead_time_days": 112,
             "physical_depth_cm": 214,
             "required_draft_cm": 190,
@@ -24400,59 +24192,7 @@
             "return_depth_cm": 214,
             "required_empty_draft_cm": 110,
             "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-09-11, прибытие 2026-09-25: 39.3 т (1 рейс., загрузка 100%), гружёный p05 214.7 ≥ 190.0 см, возврат порожнём 2026-10-09 за 14-сут горизонтом дневного прогноза: декадный p05 70.0 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 214.7 см (УКЦ 15 см), стоимость 1.42 млн ₽. Проверено участков: 2.",
-            "provenance": "MODEL"
-          },
-          {
-            "departure_date": "2026-09-12",
-            "arrival_date": "2026-09-21",
-            "load_fraction": 0.626667,
-            "passage_checks": [
-              {
-                "segment_id": "yana_bar_cut",
-                "date": "2026-09-13",
-                "depth_p05_cm": 234.7,
-                "required_cm": 234.0
-              },
-              {
-                "segment_id": "yana_nizhneyansk_uedey",
-                "date": "2026-09-14",
-                "depth_p05_cm": 272.0,
-                "required_cm": 234.0
-              }
-            ],
-            "return_passage_checks": [
-              {
-                "segment_id": "yana_nizhneyansk_uedey",
-                "date": "2026-09-30",
-                "depth_p05_cm": 87.3,
-                "required_cm": 140.0,
-                "binding": false
-              },
-              {
-                "segment_id": "yana_bar_cut",
-                "date": "2026-10-01",
-                "depth_p05_cm": 160.0,
-                "required_cm": 140.0,
-                "binding": false
-              }
-            ],
-            "node_id": "yana_bar",
-            "node_name": "Бар р. Яна / Нижнеянск (входной перекат)",
-            "river": "Яна",
-            "measure_type": "PARTIAL_LOAD",
-            "measure_label_ru": "Речной рейс с недогрузом",
-            "cargo_category": 1,
-            "tons": 6.5854,
-            "cost_mln_rub": 0.1892,
-            "lead_time_days": 108,
-            "physical_depth_cm": 234,
-            "required_draft_cm": 234,
-            "under_keel_clearance_cm": 15,
-            "return_depth_cm": 234,
-            "required_empty_draft_cm": 140,
-            "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-09-12, прибытие 2026-09-21: 6.6 т (1 рейс., загрузка 63%), гружёный p05 234.7 ≥ 234.0 см, возврат порожнём 2026-09-30 за 14-сут горизонтом дневного прогноза: декадный p05 87.3 см при нужных 140.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 234.7 см (УКЦ 15 см), стоимость 0.19 млн ₽. Проверено участков: 2.",
+            "explanation_ru": "Отправление 2026-09-11, прибытие 2026-09-25: 39.9 т (1 рейс., загрузка 100%), гружёный p05 214.7 ≥ 190.0 см, возврат порожнём 2026-10-09 за 14-сут горизонтом дневного прогноза: декадный p05 70.0 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 214.7 см (УКЦ 15 см), стоимость 1.44 млн ₽. Проверено участков: 2.",
             "provenance": "MODEL"
           },
           {
@@ -24495,8 +24235,8 @@
             "measure_type": "PARTIAL_LOAD",
             "measure_label_ru": "Речной рейс с недогрузом",
             "cargo_category": 2,
-            "tons": 1638.4146,
-            "cost_mln_rub": 47.0608,
+            "tons": 1645.0,
+            "cost_mln_rub": 47.25,
             "lead_time_days": 108,
             "physical_depth_cm": 234,
             "required_draft_cm": 234,
@@ -24504,7 +24244,7 @@
             "return_depth_cm": 234,
             "required_empty_draft_cm": 140,
             "voyages_count": 2,
-            "explanation_ru": "Отправление 2026-09-12, прибытие 2026-09-21: 1 638.4 т (2 рейс., загрузка 63%), гружёный p05 234.7 ≥ 234.0 см, возврат порожнём 2026-09-30 за 14-сут горизонтом дневного прогноза: декадный p05 87.3 см при нужных 140.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 234.7 см (УКЦ 15 см), стоимость 47.06 млн ₽. Проверено участков: 2.",
+            "explanation_ru": "Отправление 2026-09-12, прибытие 2026-09-21: 1 645.0 т (2 рейс., загрузка 63%), гружёный p05 234.7 ≥ 234.0 см, возврат порожнём 2026-09-30 за 14-сут горизонтом дневного прогноза: декадный p05 87.3 см при нужных 140.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 234.7 см (УКЦ 15 см), стоимость 47.25 млн ₽. Проверено участков: 2.",
             "provenance": "MODEL"
           },
           {
@@ -24781,7 +24521,7 @@
               {
                 "segment_id": "yana_nizhneyansk_uedey",
                 "date": "2026-09-19",
-                "depth_p05_cm": 288.0,
+                "depth_p05_cm": 292.9,
                 "required_cm": 200.0
               }
             ],
@@ -24807,8 +24547,8 @@
             "measure_type": "PARTIAL_LOAD",
             "measure_label_ru": "Речной рейс с недогрузом",
             "cargo_category": 2,
-            "tons": 735.4885,
-            "cost_mln_rub": 33.097,
+            "tons": 738.8713,
+            "cost_mln_rub": 33.2492,
             "lead_time_days": 113,
             "physical_depth_cm": 200,
             "required_draft_cm": 200,
@@ -24816,7 +24556,7 @@
             "return_depth_cm": 200,
             "required_empty_draft_cm": 140,
             "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-09-17, прибытие 2026-09-26: 735.5 т (1 рейс., загрузка 40%), гружёный p05 200.0 ≥ 200.0 см, возврат порожнём 2026-10-05 за 14-сут горизонтом дневного прогноза: декадный p05 88.2 см при нужных 140.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 200.0 см (УКЦ 15 см), стоимость 33.10 млн ₽. Проверено участков: 2.",
+            "explanation_ru": "Отправление 2026-09-17, прибытие 2026-09-26: 738.9 т (1 рейс., загрузка 40%), гружёный p05 200.0 ≥ 200.0 см, возврат порожнём 2026-10-05 за 14-сут горизонтом дневного прогноза: декадный p05 88.2 см при нужных 140.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 200.0 см (УКЦ 15 см), стоимость 33.25 млн ₽. Проверено участков: 2.",
             "provenance": "MODEL"
           },
           {
@@ -24833,7 +24573,7 @@
               {
                 "segment_id": "yana_nizhneyansk_uedey",
                 "date": "2026-09-20",
-                "depth_p05_cm": 286.6,
+                "depth_p05_cm": 288.8,
                 "required_cm": 205.0
               }
             ],
@@ -24937,8 +24677,8 @@
             "measure_type": "LIGHTERAGE",
             "measure_label_ru": "Мелкосидящая лихтеровка (паузка)",
             "cargo_category": 1,
-            "tons": 68.4563,
-            "cost_mln_rub": 6.7984,
+            "tons": 68.2623,
+            "cost_mln_rub": 6.7792,
             "lead_time_days": 114,
             "physical_depth_cm": 139,
             "required_draft_cm": 139,
@@ -24946,7 +24686,7 @@
             "return_depth_cm": 139,
             "required_empty_draft_cm": 110,
             "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-09-11, прибытие 2026-09-27: 68.5 т (1 рейс., загрузка 36%), гружёный p05 139.5 ≥ 139.0 см, возврат порожнём 2026-10-05 за 14-сут горизонтом дневного прогноза: декадный p05 45.9 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 139.5 см (УКЦ 15 см), стоимость 6.80 млн ₽. Проверено участков: 4.",
+            "explanation_ru": "Отправление 2026-09-11, прибытие 2026-09-27: 68.3 т (1 рейс., загрузка 36%), гружёный p05 139.5 ≥ 139.0 см, возврат порожнём 2026-10-05 за 14-сут горизонтом дневного прогноза: декадный p05 45.9 см при нужных 110.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 139.5 см (УКЦ 15 см), стоимость 6.78 млн ₽. Проверено участков: 4.",
             "provenance": "MODEL"
           },
           {
@@ -24963,7 +24703,7 @@
               {
                 "segment_id": "yana_nizhneyansk_uedey",
                 "date": "2026-09-21",
-                "depth_p05_cm": 281.0,
+                "depth_p05_cm": 284.6,
                 "required_cm": 205.0
               }
             ],
@@ -25013,16 +24753,16 @@
             "measure_type": "WINTER_ROAD",
             "measure_label_ru": "Перенос на автозимник",
             "cargo_category": 2,
-            "tons": 13644.0667,
-            "cost_mln_rub": 613.983,
+            "tons": 13654.7458,
+            "cost_mln_rub": 614.4636,
             "lead_time_days": 234,
             "physical_depth_cm": 0,
             "required_draft_cm": 0,
             "under_keel_clearance_cm": 0,
             "return_depth_cm": 0,
             "required_empty_draft_cm": 0,
-            "voyages_count": 546,
-            "explanation_ru": "Перенос 13 644.1 т (546 авторейс.) на автозимник с 2027-01-25; стоимость 613.98 млн ₽.",
+            "voyages_count": 547,
+            "explanation_ru": "Перенос 13 654.7 т (547 авторейс.) на автозимник с 2027-01-25; стоимость 614.46 млн ₽.",
             "provenance": "MODEL"
           },
           {
@@ -25037,16 +24777,16 @@
             "measure_type": "WINTER_ROAD",
             "measure_label_ru": "Перенос на автозимник",
             "cargo_category": 1,
-            "tons": 5638.7262,
-            "cost_mln_rub": 253.7427,
+            "tons": 5622.7492,
+            "cost_mln_rub": 253.0237,
             "lead_time_days": 234,
             "physical_depth_cm": 0,
             "required_draft_cm": 0,
             "under_keel_clearance_cm": 0,
             "return_depth_cm": 0,
             "required_empty_draft_cm": 0,
-            "voyages_count": 226,
-            "explanation_ru": "Перенос 5 638.7 т (226 авторейс.) на автозимник с 2027-01-25; стоимость 253.74 млн ₽.",
+            "voyages_count": 225,
+            "explanation_ru": "Перенос 5 622.7 т (225 авторейс.) на автозимник с 2027-01-25; стоимость 253.02 млн ₽.",
             "provenance": "MODEL"
           },
           {
@@ -25157,7 +24897,7 @@
             "measure_type": "AVIATION_LAST_RESORT",
             "measure_label_ru": "Аварийный авиамост",
             "cargo_category": 1,
-            "tons": 4.4866,
+            "tons": 4.2925,
             "cost_mln_rub": 2.72,
             "lead_time_days": 3,
             "physical_depth_cm": 0,
@@ -25166,7 +24906,7 @@
             "return_depth_cm": 0,
             "required_empty_draft_cm": 0,
             "voyages_count": 2,
-            "explanation_ru": "Авиамост с 2026-10-15: 4.5 т (2 рейс.) для защиты скоропортящегося груза 411-ФЗ; стоимость 2.72 млн ₽.",
+            "explanation_ru": "Авиамост с 2026-10-15: 4.3 т (2 рейс.) для защиты скоропортящегося груза 411-ФЗ; стоимость 2.72 млн ₽.",
             "provenance": "MODEL"
           },
           {
@@ -25205,16 +24945,16 @@
             "measure_type": "WINTER_ROAD",
             "measure_label_ru": "Перенос на автозимник",
             "cargo_category": 1,
-            "tons": 4376.2123,
-            "cost_mln_rub": 196.9296,
+            "tons": 4167.6345,
+            "cost_mln_rub": 187.5436,
             "lead_time_days": 234,
             "physical_depth_cm": 0,
             "required_draft_cm": 0,
             "under_keel_clearance_cm": 0,
             "return_depth_cm": 0,
             "required_empty_draft_cm": 0,
-            "voyages_count": 176,
-            "explanation_ru": "Перенос 4 376.2 т (176 авторейс.) на автозимник с 2027-01-25; стоимость 196.93 млн ₽.",
+            "voyages_count": 167,
+            "explanation_ru": "Перенос 4 167.6 т (167 авторейс.) на автозимник с 2027-01-25; стоимость 187.54 млн ₽.",
             "provenance": "MODEL"
           },
           {
@@ -25229,7 +24969,7 @@
             "measure_type": "AVIATION_LAST_RESORT",
             "measure_label_ru": "Аварийный авиамост",
             "cargo_category": 1,
-            "tons": 11.5134,
+            "tons": 11.7075,
             "cost_mln_rub": 4.08,
             "lead_time_days": 3,
             "physical_depth_cm": 0,
@@ -25238,7 +24978,7 @@
             "return_depth_cm": 0,
             "required_empty_draft_cm": 0,
             "voyages_count": 3,
-            "explanation_ru": "Авиамост с 2026-10-15: 11.5 т (3 рейс.) для защиты скоропортящегося груза 411-ФЗ; стоимость 4.08 млн ₽.",
+            "explanation_ru": "Авиамост с 2026-10-15: 11.7 т (3 рейс.) для защиты скоропортящегося груза 411-ФЗ; стоимость 4.08 млн ₽.",
             "provenance": "MODEL"
           },
           {
@@ -25301,16 +25041,16 @@
             "measure_type": "AVIATION_LAST_RESORT",
             "measure_label_ru": "Аварийный авиамост",
             "cargo_category": 1,
-            "tons": 9.6389,
-            "cost_mln_rub": 4.08,
+            "tons": 6.9115,
+            "cost_mln_rub": 2.72,
             "lead_time_days": 3,
             "physical_depth_cm": 0,
             "required_draft_cm": 0,
             "under_keel_clearance_cm": 0,
             "return_depth_cm": 0,
             "required_empty_draft_cm": 0,
-            "voyages_count": 3,
-            "explanation_ru": "Авиамост с 2026-10-18: 9.6 т (3 рейс.) для защиты скоропортящегося груза 411-ФЗ; стоимость 4.08 млн ₽.",
+            "voyages_count": 2,
+            "explanation_ru": "Авиамост с 2026-10-18: 6.9 т (2 рейс.) для защиты скоропортящегося груза 411-ФЗ; стоимость 2.72 млн ₽.",
             "provenance": "MODEL"
           },
           {
@@ -25325,16 +25065,16 @@
             "measure_type": "WINTER_ROAD",
             "measure_label_ru": "Перенос на автозимник",
             "cargo_category": 2,
-            "tons": 16678.877,
-            "cost_mln_rub": 750.5495,
+            "tons": 16892.7526,
+            "cost_mln_rub": 760.1739,
             "lead_time_days": 234,
             "physical_depth_cm": 0,
             "required_draft_cm": 0,
             "under_keel_clearance_cm": 0,
             "return_depth_cm": 0,
             "required_empty_draft_cm": 0,
-            "voyages_count": 668,
-            "explanation_ru": "Перенос 16 678.9 т (668 авторейс.) на автозимник с 2027-01-25; стоимость 750.55 млн ₽.",
+            "voyages_count": 676,
+            "explanation_ru": "Перенос 16 892.8 т (676 авторейс.) на автозимник с 2027-01-25; стоимость 760.17 млн ₽.",
             "provenance": "MODEL"
           }
         ]
@@ -25342,66 +25082,66 @@
       "scenario_runs": {
         "baseline": {
           "switch_date": "2026-08-14",
-          "total_cost_mln_rub": 5755.968,
-          "freight_cost_mln_rub": 5703.053,
+          "total_cost_mln_rub": 5756.043,
+          "freight_cost_mln_rub": 5702.561,
           "demurrage_cost_mln_rub": 50.88,
           "unmet_penalty_mln_rub": 0.0,
-          "river_tons": 137067.1,
+          "river_tons": 137068.7,
           "lighterage_tons": 10068.1,
           "winter_road_tons": 51734.9,
-          "aviation_tons": 130.0,
+          "aviation_tons": 128.3,
           "aviation_flights": 34,
           "unmet_tons": 0.0,
-          "failed_trips_loaded": 32,
+          "failed_trips_loaded": 31,
           "failed_trips_empty_return": 0,
           "idle_vessel_days": 205.99,
-          "cat1_timely_pre_freeze_pct": 91.792
+          "cat1_timely_pre_freeze_pct": 91.8973
         },
         "optimistic": {
           "switch_date": "2026-08-07",
-          "total_cost_mln_rub": 5966.415,
-          "freight_cost_mln_rub": 5913.723,
-          "demurrage_cost_mln_rub": 50.529,
+          "total_cost_mln_rub": 5964.226,
+          "freight_cost_mln_rub": 5912.85,
+          "demurrage_cost_mln_rub": 49.646,
           "unmet_penalty_mln_rub": 0.0,
-          "river_tons": 130512.8,
-          "lighterage_tons": 10640.6,
+          "river_tons": 130516.1,
+          "lighterage_tons": 10640.0,
           "winter_road_tons": 57725.0,
-          "aviation_tons": 121.6,
-          "aviation_flights": 32,
+          "aviation_tons": 118.9,
+          "aviation_flights": 31,
           "unmet_tons": 0.0,
-          "failed_trips_loaded": 33,
+          "failed_trips_loaded": 31,
           "failed_trips_empty_return": 0,
-          "idle_vessel_days": 204.57,
-          "cat1_timely_pre_freeze_pct": 92.3208
+          "idle_vessel_days": 201.0,
+          "cat1_timely_pre_freeze_pct": 92.493
         }
       },
       "deltas": {
-        "baseline_cost_saving_mln_rub": -398.283,
-        "optimistic_cost_saving_mln_rub": -608.73,
+        "baseline_cost_saving_mln_rub": -398.358,
+        "optimistic_cost_saving_mln_rub": -606.541,
         "cost_comparison_basis_ru": "Одна методика для плана и базы сравнения: оба прогона — ежедневная симуляция сезона 2026 тем же LP, тем же флотом и тарифами, проверка каждого прохода по фактической глубине на дату (бюллетени РЕЧ-22, GloFAS-синтетика), одинаковый учёт срывов (простой судов по ставке демереджа, груз возвращается в спрос, фрахт платится один раз за доставленную тонну), зимник и авиация на остаток, одинаковый штраф недовоза. База — «статус-кво»: диспетчер без прогноза глубины (глубина «как сегодня»). Сценарий W: статус-кво до даты срыва − W сут, далее план по прогнозу ML v3. Экономия = стоимость статус-кво − стоимость сценария; К1 (перевозчик) — сэкономленный простой судов, К2 (бюджет) — остальная разница (фрахт, зимник, авиация, штраф недовоза). Блок as_was_2026 — справочная оценка факта по плоским тарифам; с планом напрямую не сравнивается.",
         "status_quo_total_cost_mln_rub": 5357.685,
         "carrier_k1_saving_baseline_mln_rub": 34.214,
-        "carrier_k1_saving_optimistic_mln_rub": 34.565,
-        "budget_k2_saving_baseline_mln_rub": -432.498,
-        "budget_k2_saving_optimistic_mln_rub": -643.295,
+        "carrier_k1_saving_optimistic_mln_rub": 35.449,
+        "budget_k2_saving_baseline_mln_rub": -432.573,
+        "budget_k2_saving_optimistic_mln_rub": -641.99,
         "baseline_aviation_cost_saving_mln_rub": -14.96,
-        "optimistic_aviation_cost_saving_mln_rub": -12.24,
+        "optimistic_aviation_cost_saving_mln_rub": -10.88,
         "baseline_avia_flights_avoided": 71,
-        "optimistic_avia_flights_avoided": 73,
+        "optimistic_avia_flights_avoided": 74,
         "baseline_avia_flights_avoided_vs_status_quo": -11,
-        "optimistic_avia_flights_avoided_vs_status_quo": -9,
+        "optimistic_avia_flights_avoided_vs_status_quo": -8,
         "cat1_completion_baseline_pct": 100.0,
-        "cat1_timely_baseline_pct": 91.792,
+        "cat1_timely_baseline_pct": 91.8973,
         "cat1_completion_optimistic_pct": 100.0,
-        "cat1_timely_optimistic_pct": 92.3208,
+        "cat1_timely_optimistic_pct": 92.493,
         "demurrage_saving_baseline_mln_rub": 34.214,
-        "demurrage_saving_optimistic_mln_rub": 34.565,
+        "demurrage_saving_optimistic_mln_rub": 35.449,
         "provenance": "MODEL"
       },
       "rolling_days": 128,
-      "failed_trips": 32,
+      "failed_trips": 31,
       "actual_depth_source": "ASSUMPTION_GLOFAS,FACT_2026,FACT_2026_CARRIED",
-      "optimistic_failed_trips": 33,
+      "optimistic_failed_trips": 31,
       "optimistic_actual_depth_source": "ASSUMPTION_GLOFAS,FACT_2026,FACT_2026_CARRIED"
     },
     "default_counterfactuals": {
@@ -25420,8 +25160,8 @@
         "cat1_timely_pre_freeze_pct": 88.7183,
         "transport_cost_mln_rub": 5884.9018,
         "unmet_penalty_mln_rub": 151.1196,
-        "risk_penalty_mln_rub": 20.159,
-        "total_cost_mln_rub": 6056.1805,
+        "risk_penalty_mln_rub": 18.3076,
+        "total_cost_mln_rub": 6054.3291,
         "accelerated_river_tons": 16782.5,
         "reallocated_vessel_tons": 0.0,
         "lighterage_tons": 4295.9,
@@ -25447,15 +25187,15 @@
           "title_ru": "Вклад лихтеровки (паузки ≤ 190 см)",
           "label_ru": "Отключение лихтеровки",
           "counterfactual_label_ru": "Если отключить лихтеровку",
-          "cost_saving_mln_rub": 252.8,
-          "cost_delta_mln_rub": 252.8,
+          "cost_saving_mln_rub": 254.7,
+          "cost_delta_mln_rub": 254.7,
           "avia_flights_saved": 0,
           "aviation_flights_delta": 0,
           "avia_tons_saved": 0.0,
           "unmet_tons_delta": 4320.1,
           "counterfactual_cost_mln_rub": 6309.003,
           "direction": "saving",
-          "explanation_ru": "Без лихтеровки (4 296 т) стоимость плана меняется с 6 056.2 до 6 309.0 млн ₽ (+252.8 млн ₽), а число авиарейсов меняется с 26 до 26.",
+          "explanation_ru": "Без лихтеровки (4 296 т) стоимость плана меняется с 6 054.3 до 6 309.0 млн ₽ (+254.7 млн ₽), а число авиарейсов меняется с 26 до 26.",
           "provenance": "MODEL"
         },
         {
@@ -25464,15 +25204,15 @@
           "title_ru": "Вклад раннего предупреждения (14 сут vs 5 сут)",
           "label_ru": "Позднее предупреждение (5 сут вместо 14)",
           "counterfactual_label_ru": "Без раннего прогноза (реакция за 5 сут)",
-          "cost_saving_mln_rub": -182.7,
-          "cost_delta_mln_rub": -182.7,
+          "cost_saving_mln_rub": -228.6,
+          "cost_delta_mln_rub": -228.6,
           "avia_flights_saved": 0,
           "aviation_flights_delta": -26,
           "avia_tons_saved": -100.1,
-          "unmet_tons_delta": -1260.7,
-          "counterfactual_cost_mln_rub": 5873.5271,
+          "unmet_tons_delta": -1373.8,
+          "counterfactual_cost_mln_rub": 5825.7017,
           "direction": "saving",
-          "explanation_ru": "Раннее решение за 14 сут (против реакции за 5 сут) дороже на 182.7 млн ₽ (число авиарейсов: 26 против 0).",
+          "explanation_ru": "Раннее решение за 14 сут (против реакции за 5 сут) дороже на 228.6 млн ₽ (число авиарейсов: 26 против 0).",
           "provenance": "MODEL"
         },
         {
@@ -25481,15 +25221,15 @@
           "title_ru": "Вклад переноса 2-й кат. и резерва на зимник",
           "label_ru": "Запрет переноса на зимник",
           "counterfactual_label_ru": "Если запретить перенос на автозимник",
-          "cost_saving_mln_rub": 17990.6,
-          "cost_delta_mln_rub": 17990.6,
+          "cost_saving_mln_rub": 17992.9,
+          "cost_delta_mln_rub": 17992.9,
           "avia_flights_saved": 399,
           "aviation_flights_delta": 399,
           "avia_tons_saved": 1599.9,
           "unmet_tons_delta": 60902.4,
-          "counterfactual_cost_mln_rub": 24046.7731,
+          "counterfactual_cost_mln_rub": 24047.2434,
           "direction": "saving",
-          "explanation_ru": "Автозимник предотвращает +399 авиарейсов и закрывает 60 902 т грузов, которые иначе остаются недовезёнными (чистая экономия с учётом ущерба недопоставки: 17 990.6 млн ₽).",
+          "explanation_ru": "Автозимник предотвращает +399 авиарейсов и закрывает 60 902 т грузов, которые иначе остаются недовезёнными (чистая экономия с учётом ущерба недопоставки: 17 992.9 млн ₽).",
           "provenance": "MODEL"
         },
         {
@@ -25498,15 +25238,15 @@
           "title_ru": "Цена шторма и просадки уровня воды",
           "label_ru": "Сравнение со спокойной навигацией",
           "counterfactual_label_ru": "Сравнение с навигацией без срыва и доп. просадки",
-          "cost_saving_mln_rub": 727.4,
-          "cost_delta_mln_rub": 727.4,
+          "cost_saving_mln_rub": 733.2,
+          "cost_delta_mln_rub": 733.2,
           "avia_flights_saved": 26,
           "aviation_flights_delta": 26,
           "avia_tons_saved": 100.1,
           "unmet_tons_delta": 1373.8,
-          "counterfactual_cost_mln_rub": 5328.757,
+          "counterfactual_cost_mln_rub": 5321.1727,
           "direction": "disruption_cost",
-          "explanation_ru": "Штормовой фактор 2026 года добавляет к плану +727.4 млн ₽ и +26 авиарейсов относительно спокойной навигации.",
+          "explanation_ru": "Штормовой фактор 2026 года добавляет к плану +733.2 млн ₽ и +26 авиарейсов относительно спокойной навигации.",
           "provenance": "MODEL"
         }
       ],
@@ -25734,10 +25474,10 @@
               "date": "2026-07-18",
               "h": 1,
               "depth_p50_cm": 185.7,
-              "depth_p10_cm": 177.2,
-              "depth_p05_cm": 172.2,
-              "depth_p02_cm": 169.2,
-              "depth_p01_cm": 167.2,
+              "depth_p10_cm": 179.6,
+              "depth_p05_cm": 175.7,
+              "depth_p02_cm": 172.7,
+              "depth_p01_cm": 170.7,
               "p_below_std_draft": 0.999,
               "p_below_lgt_draft": 0.001,
               "passable_std_at_p05": false,
@@ -25748,9 +25488,9 @@
               "h": 2,
               "depth_p50_cm": 185.4,
               "depth_p10_cm": 171.6,
-              "depth_p05_cm": 164.8,
-              "depth_p02_cm": 160.6,
-              "depth_p01_cm": 157.7,
+              "depth_p05_cm": 169.3,
+              "depth_p02_cm": 166.1,
+              "depth_p01_cm": 164.1,
               "p_below_std_draft": 0.9019,
               "p_below_lgt_draft": 0.001,
               "passable_std_at_p05": false,
@@ -25761,9 +25501,9 @@
               "h": 3,
               "depth_p50_cm": 185.5,
               "depth_p10_cm": 163.7,
-              "depth_p05_cm": 158.3,
-              "depth_p02_cm": 153.1,
-              "depth_p01_cm": 149.7,
+              "depth_p05_cm": 161.7,
+              "depth_p02_cm": 155.7,
+              "depth_p01_cm": 152.2,
               "p_below_std_draft": 0.8304,
               "p_below_lgt_draft": 0.001,
               "passable_std_at_p05": false,
@@ -25774,9 +25514,9 @@
               "h": 4,
               "depth_p50_cm": 184.3,
               "depth_p10_cm": 157.5,
-              "depth_p05_cm": 149.7,
-              "depth_p02_cm": 143.7,
-              "depth_p01_cm": 139.7,
+              "depth_p05_cm": 153.4,
+              "depth_p02_cm": 147.2,
+              "depth_p01_cm": 141.1,
               "p_below_std_draft": 0.794,
               "p_below_lgt_draft": 0.001,
               "passable_std_at_p05": false,
@@ -25787,7 +25527,7 @@
               "h": 5,
               "depth_p50_cm": 183.7,
               "depth_p10_cm": 151.0,
-              "depth_p05_cm": 144.4,
+              "depth_p05_cm": 145.0,
               "depth_p02_cm": 137.0,
               "depth_p01_cm": 130.9,
               "p_below_std_draft": 0.7752,
@@ -26025,9 +25765,9 @@
                   "discharge_p50_m3s": 2746.1,
                   "depth_p50_cm": 197.6,
                   "depth_p10_cm": 184.6,
-                  "depth_p05_cm": 180.2,
-                  "depth_p02_cm": 177.2,
-                  "depth_p01_cm": 175.2,
+                  "depth_p05_cm": 182.0,
+                  "depth_p02_cm": 181.0,
+                  "depth_p01_cm": 179.7,
                   "p_below_std_draft": 0.7091,
                   "p_below_lgt_draft": 0.001
                 },
@@ -26037,9 +25777,9 @@
                   "discharge_p50_m3s": 2763.7,
                   "depth_p50_cm": 198.1,
                   "depth_p10_cm": 178.6,
-                  "depth_p05_cm": 174.1,
-                  "depth_p02_cm": 169.9,
-                  "depth_p01_cm": 167.0,
+                  "depth_p05_cm": 176.0,
+                  "depth_p02_cm": 170.1,
+                  "depth_p01_cm": 168.2,
                   "p_below_std_draft": 0.6793,
                   "p_below_lgt_draft": 0.001
                 },
@@ -26049,7 +25789,7 @@
                   "discharge_p50_m3s": 2777.4,
                   "depth_p50_cm": 198.5,
                   "depth_p10_cm": 172.3,
-                  "depth_p05_cm": 167.7,
+                  "depth_p05_cm": 168.2,
                   "depth_p02_cm": 161.2,
                   "depth_p01_cm": 157.0,
                   "p_below_std_draft": 0.6552,
@@ -26554,10 +26294,10 @@
                   "h": 1,
                   "discharge_p50_m3s": 1163.5,
                   "depth_p50_cm": 185.7,
-                  "depth_p10_cm": 177.2,
-                  "depth_p05_cm": 172.2,
-                  "depth_p02_cm": 169.2,
-                  "depth_p01_cm": 167.2,
+                  "depth_p10_cm": 179.6,
+                  "depth_p05_cm": 175.7,
+                  "depth_p02_cm": 172.7,
+                  "depth_p01_cm": 170.7,
                   "p_below_std_draft": 0.999,
                   "p_below_lgt_draft": 0.001
                 },
@@ -26567,9 +26307,9 @@
                   "discharge_p50_m3s": 1158.2,
                   "depth_p50_cm": 185.4,
                   "depth_p10_cm": 171.6,
-                  "depth_p05_cm": 164.8,
-                  "depth_p02_cm": 160.6,
-                  "depth_p01_cm": 157.7,
+                  "depth_p05_cm": 169.3,
+                  "depth_p02_cm": 166.1,
+                  "depth_p01_cm": 164.1,
                   "p_below_std_draft": 0.9019,
                   "p_below_lgt_draft": 0.001
                 },
@@ -26579,9 +26319,9 @@
                   "discharge_p50_m3s": 1160.6,
                   "depth_p50_cm": 185.5,
                   "depth_p10_cm": 163.7,
-                  "depth_p05_cm": 158.3,
-                  "depth_p02_cm": 153.1,
-                  "depth_p01_cm": 149.7,
+                  "depth_p05_cm": 161.7,
+                  "depth_p02_cm": 155.7,
+                  "depth_p01_cm": 152.2,
                   "p_below_std_draft": 0.8304,
                   "p_below_lgt_draft": 0.001
                 },
@@ -26591,9 +26331,9 @@
                   "discharge_p50_m3s": 1142.3,
                   "depth_p50_cm": 184.3,
                   "depth_p10_cm": 157.5,
-                  "depth_p05_cm": 149.7,
-                  "depth_p02_cm": 143.7,
-                  "depth_p01_cm": 139.7,
+                  "depth_p05_cm": 153.4,
+                  "depth_p02_cm": 147.2,
+                  "depth_p01_cm": 141.1,
                   "p_below_std_draft": 0.794,
                   "p_below_lgt_draft": 0.001
                 },
@@ -26603,7 +26343,7 @@
                   "discharge_p50_m3s": 1132.8,
                   "depth_p50_cm": 183.7,
                   "depth_p10_cm": 151.0,
-                  "depth_p05_cm": 144.4,
+                  "depth_p05_cm": 145.0,
                   "depth_p02_cm": 137.0,
                   "depth_p01_cm": 130.9,
                   "p_below_std_draft": 0.7752,
@@ -27145,10 +26885,10 @@
               "date": "2026-07-18",
               "h": 1,
               "depth_p50_cm": 185.7,
-              "depth_p10_cm": 177.2,
-              "depth_p05_cm": 172.2,
-              "depth_p02_cm": 169.2,
-              "depth_p01_cm": 167.2,
+              "depth_p10_cm": 179.6,
+              "depth_p05_cm": 175.7,
+              "depth_p02_cm": 172.7,
+              "depth_p01_cm": 170.7,
               "p_below_std_draft": 0.999,
               "p_below_lgt_draft": 0.001,
               "passable_std_at_p05": false,
@@ -27159,9 +26899,9 @@
               "h": 2,
               "depth_p50_cm": 185.4,
               "depth_p10_cm": 171.6,
-              "depth_p05_cm": 164.8,
-              "depth_p02_cm": 160.6,
-              "depth_p01_cm": 157.7,
+              "depth_p05_cm": 169.3,
+              "depth_p02_cm": 166.1,
+              "depth_p01_cm": 164.1,
               "p_below_std_draft": 0.9019,
               "p_below_lgt_draft": 0.001,
               "passable_std_at_p05": false,
@@ -27172,9 +26912,9 @@
               "h": 3,
               "depth_p50_cm": 185.5,
               "depth_p10_cm": 163.7,
-              "depth_p05_cm": 158.3,
-              "depth_p02_cm": 153.1,
-              "depth_p01_cm": 149.7,
+              "depth_p05_cm": 161.7,
+              "depth_p02_cm": 155.7,
+              "depth_p01_cm": 152.2,
               "p_below_std_draft": 0.8304,
               "p_below_lgt_draft": 0.001,
               "passable_std_at_p05": false,
@@ -27185,9 +26925,9 @@
               "h": 4,
               "depth_p50_cm": 184.3,
               "depth_p10_cm": 157.5,
-              "depth_p05_cm": 149.7,
-              "depth_p02_cm": 143.7,
-              "depth_p01_cm": 139.7,
+              "depth_p05_cm": 153.4,
+              "depth_p02_cm": 147.2,
+              "depth_p01_cm": 141.1,
               "p_below_std_draft": 0.794,
               "p_below_lgt_draft": 0.001,
               "passable_std_at_p05": false,
@@ -27198,7 +26938,7 @@
               "h": 5,
               "depth_p50_cm": 183.7,
               "depth_p10_cm": 151.0,
-              "depth_p05_cm": 144.4,
+              "depth_p05_cm": 145.0,
               "depth_p02_cm": 137.0,
               "depth_p01_cm": 130.9,
               "p_below_std_draft": 0.7752,
@@ -27436,9 +27176,9 @@
                   "discharge_p50_m3s": 2746.1,
                   "depth_p50_cm": 197.6,
                   "depth_p10_cm": 184.6,
-                  "depth_p05_cm": 180.2,
-                  "depth_p02_cm": 177.2,
-                  "depth_p01_cm": 175.2,
+                  "depth_p05_cm": 182.0,
+                  "depth_p02_cm": 181.0,
+                  "depth_p01_cm": 179.7,
                   "p_below_std_draft": 0.7091,
                   "p_below_lgt_draft": 0.001
                 },
@@ -27448,9 +27188,9 @@
                   "discharge_p50_m3s": 2763.7,
                   "depth_p50_cm": 198.1,
                   "depth_p10_cm": 178.6,
-                  "depth_p05_cm": 174.1,
-                  "depth_p02_cm": 169.9,
-                  "depth_p01_cm": 167.0,
+                  "depth_p05_cm": 176.0,
+                  "depth_p02_cm": 170.1,
+                  "depth_p01_cm": 168.2,
                   "p_below_std_draft": 0.6793,
                   "p_below_lgt_draft": 0.001
                 },
@@ -27460,7 +27200,7 @@
                   "discharge_p50_m3s": 2777.4,
                   "depth_p50_cm": 198.5,
                   "depth_p10_cm": 172.3,
-                  "depth_p05_cm": 167.7,
+                  "depth_p05_cm": 168.2,
                   "depth_p02_cm": 161.2,
                   "depth_p01_cm": 157.0,
                   "p_below_std_draft": 0.6552,
@@ -27965,10 +27705,10 @@
                   "h": 1,
                   "discharge_p50_m3s": 1163.5,
                   "depth_p50_cm": 185.7,
-                  "depth_p10_cm": 177.2,
-                  "depth_p05_cm": 172.2,
-                  "depth_p02_cm": 169.2,
-                  "depth_p01_cm": 167.2,
+                  "depth_p10_cm": 179.6,
+                  "depth_p05_cm": 175.7,
+                  "depth_p02_cm": 172.7,
+                  "depth_p01_cm": 170.7,
                   "p_below_std_draft": 0.999,
                   "p_below_lgt_draft": 0.001
                 },
@@ -27978,9 +27718,9 @@
                   "discharge_p50_m3s": 1158.2,
                   "depth_p50_cm": 185.4,
                   "depth_p10_cm": 171.6,
-                  "depth_p05_cm": 164.8,
-                  "depth_p02_cm": 160.6,
-                  "depth_p01_cm": 157.7,
+                  "depth_p05_cm": 169.3,
+                  "depth_p02_cm": 166.1,
+                  "depth_p01_cm": 164.1,
                   "p_below_std_draft": 0.9019,
                   "p_below_lgt_draft": 0.001
                 },
@@ -27990,9 +27730,9 @@
                   "discharge_p50_m3s": 1160.6,
                   "depth_p50_cm": 185.5,
                   "depth_p10_cm": 163.7,
-                  "depth_p05_cm": 158.3,
-                  "depth_p02_cm": 153.1,
-                  "depth_p01_cm": 149.7,
+                  "depth_p05_cm": 161.7,
+                  "depth_p02_cm": 155.7,
+                  "depth_p01_cm": 152.2,
                   "p_below_std_draft": 0.8304,
                   "p_below_lgt_draft": 0.001
                 },
@@ -28002,9 +27742,9 @@
                   "discharge_p50_m3s": 1142.3,
                   "depth_p50_cm": 184.3,
                   "depth_p10_cm": 157.5,
-                  "depth_p05_cm": 149.7,
-                  "depth_p02_cm": 143.7,
-                  "depth_p01_cm": 139.7,
+                  "depth_p05_cm": 153.4,
+                  "depth_p02_cm": 147.2,
+                  "depth_p01_cm": 141.1,
                   "p_below_std_draft": 0.794,
                   "p_below_lgt_draft": 0.001
                 },
@@ -28014,7 +27754,7 @@
                   "discharge_p50_m3s": 1132.8,
                   "depth_p50_cm": 183.7,
                   "depth_p10_cm": 151.0,
-                  "depth_p05_cm": 144.4,
+                  "depth_p05_cm": 145.0,
                   "depth_p02_cm": 137.0,
                   "depth_p01_cm": 130.9,
                   "p_below_std_draft": 0.7752,
@@ -28495,10 +28235,10 @@
                   "h": 1,
                   "discharge_p50_m3s": 823.6,
                   "depth_p50_cm": 192.0,
-                  "depth_p10_cm": 184.6,
-                  "depth_p05_cm": 179.6,
-                  "depth_p02_cm": 176.6,
-                  "depth_p01_cm": 174.6,
+                  "depth_p10_cm": 186.8,
+                  "depth_p05_cm": 182.0,
+                  "depth_p02_cm": 179.0,
+                  "depth_p01_cm": 177.0,
                   "p_below_std_draft": 0.999,
                   "p_below_lgt_draft": 0.001
                 },
@@ -28507,10 +28247,10 @@
                   "h": 2,
                   "discharge_p50_m3s": 823.1,
                   "depth_p50_cm": 192.0,
-                  "depth_p10_cm": 178.1,
-                  "depth_p05_cm": 171.0,
-                  "depth_p02_cm": 166.8,
-                  "depth_p01_cm": 164.0,
+                  "depth_p10_cm": 180.9,
+                  "depth_p05_cm": 177.3,
+                  "depth_p02_cm": 172.1,
+                  "depth_p01_cm": 169.1,
                   "p_below_std_draft": 0.8596,
                   "p_below_lgt_draft": 0.001
                 },
@@ -28519,10 +28259,10 @@
                   "h": 3,
                   "discharge_p50_m3s": 822.0,
                   "depth_p50_cm": 191.9,
-                  "depth_p10_cm": 171.3,
-                  "depth_p05_cm": 162.7,
-                  "depth_p02_cm": 157.5,
-                  "depth_p01_cm": 154.0,
+                  "depth_p10_cm": 175.6,
+                  "depth_p05_cm": 169.6,
+                  "depth_p02_cm": 163.9,
+                  "depth_p01_cm": 157.8,
                   "p_below_std_draft": 0.7925,
                   "p_below_lgt_draft": 0.001
                 },
@@ -28531,9 +28271,9 @@
                   "h": 4,
                   "discharge_p50_m3s": 794.7,
                   "depth_p50_cm": 189.3,
-                  "depth_p10_cm": 166.9,
-                  "depth_p05_cm": 156.9,
-                  "depth_p02_cm": 150.9,
+                  "depth_p10_cm": 169.0,
+                  "depth_p05_cm": 161.0,
+                  "depth_p02_cm": 154.8,
                   "depth_p01_cm": 145.4,
                   "p_below_std_draft": 0.7709,
                   "p_below_lgt_draft": 0.001
@@ -32355,7 +32095,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-07-19",
-                "depth_p05_cm": 174.1,
+                "depth_p05_cm": 176.0,
                 "required_cm": 113.0
               },
               {
@@ -32420,7 +32160,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-07-20",
-                "depth_p05_cm": 179.9,
+                "depth_p05_cm": 180.0,
                 "required_cm": 111.0
               },
               {
@@ -32485,7 +32225,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-07-21",
-                "depth_p05_cm": 186.2,
+                "depth_p05_cm": 187.3,
                 "required_cm": 120.0
               },
               {
@@ -32550,7 +32290,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-07-21",
-                "depth_p05_cm": 186.2,
+                "depth_p05_cm": 187.3,
                 "required_cm": 120.0
               },
               {
@@ -32615,7 +32355,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-07-22",
-                "depth_p05_cm": 187.6,
+                "depth_p05_cm": 191.2,
                 "required_cm": 120.0
               },
               {
@@ -32680,7 +32420,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-07-22",
-                "depth_p05_cm": 187.6,
+                "depth_p05_cm": 191.2,
                 "required_cm": 120.0
               },
               {
@@ -32745,7 +32485,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-07-23",
-                "depth_p05_cm": 188.2,
+                "depth_p05_cm": 192.7,
                 "required_cm": 120.0
               },
               {
@@ -32810,7 +32550,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-07-23",
-                "depth_p05_cm": 188.2,
+                "depth_p05_cm": 192.7,
                 "required_cm": 120.0
               },
               {
@@ -32875,7 +32615,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-07-24",
-                "depth_p05_cm": 185.7,
+                "depth_p05_cm": 190.3,
                 "required_cm": 120.0
               },
               {
@@ -32940,7 +32680,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-07-24",
-                "depth_p05_cm": 185.7,
+                "depth_p05_cm": 190.3,
                 "required_cm": 120.0
               },
               {
@@ -33005,7 +32745,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-07-25",
-                "depth_p05_cm": 178.7,
+                "depth_p05_cm": 181.8,
                 "required_cm": 115.0
               },
               {
@@ -33070,7 +32810,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-07-25",
-                "depth_p05_cm": 178.7,
+                "depth_p05_cm": 181.8,
                 "required_cm": 115.0
               },
               {
@@ -33135,7 +32875,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-07-26",
-                "depth_p05_cm": 175.9,
+                "depth_p05_cm": 177.6,
                 "required_cm": 104.0
               },
               {
@@ -33200,7 +32940,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-07-27",
-                "depth_p05_cm": 173.7,
+                "depth_p05_cm": 176.3,
                 "required_cm": 99.0
               },
               {
@@ -33265,7 +33005,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-07-28",
-                "depth_p05_cm": 171.3,
+                "depth_p05_cm": 175.4,
                 "required_cm": 100.0
               },
               {
@@ -33330,7 +33070,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-07-29",
-                "depth_p05_cm": 165.6,
+                "depth_p05_cm": 169.7,
                 "required_cm": 100.0
               },
               {
@@ -33395,7 +33135,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-07-30",
-                "depth_p05_cm": 156.0,
+                "depth_p05_cm": 162.3,
                 "required_cm": 103.0
               },
               {
@@ -33460,7 +33200,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-07-31",
-                "depth_p05_cm": 148.0,
+                "depth_p05_cm": 152.4,
                 "required_cm": 102.0
               },
               {
@@ -33720,7 +33460,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-08-03",
-                "depth_p05_cm": 133.2,
+                "depth_p05_cm": 138.3,
                 "required_cm": 113.0
               },
               {
@@ -33785,7 +33525,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-08-03",
-                "depth_p05_cm": 133.2,
+                "depth_p05_cm": 138.3,
                 "required_cm": 113.0
               },
               {
@@ -33850,7 +33590,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-08-04",
-                "depth_p05_cm": 129.2,
+                "depth_p05_cm": 135.7,
                 "required_cm": 119.0
               },
               {
@@ -33915,7 +33655,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-08-04",
-                "depth_p05_cm": 129.2,
+                "depth_p05_cm": 135.7,
                 "required_cm": 119.0
               },
               {
@@ -33980,7 +33720,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-08-05",
-                "depth_p05_cm": 129.3,
+                "depth_p05_cm": 135.6,
                 "required_cm": 120.0
               },
               {
@@ -34045,7 +33785,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-08-05",
-                "depth_p05_cm": 129.3,
+                "depth_p05_cm": 135.6,
                 "required_cm": 120.0
               },
               {
@@ -34110,7 +33850,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-08-06",
-                "depth_p05_cm": 127.8,
+                "depth_p05_cm": 134.3,
                 "required_cm": 111.0
               },
               {
@@ -34175,7 +33915,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-08-06",
-                "depth_p05_cm": 127.8,
+                "depth_p05_cm": 134.3,
                 "required_cm": 111.0
               },
               {
@@ -34240,7 +33980,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-08-07",
-                "depth_p05_cm": 126.3,
+                "depth_p05_cm": 133.6,
                 "required_cm": 108.0
               },
               {
@@ -34305,7 +34045,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-08-08",
-                "depth_p05_cm": 128.6,
+                "depth_p05_cm": 134.2,
                 "required_cm": 101.0
               },
               {
@@ -34370,7 +34110,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-08-20",
-                "depth_p05_cm": 148.8,
+                "depth_p05_cm": 150.6,
                 "required_cm": 104.0
               },
               {
@@ -34435,7 +34175,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-08-21",
-                "depth_p05_cm": 146.1,
+                "depth_p05_cm": 149.5,
                 "required_cm": 103.0
               },
               {
@@ -34500,7 +34240,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-08-22",
-                "depth_p05_cm": 143.4,
+                "depth_p05_cm": 147.4,
                 "required_cm": 110.0
               },
               {
@@ -34565,7 +34305,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-08-22",
-                "depth_p05_cm": 143.4,
+                "depth_p05_cm": 147.4,
                 "required_cm": 110.0
               },
               {
@@ -34630,7 +34370,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-08-23",
-                "depth_p05_cm": 136.6,
+                "depth_p05_cm": 140.0,
                 "required_cm": 118.0
               },
               {
@@ -34695,7 +34435,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-08-24",
-                "depth_p05_cm": 130.5,
+                "depth_p05_cm": 133.2,
                 "required_cm": 120.0
               },
               {
@@ -34760,7 +34500,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-08-25",
-                "depth_p05_cm": 125.0,
+                "depth_p05_cm": 129.2,
                 "required_cm": 120.0
               },
               {
@@ -34808,13 +34548,13 @@
             "tons": 40.0,
             "cost_mln_rub": 1.36,
             "lead_time_days": 110,
-            "physical_depth_cm": 125,
+            "physical_depth_cm": 127,
             "required_draft_cm": 120,
             "under_keel_clearance_cm": 15,
-            "return_depth_cm": 125,
+            "return_depth_cm": 127,
             "required_empty_draft_cm": 85,
             "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-08-23, прибытие 2026-09-07: 40.0 т (1 рейс., загрузка 100%), гружёный p05 125.0 ≥ 120.0 см, возврат порожнём 2026-09-13 за 14-сут горизонтом дневного прогноза: декадный p05 67.3 см при нужных 85.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 125.0 см (УКЦ 15 см), стоимость 1.36 млн ₽. Проверено участков: 3.",
+            "explanation_ru": "Отправление 2026-08-23, прибытие 2026-09-07: 40.0 т (1 рейс., загрузка 100%), гружёный p05 127.7 ≥ 120.0 см, возврат порожнём 2026-09-13 за 14-сут горизонтом дневного прогноза: декадный p05 67.3 см при нужных 85.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 127.7 см (УКЦ 15 см), стоимость 1.36 млн ₽. Проверено участков: 3.",
             "provenance": "MODEL"
           },
           {
@@ -34825,7 +34565,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-08-26",
-                "depth_p05_cm": 127.2,
+                "depth_p05_cm": 131.5,
                 "required_cm": 120.0
               },
               {
@@ -34890,7 +34630,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-08-27",
-                "depth_p05_cm": 130.2,
+                "depth_p05_cm": 137.9,
                 "required_cm": 114.0
               },
               {
@@ -37085,7 +36825,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-07-14",
-                "depth_p05_cm": 164.9,
+                "depth_p05_cm": 174.3,
                 "required_cm": 107.0
               },
               {
@@ -37150,7 +36890,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-07-15",
-                "depth_p05_cm": 168.0,
+                "depth_p05_cm": 173.6,
                 "required_cm": 104.0
               },
               {
@@ -37215,7 +36955,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-07-16",
-                "depth_p05_cm": 171.3,
+                "depth_p05_cm": 173.1,
                 "required_cm": 108.0
               },
               {
@@ -37280,7 +37020,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-07-17",
-                "depth_p05_cm": 160.4,
+                "depth_p05_cm": 163.5,
                 "required_cm": 111.0
               },
               {
@@ -37345,7 +37085,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-07-18",
-                "depth_p05_cm": 166.4,
+                "depth_p05_cm": 168.7,
                 "required_cm": 111.0
               },
               {
@@ -37410,7 +37150,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-07-19",
-                "depth_p05_cm": 174.1,
+                "depth_p05_cm": 176.0,
                 "required_cm": 113.0
               },
               {
@@ -37475,7 +37215,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-07-20",
-                "depth_p05_cm": 179.9,
+                "depth_p05_cm": 180.0,
                 "required_cm": 111.0
               },
               {
@@ -37540,7 +37280,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-07-21",
-                "depth_p05_cm": 186.2,
+                "depth_p05_cm": 187.3,
                 "required_cm": 120.0
               },
               {
@@ -37605,7 +37345,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-07-22",
-                "depth_p05_cm": 187.6,
+                "depth_p05_cm": 191.2,
                 "required_cm": 120.0
               },
               {
@@ -37670,7 +37410,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-07-23",
-                "depth_p05_cm": 188.2,
+                "depth_p05_cm": 192.7,
                 "required_cm": 120.0
               },
               {
@@ -37735,7 +37475,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-07-24",
-                "depth_p05_cm": 185.7,
+                "depth_p05_cm": 190.3,
                 "required_cm": 120.0
               },
               {
@@ -37800,7 +37540,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-07-25",
-                "depth_p05_cm": 178.7,
+                "depth_p05_cm": 181.8,
                 "required_cm": 115.0
               },
               {
@@ -37865,7 +37605,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-07-26",
-                "depth_p05_cm": 175.9,
+                "depth_p05_cm": 177.6,
                 "required_cm": 104.0
               },
               {
@@ -37930,7 +37670,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-07-27",
-                "depth_p05_cm": 173.7,
+                "depth_p05_cm": 176.3,
                 "required_cm": 99.0
               },
               {
@@ -37995,7 +37735,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-07-28",
-                "depth_p05_cm": 171.3,
+                "depth_p05_cm": 175.4,
                 "required_cm": 100.0
               },
               {
@@ -38060,7 +37800,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-07-29",
-                "depth_p05_cm": 165.6,
+                "depth_p05_cm": 169.7,
                 "required_cm": 100.0
               },
               {
@@ -38125,7 +37865,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-07-30",
-                "depth_p05_cm": 156.0,
+                "depth_p05_cm": 162.3,
                 "required_cm": 103.0
               },
               {
@@ -38190,7 +37930,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-07-31",
-                "depth_p05_cm": 148.0,
+                "depth_p05_cm": 152.4,
                 "required_cm": 102.0
               },
               {
@@ -38385,7 +38125,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-08-03",
-                "depth_p05_cm": 133.2,
+                "depth_p05_cm": 138.3,
                 "required_cm": 113.0
               },
               {
@@ -38450,7 +38190,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-08-04",
-                "depth_p05_cm": 129.2,
+                "depth_p05_cm": 135.7,
                 "required_cm": 119.0
               },
               {
@@ -38515,7 +38255,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-08-05",
-                "depth_p05_cm": 129.3,
+                "depth_p05_cm": 135.6,
                 "required_cm": 120.0
               },
               {
@@ -38580,7 +38320,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-08-06",
-                "depth_p05_cm": 127.8,
+                "depth_p05_cm": 134.3,
                 "required_cm": 111.0
               },
               {
@@ -38645,7 +38385,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-08-07",
-                "depth_p05_cm": 126.3,
+                "depth_p05_cm": 133.6,
                 "required_cm": 108.0
               },
               {
@@ -38710,7 +38450,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-08-08",
-                "depth_p05_cm": 128.6,
+                "depth_p05_cm": 134.2,
                 "required_cm": 101.0
               },
               {
@@ -38775,7 +38515,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-08-20",
-                "depth_p05_cm": 148.8,
+                "depth_p05_cm": 150.6,
                 "required_cm": 104.0
               },
               {
@@ -38840,7 +38580,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-08-21",
-                "depth_p05_cm": 146.1,
+                "depth_p05_cm": 149.5,
                 "required_cm": 103.0
               },
               {
@@ -38905,7 +38645,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-08-22",
-                "depth_p05_cm": 143.4,
+                "depth_p05_cm": 147.4,
                 "required_cm": 110.0
               },
               {
@@ -38970,7 +38710,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-08-23",
-                "depth_p05_cm": 136.6,
+                "depth_p05_cm": 140.0,
                 "required_cm": 118.0
               },
               {
@@ -39035,7 +38775,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-08-24",
-                "depth_p05_cm": 130.5,
+                "depth_p05_cm": 133.2,
                 "required_cm": 120.0
               },
               {
@@ -39100,7 +38840,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-08-25",
-                "depth_p05_cm": 125.0,
+                "depth_p05_cm": 129.2,
                 "required_cm": 120.0
               },
               {
@@ -39148,13 +38888,13 @@
             "tons": 40.0,
             "cost_mln_rub": 1.36,
             "lead_time_days": 110,
-            "physical_depth_cm": 125,
+            "physical_depth_cm": 127,
             "required_draft_cm": 120,
             "under_keel_clearance_cm": 15,
-            "return_depth_cm": 125,
+            "return_depth_cm": 127,
             "required_empty_draft_cm": 85,
             "voyages_count": 1,
-            "explanation_ru": "Отправление 2026-08-23, прибытие 2026-09-07: 40.0 т (1 рейс., загрузка 100%), гружёный p05 125.0 ≥ 120.0 см, возврат порожнём 2026-09-13 за 14-сут горизонтом дневного прогноза: декадный p05 67.3 см при нужных 85.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 125.0 см (УКЦ 15 см), стоимость 1.36 млн ₽. Проверено участков: 3.",
+            "explanation_ru": "Отправление 2026-08-23, прибытие 2026-09-07: 40.0 т (1 рейс., загрузка 100%), гружёный p05 127.7 ≥ 120.0 см, возврат порожнём 2026-09-13 за 14-сут горизонтом дневного прогноза: декадный p05 67.3 см при нужных 85.0 см — риск оценён простоем и проверяется ежедневно; маршрут подтверждён на 127.7 см (УКЦ 15 см), стоимость 1.36 млн ₽. Проверено участков: 3.",
             "provenance": "MODEL"
           },
           {
@@ -39165,7 +38905,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-08-26",
-                "depth_p05_cm": 127.2,
+                "depth_p05_cm": 131.5,
                 "required_cm": 120.0
               },
               {
@@ -39230,7 +38970,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-08-27",
-                "depth_p05_cm": 130.2,
+                "depth_p05_cm": 137.9,
                 "required_cm": 114.0
               },
               {
@@ -39295,7 +39035,7 @@
               {
                 "segment_id": "evenkia_bolshoy_porog",
                 "date": "2026-08-28",
-                "depth_p05_cm": 136.8,
+                "depth_p05_cm": 141.7,
                 "required_cm": 104.0
               },
               {

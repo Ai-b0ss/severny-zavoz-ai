@@ -420,27 +420,38 @@ def apply_online_depth_calibration(
     return np.maximum.accumulate(values, axis=-1)
 
 
+_Q_IDX_P01 = ALL_QUANTILES.index(0.01)
+_Q_IDX_P02 = ALL_QUANTILES.index(0.02)
+_Q_IDX_P05 = ALL_QUANTILES.index(0.05)
+_Q_IDX_P10 = ALL_QUANTILES.index(0.10)
+_Q_IDX_P50 = ALL_QUANTILES.index(0.50)
+
 # ASSUMPTION: минимальная погрешность промера глубины (см) на h=1 (ML #12),
 # предотвращает схлопывание нижних квантилей (p01==p05==p10≈p50) на малых горизонтах.
 DEPTH_MEASUREMENT_FLOOR_H1_CM: tuple[tuple[int, float], ...] = (
-    (0, -15.0),  # p01
-    (1, -13.0),  # p02
-    (2, -10.0),  # p05
-    (3, -5.0),   # p10
+    (_Q_IDX_P01, -15.0),
+    (_Q_IDX_P02, -13.0),
+    (_Q_IDX_P05, -10.0),
+    (_Q_IDX_P10, -5.0),
 )
 
 
 def apply_depth_measurement_floor(depth_quantiles_cm: np.ndarray, h: int) -> np.ndarray:
     """Гарантирует минимальный физический зазор нижних квантилей относительно p50 на горизонте h (ML #12)."""
     values = np.asarray(depth_quantiles_cm, dtype=float).copy()
-    p50 = float(values[4])
+    p50 = float(values[_Q_IDX_P50])
     scale = min(2.0, math.sqrt(max(1, int(h))))
     for q_idx, base_offset in DEPTH_MEASUREMENT_FLOOR_H1_CM:
         ceiling = max(0.0, p50 + base_offset * scale)
         if values[q_idx] > ceiling:
             values[q_idx] = ceiling
     # Минимальный шаг хвоста вниз, чтобы после округления p01 < p02 < p05 < p10 не схлопывались.
-    min_steps = ((3, 4, 2.0), (2, 3, 2.0), (1, 2, 1.0), (0, 1, 1.0))
+    min_steps = (
+        (_Q_IDX_P10, _Q_IDX_P50, 2.0),
+        (_Q_IDX_P05, _Q_IDX_P10, 2.0),
+        (_Q_IDX_P02, _Q_IDX_P05, 1.0),
+        (_Q_IDX_P01, _Q_IDX_P02, 1.0),
+    )
     for q_lo, q_hi, step in min_steps:
         if values[q_hi] > step and values[q_lo] > values[q_hi] - step:
             values[q_lo] = max(0.0, values[q_hi] - step)

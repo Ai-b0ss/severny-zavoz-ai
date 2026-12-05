@@ -316,10 +316,20 @@ def optimize(
             raw = float(node[f"demand_cat{category}_tons"])
             if not math.isfinite(raw) or raw < 0.0:
                 raise ValueError(f"Узел {node.get('id')}: некорректный спрос кат. {category}: {raw!r}")
+    if not region.get("nodes"):
+        raise ValueError("Список узлов региона пуст")
     for item in fleet.values():
         for key in ("tariff_rub_per_ton", "capacity_tons"):
             if item.get(key) is not None and not math.isfinite(float(item[key])):
                 raise ValueError(f"Флот {item['type']}: нечисловое значение {key}")
+        if item.get("capacity_tons") is not None and float(item["capacity_tons"]) <= 0.0:
+            raise ValueError(f"Флот {item['type']}: capacity_tons должен быть > 0")
+        if item.get("tariff_rub_per_ton") is not None and float(item["tariff_rub_per_ton"]) < 0.0:
+            raise ValueError(f"Флот {item['type']}: tariff_rub_per_ton не может быть отрицательным")
+        if item.get("max_seasonal_capacity_tons") is not None and float(item["max_seasonal_capacity_tons"]) < 0.0:
+            raise ValueError(f"Флот {item['type']}: max_seasonal_capacity_tons не может быть отрицательным")
+        if item.get("loading_days") is not None and float(item["loading_days"]) < 0.0:
+            raise ValueError(f"Флот {item['type']}: loading_days не может быть отрицательным")
 
     forecast_nodes = {item["node_id"]: item for item in forecast["nodes"]}
     issued = date.fromisoformat(forecast["as_of_date"])
@@ -339,6 +349,10 @@ def optimize(
     if not 0 <= default_season_risk <= 1:
         raise ValueError("navigation_constraints.seasonal_risk_probability должен быть в [0, 1]")
     perishable_share = float(constraints.get("cat1_perishable_aviation_share", 0.025))
+    if not 0.0 <= perishable_share <= 1.0:
+        raise ValueError("navigation_constraints.cat1_perishable_aviation_share должен быть в [0, 1]")
+    if ukc_cm < 0:
+        raise ValueError("navigation_constraints.under_keel_clearance_cm не может быть отрицательным")
     demurrage_rate = float(
         (region.get("carrier") or {}).get("demurrage_rate_rub_per_day", DEFAULT_DEMURRAGE_RATE_RUB_PER_DAY)
     )
@@ -495,9 +509,14 @@ def optimize(
                 tariff = float(vessel["tariff_rub_per_ton"])
                 avia_tariff = float(fleet["AVIATION_AN26"]["tariff_rub_per_ton"])
                 winter_tariff = float(fleet["WINTER_ROAD"]["tariff_rub_per_ton"])
-                # ASSUMPTION (R4 #9): при срыве прохода запасной тариф — авиация для кат. 1
-                # (скоропорт) и min(авиация, зимник) для кат. 2 (топливо/уголь).
-                fallback = avia_tariff if category == 1 else min(avia_tariff, winter_tariff)
+                # ASSUMPTION (R4 #9 + Zone B #7): при срыве прохода запасной тариф — авиация для кат. 1
+                # (скоропорт); для кат. 2 — min(авиация, зимник) при разрешённом зимнике, иначе min(авиация, штраф).
+                if category == 1:
+                    fallback = avia_tariff
+                elif allow_winter_road:
+                    fallback = min(avia_tariff, winter_tariff)
+                else:
+                    fallback = min(avia_tariff, cat2_penalty)
                 empty_req = required_empty_depth_cm(vessel, ukc_cm)
                 for p in feasible:
                     current = p["date"]
@@ -513,9 +532,10 @@ def optimize(
                         p["return_risk"] * EMPTY_RETURN_WAIT_TRANSITS * transit * demurrage_rate
                         / (capacity * fraction)
                     )
+                    effective_tariff = tariff / fraction
                     cost = (
-                        tariff / fraction
-                        + p["risk"] * max(0.0, fallback - tariff)
+                        effective_tariff
+                        + p["risk"] * max(0.0, fallback - effective_tariff)
                         + return_risk_cost
                         + (current - decision_date).days * priority_tie
                     )

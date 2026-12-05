@@ -299,3 +299,39 @@ def test_r4_9_counterfactuals_honest_sign_no_negative_saving_phrase():
         for cf in plan.counterfactuals:
             assert "экономит -" not in cf.explanation_ru
             assert "экономит −" not in cf.explanation_ru
+
+
+def test_zone_a_1_depth_measurement_floor_uses_p50_not_p25():
+    """Zone A #1 [CRITICAL]: apply_depth_measurement_floor отсчитывает зазор от p50 (индекс 5), а не p25 (индекс 4)."""
+    import numpy as np
+    from ml.bundle import apply_depth_measurement_floor
+    from ml.config import ALL_QUANTILES
+
+    # p01=295, p02=295, p05=295, p10=295, p25=200, p50=300, p75=320, p90=340
+    arr = np.array([295.0, 295.0, 295.0, 295.0, 200.0, 300.0, 320.0, 340.0])
+    out = apply_depth_measurement_floor(arr, h=1)
+    assert out[ALL_QUANTILES.index(0.50)] == 300.0
+    # От p50=300: p10 <= 295, p05 <= 290, p02 <= 287, p01 <= 285 (а не от p25=200 -> 190!).
+    assert out[ALL_QUANTILES.index(0.05)] == 290.0
+    assert out[ALL_QUANTILES.index(0.01)] == 285.0
+
+
+def test_zone_b_4_lp_engine_rejects_invalid_fleet_and_constraints():
+    """Zone B #4 [MAJOR]: optimize() отклоняет capacity_tons<=0 и perishable_share>1 с ValueError."""
+    import copy
+    from datetime import date
+    import pytest
+    from solver.lp_engine import optimize
+
+    reg = copy.deepcopy(REGIONS["evenkia_2026"])
+    fc = build_region_forecast(reg, water_drop_cm=0, as_of_date="2026-07-17")
+
+    bad_cap = copy.deepcopy(reg)
+    bad_cap["fleet"][0]["capacity_tons"] = 0
+    with pytest.raises(ValueError, match="capacity_tons"):
+        optimize(bad_cap, fc, date(2026, 7, 17))
+
+    bad_share = copy.deepcopy(reg)
+    bad_share["navigation_constraints"]["cat1_perishable_aviation_share"] = 1.5
+    with pytest.raises(ValueError, match="cat1_perishable_aviation_share"):
+        optimize(bad_share, fc, date(2026, 7, 17))

@@ -294,6 +294,17 @@ def _oof(series: dict[str, PointSeries], layer: str, selected: dict[str, dict[st
     return {key: np.concatenate(value) for key, value in collected.items()}
 
 
+def _conformal_quantile(values: np.ndarray, tau: float) -> float:
+    """Конечная конформная поправка (n+1) (Zone A #3): консервативная для нижних и верхних хвостов."""
+    ordered = np.sort(np.asarray(values, dtype=float))
+    n = len(ordered)
+    if tau < 0.5:
+        rank = max(0, min(n - 1, int(np.floor((n + 1) * tau)) - 1))
+    else:
+        rank = max(0, min(n - 1, int(np.ceil((n + 1) * tau)) - 1))
+    return float(ordered[rank])
+
+
 def _conformal(oof: dict[str, np.ndarray], layer: str) -> dict[str, dict[str, list[float]]]:
     result: dict[str, dict[str, list[float]]] = {}
     for river in RIVERS:
@@ -303,7 +314,7 @@ def _conformal(oof: dict[str, np.ndarray], layer: str) -> dict[str, dict[str, li
             if not np.any(mask):
                 continue
             residual = oof["y"][mask, None] - oof["prediction"][mask]
-            result[river][str(int(horizon))] = [float(np.quantile(residual[:, i], tau, method="higher"))
+            result[river][str(int(horizon))] = [_conformal_quantile(residual[:, i], tau)
                                                   for i, tau in enumerate(ALL_QUANTILES)]
     return result
 

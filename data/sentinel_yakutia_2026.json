@@ -1,0 +1,129 @@
+{
+  "region_id": "yakutia_2026",
+  "location": "Якутия (Яна / Индигирка) (Яна — Бар Яны + перекат Диринг-Аян)",
+  "source": "Sentinel-1 SAR RTC VV/VH (Microsoft Planetary Computer STAC)",
+  "bbox": [
+    136.0469,
+    71.39,
+    136.8175,
+    71.5969
+  ],
+  "asset_image": "/api/sentinel/yakutia_2026/image",
+  "repo_image_path": "docs/assets/sentinel_yakutia_sar_compare.png",
+  "mgrs_tile": "SAR-R003",
+  "bbox_area_km2": 630.5,
+  "transects_count": 447,
+  "high_water": {
+    "stac_id": "S1C_IW_GRDH_1SDV_20260804T214639_20260804T214708_008851_0118EC_rtc",
+    "date": "2026-08-04",
+    "cloud_cover_pct": 0.0,
+    "optical_cloud_cover_pct": 92.3,
+    "water_pixel_ratio": 0.16182,
+    "water_area_km2": 102.03,
+    "water_width_proxy_m": 1011.1,
+    "phase": "Высокая вода / до спада (SAR)"
+  },
+  "low_water": {
+    "stac_id": "S1C_IW_GRDH_1SDV_20260909T214641_20260909T214710_009376_012A67_rtc",
+    "date": "2026-09-09",
+    "cloud_cover_pct": 0.0,
+    "optical_cloud_cover_pct": 53.0,
+    "water_pixel_ratio": 0.11028,
+    "water_area_km2": 69.53,
+    "water_width_proxy_m": 643.7,
+    "phase": "Спад / после шторма (SAR)"
+  },
+  "delta": {
+    "water_area_change_pct": -31.85,
+    "width_change_pct": -36.34,
+    "exposed_shoals_km2": 6.64,
+    "days_between": 36,
+    "summary_ru": "За 36 сут (04.08.2026 → 09.09.2026) всепогодный радар Sentinel-1 SAR (VV/VH, сквозь облачность 08-04: 92% / 09-09: 53%) зафиксировал сокращение русла на 31.9% (102.03 → 69.53 км²), сужение фарватера 1011.1 → 643.7 м и 25 полигонов обнажившихся перекатов (6.64 км² по створам Яна + Индигирка)."
+  },
+  "methodology": "Sentinel-1 SAR RTC C-band (VV/VH, орбита 3 descending, сетка 25 м WGS84): адаптивный фильтр спекл-шума Ли (5×5, ENL=4.4), 2-этапный CPU-детектор локального контраста относительно скользящего фона русла (окно 31×31, Δ≥+3.5 дБ) и морфологическая фильтрация связных компонент с векторизацией RFC 7946 GeoJSON.",
+  "provenance": "FACT_SENTINEL1_SAR",
+  "shoals_geojson_path": "data/geo/yakutia_shoals_sar.geojson",
+  "shoals_geojson_url": "/api/sentinel/yakutia_2026/shoals",
+  "sar_radar": {
+    "provenance": "FACT_SENTINEL1_SAR",
+    "collection": "sentinel-1-rtc",
+    "detector": "2-stage local-contrast CPU detector (Lee speckle + sliding river background + CC cleanup)",
+    "polarizations": [
+      "VV",
+      "VH"
+    ],
+    "orbit_direction": "descending",
+    "relative_orbit": 3,
+    "reference_scene_id": "S1C_IW_GRDH_1SDV_20260804T214639_20260804T214708_008851_0118EC_rtc",
+    "reference_date_utc": "2026-08-04",
+    "scene_id": "S1C_IW_GRDH_1SDV_20260909T214641_20260909T214710_009376_012A67_rtc",
+    "date_utc": "2026-09-09",
+    "concurrent_s2_cloud_pct": 53.0,
+    "optical_cloud_note_ru": "08-04: 92% / 09-09: 53%",
+    "shoals_geojson_path": "data/geo/yakutia_shoals_sar.geojson",
+    "shoals_geojson_url": "/api/sentinel/yakutia_2026/shoals",
+    "shoals_count": 25,
+    "total_shoal_area_km2": 6.64,
+    "stage2_outliers_removed": 881,
+    "corridors": [
+      {
+        "corridor_id": "yana_bar",
+        "corridor_name": "Яна — Бар Яны + перекат Диринг-Аян",
+        "river": "Яна",
+        "bbox": [
+          136.0469,
+          71.39,
+          136.8175,
+          71.5969
+        ],
+        "scene_id": "S1C_IW_GRDH_1SDV_20260909T214641_20260909T214710_009376_012A67_rtc",
+        "date_utc": "2026-09-09",
+        "reference_scene_id": "S1C_IW_GRDH_1SDV_20260804T214639_20260804T214708_008851_0118EC_rtc",
+        "reference_date_utc": "2026-08-04",
+        "orbit_direction": "descending",
+        "relative_orbit": 3,
+        "polarizations": [
+          "VV",
+          "VH"
+        ],
+        "concurrent_s2_cloud_pct": 53.0,
+        "shoals_count": 24,
+        "total_shoal_area_km2": 6.6182,
+        "stage1_candidate_px": 13233,
+        "stage2_outliers_removed": 594,
+        "lakes_excluded_px": 179577,
+        "provenance": "FACT_SENTINEL1_SAR"
+      },
+      {
+        "corridor_id": "indigirka_sypnoy",
+        "corridor_name": "Индигирка — Перекат Сыпной Яр",
+        "river": "Индигирка",
+        "bbox": [
+          146.09,
+          68.169,
+          146.7273,
+          68.59
+        ],
+        "scene_id": "S1C_IW_GRDH_1SDV_20260905T204150_20260905T204217_009317_012865_rtc",
+        "date_utc": "2026-09-05",
+        "reference_scene_id": "S1C_IW_GRDH_1SDV_20260812T204149_20260812T204216_008967_011CA9_rtc",
+        "reference_date_utc": "2026-08-12",
+        "orbit_direction": "descending",
+        "relative_orbit": 119,
+        "polarizations": [
+          "VV",
+          "VH"
+        ],
+        "concurrent_s2_cloud_pct": 27.6,
+        "shoals_count": 1,
+        "total_shoal_area_km2": 0.0219,
+        "stage1_candidate_px": 538,
+        "stage2_outliers_removed": 287,
+        "lakes_excluded_px": 33477,
+        "provenance": "FACT_SENTINEL1_SAR"
+      }
+    ],
+    "generated_at_utc": "2026-12-05T12:49:45Z"
+  },
+  "generated_at_utc": "2026-12-05T12:49:45Z"
+}

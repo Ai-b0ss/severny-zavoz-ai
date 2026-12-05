@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import maplibregl, { type StyleSpecification } from "maplibre-gl";
 import {
+  Activity,
+  AlertTriangle,
   ChevronDown,
   ChevronUp,
   Compass,
@@ -12,21 +14,120 @@ import {
   PanelRightOpen,
   Plus,
   PlusCircle,
+  Radio,
   RotateCcw,
   Sun,
+  X,
 } from "lucide-react";
 import {
   api,
   cleanNodeShort,
+  fmtInt,
   formatPeriodShort,
   type ForecastNode,
   type RegionForecast,
   type RegionItem,
   RISK_LABEL_RU,
+  type SarShoalFeature,
+  type SarShoalsGeoJson,
   type SeasonFilter,
 } from "../api/client";
 
 export type MapCompareMode = "fact" | "plan" | "diff";
+export type MapLayerMode = "milp_flows" | "disruption_risk" | "sar_shoals";
+
+export interface NodeFlowBreakdown {
+  riverTons: number;
+  lighterageTons: number;
+  winterRoadTons: number;
+  aviationTons: number;
+}
+
+export interface MapFlowSnapshot {
+  source: "baseline" | "stress" | "a2ui" | "latch" | "pareto";
+  regionId: string;
+  labelRu: string;
+  isLiveOverride: boolean;
+  depthShiftCm?: number;
+  freezeShiftDays?: number;
+  aviationTariffPct?: number;
+  riverTons: number;
+  lighterageTons: number;
+  winterRoadTons: number;
+  aviationTons: number;
+  aviationFlights: number;
+  deficitTons?: number;
+  byNode?: Record<string, NodeFlowBreakdown>;
+}
+
+const DASH_ANIM_SEQ: number[][] = [
+  [0, 4, 3],
+  [0.5, 4, 2.5],
+  [1, 4, 2],
+  [1.5, 4, 1.5],
+  [2, 4, 1],
+  [2.5, 4, 0.5],
+  [3, 4, 0],
+  [0, 0.5, 3, 3.5],
+  [0, 1, 3, 3],
+  [0, 1.5, 3, 2.5],
+  [0, 2, 3, 2],
+  [0, 2.5, 3, 1.5],
+  [0, 3, 3, 1],
+  [0, 3.5, 3, 0.5],
+];
+
+function computeFlowStrokeWidth(
+  mode: "river" | "lighterage" | "winter_road" | "aviation",
+  tons: number,
+  totalTons: number,
+  aviationFlights = 0
+): number {
+  const safeTotal = Math.max(1, totalTons);
+  const share = Math.max(0, Math.min(1, tons / safeTotal));
+  if (mode === "river") {
+    return Number((2.0 + Math.sqrt(share) * 4.2).toFixed(2));
+  }
+  if (mode === "lighterage") {
+    if (tons <= 0.5) return 0;
+    return Number((2.2 + Math.sqrt(share) * 4.4).toFixed(2));
+  }
+  if (mode === "winter_road") {
+    if (tons <= 0.5) return 1.4;
+    return Number((1.8 + Math.sqrt(share) * 4.2).toFixed(2));
+  }
+  // Aviation scales vividly by flights & tonnage so stress spikes pop visually
+  if (tons <= 0.1 && aviationFlights <= 0) return 1.3;
+  const flightBoost = Math.min(3.4, Math.sqrt(Math.max(0, aviationFlights)) * 0.36);
+  return Number((1.8 + Math.sqrt(share) * 3.0 + flightBoost).toFixed(2));
+}
+
+function polygonCentroid(geom?: { type: string; coordinates: unknown }): [number, number] | null {
+  if (!geom || !geom.coordinates) return null;
+  let ring: number[][] | null = null;
+  if (geom.type === "Polygon") {
+    ring = (geom.coordinates as number[][][])[0] ?? null;
+  } else if (geom.type === "MultiPolygon") {
+    ring = (geom.coordinates as number[][][][])[0]?.[0] ?? null;
+  }
+  if (!ring || ring.length === 0) return null;
+  let sumX = 0;
+  let sumY = 0;
+  let count = 0;
+  const limit = ring.length > 1 && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1]
+    ? ring.length - 1
+    : ring.length;
+  for (let i = 0; i < limit; i++) {
+    const pt = ring[i];
+    if (Array.isArray(pt) && pt.length >= 2) {
+      sumX += pt[0];
+      sumY += pt[1];
+      count += 1;
+    }
+  }
+  if (count === 0) return null;
+  return [sumX / count, sumY / count];
+}
 
 interface CameraSpec {
   center: [number, number];
@@ -195,6 +296,8 @@ interface ArcticMapProps {
   allowLighterage: boolean;
   allowWinterRoad: boolean;
   onOpenDropIn: () => void;
+  flowSnapshot?: MapFlowSnapshot | null;
+  onResetFlowOverride?: () => void;
 }
 
 function readMapColors() {
@@ -213,6 +316,9 @@ function readMapColors() {
     winter: g("--map-winter", "#8f52cc"),
     avia: g("--map-avia", "#e9033a"),
     rescued: g("--map-rescued", "#30aa6e"),
+    lighterage: g("--status-warning-solid", "#f59e0b"),
+    sarFill: "#f97316",
+    sarOutline: "#ea580c",
   };
 }
 
@@ -228,6 +334,14 @@ function buildStyleFromTokens(): StyleSpecification {
       "rivers-target": { type: "geojson", data: "/map/rivers_target.geojson", lineMetrics: true },
       corridors: { type: "geojson", data: "/map/corridors.geojson", lineMetrics: true },
       "dynamic-region-geo": {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] },
+      },
+      "sar-shoals-geo": {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] },
+      },
+      "risk-nodes-geo": {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },
       },
@@ -282,6 +396,12 @@ function buildStyleFromTokens(): StyleSpecification {
         paint: { "line-color": c.riverActive, "line-width": 3.5, "line-opacity": 0.96 },
       },
       {
+        id: "rivers-lighterage-flow",
+        type: "line",
+        source: "rivers-target",
+        paint: { "line-color": c.lighterage, "line-width": 2.6, "line-dasharray": [3, 4], "line-opacity": 0 },
+      },
+      {
         id: "dynamic-corridor-winter",
         type: "line",
         source: "dynamic-region-geo",
@@ -316,6 +436,47 @@ function buildStyleFromTokens(): StyleSpecification {
         filter: ["==", ["get", "kind"], "river"],
         paint: { "line-color": c.rescued, "line-width": 3.8, "line-opacity": 0.96 },
       },
+      {
+        id: "sar-shoals-fill",
+        type: "fill",
+        source: "sar-shoals-geo",
+        layout: { visibility: "none" },
+        paint: { "fill-color": c.sarFill, "fill-opacity": 0.44 },
+      },
+      {
+        id: "sar-shoals-outline",
+        type: "line",
+        source: "sar-shoals-geo",
+        layout: { visibility: "none" },
+        paint: { "line-color": c.sarOutline, "line-width": 2.2, "line-opacity": 0.95 },
+      },
+      {
+        id: "risk-nodes-halo",
+        type: "circle",
+        source: "risk-nodes-geo",
+        layout: { visibility: "none" },
+        paint: {
+          "circle-radius": ["interpolate", ["linear"], ["get", "prob"], 0.2, 16, 0.45, 28, 0.95, 48],
+          "circle-color": [
+            "case",
+            [">=", ["get", "prob"], 0.7],
+            "#e9033a",
+            [">=", ["get", "prob"], 0.45],
+            "#f59e0b",
+            "#30aa6e",
+          ],
+          "circle-opacity": ["case", [">=", ["get", "prob"], 0.45], 0.34, 0.14],
+          "circle-stroke-width": ["case", [">=", ["get", "prob"], 0.45], 2.2, 1.0],
+          "circle-stroke-color": [
+            "case",
+            [">=", ["get", "prob"], 0.7],
+            "#e9033a",
+            [">=", ["get", "prob"], 0.45],
+            "#d97706",
+            "#248a57",
+          ],
+        },
+      },
     ],
   };
 }
@@ -340,11 +501,15 @@ export function ArcticMap({
   allowLighterage,
   allowWinterRoad,
   onOpenDropIn,
+  flowSnapshot = null,
+  onResetFlowOverride,
 }: ArcticMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const loadedRef = useRef(false);
   const markersRef = useRef<maplibregl.Marker[]>([]);
+  const sarMarkersRef = useRef<maplibregl.Marker[]>([]);
+  const sarCacheRef = useRef<Record<string, SarShoalsGeoJson>>({});
   const [loaded, setLoaded] = useState(false);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
   const [fallbackGeo, setFallbackGeo] = useState<FallbackGeoData | null>(null);
@@ -353,6 +518,35 @@ export function ArcticMap({
   const [legendOpen, setLegendOpen] = useState(true);
   const [is3D, setIs3D] = useState(true);
   const [hoverText, setHoverText] = useState<string | null>(null);
+  const [mapLayer, setMapLayer] = useState<MapLayerMode>("milp_flows");
+  const [sarShoals, setSarShoals] = useState<SarShoalsGeoJson | null>(null);
+  const [sarLoading, setSarLoading] = useState(false);
+  const [hoveredSar, setHoveredSar] = useState<SarShoalFeature | null>(null);
+
+  const flowMetrics = useMemo(() => {
+    const riverTons = Math.max(0, flowSnapshot?.riverTons ?? 0);
+    const lighterageTons = Math.max(0, flowSnapshot?.lighterageTons ?? 0);
+    const winterRoadTons = Math.max(0, flowSnapshot?.winterRoadTons ?? 0);
+    const aviationTons = Math.max(0, flowSnapshot?.aviationTons ?? 0);
+    const aviationFlights = Math.max(0, flowSnapshot?.aviationFlights ?? 0);
+    const totalTons = Math.max(1, riverTons + lighterageTons + winterRoadTons + aviationTons);
+    return {
+      source: flowSnapshot?.source ?? "baseline",
+      labelRu: flowSnapshot?.labelRu ?? "Штатный план MILP",
+      isLiveOverride: Boolean(flowSnapshot?.isLiveOverride),
+      depthShiftCm: flowSnapshot?.depthShiftCm ?? 0,
+      riverTons,
+      lighterageTons,
+      winterRoadTons,
+      aviationTons,
+      aviationFlights,
+      totalTons,
+      riverWidth: computeFlowStrokeWidth("river", riverTons, totalTons),
+      lighterageWidth: computeFlowStrokeWidth("lighterage", lighterageTons, totalTons),
+      winterWidth: computeFlowStrokeWidth("winter_road", winterRoadTons, totalTons),
+      aviationWidth: computeFlowStrokeWidth("aviation", aviationTons, totalTons, aviationFlights),
+    };
+  }, [flowSnapshot]);
 
   const isDynamicRegion = useMemo(() => {
     const reg = regions.find((item) => item.region_id === currentRegion);
@@ -476,6 +670,8 @@ export function ArcticMap({
           const pt = pendingPt;
           pendingPt = null;
           const queryLayers = [
+            "sar-shoals-fill",
+            "rivers-lighterage-flow",
             "rivers-target-core",
             "dynamic-river-core",
             "corridor-smp",
@@ -492,11 +688,37 @@ export function ArcticMap({
           );
           if (!feats.length) {
             setHoverText(null);
+            setHoveredSar(null);
             map.getCanvas().style.cursor = "";
             return;
           }
           map.getCanvas().style.cursor = "pointer";
-          const props = (feats[0].properties ?? {}) as Record<string, unknown>;
+          const topFeat = feats[0];
+          const props = (topFeat.properties ?? {}) as Record<string, unknown>;
+          if (topFeat.layer?.id === "sar-shoals-fill" && props.shoal_name_ru) {
+            setHoveredSar({
+              type: "Feature",
+              properties: {
+                id: String(props.id ?? ""),
+                shoal_name_ru: String(props.shoal_name_ru ?? "Отмель SAR"),
+                river: String(props.river ?? ""),
+                provenance: String(props.provenance ?? "FACT_SENTINEL1_SAR"),
+                sensor: String(props.sensor ?? "Sentinel-1 SAR RTC (VV/VH)"),
+                method: String(props.method ?? "2-stage local contrast (CPU)"),
+                area_km2: Number(props.area_km2 ?? 0),
+                orbit_date: String(props.orbit_date ?? ""),
+                cloud_cover_bypassed_pct: Number(props.cloud_cover_bypassed_pct ?? 0),
+                depth_risk_cm: Number(props.depth_risk_cm ?? 0),
+                summary_ru: props.summary_ru ? String(props.summary_ru) : undefined,
+              },
+              geometry: { type: "Polygon", coordinates: [] },
+            });
+            setHoverText(
+              `SAR VV/VH · ${String(props.shoal_name_ru)} · ${String(props.area_km2 ?? "?")} км² · облачность ${String(props.cloud_cover_bypassed_pct ?? "?")}%`
+            );
+            return;
+          }
+          setHoveredSar(null);
           const kind = String(props.kind ?? "");
           const name = String(props.name ?? props.river ?? "");
           if (kind && CORRIDOR_KIND_RU[kind]) {
@@ -510,6 +732,7 @@ export function ArcticMap({
       });
       map.on("mouseout", () => {
         setHoverText(null);
+        setHoveredSar(null);
       });
       map.on("webglcontextlost", () => {
         setWebglUnavailable(true);
@@ -527,6 +750,8 @@ export function ArcticMap({
       if (hoverRaf) cancelAnimationFrame(hoverRaf);
       markersRef.current.forEach((m) => m.remove());
       markersRef.current = [];
+      sarMarkersRef.current.forEach((m) => m.remove());
+      sarMarkersRef.current = [];
       map?.remove();
       mapRef.current = null;
       loadedRef.current = false;
@@ -623,75 +848,258 @@ export function ArcticMap({
     };
   }, [isDynamicRegion, currentRegion, seasonFilter, loaded]);
 
-  // Apply active region filters, compare mode styling, and reduced-motion-safe line reveal
+  // Load Sentinel-1 SAR shoals GeoJSON lazily when SAR layer is active
+  useEffect(() => {
+    setHoveredSar(null);
+    if (mapLayer !== "sar_shoals") return;
+    const cached = sarCacheRef.current[currentRegion];
+    if (cached) {
+      setSarShoals(cached);
+      return;
+    }
+    let cancelled = false;
+    setSarLoading(true);
+    void api
+      .getShoalsSarGeoJson(currentRegion)
+      .then((fc) => {
+        if (cancelled) return;
+        const normalized: SarShoalsGeoJson = {
+          type: "FeatureCollection",
+          region_id: fc?.region_id ?? currentRegion,
+          available: fc?.available ?? (Array.isArray(fc?.features) && fc.features.length > 0),
+          metadata: fc?.metadata,
+          features: Array.isArray(fc?.features) ? fc.features : [],
+        };
+        sarCacheRef.current[currentRegion] = normalized;
+        setSarShoals(normalized);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSarShoals({ type: "FeatureCollection", region_id: currentRegion, available: false, features: [] });
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setSarLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mapLayer, currentRegion]);
+
+  // Sync SAR shoals GeoJSON & Risk Nodes sources into MapLibre GL
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !loaded) return;
+
+    const sarSrc = map.getSource("sar-shoals-geo") as maplibregl.GeoJSONSource | undefined;
+    const sarVisible = mapLayer === "sar_shoals";
+    if (sarSrc) {
+      sarSrc.setData({
+        type: "FeatureCollection",
+        features: sarVisible && sarShoals?.features ? (sarShoals.features as unknown as GeoJSON.Feature[]) : [],
+      });
+    }
+    if (map.getLayer("sar-shoals-fill")) {
+      map.setLayoutProperty("sar-shoals-fill", "visibility", sarVisible ? "visible" : "none");
+    }
+    if (map.getLayer("sar-shoals-outline")) {
+      map.setLayoutProperty("sar-shoals-outline", "visibility", sarVisible ? "visible" : "none");
+    }
+
+    const riskSrc = map.getSource("risk-nodes-geo") as maplibregl.GeoJSONSource | undefined;
+    const riskVisible = mapLayer === "disruption_risk";
+    if (riskSrc) {
+      const riskFeatures = (forecast?.nodes ?? []).map((n) => ({
+        type: "Feature" as const,
+        properties: {
+          node_id: n.node_id,
+          node_name: n.node_name,
+          prob: n.disruption_probability,
+          risk_level: n.risk_level,
+        },
+        geometry: {
+          type: "Point" as const,
+          coordinates: [n.lon, n.lat],
+        },
+      }));
+      riskSrc.setData({
+        type: "FeatureCollection",
+        features: riskVisible ? riskFeatures : [],
+      });
+    }
+    if (map.getLayer("risk-nodes-halo")) {
+      map.setLayoutProperty("risk-nodes-halo", "visibility", riskVisible ? "visible" : "none");
+    }
+  }, [loaded, mapLayer, sarShoals, forecast]);
+
+  // Render clickable/hoverable SAR shoal centroid badges in MapLibre when SAR layer is active
+  useEffect(() => {
+    const map = mapRef.current;
+    sarMarkersRef.current.forEach((m) => m.remove());
+    sarMarkersRef.current = [];
+    if (!map || !loaded || mapLayer !== "sar_shoals" || !sarShoals?.features?.length) return;
+
+    sarShoals.features.forEach((feat) => {
+      const c = polygonCentroid(feat.geometry);
+      if (!c) return;
+      const p = feat.properties;
+      const el = document.createElement("div");
+      el.className = "sar-shoal-marker";
+      el.setAttribute("data-testid", "sar-shoal-marker");
+      el.setAttribute("data-sar-provenance", p.provenance || "FACT_SENTINEL1_SAR");
+      el.innerHTML = `
+        <span class="sar-marker-dot"></span>
+        <span class="sar-marker-tag">SAR ${escapeHtml(p.area_km2)} км²</span>
+      `;
+      el.addEventListener("mouseenter", () => setHoveredSar(feat));
+      el.addEventListener("mouseleave", () => setHoveredSar(null));
+
+      const popup = new maplibregl.Popup({ offset: 14, closeOnClick: false }).setHTML(`
+        <div style="min-width:230px">
+          <div style="font-weight:700;font-size:12.5px;margin-bottom:4px">${escapeHtml(p.shoal_name_ru)}</div>
+          <div style="font-size:11px;opacity:0.8;margin-bottom:6px">${escapeHtml(p.sensor)} · ${escapeHtml(p.provenance)}</div>
+          <div>Река: <strong>${escapeHtml(p.river)}</strong> · Орбита: <strong class="mono">${escapeHtml(p.orbit_date)}</strong></div>
+          <div>Площадь отмели: <strong class="mono">${escapeHtml(p.area_km2)} км²</strong> · Риск глубины: <strong class="mono">${escapeHtml(p.depth_risk_cm)} см</strong></div>
+          <div>Пробита облачность: <strong class="mono">${escapeHtml(p.cloud_cover_bypassed_pct)}%</strong> · Метод: ${escapeHtml(p.method)}</div>
+          ${p.summary_ru ? `<div style="margin-top:5px;font-size:11px;opacity:0.88">${escapeHtml(p.summary_ru)}</div>` : ""}
+        </div>
+      `);
+
+      const marker = new maplibregl.Marker({ element: el, anchor: "center" })
+        .setLngLat(c)
+        .setPopup(popup)
+        .addTo(map);
+      sarMarkersRef.current.push(marker);
+    });
+
+    return () => {
+      sarMarkersRef.current.forEach((m) => m.remove());
+      sarMarkersRef.current = [];
+    };
+  }, [loaded, mapLayer, sarShoals]);
+
+  // Apply active region filters, data-driven MILP flow widths, USACiv layers & procedural f(t) dash animation
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !loaded) return;
     const c = readMapColors();
 
-    const activeColor = mapMode === "plan" ? c.rescued : c.riverActive;
+    const hasLiveFlows = flowMetrics.totalTons > 1;
+    const riverColor =
+      mapLayer === "disruption_risk"
+        ? "#d97706"
+        : mapMode === "plan"
+          ? c.rescued
+          : c.riverActive;
+    const riverWidthActive = hasLiveFlows
+      ? flowMetrics.riverWidth
+      : mapMode === "plan"
+        ? 4.0
+        : 3.4;
+
     map.setPaintProperty("rivers-target-core", "line-color", [
       "case",
       ["==", ["get", "region_id"], currentRegion],
-      activeColor,
+      riverColor,
       c.riverDim,
     ]);
     map.setPaintProperty("rivers-target-core", "line-width", [
       "case",
       ["==", ["get", "region_id"], currentRegion],
-      mapMode === "plan" ? 4.0 : 3.4,
+      riverWidthActive,
       1.6,
     ]);
     map.setPaintProperty("rivers-target-glow", "line-opacity", [
       "case",
       ["==", ["get", "region_id"], currentRegion],
-      mapMode === "plan" ? 0.5 : 0.34,
+      mapLayer === "sar_shoals" ? 0.16 : mapMode === "plan" ? 0.5 : 0.34,
       0.06,
     ]);
+
+    if (map.getLayer("rivers-lighterage-flow")) {
+      const showLighterage =
+        mapLayer === "milp_flows" &&
+        seasonFilter !== "winter" &&
+        flowMetrics.lighterageTons > 0.5;
+      map.setFilter("rivers-lighterage-flow", ["==", ["get", "region_id"], currentRegion]);
+      map.setPaintProperty("rivers-lighterage-flow", "line-color", c.lighterage);
+      map.setPaintProperty(
+        "rivers-lighterage-flow",
+        "line-width",
+        Math.max(2.2, flowMetrics.lighterageWidth)
+      );
+      map.setPaintProperty("rivers-lighterage-flow", "line-opacity", showLighterage ? 0.92 : 0);
+    }
 
     for (const kind of ["smp", "winter_road", "aviation"] as const) {
       const lid = `corridor-${kind}`;
       map.setFilter(lid, ["all", ["==", ["get", "kind"], kind], ["==", ["get", "region_id"], currentRegion]]);
     }
 
+    const layerDim = mapLayer === "milp_flows" ? 1 : 0.32;
+    const dynAviaW = hasLiveFlows ? flowMetrics.aviationWidth : 2.2;
+    const dynWinW = hasLiveFlows ? flowMetrics.winterWidth : 2.6;
+    const aviaActive = flowMetrics.aviationTons > 0.5 || flowMetrics.aviationFlights > 0;
+    const winterActive = flowMetrics.winterRoadTons > 0.5;
+
     if (seasonFilter === "navigation") {
-      map.setPaintProperty("corridor-smp", "line-opacity", 0.92);
-      map.setPaintProperty("corridor-aviation", "line-opacity", 0.14);
+      map.setPaintProperty("corridor-smp", "line-opacity", 0.92 * layerDim);
+      map.setPaintProperty("corridor-aviation", "line-opacity", 0.14 * layerDim);
       map.setPaintProperty("corridor-aviation", "line-width", 1.2);
-      map.setPaintProperty("corridor-winter_road", "line-opacity", 0.14);
+      map.setPaintProperty("corridor-winter_road", "line-opacity", 0.14 * layerDim);
       map.setPaintProperty("corridor-winter_road", "line-width", 1.2);
     } else if (seasonFilter === "dead_gap") {
-      map.setPaintProperty("corridor-smp", "line-opacity", 0.2);
-      map.setPaintProperty("corridor-aviation", "line-opacity", 0.95);
-      map.setPaintProperty("corridor-aviation", "line-width", 2.8);
-      map.setPaintProperty("corridor-winter_road", "line-opacity", 0.25);
+      map.setPaintProperty("corridor-smp", "line-opacity", 0.2 * layerDim);
+      map.setPaintProperty("corridor-aviation", "line-opacity", 0.95 * layerDim);
+      map.setPaintProperty("corridor-aviation", "line-width", Math.max(2.8, dynAviaW));
+      map.setPaintProperty("corridor-winter_road", "line-opacity", 0.25 * layerDim);
       map.setPaintProperty("corridor-winter_road", "line-width", 1.4);
     } else if (seasonFilter === "winter") {
-      map.setPaintProperty("corridor-smp", "line-opacity", 0.15);
-      map.setPaintProperty("corridor-aviation", "line-opacity", 0.2);
+      map.setPaintProperty("corridor-smp", "line-opacity", 0.15 * layerDim);
+      map.setPaintProperty("corridor-aviation", "line-opacity", 0.2 * layerDim);
       map.setPaintProperty("corridor-aviation", "line-width", 1.4);
-      map.setPaintProperty("corridor-winter_road", "line-opacity", 0.96);
-      map.setPaintProperty("corridor-winter_road", "line-width", 3.0);
+      map.setPaintProperty("corridor-winter_road", "line-opacity", 0.96 * layerDim);
+      map.setPaintProperty("corridor-winter_road", "line-width", Math.max(3.0, dynWinW));
     } else if (mapMode === "fact") {
-      map.setPaintProperty("corridor-smp", "line-opacity", 0.8);
-      map.setPaintProperty("corridor-aviation", "line-opacity", 0.95);
-      map.setPaintProperty("corridor-aviation", "line-width", 2.8);
-      map.setPaintProperty("corridor-winter_road", "line-opacity", 0.45);
+      map.setPaintProperty("corridor-smp", "line-opacity", 0.8 * layerDim);
+      map.setPaintProperty("corridor-aviation", "line-opacity", 0.95 * layerDim);
+      map.setPaintProperty("corridor-aviation", "line-width", Math.max(2.8, dynAviaW));
+      map.setPaintProperty("corridor-winter_road", "line-opacity", 0.45 * layerDim);
+      map.setPaintProperty("corridor-winter_road", "line-width", dynWinW);
     } else if (mapMode === "plan") {
-      map.setPaintProperty("corridor-smp", "line-opacity", 0.8);
-      map.setPaintProperty("corridor-aviation", "line-opacity", allowLighterage ? 0.2 : 0.7);
-      map.setPaintProperty("corridor-aviation", "line-width", 1.4);
-      map.setPaintProperty("corridor-winter_road", "line-opacity", allowWinterRoad ? 0.92 : 0.15);
-      map.setPaintProperty("corridor-winter_road", "line-width", allowWinterRoad ? 2.8 : 1.2);
+      map.setPaintProperty("corridor-smp", "line-opacity", 0.8 * layerDim);
+      map.setPaintProperty(
+        "corridor-aviation",
+        "line-opacity",
+        (flowMetrics.isLiveOverride && aviaActive ? 0.94 : allowLighterage && !aviaActive ? 0.2 : 0.78) * layerDim
+      );
+      map.setPaintProperty("corridor-aviation", "line-width", dynAviaW);
+      map.setPaintProperty(
+        "corridor-winter_road",
+        "line-opacity",
+        (allowWinterRoad || winterActive ? 0.92 : 0.15) * layerDim
+      );
+      map.setPaintProperty(
+        "corridor-winter_road",
+        "line-width",
+        allowWinterRoad || winterActive ? dynWinW : 1.2
+      );
     } else {
-      map.setPaintProperty("corridor-smp", "line-opacity", 0.8);
-      map.setPaintProperty("corridor-aviation", "line-opacity", 0.65);
-      map.setPaintProperty("corridor-aviation", "line-width", 2.0);
-      map.setPaintProperty("corridor-winter_road", "line-opacity", 0.9);
-      map.setPaintProperty("corridor-winter_road", "line-width", 2.6);
+      map.setPaintProperty("corridor-smp", "line-opacity", 0.8 * layerDim);
+      map.setPaintProperty("corridor-aviation", "line-opacity", 0.65 * layerDim);
+      map.setPaintProperty("corridor-aviation", "line-width", dynAviaW);
+      map.setPaintProperty("corridor-winter_road", "line-opacity", 0.9 * layerDim);
+      map.setPaintProperty("corridor-winter_road", "line-width", dynWinW);
     }
 
-    const targetRiverOpacity = seasonFilter === "winter" ? 0.35 : 0.97;
+    if (map.getLayer("dynamic-river-core")) {
+      map.setPaintProperty("dynamic-river-core", "line-width", Math.max(2.6, riverWidthActive));
+      map.setPaintProperty("dynamic-corridor-aviation", "line-width", dynAviaW);
+      map.setPaintProperty("dynamic-corridor-winter", "line-width", dynWinW);
+    }
+
+    const targetRiverOpacity =
+      mapLayer === "sar_shoals" ? 0.62 : seasonFilter === "winter" ? 0.35 : 0.97;
     if (prefersReducedMotion()) {
       if (map.getLayer("rivers-target-core")) {
         map.setPaintProperty("rivers-target-core", "line-opacity", targetRiverOpacity);
@@ -699,19 +1107,38 @@ export function ArcticMap({
       return;
     }
 
+    // Procedural f(t) animation: initial river reveal + gentle 12 fps flow dash motion
     let frame = 0;
+    let lastDashTick = 0;
+    let dashStep = 0;
     const start = performance.now();
     const animate = (now: number) => {
       const t = Math.min(1, (now - start) / 420);
       const eased = 1 - Math.pow(1 - t, 3);
-      if (map.getLayer("rivers-target-core")) {
+      if (t <= 1 && map.getLayer("rivers-target-core")) {
         map.setPaintProperty("rivers-target-core", "line-opacity", 0.25 + (targetRiverOpacity - 0.25) * eased);
       }
-      if (t < 1) frame = requestAnimationFrame(animate);
+      if (mapLayer === "milp_flows" && now - lastDashTick >= 90) {
+        lastDashTick = now;
+        dashStep = (dashStep + 1) % DASH_ANIM_SEQ.length;
+        const seq = DASH_ANIM_SEQ[dashStep];
+        if (flowMetrics.lighterageTons > 0.5 && map.getLayer("rivers-lighterage-flow")) {
+          map.setPaintProperty("rivers-lighterage-flow", "line-dasharray", seq);
+        }
+        if (aviaActive && map.getLayer("corridor-aviation")) {
+          map.setPaintProperty("corridor-aviation", "line-dasharray", seq);
+        }
+        if (winterActive && map.getLayer("corridor-winter_road")) {
+          map.setPaintProperty("corridor-winter_road", "line-dasharray", seq);
+        }
+      }
+      if (mapLayer === "milp_flows" || t < 1) {
+        frame = requestAnimationFrame(animate);
+      }
     };
     frame = requestAnimationFrame(animate);
     return () => cancelAnimationFrame(frame);
-  }, [currentRegion, mapMode, seasonFilter, loaded, allowLighterage, allowWinterRoad]);
+  }, [currentRegion, mapMode, seasonFilter, loaded, allowLighterage, allowWinterRoad, mapLayer, flowMetrics]);
 
   // Fly / fitBounds to region whenever currentRegion or async dynamic camera updates
   const camKey = `${resolvedCamera.center[0].toFixed(3)},${resolvedCamera.center[1].toFixed(3)},${resolvedCamera.zoom.toFixed(2)},${resolvedCamera.bounds ? resolvedCamera.bounds.flat().map((v) => v.toFixed(2)).join(",") : "nobounds"}`;
@@ -761,29 +1188,40 @@ export function ArcticMap({
     return () => clearTimeout(t);
   }, [dockOpen]);
 
-  // Render markers with live seasonal scrubber depth
+  // Render markers with live seasonal scrubber depth (+ live stress depth shift & risk badges)
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !loaded || !forecast) return;
     markersRef.current.forEach((m) => m.remove());
     markersRef.current = [];
 
+    const depthDelta = flowMetrics.isLiveOverride ? flowMetrics.depthShiftCm : 0;
+
     forecast.nodes.forEach((n) => {
-      const liveDepth = n.timeline[seasonIndex]?.depth_cm ?? n.forecast_min_depth_cm;
+      const baseDepth = n.timeline[seasonIndex]?.depth_cm ?? n.forecast_min_depth_cm;
+      const liveDepth = Math.max(0, Math.round(baseDepth + depthDelta));
       const liveRisk =
         liveDepth < n.lighterage_draft_cm
           ? "CRITICAL"
           : liveDepth < n.required_loaded_draft_cm
             ? "HIGH"
             : "LOW";
+      const probPct = Math.round(n.disruption_probability * 100);
+      const riskHighlight = mapLayer === "disruption_risk" && n.disruption_probability >= 0.45;
 
       const el = document.createElement("div");
-      el.className = `shoal-marker ${selectedNodeId === n.node_id ? "selected" : ""}`;
+      el.className = `shoal-marker ${selectedNodeId === n.node_id ? "selected" : ""} ${riskHighlight ? "risk-alert" : ""}`;
+      el.setAttribute("data-node-id", n.node_id);
+      el.setAttribute("data-disruption-prob", String(n.disruption_probability));
       el.innerHTML = `
         <span class="shoal-dot ${escapeHtml(liveRisk)}"></span>
         <span class="shoal-pill">
           <span>${escapeHtml(cleanNodeShort(n.node_name))}</span>
-          <span class="shoal-depth ${escapeHtml(liveRisk)}">${escapeHtml(liveDepth)} см</span>
+          <span class="shoal-depth ${escapeHtml(liveRisk)}">${
+            mapLayer === "disruption_risk"
+              ? `P=${escapeHtml(probPct)}%`
+              : `${escapeHtml(liveDepth)} см`
+          }</span>
         </span>
       `;
 
@@ -796,9 +1234,9 @@ export function ArcticMap({
           <div style="font-weight:700;font-size:13px;margin-bottom:4px">${escapeHtml(n.node_name)}</div>
           <div style="font-size:11px;opacity:0.78;margin-bottom:7px">${escapeHtml(hydroLabel)}</div>
           <div>Перекат: <strong>${escapeHtml(n.limiting_shoal)}</strong></div>
-          <div>Глубина (${escapeHtml(periods[seasonIndex] ?? "прогноз")}): <strong style="font-family:var(--font-mono)">${escapeHtml(liveDepth)} см</strong></div>
+          <div>Глубина (${escapeHtml(periods[seasonIndex] ?? "прогноз")}): <strong style="font-family:var(--font-mono)">${escapeHtml(liveDepth)} см</strong>${depthDelta !== 0 ? ` <span style="opacity:0.8">(${depthDelta > 0 ? `+${depthDelta}` : depthDelta} см стресс)</span>` : ""}</div>
           <div>Осадка в грузу: <strong style="font-family:var(--font-mono)">${escapeHtml(n.required_loaded_draft_cm)} см</strong> · Лихтеровка: <strong style="font-family:var(--font-mono)">${escapeHtml(n.lighterage_draft_cm)} см</strong></div>
-          <div>Риск срыва: <strong>${escapeHtml(Math.round(n.disruption_probability * 100))}% (${escapeHtml(RISK_LABEL_RU[n.risk_level])})</strong></div>
+          <div>Риск срыва: <strong>${escapeHtml(probPct)}% (${escapeHtml(RISK_LABEL_RU[n.risk_level])})</strong></div>
         </div>
       `);
 
@@ -818,7 +1256,7 @@ export function ArcticMap({
 
       markersRef.current.push(marker);
     });
-  }, [forecast, loaded, seasonIndex, selectedNodeId, periods, is3D]);
+  }, [forecast, loaded, seasonIndex, selectedNodeId, periods, is3D, mapLayer, flowMetrics.isLiveOverride, flowMetrics.depthShiftCm]);
 
   const handleResetView = () => {
     if (webglUnavailable) {
@@ -876,17 +1314,24 @@ export function ArcticMap({
     : telemetry.center;
 
   const corridorOpacity = (kind: string): number => {
-    if (seasonFilter === "navigation") return kind === "smp" ? 0.92 : 0.16;
-    if (seasonFilter === "dead_gap") return kind === "aviation" ? 0.95 : 0.2;
-    if (seasonFilter === "winter") return kind === "winter_road" ? 0.96 : 0.18;
-    if (mapMode === "fact") return kind === "aviation" ? 0.95 : kind === "smp" ? 0.8 : 0.45;
+    const dim = mapLayer === "milp_flows" ? 1 : 0.3;
+    if (seasonFilter === "navigation") return (kind === "smp" ? 0.92 : 0.16) * dim;
+    if (seasonFilter === "dead_gap") return (kind === "aviation" ? 0.95 : 0.2) * dim;
+    if (seasonFilter === "winter") return (kind === "winter_road" ? 0.96 : 0.18) * dim;
+    if (mapMode === "fact") return (kind === "aviation" ? 0.95 : kind === "smp" ? 0.8 : 0.45) * dim;
     if (mapMode === "plan") {
-      if (kind === "aviation") return allowLighterage ? 0.22 : 0.7;
-      if (kind === "winter_road") return allowWinterRoad ? 0.92 : 0.16;
-      return 0.8;
+      if (kind === "aviation") {
+        const aviaLive = flowMetrics.aviationTons > 0.5 || flowMetrics.aviationFlights > 0;
+        return (flowMetrics.isLiveOverride && aviaLive ? 0.94 : allowLighterage && !aviaLive ? 0.22 : 0.78) * dim;
+      }
+      if (kind === "winter_road") return (allowWinterRoad || flowMetrics.winterRoadTons > 0.5 ? 0.92 : 0.16) * dim;
+      return 0.8 * dim;
     }
-    return kind === "winter_road" ? 0.9 : 0.7;
+    return (kind === "winter_road" ? 0.9 : 0.7) * dim;
   };
+
+  const depthShiftLive = flowMetrics.isLiveOverride ? flowMetrics.depthShiftCm : 0;
+  const sarCount = sarShoals?.features?.length ?? 0;
 
   return (
     <div
@@ -894,6 +1339,15 @@ export function ArcticMap({
       data-map-surface="true"
       data-region={currentRegion}
       data-mode={mapMode}
+      data-map-layer={mapLayer}
+      data-live-stress={String(flowMetrics.isLiveOverride)}
+      data-flow-source={flowMetrics.source}
+      data-flow-river-tons={String(Math.round(flowMetrics.riverTons))}
+      data-flow-lighterage-tons={String(Math.round(flowMetrics.lighterageTons))}
+      data-flow-winter-tons={String(Math.round(flowMetrics.winterRoadTons))}
+      data-flow-aviation-tons={String(Math.round(flowMetrics.aviationTons))}
+      data-flow-aviation-flights={String(Math.round(flowMetrics.aviationFlights))}
+      data-sar-shoals-count={String(sarCount)}
       data-zoom={zoomAttr}
       data-center={centerAttr}
     >
@@ -933,23 +1387,46 @@ export function ArcticMap({
                         : kind === "winter_road"
                           ? "var(--map-winter)"
                           : "var(--map-avia)";
-                    const dash = kind === "smp" ? "8 5" : kind === "winter_road" ? "4 4" : "3 5";
+                    const dash = kind === "smp" ? "8 5" : kind === "winter_road" ? "6 4" : "5 5";
+                    const flowTons =
+                      kind === "winter_road"
+                        ? flowMetrics.winterRoadTons
+                        : kind === "aviation"
+                          ? flowMetrics.aviationTons
+                          : flowMetrics.riverTons;
+                    const strokeW =
+                      kind === "winter_road"
+                        ? flowMetrics.winterWidth
+                        : kind === "aviation"
+                          ? flowMetrics.aviationWidth
+                          : 2.2;
+                    const isAnimated = mapLayer === "milp_flows" && (kind === "aviation" ? flowMetrics.aviationFlights > 0 || flowTons > 0.5 : flowTons > 0.5);
                     return (
                       <path
                         key={`cor-${i}`}
                         d={featureToSvgPath(feat, fbCam.center, fbZoom, fbW, fbH)}
                         fill="none"
                         stroke={stroke}
-                        strokeWidth="2.4"
+                        strokeWidth={strokeW}
                         strokeDasharray={dash}
                         opacity={corridorOpacity(kind)}
+                        className={isAnimated ? "svg-flow-animated" : undefined}
+                        data-flow-mode={kind === "winter_road" || kind === "aviation" ? kind : undefined}
+                        data-flow-tons={kind === "winter_road" || kind === "aviation" ? String(Math.round(flowTons)) : undefined}
+                        data-flow-width={String(strokeW)}
                       />
                     );
                   })}
                 {fallbackGeo.riversTarget.map((feat, i) => {
                   const isActive = feat.properties?.region_id === currentRegion;
                   const dPath = featureToSvgPath(feat, fbCam.center, fbZoom, fbW, fbH);
-                  const activeStroke = mapMode === "plan" ? "var(--map-rescued)" : "var(--map-river-active)";
+                  const activeStroke =
+                    mapLayer === "disruption_risk"
+                      ? "#d97706"
+                      : mapMode === "plan"
+                        ? "var(--map-rescued)"
+                        : "var(--map-river-active)";
+                  const riverW = isActive ? flowMetrics.riverWidth : 1.6;
                   return (
                     <g key={`rtgt-${i}`}>
                       {isActive && (
@@ -957,8 +1434,8 @@ export function ArcticMap({
                           d={dPath}
                           fill="none"
                           stroke={activeStroke}
-                          strokeWidth="8"
-                          opacity={seasonFilter === "winter" ? 0.14 : 0.24}
+                          strokeWidth={Math.max(7, riverW + 4.5)}
+                          opacity={mapLayer === "sar_shoals" ? 0.14 : seasonFilter === "winter" ? 0.14 : 0.24}
                           strokeLinecap="round"
                         />
                       )}
@@ -966,10 +1443,28 @@ export function ArcticMap({
                         d={dPath}
                         fill="none"
                         stroke={isActive ? activeStroke : "var(--map-river-dim)"}
-                        strokeWidth={isActive ? 3.4 : 1.6}
-                        opacity={isActive ? (seasonFilter === "winter" ? 0.45 : 0.96) : 0.6}
+                        strokeWidth={riverW}
+                        opacity={isActive ? (mapLayer === "sar_shoals" ? 0.65 : seasonFilter === "winter" ? 0.45 : 0.96) : 0.6}
                         strokeLinecap="round"
+                        data-flow-mode={isActive ? "river" : undefined}
+                        data-flow-tons={isActive ? String(Math.round(flowMetrics.riverTons)) : undefined}
+                        data-flow-width={isActive ? String(riverW) : undefined}
                       />
+                      {isActive && mapLayer === "milp_flows" && flowMetrics.lighterageTons > 0.5 && (
+                        <path
+                          d={dPath}
+                          fill="none"
+                          stroke="var(--status-warning-solid)"
+                          strokeWidth={Math.max(2.2, flowMetrics.lighterageWidth)}
+                          strokeDasharray="6 6"
+                          opacity={seasonFilter === "winter" ? 0.2 : 0.92}
+                          strokeLinecap="round"
+                          className="svg-flow-animated svg-flow-fast"
+                          data-flow-mode="lighterage"
+                          data-flow-tons={String(Math.round(flowMetrics.lighterageTons))}
+                          data-flow-width={String(flowMetrics.lighterageWidth)}
+                        />
+                      )}
                     </g>
                   );
                 })}
@@ -982,8 +1477,30 @@ export function ArcticMap({
                       const activeStroke = mapMode === "plan" ? "var(--map-rescued)" : "var(--map-river-active)";
                       return (
                         <g key={`dyn-riv-${i}`}>
-                          <path d={dPath} fill="none" stroke={activeStroke} strokeWidth="8" opacity="0.24" strokeLinecap="round" />
-                          <path d={dPath} fill="none" stroke={activeStroke} strokeWidth="3.6" opacity="0.96" strokeLinecap="round" />
+                          <path d={dPath} fill="none" stroke={activeStroke} strokeWidth={flowMetrics.riverWidth + 4} opacity="0.24" strokeLinecap="round" />
+                          <path
+                            d={dPath}
+                            fill="none"
+                            stroke={activeStroke}
+                            strokeWidth={flowMetrics.riverWidth}
+                            opacity="0.96"
+                            strokeLinecap="round"
+                            data-flow-mode="river"
+                            data-flow-tons={String(Math.round(flowMetrics.riverTons))}
+                          />
+                          {mapLayer === "milp_flows" && flowMetrics.lighterageTons > 0.5 && (
+                            <path
+                              d={dPath}
+                              fill="none"
+                              stroke="var(--status-warning-solid)"
+                              strokeWidth={Math.max(2.2, flowMetrics.lighterageWidth)}
+                              strokeDasharray="6 6"
+                              opacity="0.92"
+                              className="svg-flow-animated svg-flow-fast"
+                              data-flow-mode="lighterage"
+                              data-flow-tons={String(Math.round(flowMetrics.lighterageTons))}
+                            />
+                          )}
                         </g>
                       );
                     }
@@ -994,16 +1511,23 @@ export function ArcticMap({
                           : kind === "winter_road"
                             ? "var(--map-winter)"
                             : "var(--map-avia)";
-                      const dash = kind === "smp" ? "8 5" : kind === "winter_road" ? "4 4" : "3 5";
+                      const dash = kind === "smp" ? "8 5" : kind === "winter_road" ? "6 4" : "5 5";
+                      const strokeW =
+                        kind === "winter_road"
+                          ? flowMetrics.winterWidth
+                          : kind === "aviation"
+                            ? flowMetrics.aviationWidth
+                            : 2.2;
                       return (
                         <path
                           key={`dyn-cor-${i}`}
                           d={dPath}
                           fill="none"
                           stroke={stroke}
-                          strokeWidth="2.4"
+                          strokeWidth={strokeW}
                           strokeDasharray={dash}
                           opacity={corridorOpacity(kind)}
+                          className={mapLayer === "milp_flows" ? "svg-flow-animated" : undefined}
                         />
                       );
                     }
@@ -1013,15 +1537,41 @@ export function ArcticMap({
             ) : (
               <>
                 <rect x="0" y="0" width={fbW} height={fbH} fill="var(--map-land)" />
-                <path d="M 120 520 Q 340 380, 480 280 T 780 120" fill="none" stroke="var(--map-river-active)" strokeWidth="4" />
-                <path d="M 140 500 L 720 320" fill="none" stroke="var(--map-winter)" strokeWidth="2.4" strokeDasharray="5 4" />
-                <path d="M 160 490 L 640 190" fill="none" stroke="var(--map-avia)" strokeWidth="2.2" strokeDasharray="3 4" />
+                <path d="M 120 520 Q 340 380, 480 280 T 780 120" fill="none" stroke="var(--map-river-active)" strokeWidth={flowMetrics.riverWidth} />
+                <path d="M 140 500 L 720 320" fill="none" stroke="var(--map-winter)" strokeWidth={flowMetrics.winterWidth} strokeDasharray="5 4" />
+                <path d="M 160 490 L 640 190" fill="none" stroke="var(--map-avia)" strokeWidth={flowMetrics.aviationWidth} strokeDasharray="3 4" />
               </>
             )}
 
+            {/* SVG Fallback: Sentinel-1 SAR Shoals Polygons (layer: sar_shoals) */}
+            {mapLayer === "sar_shoals" &&
+              sarShoals?.features.map((feat, idx) => {
+                const dPath = featureToSvgPath(feat as unknown as FallbackGeoFeature, fbCam.center, fbZoom, fbW, fbH);
+                if (!dPath) return null;
+                const p = feat.properties;
+                return (
+                  <path
+                    key={`sar-poly-${p.id ?? idx}`}
+                    d={dPath}
+                    fill="#f97316"
+                    fillOpacity="0.46"
+                    stroke="#ea580c"
+                    strokeWidth="2.2"
+                    className="sar-shoal-svg-poly"
+                    data-testid="sar-shoal-polygon"
+                    data-sar-shoal={p.id ?? String(idx)}
+                    data-sar-provenance={p.provenance}
+                    onMouseEnter={() => setHoveredSar(feat)}
+                    onMouseLeave={() => setHoveredSar(null)}
+                    onClick={() => setHoveredSar(feat)}
+                  />
+                );
+              })}
+
             {forecast?.nodes.map((n) => {
               const [cx, cy] = projectMercator(n.lon, n.lat, fbCam.center, fbZoom, fbW, fbH);
-              const dNow = n.timeline[seasonIndex]?.depth_cm ?? n.forecast_min_depth_cm;
+              const baseDepth = n.timeline[seasonIndex]?.depth_cm ?? n.forecast_min_depth_cm;
+              const dNow = Math.max(0, Math.round(baseDepth + depthShiftLive));
               const liveRisk =
                 dNow < n.lighterage_draft_cm
                   ? "CRITICAL"
@@ -1042,9 +1592,26 @@ export function ArcticMap({
                     : "var(--status-success)";
               const isSelected = selectedNodeId === n.node_id;
               const shortName = cleanNodeShort(n.node_name);
-              const pillW = Math.max(108, Math.round(shortName.length * 6.4 + String(dNow).length * 7.5 + 42));
+              const probPct = Math.round(n.disruption_probability * 100);
+              const labelMetric = mapLayer === "disruption_risk" ? `P=${probPct}%` : `${dNow} см`;
+              const pillW = Math.max(114, Math.round(shortName.length * 6.4 + labelMetric.length * 7.2 + 34));
+              const highProb = n.disruption_probability >= 0.45;
+              const haloR = Math.round(16 + n.disruption_probability * 30);
               return (
                 <g key={n.node_id} style={{ cursor: "pointer" }} onClick={() => onSelectNode(n)}>
+                  {mapLayer === "disruption_risk" && (
+                    <circle
+                      cx={cx}
+                      cy={cy}
+                      r={haloR}
+                      fill={n.disruption_probability >= 0.7 ? "#e9033a" : highProb ? "#f59e0b" : "#30aa6e"}
+                      fillOpacity={highProb ? 0.28 : 0.12}
+                      stroke={n.disruption_probability >= 0.7 ? "#e9033a" : highProb ? "#d97706" : "#248a57"}
+                      strokeWidth={highProb ? 2 : 1}
+                      data-risk-node={n.node_id}
+                      data-disruption-prob={String(n.disruption_probability)}
+                    />
+                  )}
                   <circle
                     cx={cx}
                     cy={cy}
@@ -1073,7 +1640,7 @@ export function ArcticMap({
                   >
                     {cleanNodeShort(n.node_name)}{" "}
                     <tspan fill={textColor} fontFamily="var(--font-mono)">
-                      {dNow} см
+                      {labelMetric}
                     </tspan>
                   </text>
                 </g>
@@ -1083,7 +1650,7 @@ export function ArcticMap({
         </div>
       )}
 
-      {/* Top-left floating bar: Brand + Region switcher + Map Mode (Fact / Plan / Diff) */}
+      {/* Top-left floating bar: Brand + Region switcher + Map Mode + 3-button USACiv Layer Switcher */}
       <div className="map-topbar">
         <div className="glass-pill brand-chip">
           <span className="brand-mark">
@@ -1147,10 +1714,116 @@ export function ArcticMap({
             Сравнение
           </button>
         </div>
+
+        {/* Compact 3-button USACiv Analytical Layer Switcher */}
+        <div
+          className="segmented segmented-glass map-layer-switcher"
+          role="group"
+          aria-label="Слой аналитики карты"
+          data-testid="map-layer-switcher"
+        >
+          <button
+            type="button"
+            data-layer="milp_flows"
+            data-testid="layer-btn-milp_flows"
+            aria-pressed={mapLayer === "milp_flows"}
+            className={`seg-btn seg-btn-layer ${mapLayer === "milp_flows" ? "active" : ""}`}
+            onClick={() => setMapLayer("milp_flows")}
+            title="Живые потоки HiGHS MILP (ширина и анимация пропорциональны тоннажу)"
+          >
+            <Activity size={12} />
+            <span>Потоки MILP</span>
+          </button>
+          <button
+            type="button"
+            data-layer="disruption_risk"
+            data-testid="layer-btn-disruption_risk"
+            aria-pressed={mapLayer === "disruption_risk"}
+            className={`seg-btn seg-btn-layer ${mapLayer === "disruption_risk" ? "active" : ""}`}
+            onClick={() => setMapLayer("disruption_risk")}
+            title="Зоны риска срыва навигации P ≥ 0.45"
+          >
+            <AlertTriangle size={12} />
+            <span>Риск срыва (P≥0.45)</span>
+          </button>
+          <button
+            type="button"
+            data-layer="sar_shoals"
+            data-testid="layer-btn-sar_shoals"
+            aria-pressed={mapLayer === "sar_shoals"}
+            className={`seg-btn seg-btn-layer ${mapLayer === "sar_shoals" ? "active" : ""}`}
+            onClick={() => setMapLayer("sar_shoals")}
+            title="Всепогодные полигоны отмелей Sentinel-1 SAR (VV/VH)"
+          >
+            <Radio size={12} />
+            <span>Отмели ДЗЗ</span>
+          </button>
+        </div>
+
+        {/* Active Live Stress / LATCH / Pareto Override Chip with Reset-to-Baseline */}
+        {flowMetrics.isLiveOverride && (
+          <div className="map-live-override-chip" data-testid="map-live-override-chip" role="status">
+            <span className="map-live-dot" />
+            <span className="map-live-label">{flowMetrics.labelRu}</span>
+            {onResetFlowOverride && (
+              <button
+                type="button"
+                className="map-live-reset-btn"
+                data-testid="map-reset-baseline-btn"
+                onClick={onResetFlowOverride}
+                title="Вернуть карту к базовому плану 411-ФЗ"
+              >
+                <X size={11} /> К базе
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
+      {/* Sentinel-1 SAR Shoal Interactive Metadata Tooltip Card */}
+      {mapLayer === "sar_shoals" && (hoveredSar || (sarShoals && sarShoals.features.length > 0)) && (
+        <div
+          className="map-sar-card"
+          data-testid="map-sar-tooltip"
+          role="status"
+          aria-live="polite"
+        >
+          {hoveredSar ? (
+            <>
+              <div className="map-sar-head">
+                <strong>{hoveredSar.properties.shoal_name_ru}</strong>
+                <span className="badge badge-FACT_2026 mono" style={{ fontSize: 10 }}>
+                  {hoveredSar.properties.provenance}
+                </span>
+              </div>
+              <div className="map-sar-meta mono">
+                <span>{hoveredSar.properties.sensor}</span>
+                <span>· {hoveredSar.properties.orbit_date}</span>
+              </div>
+              <div className="map-sar-grid mono">
+                <span>Площадь: <strong>{hoveredSar.properties.area_km2} км²</strong></span>
+                <span>Глубина риска: <strong>{hoveredSar.properties.depth_risk_cm} см</strong></span>
+                <span>Облачность сквозь SAR: <strong>{hoveredSar.properties.cloud_cover_bypassed_pct}%</strong></span>
+                <span>Метод: {hoveredSar.properties.method}</span>
+              </div>
+              {hoveredSar.properties.summary_ru && (
+                <div className="map-sar-desc">{hoveredSar.properties.summary_ru}</div>
+              )}
+            </>
+          ) : (
+            <div className="map-sar-summary-line">
+              <Radio size={13} style={{ color: "#ea580c", flexShrink: 0 }} />
+              <span>
+                <strong>Sentinel-1 SAR (VV/VH):</strong> {sarLoading ? "загрузка…" : `${sarCount} отмелей · 2-stage local contrast (CPU)`}
+              </span>
+              <span className="badge badge-FACT_2026 mono" style={{ fontSize: 10 }}>FACT_SENTINEL1_SAR</span>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Subtle rAF-throttled corridor hover telemetry chip */}
-      {hoverText && (
+      {hoverText && mapLayer !== "sar_shoals" && (
         <div className="map-hover-chip" role="status" aria-live="polite">
           {hoverText}
         </div>
@@ -1159,7 +1832,7 @@ export function ArcticMap({
       {/* Top-right controls: Theme (View Transitions), Dock toggle, Zoom, 3D, Reset */}
       <div className="map-controls-tr">
         <button type="button" className="icon-btn" onClick={onToggleTheme} title="Сменить тему" aria-label="Сменить тему">
-          {theme === "light" ? <Moon size={16} /> : <Sun size={16} />}
+          {theme === "light" ? <Moon size={16} aria-hidden="true" /> : <Sun size={16} aria-hidden="true" />}
         </button>
         <button
           type="button"
@@ -1168,23 +1841,35 @@ export function ArcticMap({
           title={dockOpen ? "Свернуть панель" : "Открыть панель"}
           aria-label={dockOpen ? "Свернуть панель" : "Открыть панель"}
         >
-          {dockOpen ? <PanelRightClose size={16} /> : <PanelRightOpen size={16} />}
+          {dockOpen ? <PanelRightClose size={16} aria-hidden="true" /> : <PanelRightOpen size={16} aria-hidden="true" />}
         </button>
         <button type="button" className="icon-btn" onClick={handleZoomIn} title="Приблизить" aria-label="Приблизить">
-          <Plus size={16} />
+          <Plus size={16} aria-hidden="true" />
         </button>
         <button type="button" className="icon-btn" onClick={handleZoomOut} title="Отдалить" aria-label="Отдалить">
-          <Minus size={16} />
+          <Minus size={16} aria-hidden="true" />
         </button>
-        <button type="button" className="icon-btn" onClick={handleToggle3D} title="Наклон камеры 2D/3D" aria-label="Наклон камеры 2D/3D">
-          <Compass size={16} />
+        <button
+          type="button"
+          className="icon-btn icon-btn-secondary"
+          onClick={handleToggle3D}
+          title="Наклон камеры 2D/3D"
+          aria-label="Наклон камеры 2D/3D"
+        >
+          <Compass size={16} aria-hidden="true" />
         </button>
-        <button type="button" className="icon-btn" onClick={handleResetView} title="Сбросить вид" aria-label="Сбросить вид">
-          <RotateCcw size={15} />
+        <button
+          type="button"
+          className="icon-btn icon-btn-secondary"
+          onClick={handleResetView}
+          title="Сбросить вид"
+          aria-label="Сбросить вид"
+        >
+          <RotateCcw size={15} aria-hidden="true" />
         </button>
       </div>
 
-      {/* Bottom flex bar: collapsible legend + seasonal scrubber (never overlaps) */}
+      {/* Bottom flex bar: collapsible legend + live flow telemetry + seasonal scrubber (never overlaps) */}
       <div className="map-bottom-bar">
         <div className="map-legend-wrap">
           <div className="legend-card">
@@ -1196,14 +1881,72 @@ export function ArcticMap({
             </div>
             {legendOpen && (
               <div className="legend-items">
-                <div className="legend-row">
-                  <span className={`swatch ${mapMode === "plan" ? "swatch-rescued" : "swatch-river"}`} />
+                <div
+                  className="legend-row legend-flow-row"
+                  data-flow-mode="river"
+                  data-flow-tons={String(Math.round(flowMetrics.riverTons))}
+                  data-flow-width={String(flowMetrics.riverWidth)}
+                >
+                  <span
+                    className={`swatch ${mapMode === "plan" ? "swatch-rescued" : "swatch-river"}`}
+                    style={{ height: `${Math.min(6, Math.max(2.5, flowMetrics.riverWidth))}px` }}
+                  />
                   <span>{mapMode === "plan" ? "Спасённый речной ход" : "Целевые речные русла"}</span>
+                  {flowMetrics.totalTons > 1 && (
+                    <span className="legend-tons mono">{fmtInt(Math.round(flowMetrics.riverTons))} т</span>
+                  )}
+                </div>
+                <div
+                  className="legend-row legend-flow-row"
+                  data-flow-mode="lighterage"
+                  data-flow-tons={String(Math.round(flowMetrics.lighterageTons))}
+                  data-flow-width={String(flowMetrics.lighterageWidth)}
+                >
+                  <span
+                    className="swatch swatch-lighterage"
+                    style={{ borderTopWidth: `${Math.min(5, Math.max(2, flowMetrics.lighterageWidth || 2))}px` }}
+                  />
+                  <span>Лихтеровка (паузка)</span>
+                  {flowMetrics.totalTons > 1 && (
+                    <span className="legend-tons mono">{fmtInt(Math.round(flowMetrics.lighterageTons))} т</span>
+                  )}
                 </div>
                 <div className="legend-row"><span className="swatch swatch-smp" /><span>Севморпуть</span></div>
-                <div className="legend-row"><span className="swatch swatch-winter" /><span>Автозимник</span></div>
-                <div className="legend-row"><span className="swatch swatch-avia" /><span>Авиамост Ан-26 / Ми-8</span></div>
-                <div className="legend-row"><span className="swatch-dot" /><span>Лимитирующий перекат</span></div>
+                <div
+                  className="legend-row legend-flow-row"
+                  data-flow-mode="winter_road"
+                  data-flow-tons={String(Math.round(flowMetrics.winterRoadTons))}
+                  data-flow-width={String(flowMetrics.winterWidth)}
+                >
+                  <span
+                    className="swatch swatch-winter"
+                    style={{ borderTopWidth: `${Math.min(5, Math.max(2, flowMetrics.winterWidth))}px` }}
+                  />
+                  <span>Автозимник</span>
+                  {flowMetrics.totalTons > 1 && (
+                    <span className="legend-tons mono">{fmtInt(Math.round(flowMetrics.winterRoadTons))} т</span>
+                  )}
+                </div>
+                <div
+                  className="legend-row legend-flow-row"
+                  data-flow-mode="aviation"
+                  data-flow-tons={String(Math.round(flowMetrics.aviationTons))}
+                  data-flow-width={String(flowMetrics.aviationWidth)}
+                >
+                  <span
+                    className="swatch swatch-avia"
+                    style={{ borderTopWidth: `${Math.min(5, Math.max(2, flowMetrics.aviationWidth))}px` }}
+                  />
+                  <span>Авиамост Ан-26 / Ми-8</span>
+                  {flowMetrics.totalTons > 1 && (
+                    <span className="legend-tons mono">{flowMetrics.aviationFlights} р.</span>
+                  )}
+                </div>
+                {mapLayer === "sar_shoals" ? (
+                  <div className="legend-row"><span className="swatch swatch-sar" /><span>Отмели Sentinel-1 SAR</span></div>
+                ) : (
+                  <div className="legend-row"><span className="swatch-dot" /><span>Лимитирующий перекат</span></div>
+                )}
               </div>
             )}
           </div>

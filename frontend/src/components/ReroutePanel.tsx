@@ -1,23 +1,49 @@
-import { useState } from "react";
-import { Check, Download, Edit3, RefreshCw, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
+  Check,
+  Copy,
+  Download,
+  Edit3,
+  GitBranch,
+  Lock,
+  MapPin,
+  RefreshCw,
+  ShieldAlert,
+  ShieldCheck,
+  X,
+} from "lucide-react";
+import {
+  api,
   type CounterfactualResponse,
   fmt,
+  fmtInt,
   fmtSigned,
   fmtWaterDrop,
+  type HitlQuoteResponse,
+  type ParetoPortfolioResponse,
+  type ParetoStrategy,
+  type ProvenanceResponse,
+  type RegionForecast,
   type ReroutePlan,
   type RerouteRequest,
   scenarioLabelForRegion,
   SEASON_LABEL_RU,
   type SeasonFilter,
+  type Slo411Status,
 } from "../api/client";
 import {
   DISPOSITION_LABEL_RU,
   type DispositionStatus,
+  LATCH_REASON_LABEL_MAP,
+  LATCH_REASON_OPTIONS,
   makeActionDispositionKeys,
+  makeSolverActionKey,
   summarizeDispositions,
   useDispositions,
+  useLatchJournal,
 } from "../utils/dispositions";
+import type { MapFlowSnapshot } from "./ArcticMap";
 import { DecisionProofPanel } from "./DecisionProofPanel";
 
 interface ReroutePanelProps {
@@ -28,7 +54,109 @@ interface ReroutePanelProps {
   seasonFilter: SeasonFilter;
   sentinelAvailable?: boolean;
   isFetching: boolean;
+  provenance?: ProvenanceResponse | null;
+  forecast?: RegionForecast | null;
+  onApplyFlowOverride?: (flow: MapFlowSnapshot) => void;
+  onResetFlowOverride?: () => void;
   onRefresh: () => void;
+}
+
+function sloBadgeClass(status: Slo411Status): string {
+  if (status === "PASS") return "badge-success";
+  if (status === "WARN") return "badge-warning";
+  return "badge-danger";
+}
+
+function planToFlowSnapshot(
+  p: ReroutePlan,
+  source: "latch" | "pareto",
+  labelRu: string
+): MapFlowSnapshot {
+  const s = p.summary;
+  const standardRiver = Math.max(
+    0,
+    s.delivered_tons - s.lighterage_tons - s.winter_road_tons - s.aviation_tons
+  );
+  return {
+    source,
+    regionId: p.region_id,
+    labelRu,
+    isLiveOverride: true,
+    riverTons: standardRiver,
+    lighterageTons: s.lighterage_tons,
+    winterRoadTons: s.winter_road_tons,
+    aviationTons: s.aviation_tons,
+    aviationFlights: s.aviation_flights_count,
+    deficitTons: s.unmet_tons ?? 0,
+  };
+}
+
+function getParetoCostMln(st: ParetoStrategy): number {
+  return st.summary?.total_cost_mln_rub ?? st.total_cost_mln_rub ?? 0;
+}
+
+function getParetoAviaFlights(st: ParetoStrategy): number {
+  return st.summary?.aviation_flights_count ?? st.aviation_flights ?? 0;
+}
+
+function getParetoCat1PreFreezePct(st: ParetoStrategy): number {
+  return (
+    st.summary?.cat1_timely_pre_freeze_pct ??
+    st.cat1_timely_pre_freeze_pct ??
+    st.summary?.cat1_completion_pct ??
+    st.cat1_completion_pct ??
+    0
+  );
+}
+
+function paretoStrategyToFlowSnapshot(
+  regionId: string,
+  st: ParetoStrategy,
+  fallbackPlan: ReroutePlan
+): MapFlowSnapshot {
+  if (st.plan) {
+    return planToFlowSnapshot(st.plan, "pareto", `Парето: ${st.label_ru}`);
+  }
+  const s = st.summary;
+  if (s) {
+    const standardRiver = Math.max(
+      0,
+      s.delivered_tons - s.lighterage_tons - s.winter_road_tons - s.aviation_tons
+    );
+    return {
+      source: "pareto",
+      regionId,
+      labelRu: `Парето: ${st.label_ru}`,
+      isLiveOverride: true,
+      riverTons: standardRiver,
+      lighterageTons: s.lighterage_tons,
+      winterRoadTons: s.winter_road_tons,
+      aviationTons: s.aviation_tons,
+      aviationFlights: s.aviation_flights_count,
+      deficitTons: s.unmet_tons ?? 0,
+    };
+  }
+  const totalTons = fallbackPlan.summary.total_planned_tons;
+  const lgt = st.lighterage_tons ?? fallbackPlan.summary.lighterage_tons;
+  const win = st.winter_road_tons ?? fallbackPlan.summary.winter_road_tons;
+  const flights = getParetoAviaFlights(st);
+  const avia = st.aviation_tons ?? flights * 4;
+  const river =
+    st.river_tons != null
+      ? Math.max(0, st.river_tons - lgt)
+      : Math.max(0, totalTons - lgt - win - avia - (st.unmet_tons ?? 0));
+  return {
+    source: "pareto",
+    regionId,
+    labelRu: `Парето: ${st.label_ru}`,
+    isLiveOverride: true,
+    riverTons: river,
+    lighterageTons: lgt,
+    winterRoadTons: win,
+    aviationTons: avia,
+    aviationFlights: flights,
+    deficitTons: st.unmet_tons ?? 0,
+  };
 }
 
 const LEVER_SHORT: Record<string, string> = {
@@ -51,10 +179,36 @@ export function ReroutePanel({
   seasonFilter,
   sentinelAvailable,
   isFetching,
+  provenance = null,
+  forecast = null,
+  onApplyFlowOverride,
+  onResetFlowOverride,
   onRefresh,
 }: ReroutePanelProps) {
   const [filter, setFilter] = useState<string>("ALL");
   const { dispositions, setStatus } = useDispositions();
+  const { entries: latchJournalEntries, addEntry: addLatchEntry } = useLatchJournal(plan.region_id);
+
+  // LATCH HITL live quote / commit state
+  const [modifiedCaps, setModifiedCaps] = useState<Record<string, number>>({});
+  const [hitlQuote, setHitlQuote] = useState<HitlQuoteResponse | null>(null);
+  const [quoteLoading, setQuoteLoading] = useState<boolean>(false);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
+  const [commitLoading, setCommitLoading] = useState<boolean>(false);
+  const [commitError, setCommitError] = useState<string | null>(null);
+  const [committedQuoteId, setCommittedQuoteId] = useState<string | null>(null);
+  const [redReasonCode, setRedReasonCode] = useState<string>("");
+  const [redReasonText, setRedReasonText] = useState<string>("");
+  const [copiedSha, setCopiedSha] = useState<boolean>(false);
+
+  // QD-Rec Pareto portfolio opt-in state
+  const [paretoData, setParetoData] = useState<ParetoPortfolioResponse | null>(null);
+  const [paretoLoading, setParetoLoading] = useState<boolean>(false);
+  const [paretoError, setParetoError] = useState<string | null>(null);
+  const [activeParetoId, setActiveParetoId] = useState<string | null>(null);
+
+  const quoteSeqRef = useRef<number>(0);
+
   const s = plan.summary;
   const fm = plan.fleet_metrics;
   const currentScenarioLabel = scenarioLabelForRegion(
@@ -75,6 +229,180 @@ export function ReroutePanel({
     if (filter === "CAT2") return a.cargo_category === 2;
     return a.measure_type === filter;
   });
+
+  // Compute active HITL overrides (excluded_actions for REJECTED, node_caps for MODIFIED)
+  const hitlOverrides = useMemo(() => {
+    const excluded: string[] = [];
+    const caps: Record<string, Record<string, number>> = {};
+    plan.actions.forEach((a, idx) => {
+      const dispKey = actionDispKeys[idx];
+      const st = dispositions[dispKey]?.status ?? "PENDING";
+      if (st === "REJECTED") {
+        excluded.push(makeSolverActionKey(a));
+      } else if (st === "MODIFIED") {
+        const capVal = modifiedCaps[dispKey] ?? Math.max(10, Math.round(a.tons * 0.5));
+        if (!caps[a.node_id]) caps[a.node_id] = {};
+        const prev = caps[a.node_id][a.measure_type];
+        caps[a.node_id][a.measure_type] = prev != null ? Math.min(prev, capVal) : capVal;
+      }
+    });
+    return {
+      excludedActions: Array.from(new Set(excluded)).sort(),
+      nodeCaps: caps,
+      hasOverrides: excluded.length > 0 || Object.keys(caps).length > 0,
+    };
+  }, [plan.actions, actionDispKeys, dispositions, modifiedCaps]);
+
+  const overrideSig = useMemo(
+    () =>
+      JSON.stringify({
+        rid: plan.region_id,
+        req: request,
+        ex: hitlOverrides.excludedActions,
+        caps: hitlOverrides.nodeCaps,
+      }),
+    [plan.region_id, request, hitlOverrides]
+  );
+
+  // Live LATCH quote recalculation whenever dispatcher marks REJECTED / MODIFIED
+  useEffect(() => {
+    setCommitError(null);
+    setCommittedQuoteId(null);
+    if (!hitlOverrides.hasOverrides) {
+      setHitlQuote(null);
+      setQuoteError(null);
+      setQuoteLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const seq = ++quoteSeqRef.current;
+    setQuoteLoading(true);
+    setQuoteError(null);
+
+    void api
+      .postHitlQuote(
+        plan.region_id,
+        {
+          scenario: request.scenario,
+          water_drop_cm: request.water_drop_cm,
+          early_warning_days: request.early_warning_days,
+          storm_disruption: request.storm_disruption,
+          allow_lighterage: request.allow_lighterage,
+          allow_winter_road: request.allow_winter_road,
+          excluded_actions: hitlOverrides.excludedActions,
+          node_caps: hitlOverrides.nodeCaps,
+        },
+        controller.signal
+      )
+      .then((q) => {
+        if (seq !== quoteSeqRef.current) return;
+        setHitlQuote(q);
+        setRedReasonCode("");
+        setRedReasonText("");
+      })
+      .catch((err) => {
+        if (controller.signal.aborted || seq !== quoteSeqRef.current) return;
+        setQuoteError(err instanceof Error ? err.message : "Ошибка расчёта LATCH quote");
+      })
+      .finally(() => {
+        if (seq === quoteSeqRef.current) setQuoteLoading(false);
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [overrideSig, hitlOverrides.hasOverrides]);
+
+  // Reset Pareto preview when switching region or base solver params
+  useEffect(() => {
+    setParetoData(null);
+    setParetoError(null);
+    setActiveParetoId(null);
+  }, [plan.region_id, request.scenario, request.water_drop_cm, request.early_warning_days, request.allow_lighterage, request.allow_winter_road, request.storm_disruption]);
+
+  const handleCommitLatch = async (isRed: boolean) => {
+    if (!hitlQuote) return;
+    if (isRed && !redReasonCode) {
+      setCommitError("Для красного шлюза выберите причину отклонения/корректировки.");
+      return;
+    }
+    setCommitLoading(true);
+    setCommitError(null);
+    try {
+      const idempotencyKey = `latch-${plan.region_id}-${hitlQuote.quote_id}-${hitlQuote.plan_sha256.slice(0, 12)}`;
+      const committed = await api.postHitlCommit(plan.region_id, {
+        quote_id: hitlQuote.quote_id,
+        expected_plan_sha256: hitlQuote.plan_sha256,
+        idempotency_key: idempotencyKey,
+        approved_by: "Диспетчер штаба 411-ФЗ",
+        ...(isRed
+          ? {
+              reason_code: redReasonCode,
+              reason_text: redReasonText.trim() || LATCH_REASON_LABEL_MAP[redReasonCode] || redReasonCode,
+              confirm_red_override: true,
+            }
+          : {
+              reason_code: "GREEN_1CLICK",
+              reason_text: "Зелёный коридор Anti-Approval-Fatigue (Δ < 5%, без потерь Cat-1)",
+            }),
+      });
+      if (committed.entry) {
+        addLatchEntry(committed.entry);
+      }
+      setCommittedQuoteId(hitlQuote.quote_id);
+      const committedPlan = committed.committed_plan ?? hitlQuote.quoted_plan;
+      if (committedPlan && onApplyFlowOverride) {
+        onApplyFlowOverride(
+          planToFlowSnapshot(
+            committedPlan,
+            "latch",
+            `LATCH #${hitlQuote.plan_sha256.slice(0, 8)}`
+          )
+        );
+      }
+    } catch (err) {
+      setCommitError(err instanceof Error ? err.message : "Ошибка фиксации LATCH commit");
+    } finally {
+      setCommitLoading(false);
+    }
+  };
+
+  const handleLoadPareto = async () => {
+    setParetoLoading(true);
+    setParetoError(null);
+    try {
+      const resp = await api.postParetoPortfolio(plan.region_id, {
+        scenario: request.scenario,
+        water_drop_cm: request.water_drop_cm,
+        early_warning_days: request.early_warning_days,
+        storm_disruption: request.storm_disruption,
+        allow_lighterage: request.allow_lighterage,
+        allow_winter_road: request.allow_winter_road,
+        ...(hitlOverrides.excludedActions.length > 0
+          ? { excluded_actions: hitlOverrides.excludedActions }
+          : {}),
+        ...(Object.keys(hitlOverrides.nodeCaps).length > 0
+          ? { node_caps: hitlOverrides.nodeCaps }
+          : {}),
+      });
+      setParetoData(resp);
+    } catch (err) {
+      setParetoError(err instanceof Error ? err.message : "Не удалось построить Парето-портфель");
+    } finally {
+      setParetoLoading(false);
+    }
+  };
+
+  const handleCopySha = async (sha: string) => {
+    try {
+      await navigator.clipboard.writeText(sha);
+      setCopiedSha(true);
+      setTimeout(() => setCopiedSha(false), 1500);
+    } catch {
+      /* ignore */
+    }
+  };
 
   const levers = counterfactuals?.levers ?? plan.counterfactuals ?? [];
   const cfProvenance = counterfactuals?.provenance ?? plan.summary.provenance ?? "MODEL";
@@ -309,8 +637,111 @@ export function ReroutePanel({
         </div>
       )}
 
-      {/* Killer Feature #1: HiGHS MILP Decision Proof Matrix, Rejected Measures & Shadow Prices */}
-      <DecisionProofPanel plan={plan} />
+      {/* Killer Feature #1: HiGHS MILP Decision Proof Matrix, Rejected Measures, Shadow Prices & Applicability Boundaries */}
+      <DecisionProofPanel plan={plan} provenance={provenance} forecast={forecast} />
+
+      {/* QD-Rec Opt-In Pareto Portfolio (3-4 Non-Dominated HiGHS Strategies) */}
+      <div className="card pareto-card" data-testid="pareto-portfolio-card">
+        <div className="card-head" style={{ marginBottom: paretoData || paretoError ? 10 : 0 }}>
+          <div>
+            <h3 className="card-title">
+              <GitBranch size={14} style={{ color: "var(--accent-primary)" }} />
+              Парето-портфель альтернатив (QD-Rec)
+            </h3>
+            <div className="card-sub">
+              3–4 структурно разных плана HiGHS с компромиссами из LP dual shadow prices
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+            {activeParetoId && onResetFlowOverride && (
+              <button
+                type="button"
+                className="btn btn-xs"
+                onClick={() => {
+                  setActiveParetoId(null);
+                  onResetFlowOverride();
+                }}
+              >
+                Сброс с карты
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-primary btn-xs"
+              data-testid="pareto-load-btn"
+              onClick={() => void handleLoadPareto()}
+              disabled={paretoLoading}
+            >
+              <RefreshCw size={11} className={paretoLoading ? "spin" : ""} />
+              {paretoData ? "Обновить Парето" : "Парето-портфель (3 стратегии)"}
+            </button>
+          </div>
+        </div>
+
+        {paretoError && (
+          <div className="whatif-error mono" role="alert">
+            <AlertTriangle size={13} /> {paretoError}
+          </div>
+        )}
+
+        {paretoData && paretoData.strategies.length > 0 && (
+          <div className="pareto-grid" data-testid="pareto-strategies-grid">
+            {paretoData.strategies.map((st) => {
+              const isPreview = activeParetoId === st.strategy_id;
+              return (
+                <div
+                  key={st.strategy_id}
+                  className={`pareto-strategy-card ${isPreview ? "active" : ""}`}
+                  data-testid="pareto-strategy-card"
+                  data-strategy-id={st.strategy_id}
+                >
+                  <div className="row-between" style={{ gap: 6, marginBottom: 4 }}>
+                    <strong className="pareto-strategy-title">{st.label_ru}</strong>
+                    <span className={`badge ${sloBadgeClass(st.slo_411fz_status)} mono`} style={{ fontSize: 10 }}>
+                      SLO {st.slo_411fz_status}
+                    </span>
+                  </div>
+                  <div className="pareto-kpis mono">
+                    <span>
+                      Бюджет: <strong>{fmt(getParetoCostMln(st))} млн ₽</strong>
+                      {st.delta_cost_mln_rub != null && Math.abs(st.delta_cost_mln_rub) >= 0.05 && (
+                        <small> ({fmtSigned(st.delta_cost_mln_rub)})</small>
+                      )}
+                    </span>
+                    <span>
+                      Авиа: <strong>{getParetoAviaFlights(st)} р.</strong>
+                    </span>
+                    <span>
+                      Кат.1 до льда: <strong>{fmt(getParetoCat1PreFreezePct(st))}%</strong>
+                    </span>
+                  </div>
+                  <div className="pareto-hypothesis">{st.hypothesis_ru}</div>
+                  <div className="pareto-tradeoff">{st.tradeoff_ru}</div>
+                  <div className="pareto-foot">
+                    {st.plan_sha256 && (
+                      <span className="mono pareto-sha" title={st.plan_sha256}>
+                        SHA:{st.plan_sha256.slice(0, 8)}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      className={`btn btn-xs ${isPreview ? "btn-primary" : ""}`}
+                      data-testid="pareto-apply-map-btn"
+                      onClick={() => {
+                        setActiveParetoId(st.strategy_id);
+                        onApplyFlowOverride?.(paretoStrategyToFlowSnapshot(plan.region_id, st, plan));
+                      }}
+                    >
+                      <MapPin size={11} />
+                      {isPreview ? "На карте ✓" : "Применить на карте"}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
 
       {/* Decision Journal (411-FZ + physical draft/return checks + Human-in-the-Loop disposition) */}
       {(plan.already_delivered_tons != null || plan.remaining_demand_tons != null) && <div className="card-sub" style={{ marginBottom: 8 }}>
@@ -361,7 +792,9 @@ export function ReroutePanel({
         </div>
 
         {filteredActions.length === 0 ? (
-          <div className="meta-line">По выбранному фильтру мер корректировки нет.</div>
+          <div className="state-empty">
+            <span className="state-desc">По выбранному фильтру мер корректировки нет.</span>
+          </div>
         ) : (
           <div className="action-list">
             {filteredActions.map(({ action: a, origIdx, dispKey }) => {
@@ -370,7 +803,14 @@ export function ReroutePanel({
               const dispStatus: DispositionStatus = dispositions[dispKey]?.status ?? "PENDING";
 
               const toggleDisposition = (target: DispositionStatus) => {
-                setStatus(dispKey, dispStatus === target ? "PENDING" : target);
+                const next: DispositionStatus = dispStatus === target ? "PENDING" : target;
+                setStatus(dispKey, next);
+                if (next === "MODIFIED" && modifiedCaps[dispKey] == null) {
+                  setModifiedCaps((prev) => ({
+                    ...prev,
+                    [dispKey]: Math.max(10, Math.round(a.tons * 0.5)),
+                  }));
+                }
               };
 
               return (
@@ -442,9 +882,278 @@ export function ReroutePanel({
                       </button>
                     </div>
                   </div>
+
+                  {dispStatus === "MODIFIED" && (
+                    <div className="hitl-cap-row mono" data-testid="hitl-cap-controls">
+                      <span>Лимит меры:</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={Math.round(a.tons)}
+                        step={50}
+                        className="hitl-cap-input"
+                        aria-label={`Лимит тонн для ${a.measure_label_ru}`}
+                        value={modifiedCaps[dispKey] ?? Math.max(10, Math.round(a.tons * 0.5))}
+                        onChange={(e) => {
+                          const v = Math.max(0, Math.min(Math.round(a.tons), Number(e.target.value) || 0));
+                          setModifiedCaps((prev) => ({ ...prev, [dispKey]: v }));
+                        }}
+                      />
+                      <span>т из {fmtInt(Math.round(a.tons))} т</span>
+                      <button
+                        type="button"
+                        className="btn btn-xs"
+                        onClick={() =>
+                          setModifiedCaps((prev) => ({ ...prev, [dispKey]: Math.max(10, Math.round(a.tons * 0.5)) }))
+                        }
+                      >
+                        50%
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-xs"
+                        onClick={() =>
+                          setModifiedCaps((prev) => ({ ...prev, [dispKey]: Math.max(10, Math.round(a.tons * 0.75)) }))
+                        }
+                      >
+                        75%
+                      </button>
+                    </div>
+                  )}
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {/* Live Closed-Loop LATCH Quote & Anti-Approval-Fatigue Gate (placed below action cards to prevent layout shift) */}
+        {(quoteLoading || quoteError || hitlQuote) && (
+          <div
+            className={`latch-quote-banner ${hitlQuote?.risk_tier === "red" ? "tier-red" : "tier-green"}`}
+            data-testid="latch-quote-banner"
+            data-risk-tier={hitlQuote?.risk_tier ?? "loading"}
+          >
+            <div className="row-between" style={{ gap: 6, flexWrap: "wrap" }}>
+              <strong className="latch-title">
+                {hitlQuote?.risk_tier === "red" ? (
+                  <ShieldAlert size={14} style={{ color: "var(--status-danger)" }} />
+                ) : (
+                  <ShieldCheck size={14} style={{ color: "var(--status-success)" }} />
+                )}
+                Цена ручного вмешательства (LATCH)
+              </strong>
+              <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                {hitlQuote && (
+                  <span
+                    className={`badge ${sloBadgeClass(hitlQuote.slo_411fz_status)} mono`}
+                    data-testid="latch-slo-badge"
+                    style={{ fontSize: 10.5 }}
+                  >
+                    SLO 411-ФЗ: {hitlQuote.slo_411fz_status}
+                  </span>
+                )}
+                <span className="badge badge-quiet mono" style={{ fontSize: 10 }}>
+                  fgis_write_back=false
+                </span>
+              </div>
+            </div>
+
+            {quoteLoading && (
+              <div className="meta-line mono" style={{ marginTop: 4 }}>
+                <RefreshCw size={11} className="spin" style={{ verticalAlign: "-1px", marginRight: 5 }} />
+                Пересчёт HiGHS MILP с правками диспетчера…
+              </div>
+            )}
+
+            {quoteError && (
+              <div className="whatif-error mono" role="alert" style={{ marginTop: 6 }}>
+                <AlertTriangle size={12} /> {quoteError}
+              </div>
+            )}
+
+            {hitlQuote && !quoteLoading && (
+              <>
+                <div className="latch-metrics-grid mono">
+                  <div className="latch-metric" data-testid="latch-delta-cost">
+                    <span className="latch-kicker">Δ бюджет</span>
+                    <strong className={hitlQuote.delta_cost_mln_rub > 0.1 ? "danger" : hitlQuote.delta_cost_mln_rub < -0.1 ? "ok" : ""}>
+                      {fmtSigned(hitlQuote.delta_cost_mln_rub)} млн ₽ ({fmtSigned(hitlQuote.delta_cost_pct)}%)
+                    </strong>
+                  </div>
+                  <div className="latch-metric" data-testid="latch-delta-avia">
+                    <span className="latch-kicker">Δ авиарейсы</span>
+                    <strong className={hitlQuote.delta_aviation_flights > 0 ? "danger" : ""}>
+                      {fmtSigned(hitlQuote.delta_aviation_flights)} р.
+                    </strong>
+                  </div>
+                  <div className="latch-metric" data-testid="latch-delta-cat1">
+                    <span className="latch-kicker">Δ Cat-1 до льда</span>
+                    <strong className={hitlQuote.delta_cat1_timely_pre_freeze_pct < -0.05 ? "danger" : "ok"}>
+                      {fmtSigned(hitlQuote.delta_cat1_timely_pre_freeze_pct)}%
+                    </strong>
+                  </div>
+                </div>
+
+                <div className="latch-sha-row mono">
+                  <span data-testid="latch-plan-sha" title={`Полный SHA-256 плана: ${hitlQuote.plan_sha256}`}>
+                    <Lock size={11} /> plan_sha256: <strong>{hitlQuote.plan_sha256.slice(0, 12)}</strong>
+                  </span>
+                  <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                    <button
+                      type="button"
+                      className="btn btn-xs"
+                      onClick={() => void handleCopySha(hitlQuote.plan_sha256)}
+                      title="Скопировать полный SHA-256"
+                    >
+                      <Copy size={11} /> {copiedSha ? "Скопирован" : "SHA"}
+                    </button>
+                    {hitlQuote.quoted_plan && onApplyFlowOverride && (
+                      <button
+                        type="button"
+                        className="btn btn-xs"
+                        onClick={() =>
+                          onApplyFlowOverride(
+                            planToFlowSnapshot(
+                              hitlQuote.quoted_plan!,
+                              "latch",
+                              `Правка LATCH (${fmtSigned(hitlQuote.delta_cost_mln_rub)} млн ₽)`
+                            )
+                          )
+                        }
+                      >
+                        <MapPin size={11} /> На карте
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Two-threshold Anti-Approval-Fatigue Gate */}
+                {committedQuoteId === hitlQuote.quote_id ? (
+                  <div className="latch-committed-msg" data-testid="latch-committed-badge" role="status">
+                    <Check size={13} /> Зафиксировано в журнале спорных рейсов (SHA-256 {hitlQuote.plan_sha256.slice(0, 12)}, fgis_write_back=false)
+                  </div>
+                ) : hitlQuote.risk_tier === "green" && !hitlQuote.requires_reason_confirmation ? (
+                  <div className="latch-gate-green" data-testid="latch-green-gate">
+                    <span className="meta-line" style={{ marginTop: 0 }}>
+                      Зелёный коридор (Δ &lt; 5%, 0 потерь Cat-1) — подтверждение без лишнего трения.
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-xs"
+                      data-testid="latch-green-commit-btn"
+                      disabled={commitLoading}
+                      onClick={() => void handleCommitLatch(false)}
+                    >
+                      <Check size={12} />
+                      {commitLoading ? "Фиксация…" : "Подтвердить в 1 клик (LATCH)"}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="latch-gate-red" data-testid="latch-red-gate">
+                    <div className="latch-red-head">
+                      <ShieldAlert size={13} />
+                      <strong>
+                        Красный шлюз Anti-Approval-Fatigue
+                        {hitlQuote.delta_cost_pct >= 10 ? " (критический рост ≥10%)" : " (Δ ≥ 5% или риск Cat-1)"}
+                      </strong>
+                    </div>
+                    <div className="latch-red-form">
+                      <select
+                        className="latch-select"
+                        data-testid="latch-reason-select"
+                        value={redReasonCode}
+                        onChange={(e) => setRedReasonCode(e.target.value)}
+                        aria-label="Причина красной правки диспетчера"
+                      >
+                        <option value="">Выберите причину вмешательства…</option>
+                        {LATCH_REASON_OPTIONS.map((opt) => (
+                          <option key={opt.code} value={opt.code}>
+                            {opt.label_ru}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="text"
+                        className="latch-comment-input"
+                        data-testid="latch-reason-comment"
+                        placeholder="Комментарий для журнала спорных рейсов (опционально)"
+                        value={redReasonText}
+                        onChange={(e) => setRedReasonText(e.target.value)}
+                      />
+                      <div className="latch-red-foot">
+                        <span className="mono" style={{ fontSize: 10.5, color: "var(--text-muted)" }}>
+                          Привязка: {hitlQuote.plan_sha256.slice(0, 16)}…
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-danger btn-xs"
+                          data-testid="latch-red-commit-btn"
+                          disabled={commitLoading || !redReasonCode}
+                          onClick={() => void handleCommitLatch(true)}
+                        >
+                          <Lock size={11} />
+                          {commitLoading ? "Фиксация…" : "Подтвердить с SHA-256 (LATCH)"}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {commitError && (
+                  <div className="whatif-error mono" role="alert" style={{ marginTop: 6 }}>
+                    <AlertTriangle size={12} /> {commitError}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        {/* Committed Disputed Trips Journal (LATCH SHA-256) */}
+        {latchJournalEntries.length > 0 && (
+          <div className="latch-journal-box" data-testid="latch-disputed-journal">
+            <div className="row-between" style={{ marginBottom: 6, gap: 6 }}>
+              <strong style={{ fontSize: 12, display: "inline-flex", alignItems: "center", gap: 5 }}>
+                <Lock size={12} /> Журнал спорных рейсов (LATCH SHA-256)
+              </strong>
+              <span className="badge badge-quiet mono" style={{ fontSize: 10 }}>
+                Записей: {latchJournalEntries.length} · fgis_write_back=false
+              </span>
+            </div>
+            <div className="latch-journal-list">
+              {latchJournalEntries.slice(0, 6).map((entry, idx) => (
+                <div
+                  key={entry.commit_id ?? entry.idempotency_key ?? `${entry.quote_id}-${idx}`}
+                  className="latch-journal-row"
+                  data-testid="latch-journal-entry"
+                >
+                  <div className="row-between" style={{ gap: 6, flexWrap: "wrap" }}>
+                    <span className="mono" style={{ fontWeight: 600, fontSize: 11 }} title={entry.plan_sha256}>
+                      SHA:{entry.plan_sha256.slice(0, 12)}
+                    </span>
+                    <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                      <span className={`badge ${entry.risk_tier === "red" ? "badge-danger" : "badge-success"} mono`} style={{ fontSize: 10 }}>
+                        {entry.risk_tier.toUpperCase()}
+                      </span>
+                      <span className={`badge ${sloBadgeClass(entry.slo_411fz_status)} mono`} style={{ fontSize: 10 }}>
+                        SLO {entry.slo_411fz_status}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="meta-line mono" style={{ marginTop: 2, fontSize: 11 }}>
+                    Δ {fmtSigned(entry.delta_cost_mln_rub)} млн ₽ ({fmtSigned(entry.delta_cost_pct)}%) · авиа {fmtSigned(entry.delta_aviation_flights)} р. · Cat-1 {fmtSigned(entry.delta_cat1_timely_pre_freeze_pct)}%
+                  </div>
+                  {(entry.reason_code || entry.reason_text) && (
+                    <div className="meta-line" style={{ marginTop: 2, fontSize: 11 }}>
+                      Причина: <strong>{LATCH_REASON_LABEL_MAP[entry.reason_code ?? ""] ?? entry.reason_code ?? "—"}</strong>
+                      {entry.reason_text && entry.reason_text !== LATCH_REASON_LABEL_MAP[entry.reason_code ?? ""]
+                        ? ` — ${entry.reason_text}`
+                        : ""}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
           </div>
         )}
       </div>

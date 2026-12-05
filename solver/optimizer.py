@@ -17,7 +17,10 @@ Product & explainability layer (`solver/explain.py`):
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
+import time
 import warnings
 from datetime import date, timedelta
 from typing import Any
@@ -28,6 +31,8 @@ from solver.explain import (
     compute_counterfactuals as _compute_counterfactuals_impl,
     compute_robustness,
     compute_shadow_prices,
+    explain_pareto_strategy,
+    extract_lp_dual_items,
 )
 from solver.forecast_stub import build_stub_forecast
 from solver.lp_engine import (
@@ -41,13 +46,17 @@ from solver.models import (
     WATER_VESSEL_MEASURES,
     CorporateFleetMetrics,
     CounterfactualReport,
+    HitlRiskTier,
     NodeRiskProfile,
+    ParetoStrategy,
     RejectedMeasure,
     RerouteAction,
     ReroutePlan,
     RerouteRequest,
     RerouteSummary,
+    Slo411fzStatus,
     SolverDiagnostics,
+    to_dict,
 )
 from solver.rolling import compare_region_rolling, get_already_delivered
 
@@ -810,6 +819,302 @@ def _compute_plan_core(
     return plan
 
 
+def compute_plan_sha256(plan: ReroutePlan) -> str:
+    """Compute canonical deterministic SHA-256 over region, scenario, sorted actions, and summary KPIs."""
+    sorted_actions = sorted(
+        (
+            {
+                "node_id": str(a.node_id),
+                "measure_type": str(a.measure_type),
+                "cargo_category_411fz": int(a.cargo_category),
+                "tons": round(float(a.tons), 3),
+                "cost_mln_rub": round(float(a.cost_mln_rub), 3),
+            }
+            for a in plan.actions
+        ),
+        key=lambda item: (
+            item["node_id"],
+            item["measure_type"],
+            item["cargo_category_411fz"],
+            item["tons"],
+            item["cost_mln_rub"],
+        ),
+    )
+    s = plan.summary
+    canonical_payload = {
+        "region_id": str(plan.region_id),
+        "scenario": str(plan.scenario),
+        "actions": sorted_actions,
+        "summary": {
+            "total_planned_tons": round(float(s.total_planned_tons), 3),
+            "delivered_tons": round(float(s.delivered_tons), 3),
+            "unmet_tons": round(float(s.unmet_tons), 3),
+            "cat1_completion_pct": round(float(s.cat1_completion_pct), 3),
+            "cat1_timely_pre_freeze_pct": round(float(s.cat1_timely_pre_freeze_pct), 3),
+            "total_cost_mln_rub": round(float(s.total_cost_mln_rub), 3),
+            "accelerated_river_tons": round(float(s.accelerated_river_tons), 3),
+            "reallocated_vessel_tons": round(float(s.reallocated_vessel_tons), 3),
+            "lighterage_tons": round(float(s.lighterage_tons), 3),
+            "winter_road_tons": round(float(s.winter_road_tons), 3),
+            "aviation_tons": round(float(s.aviation_tons), 3),
+            "aviation_flights_count": int(s.aviation_flights_count),
+            "groundings_count": int(s.groundings_count),
+        },
+    }
+    raw = json.dumps(
+        canonical_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def evaluate_slo_411fz(plan: ReroutePlan, *, delta_cost_pct: float = 0.0) -> Slo411fzStatus:
+    """Evaluate 411-FZ business SLO status: PASS | WARN | BREACH."""
+    s = plan.summary
+    diag = plan.solver_diagnostics
+    dead_gap_ok = True if diag is None else bool(diag.dead_gap_cat1_protected)
+    if s.unmet_tons > 0.0 or s.groundings_count > 0 or s.cat1_completion_pct < 95.0 or not dead_gap_ok:
+        return "BREACH"
+    if s.cat1_timely_pre_freeze_pct >= 99.5 and s.cat1_completion_pct >= 99.5 and delta_cost_pct < 10.0:
+        return "PASS"
+    if s.cat1_completion_pct >= 95.0:
+        return "WARN"
+    return "BREACH"
+
+
+def compute_hitl_quote(
+    region: dict[str, Any],
+    baseline_plan: ReroutePlan,
+    *,
+    excluded_actions: list[str] | None = None,
+    node_caps: dict[str, dict[str, float]] | None = None,
+    scenario: str = "baseline",
+    forecast: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Run live HiGHS LP for dispatcher overrides and compute LATCH price-of-override quote."""
+    t0 = time.perf_counter()
+    base_req = baseline_plan.request
+    eff_scenario = "optimistic" if scenario == "optimistic" else "baseline"
+    excl_set = {str(x).upper() for x in (excluded_actions or [])}
+    allow_lgt = base_req.allow_lighterage and not any("LIGHTERAGE" in x for x in excl_set)
+    allow_win = base_req.allow_winter_road and not any("WINTER_ROAD" in x for x in excl_set)
+    override_req = RerouteRequest(
+        as_of_date=base_req.as_of_date,
+        water_drop_cm=base_req.water_drop_cm,
+        early_warning_days=base_req.early_warning_days,
+        storm_disruption=base_req.storm_disruption,
+        allow_lighterage=allow_lgt,
+        allow_winter_road=allow_win,
+        scenario=eff_scenario,
+        excluded_actions=list(excluded_actions or []),
+        node_caps={k: dict(v) for k, v in (node_caps or {}).items()},
+        pareto_mode=False,
+    )
+    decision = _decision_date(region, override_req)
+    fc = _ensure_route_forecast(region, override_req, forecast, decision)
+    quoted_plan = _compute_plan_core(region, override_req, forecast=fc, include_explain=False)
+    plan_sha256 = compute_plan_sha256(quoted_plan)
+    baseline_sha256 = compute_plan_sha256(baseline_plan)
+    quoted_plan = quoted_plan.model_copy(update={"plan_sha256": plan_sha256})
+    compute_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+
+    bs = baseline_plan.summary
+    qs = quoted_plan.summary
+    delta_cost_mln_rub = round(qs.total_cost_mln_rub - bs.total_cost_mln_rub, 1)
+    delta_cost_pct = (
+        round((delta_cost_mln_rub / bs.total_cost_mln_rub) * 100.0, 2)
+        if bs.total_cost_mln_rub > 0.0
+        else 0.0
+    )
+    delta_aviation_flights = int(qs.aviation_flights_count - bs.aviation_flights_count)
+    delta_cat1_pre = round(qs.cat1_timely_pre_freeze_pct - bs.cat1_timely_pre_freeze_pct, 1)
+    delta_unmet_tons = round(qs.unmet_tons - bs.unmet_tons, 1)
+
+    is_green = delta_cost_pct < 5.0 and delta_cat1_pre >= 0.0 and delta_unmet_tons <= 0.0
+    risk_tier: HitlRiskTier = "green" if is_green else "red"
+    critical_budget_impact = delta_cost_pct >= 10.0
+    requires_reason_confirmation = not is_green
+    slo_411fz_status = evaluate_slo_411fz(quoted_plan, delta_cost_pct=delta_cost_pct)
+
+    risk_reasons_ru: list[str] = []
+    if critical_budget_impact:
+        risk_reasons_ru.append(
+            f"Критический бюджетный удар: +{delta_cost_mln_rub:.1f} млн ₽ (+{delta_cost_pct:.2f}% ≥ 10%)."
+        )
+    elif delta_cost_pct >= 5.0:
+        risk_reasons_ru.append(
+            f"Рост затрат превышает порог 5%: +{delta_cost_mln_rub:.1f} млн ₽ (+{delta_cost_pct:.2f}%)."
+        )
+    if delta_cat1_pre < 0.0:
+        risk_reasons_ru.append(
+            f"Снижение своевременного завоза 1-й кат. до ледостава: {delta_cat1_pre:.1f} п.п."
+        )
+    if delta_unmet_tons > 0.0:
+        risk_reasons_ru.append(f"Возникает дополнительный недовоз: +{delta_unmet_tons:.1f} т.")
+    if not risk_reasons_ru:
+        risk_reasons_ru.append(
+            f"Правка в зелёной зоне: Δ бюджета {delta_cost_pct:+.2f}% (<5%), "
+            "без потерь Cat-1 до ледостава и без роста недовоза — допускается коммит в 1 клик."
+        )
+
+    sign_cost = "+" if delta_cost_mln_rub > 0 else ("−" if delta_cost_mln_rub < 0 else "")
+    sign_fl = "+" if delta_aviation_flights > 0 else ("−" if delta_aviation_flights < 0 else "")
+    sign_c1 = "+" if delta_cat1_pre > 0 else ("−" if delta_cat1_pre < 0 else "")
+    price_of_override_ru = (
+        f"Цена ручного вмешательства: {sign_cost}{abs(delta_cost_mln_rub):.1f} млн ₽ "
+        f"({delta_cost_pct:+.2f}%), {sign_fl}{abs(delta_aviation_flights)} авиарейс., "
+        f"Cat-1 до ледостава {sign_c1}{abs(delta_cat1_pre):.1f} п.п."
+    )
+
+    return {
+        "region_id": str(region["region_id"]),
+        "scenario": eff_scenario,
+        "excluded_actions": list(override_req.excluded_actions),
+        "node_caps": {k: dict(v) for k, v in override_req.node_caps.items()},
+        "delta_cost_mln_rub": delta_cost_mln_rub,
+        "delta_cost_pct": delta_cost_pct,
+        "delta_aviation_flights": delta_aviation_flights,
+        "delta_cat1_timely_pre_freeze_pct": delta_cat1_pre,
+        "delta_unmet_tons": delta_unmet_tons,
+        "plan_sha256": plan_sha256,
+        "baseline_sha256": baseline_sha256,
+        "compute_ms": compute_ms,
+        "risk_tier": risk_tier,
+        "critical_budget_impact": critical_budget_impact,
+        "requires_reason_confirmation": requires_reason_confirmation,
+        "slo_411fz_status": slo_411fz_status,
+        "risk_reasons_ru": risk_reasons_ru,
+        "price_of_override_ru": price_of_override_ru,
+        "baseline_summary": to_dict(bs),
+        "quoted_summary": to_dict(qs),
+        "quoted_plan": quoted_plan,
+        "fgis_write_back": False,
+        "provenance": "MODEL",
+    }
+
+
+def _region_with_fleet_mults(region: dict[str, Any], mults: dict[str, float], lgt_cap_scale: float = 1.0) -> dict[str, Any]:
+    reg_copy = dict(region)
+    new_fleet: list[dict[str, Any]] = []
+    for f in region.get("fleet", []):
+        fc = dict(f)
+        ftype = str(fc.get("type", ""))
+        m = mults.get(ftype, 1.0)
+        if m != 1.0 and "tariff_rub_per_ton" in fc:
+            fc["tariff_rub_per_ton"] = round(float(fc["tariff_rub_per_ton"]) * m, 2)
+        if m != 1.0 and "cost_per_flight_rub" in fc:
+            fc["cost_per_flight_rub"] = round(float(fc["cost_per_flight_rub"]) * m, 2)
+        if ftype == "LIGHTERAGE_BARGE" and lgt_cap_scale != 1.0 and fc.get("max_seasonal_capacity_tons") is not None:
+            fc["max_seasonal_capacity_tons"] = round(float(fc["max_seasonal_capacity_tons"]) * lgt_cap_scale, 1)
+        new_fleet.append(fc)
+    reg_copy["fleet"] = new_fleet
+    reg_copy["_already_cost_fleet"] = region.get("_already_cost_fleet") or region.get("fleet", [])
+    return reg_copy
+
+
+def compute_pareto_portfolio(
+    region: dict[str, Any],
+    base_request: RerouteRequest,
+    *,
+    forecast: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Compute QD-Rec 4-strategy Pareto portfolio via unified HiGHS LP."""
+    clean_req = base_request.model_copy(update={"excluded_actions": [], "node_caps": {}, "pareto_mode": False})
+    decision = _decision_date(region, clean_req)
+    fc = _ensure_route_forecast(region, clean_req, forecast, decision)
+
+    plan_min_budget = _compute_plan_core(region, clean_req, forecast=fc, include_explain=True)
+    base_shadow_prices = list(plan_min_budget.shadow_prices)
+
+    reg_cat1 = _region_with_fleet_mults(region, {"WINTER_ROAD": 1.35})
+    plan_max_cat1 = _compute_plan_core(reg_cat1, clean_req, forecast=fc, include_explain=False)
+
+    reg_min_avia = _region_with_fleet_mults(region, {"AVIATION_AN26": 2.5})
+    plan_min_avia = _compute_plan_core(reg_min_avia, clean_req, forecast=fc, include_explain=False)
+
+    has_override = bool(base_request.excluded_actions or base_request.node_caps)
+    if has_override:
+        override_req = base_request.model_copy(update={"pareto_mode": False})
+        plan_fourth = _compute_plan_core(region, override_req, forecast=fc, include_explain=False)
+        fourth_id = "dispatcher_override"
+        fourth_label = "План с правками диспетчера"
+    else:
+        reg_bal = _region_with_fleet_mults(region, {"AVIATION_AN26": 1.4}, lgt_cap_scale=0.80)
+        plan_fourth = _compute_plan_core(reg_bal, clean_req, forecast=fc, include_explain=False)
+        fourth_id = "balanced_resilient"
+        fourth_label = "Сбалансированный резерв"
+
+    candidates: list[tuple[str, str, ReroutePlan]] = [
+        ("min_budget", "Мин. бюджет", plan_min_budget),
+        ("max_cat1_pre_freeze", "Макс. Cat-1 до ледостава", plan_max_cat1),
+        ("min_aviation", "Мин. авиарейсов", plan_min_avia),
+        (fourth_id, fourth_label, plan_fourth),
+    ]
+
+    bs = plan_min_budget.summary
+    raw_items: list[ParetoStrategy] = []
+    for sid, label_ru, pl in candidates:
+        s = pl.summary
+        delta_cost = round(s.total_cost_mln_rub - bs.total_cost_mln_rub, 1)
+        delta_cost_pct = round((delta_cost / bs.total_cost_mln_rub) * 100.0, 2) if bs.total_cost_mln_rub > 0.0 else 0.0
+        delta_fl = int(s.aviation_flights_count - bs.aviation_flights_count)
+        delta_c1_pre = round(s.cat1_timely_pre_freeze_pct - bs.cat1_timely_pre_freeze_pct, 1)
+        delta_unmet = round(s.unmet_tons - bs.unmet_tons, 1)
+        hyp_ru, trade_ru, highlights = explain_pareto_strategy(
+            strategy_id=sid,
+            label_ru=label_ru,
+            plan=pl,
+            base_plan=plan_min_budget,
+            shadow_prices=base_shadow_prices,
+            excluded_actions=base_request.excluded_actions if sid == "dispatcher_override" else None,
+            node_caps=base_request.node_caps if sid == "dispatcher_override" else None,
+        )
+        raw_items.append(
+            ParetoStrategy(
+                strategy_id=sid,
+                label_ru=label_ru,
+                hypothesis_ru=hyp_ru,
+                tradeoff_ru=trade_ru,
+                is_dominated=False,
+                is_recommended_default=(sid == "min_budget"),
+                slo_411fz_status=evaluate_slo_411fz(pl, delta_cost_pct=delta_cost_pct),
+                plan_sha256=compute_plan_sha256(pl),
+                delta_cost_mln_rub=delta_cost,
+                delta_cost_pct=delta_cost_pct,
+                delta_aviation_flights=delta_fl,
+                delta_cat1_timely_pre_freeze_pct=delta_c1_pre,
+                delta_unmet_tons=delta_unmet,
+                summary=s,
+                actions=list(pl.actions),
+                shadow_price_highlights=highlights,
+                provenance="MODEL",
+            )
+        )
+
+    for i, cand in enumerate(raw_items):
+        if cand.strategy_id in ("dispatcher_override", "balanced_resilient"):
+            continue
+        ci = (
+            cand.summary.total_cost_mln_rub,
+            -cand.summary.cat1_timely_pre_freeze_pct,
+            float(cand.summary.aviation_flights_count),
+            cand.summary.unmet_tons,
+        )
+        for j, other in enumerate(raw_items):
+            if i == j:
+                continue
+            cj = (
+                other.summary.total_cost_mln_rub,
+                -other.summary.cat1_timely_pre_freeze_pct,
+                float(other.summary.aviation_flights_count),
+                other.summary.unmet_tons,
+            )
+            if all(a <= b + 1e-6 for a, b in zip(cj, ci)) and any(a < b - 1e-6 for a, b in zip(cj, ci)):
+                raw_items[i] = cand.model_copy(update={"is_dominated": True})
+                break
+
+    return [to_dict(item) for item in raw_items]
+
+
 def solve_reroute(
     region: dict[str, Any],
     req: RerouteRequest,
@@ -822,7 +1127,7 @@ def solve_reroute(
     if with_counterfactuals:
         cf_report = compute_counterfactuals(region, req, forecast=fc, base_plan=plan)
         plan = plan.model_copy(update={"counterfactuals": cf_report.levers})
-    return plan
+    return plan.model_copy(update={"plan_sha256": compute_plan_sha256(plan)})
 
 
 def compute_counterfactuals(
@@ -849,6 +1154,10 @@ __all__ = [
     "_compute_plan_core",
     "compare_2026_retrospective",
     "compute_counterfactuals",
+    "compute_hitl_quote",
+    "compute_pareto_portfolio",
+    "compute_plan_sha256",
     "compute_shadow_prices",
+    "evaluate_slo_411fz",
     "solve_reroute",
 ]

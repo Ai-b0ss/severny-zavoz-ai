@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import type { RerouteAction } from "../api/client";
+import { useCallback, useEffect, useState } from "react";
+import { api, type HitlJournalEntry, type RerouteAction } from "../api/client";
 
 export type DispositionStatus = "PENDING" | "ACCEPTED" | "MODIFIED" | "REJECTED";
 
@@ -11,8 +11,31 @@ export interface DispositionRecord {
 
 export type DispositionMap = Record<string, DispositionRecord>;
 
+export interface LatchReasonOption {
+  code: string;
+  label_ru: string;
+}
+
+export const LATCH_REASON_OPTIONS: LatchReasonOption[] = [
+  { code: "FLEET_LIMIT", label_ru: "Ограничение флота" },
+  { code: "ICE_HYDRO_CONDITION", label_ru: "Ледовая/путевая обстановка" },
+  { code: "HQ_PRIORITY_411FZ", label_ru: "Приоритет штаба 411-ФЗ" },
+  { code: "BUDGET_CAP", label_ru: "Бюджетный лимит" },
+  { code: "OTHER", label_ru: "Иная причина" },
+];
+
+export const LATCH_REASON_LABEL_MAP: Record<string, string> = Object.fromEntries(
+  LATCH_REASON_OPTIONS.map((o) => [o.code, o.label_ru])
+);
+
 const STORAGE_KEY = "sz-hitl-dispositions-v2";
 const EVENT_NAME = "sz-hitl-dispositions-changed";
+const LATCH_STORAGE_KEY = "sz-hitl-latch-journal-v1";
+const LATCH_EVENT_NAME = "sz-hitl-latch-journal-changed";
+
+export function makeSolverActionKey(action: RerouteAction): string {
+  return `${action.node_id}:${action.measure_type}:${action.cargo_category}`;
+}
 
 export const DISPOSITION_LABEL_RU: Record<DispositionStatus, string> = {
   PENDING: "Ожидает",
@@ -157,4 +180,120 @@ export function summarizeDispositions(
     else pending += 1;
   });
   return { accepted, modified, rejected, pending, total: actions.length };
+}
+
+function latchEntryFingerprint(entry: HitlJournalEntry): string {
+  if (entry.idempotency_key) return `idem:${entry.idempotency_key}`;
+  if (entry.commit_id) return `cid:${entry.commit_id}`;
+  return `q:${entry.region_id}:${entry.quote_id}:${entry.plan_sha256}`;
+}
+
+export function readAllLatchJournal(): HitlJournalEntry[] {
+  try {
+    const raw = localStorage.getItem(LATCH_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? (parsed as HitlJournalEntry[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function readLatchJournal(regionId?: string): HitlJournalEntry[] {
+  const all = readAllLatchJournal();
+  if (!regionId) return all;
+  return all.filter((e) => e.region_id === regionId);
+}
+
+function writeAllLatchJournal(entries: HitlJournalEntry[]): void {
+  try {
+    localStorage.setItem(LATCH_STORAGE_KEY, JSON.stringify(entries.slice(0, 80)));
+  } catch {
+    /* ignore storage quota errors */
+  }
+  window.dispatchEvent(new CustomEvent(LATCH_EVENT_NAME));
+}
+
+export function saveLatchJournalEntry(entry: HitlJournalEntry): HitlJournalEntry[] {
+  const current = readAllLatchJournal();
+  const fp = latchEntryFingerprint(entry);
+  const filtered = current.filter((e) => latchEntryFingerprint(e) !== fp);
+  const next = [entry, ...filtered];
+  writeAllLatchJournal(next);
+  return next.filter((e) => e.region_id === entry.region_id);
+}
+
+export function mergeLatchJournalForRegion(
+  regionId: string,
+  serverEntries: HitlJournalEntry[]
+): HitlJournalEntry[] {
+  const current = readAllLatchJournal();
+  const otherRegions = current.filter((e) => e.region_id !== regionId);
+  const localRegion = current.filter((e) => e.region_id === regionId);
+  const mergedMap = new Map<string, HitlJournalEntry>();
+  for (const e of serverEntries) {
+    mergedMap.set(latchEntryFingerprint(e), e);
+  }
+  for (const e of localRegion) {
+    const fp = latchEntryFingerprint(e);
+    if (!mergedMap.has(fp)) mergedMap.set(fp, e);
+  }
+  const regionMerged = Array.from(mergedMap.values()).sort((a, b) =>
+    String(b.committed_at_utc ?? "").localeCompare(String(a.committed_at_utc ?? ""))
+  );
+  writeAllLatchJournal([...regionMerged, ...otherRegions]);
+  return regionMerged;
+}
+
+export function useLatchJournal(regionId: string): {
+  entries: HitlJournalEntry[];
+  addEntry: (entry: HitlJournalEntry) => void;
+  refresh: () => void;
+} {
+  const [entries, setEntries] = useState<HitlJournalEntry[]>(() => readLatchJournal(regionId));
+
+  const fetchFromServer = useCallback(() => {
+    let cancelled = false;
+    void api
+      .getHitlJournal(regionId)
+      .then((resp) => {
+        if (cancelled) return;
+        if (resp && Array.isArray(resp.entries)) {
+          const merged = mergeLatchJournalForRegion(regionId, resp.entries);
+          setEntries(merged);
+        }
+      })
+      .catch(() => {
+        /* localStorage fallback remains active offline */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [regionId]);
+
+  useEffect(() => {
+    setEntries(readLatchJournal(regionId));
+    return fetchFromServer();
+  }, [regionId, fetchFromServer]);
+
+  useEffect(() => {
+    const sync = () => setEntries(readLatchJournal(regionId));
+    window.addEventListener(LATCH_EVENT_NAME, sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener(LATCH_EVENT_NAME, sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, [regionId]);
+
+  const addEntry = useCallback((entry: HitlJournalEntry) => {
+    const updated = saveLatchJournalEntry(entry);
+    setEntries(updated);
+  }, []);
+
+  const refresh = useCallback(() => {
+    fetchFromServer();
+  }, [fetchFromServer]);
+
+  return { entries, addEntry, refresh };
 }

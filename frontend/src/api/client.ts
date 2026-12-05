@@ -19,6 +19,8 @@ export interface HealthResponse {
   precomputed_loaded?: boolean;
   precomputed_sha256?: string | null;
   precomputed_regions?: string[];
+  model_bundle_sha256?: string | null;
+  applicability_boundaries_ru?: string[];
 }
 
 export interface RegionItem {
@@ -257,6 +259,8 @@ export interface RegionForecast {
     label_ru: string;
     corridor_kinds?: string[];
   } | null;
+  model_bundle_sha256?: string | null;
+  applicability_boundaries_ru?: string[];
   metrics: ForecastMetrics;
 }
 
@@ -268,6 +272,9 @@ export interface RerouteRequest {
   allow_lighterage: boolean;
   allow_winter_road: boolean;
   scenario: "baseline" | "optimistic";
+  excluded_actions?: string[];
+  node_caps?: Record<string, Record<string, number>>;
+  pareto_mode?: boolean;
 }
 
 export interface RerouteAction {
@@ -458,6 +465,8 @@ export interface ReroutePlan {
   explain_as_of_date?: string | null;
   explain_base_cost_mln_rub?: number | null;
   solver_diagnostics?: SolverDiagnostics | null;
+  plan_sha256?: string | null;
+  pareto_portfolio?: ParetoStrategy[];
   actions: RerouteAction[];
   already_delivered_tons?: Record<string, number> | number | null;
   remaining_demand_tons?: Record<string, number> | number | null;
@@ -820,8 +829,92 @@ export interface WhatIfParsedParams {
 
 export interface WhatIfToolCall {
   name: string;
-  arguments: StressTestRequest;
+  arguments: StressTestRequest | Record<string, unknown>;
 }
+
+export type WhatIfStatus = "ok" | "unsure" | "refuse";
+export type WhatIfEngine = "deterministic" | "local_slm" | "remote_llm" | string;
+export type WhatIfToolName =
+  | "run_stress_test"
+  | "find_breaking_point"
+  | "explain_decision"
+  | "compare_counterfactuals"
+  | "report_data_gap"
+  | string;
+
+export interface WhatIfProvenanceClaim {
+  claim: string;
+  value: string | number | null;
+  source_key: string;
+  provenance: Provenance | string;
+  verified: boolean;
+}
+
+export interface A2UIBreakingPointCard {
+  type: "breaking_point_card";
+  title_ru: string;
+  metric: string;
+  threshold_cm: number | null;
+  threshold_value?: number | string | null;
+  target_limit?: number | string | null;
+  region_id?: string;
+  depth_shift_cm?: number;
+  freeze_shift_days?: number;
+  aviation_tariff_pct?: number;
+  provenance?: Provenance | string;
+  summary_ru?: string;
+}
+
+export interface A2UIDeltaKpiItem {
+  label_ru: string;
+  value: string | number;
+  delta_str?: string | null;
+  unit?: string | null;
+  tone?: "ok" | "warn" | "danger" | "neutral" | string;
+  provenance?: Provenance | string;
+}
+
+export interface A2UIDeltaKpis {
+  type: "delta_kpis";
+  title_ru: string;
+  items: A2UIDeltaKpiItem[];
+}
+
+export interface A2UIApplyAction {
+  type: "apply_action";
+  label_ru: string;
+  action_id: "apply_stress_to_map" | "reset_baseline" | string;
+  payload?: {
+    region_id?: string;
+    depth_shift_cm?: number;
+    freeze_shift_days?: number;
+    aviation_tariff_pct?: number;
+    scenario?: "baseline" | "optimistic" | string;
+  };
+}
+
+export interface A2UICounterfactualTable {
+  type: "counterfactual_table";
+  title_ru: string;
+  columns: string[];
+  rows: Array<Array<string | number> | Record<string, unknown>>;
+}
+
+export interface A2UIRefusalCard {
+  type: "refusal_card";
+  status: "refuse" | "unsure" | string;
+  reason_code?: string;
+  reason_ru: string;
+  fgis_write_back: boolean;
+  missing_data_ru?: string;
+}
+
+export type A2UIWidget =
+  | A2UIBreakingPointCard
+  | A2UIDeltaKpis
+  | A2UIApplyAction
+  | A2UICounterfactualTable
+  | A2UIRefusalCard;
 
 export interface WhatIfAgentResponse {
   mode: "offline_deterministic" | "llm_tool_calling" | string;
@@ -829,11 +922,232 @@ export interface WhatIfAgentResponse {
   query: string;
   parsed_params: WhatIfParsedParams;
   tool_call: WhatIfToolCall;
-  stress_result: StressTestResponse;
+  stress_result: StressTestResponse | null;
   answer_ru: string;
   recommended_action_ru: string;
   suggested_queries: string[];
   provenance: Provenance;
+  status?: WhatIfStatus;
+  actual_engine?: WhatIfEngine;
+  fgis_write_back?: boolean;
+  selected_tool?: WhatIfToolName;
+  tool_calls?: Array<{
+    name: string;
+    arguments?: Record<string, unknown>;
+    [key: string]: unknown;
+  }>;
+  provenance_claims?: WhatIfProvenanceClaim[];
+  coe_verified?: boolean;
+  a2ui_widgets?: A2UIWidget[];
+  breaking_point?: Record<string, unknown> | null;
+  counterfactual_comparison?: Record<string, unknown> | null;
+  decision_explanation?: Record<string, unknown> | null;
+  data_gap?: Record<string, unknown> | null;
+}
+
+export type HitlRiskTier = "green" | "red";
+export type Slo411Status = "PASS" | "WARN" | "BREACH";
+
+export interface HitlQuoteRequest {
+  scenario?: "baseline" | "optimistic";
+  water_drop_cm?: number;
+  early_warning_days?: number;
+  storm_disruption?: boolean;
+  allow_lighterage?: boolean;
+  allow_winter_road?: boolean;
+  excluded_actions: string[];
+  node_caps?: Record<string, Record<string, number>>;
+}
+
+export interface HitlQuoteResponse {
+  quote_id: string;
+  region_id: string;
+  scenario?: string;
+  plan_sha256: string;
+  baseline_sha256?: string;
+  delta_cost_mln_rub: number;
+  delta_cost_pct: number;
+  delta_aviation_flights: number;
+  delta_cat1_timely_pre_freeze_pct: number;
+  delta_unmet_tons?: number;
+  risk_tier: HitlRiskTier;
+  critical_budget_impact?: boolean;
+  requires_reason_confirmation: boolean;
+  slo_411fz_status: Slo411Status;
+  risk_reasons_ru?: string[];
+  price_of_override_ru?: string;
+  compute_ms?: number;
+  fgis_write_back: boolean;
+  excluded_actions?: string[];
+  node_caps?: Record<string, Record<string, number>>;
+  quoted_plan?: ReroutePlan;
+  summary_ru?: string;
+  provenance?: Provenance;
+}
+
+export interface HitlCommitRequest {
+  quote_id: string;
+  expected_plan_sha256: string;
+  idempotency_key: string;
+  approved_by?: string;
+  reason_code?: string;
+  reason_text?: string;
+  confirm_red_override?: boolean;
+}
+
+export interface HitlJournalEntry {
+  commit_id?: string;
+  quote_id: string;
+  region_id: string;
+  scenario?: string;
+  plan_sha256: string;
+  baseline_sha256?: string;
+  idempotency_key?: string;
+  risk_tier: HitlRiskTier;
+  critical_budget_impact?: boolean;
+  slo_411fz_status: Slo411Status;
+  delta_cost_mln_rub: number;
+  delta_cost_pct: number;
+  delta_aviation_flights: number;
+  delta_cat1_timely_pre_freeze_pct: number;
+  delta_unmet_tons?: number;
+  price_of_override_ru?: string;
+  excluded_actions?: string[];
+  node_caps?: Record<string, Record<string, number>>;
+  reason_code?: string | null;
+  reason_text?: string | null;
+  approved_by?: string | null;
+  committed_at_utc?: string;
+  fgis_write_back: boolean;
+  idempotent_replay?: boolean;
+}
+
+export interface HitlCommitResponse {
+  committed: boolean;
+  idempotent_replay: boolean;
+  commit_id: string;
+  quote_id: string;
+  region_id: string;
+  plan_sha256: string;
+  risk_tier: HitlRiskTier;
+  slo_411fz_status: Slo411Status;
+  entry: HitlJournalEntry;
+  committed_plan?: ReroutePlan;
+  fgis_write_back: boolean;
+  provenance?: Provenance;
+}
+
+export interface HitlJournalResponse {
+  region_id: string;
+  entries_count?: number;
+  entries: HitlJournalEntry[];
+  fgis_write_back: boolean;
+  provenance?: Provenance;
+}
+
+export interface ParetoPortfolioRequest {
+  scenario?: "baseline" | "optimistic";
+  water_drop_cm?: number;
+  early_warning_days?: number;
+  storm_disruption?: boolean;
+  allow_lighterage?: boolean;
+  allow_winter_road?: boolean;
+  excluded_actions?: string[];
+  node_caps?: Record<string, Record<string, number>>;
+}
+
+export interface ParetoStrategy {
+  strategy_id: string;
+  label_ru: string;
+  hypothesis_ru: string;
+  tradeoff_ru: string;
+  is_dominated?: boolean;
+  is_recommended_default?: boolean;
+  slo_411fz_status: Slo411Status;
+  plan_sha256: string;
+  delta_cost_mln_rub: number;
+  delta_cost_pct?: number;
+  delta_aviation_flights?: number;
+  delta_cat1_timely_pre_freeze_pct?: number;
+  delta_unmet_tons?: number;
+  summary?: RerouteSummary;
+  actions?: RerouteAction[];
+  shadow_price_highlights?: ShadowPriceItem[];
+  // Optional flat fallbacks if returned directly
+  total_cost_mln_rub?: number;
+  aviation_flights?: number;
+  cat1_timely_pre_freeze_pct?: number;
+  cat1_completion_pct?: number;
+  lighterage_tons?: number;
+  winter_road_tons?: number;
+  river_tons?: number;
+  aviation_tons?: number;
+  unmet_tons?: number;
+  plan?: ReroutePlan;
+  provenance?: Provenance;
+}
+
+export interface ParetoPortfolioResponse {
+  region_id: string;
+  scenario: string;
+  strategies: ParetoStrategy[];
+  compute_ms?: number;
+  fgis_write_back: boolean;
+  provenance?: Provenance;
+}
+
+export interface ProvenanceResponse {
+  contract_version?: string;
+  deployment_mode?: string;
+  model_bundle_sha256: string | null;
+  metrics_artifact_sha256?: string | null;
+  regions_dataset_sha256?: string | null;
+  precomputed_sha256?: string | null;
+  model_bundle_path?: string | null;
+  applicability_boundaries_title_ru?: string;
+  applicability_boundaries_ru: string[];
+  fgis_write_back?: boolean;
+  pdn_152fz_processed?: boolean;
+  offline_capable?: boolean;
+  offline_mode?: boolean;
+  provenance_legend_ru?: Record<string, string>;
+  provenance_legend?: Record<string, string>;
+}
+
+export interface SarShoalProperties {
+  id?: string;
+  region_id?: string;
+  node_id?: string;
+  shoal_name_ru: string;
+  river: string;
+  provenance: string;
+  sensor: string;
+  method: string;
+  area_km2: number;
+  orbit_date: string;
+  cloud_cover_bypassed_pct: number;
+  depth_risk_cm: number;
+  vv_vh_contrast_db?: number;
+  risk_level?: RiskLevel | string;
+  summary_ru?: string;
+}
+
+export interface SarShoalFeature {
+  type: "Feature";
+  properties: SarShoalProperties;
+  geometry: {
+    type: "Polygon" | "MultiPolygon" | string;
+    coordinates: unknown;
+  };
+}
+
+export interface SarShoalsGeoJson {
+  type: "FeatureCollection";
+  name?: string;
+  region_id?: string;
+  available?: boolean;
+  metadata?: Record<string, unknown>;
+  features: SarShoalFeature[];
 }
 
 export interface DropInRegionResponse {
@@ -937,6 +1251,31 @@ export const api = {
     postJson<StressTestResponse>("/api/stress-test", req, signal),
   whatIfAgent: (req: WhatIfAgentRequest, signal?: AbortSignal) =>
     postJson<WhatIfAgentResponse>("/api/whatif-agent", req, signal),
+  postHitlQuote: (regionId: string, payload: HitlQuoteRequest, signal?: AbortSignal) =>
+    postJson<HitlQuoteResponse>(
+      `/api/regions/${encodeURIComponent(regionId)}/hitl/quote`,
+      payload,
+      signal
+    ),
+  postHitlCommit: (regionId: string, payload: HitlCommitRequest) =>
+    postJson<HitlCommitResponse>(
+      `/api/regions/${encodeURIComponent(regionId)}/hitl/commit`,
+      payload
+    ),
+  getHitlJournal: (regionId: string) =>
+    getJson<HitlJournalResponse>(
+      `/api/regions/${encodeURIComponent(regionId)}/hitl/journal`
+    ),
+  postParetoPortfolio: (regionId: string, payload: ParetoPortfolioRequest) =>
+    postJson<ParetoPortfolioResponse>(
+      `/api/regions/${encodeURIComponent(regionId)}/pareto`,
+      payload
+    ),
+  getProvenance: () => getJson<ProvenanceResponse>("/api/provenance"),
+  getShoalsSarGeoJson: (regionId: string) =>
+    getJson<SarShoalsGeoJson>(
+      `/api/regions/${encodeURIComponent(regionId)}/shoals-sar`
+    ),
   regionTemplateKolyma: () =>
     getJson<Record<string, unknown>>("/api/regions/template/kolyma_2026"),
   dropInRegion: (payload: Record<string, unknown>) =>

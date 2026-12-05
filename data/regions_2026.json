@@ -18,7 +18,8 @@
       "planned_tons": 199000,
       "delivered_fact_tons": 143000,
       "fact_completion_pct": 71.9,
-      "sentinel_available": false,
+      "sentinel_available": true,
+      "sentinel_optical_narrowing": false,
       "provenance": "FACT_2026",
       "carrier": {
         "name": "ПАО «ЛОРП»",

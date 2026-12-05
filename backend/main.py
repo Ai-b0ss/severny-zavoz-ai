@@ -11,12 +11,14 @@ os.environ.setdefault("MKL_NUM_THREADS", "1")
 import copy
 import csv
 import hashlib
+import hmac
 import io
 import json
 import math
 import re
 import threading
 import time
+import uuid
 from collections import OrderedDict
 from datetime import date, datetime, timezone
 from decimal import InvalidOperation
@@ -54,7 +56,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from backend.dropin_region import (
     DropInDeleteResponse,
@@ -81,7 +83,9 @@ from solver.models import (
     CorporateFleetMetrics,
     CounterfactualImpact,
     CounterfactualReport,
+    HitlRiskTier,
     NodeRiskProfile,
+    ParetoStrategy,
     Provenance,
     RejectedMeasure,
     RerouteAction,
@@ -90,11 +94,19 @@ from solver.models import (
     RerouteSummary,
     RobustnessSummary,
     ShadowPriceItem,
+    Slo411fzStatus,
     SolverDiagnostics,
     to_dict,
 )
-from solver.optimizer import _decision_date as _solver_decision_date
-from solver.optimizer import compare_2026_retrospective, compute_counterfactuals, solve_reroute
+from solver.optimizer import (
+    _decision_date as _solver_decision_date,
+    compare_2026_retrospective,
+    compute_counterfactuals,
+    compute_hitl_quote,
+    compute_pareto_portfolio,
+    compute_plan_sha256,
+    solve_reroute,
+)
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_PATH = ROOT_DIR / "data" / "regions_2026.json"
@@ -196,6 +208,27 @@ GEO_FILE_BY_REGION: dict[str, str] = {
     "evenkia_2026": "evenkia.geojson",
 }
 
+SHOALS_SAR_FILE_BY_REGION: dict[str, str] = {
+    "yakutia_2026": "yakutia_shoals_sar.geojson",
+    "evenkia_2026": "evenkia_shoals_sar.geojson",
+}
+
+APPLICABILITY_BOUNDARIES_TITLE_RU = "Границы применимости (что расчёт НЕ доказывает)"
+
+APPLICABILITY_BOUNDARIES_RU: list[str] = [
+    "Модель не предсказывает внезапные экстремальные штормы (>35 м/с) и локальные ледовые заторы за горизонтом 14 суток без обновления метеоансамблей.",
+    "Оптимизатор HiGHS MILP оперирует агрегированной суточной динамикой перекатов и не заменяет лоцманскую проводку и фактический промер глубин ГБУ «Администрация бассейна».",
+    "Экономические оценки (тарифы, себестоимость простоя флота К1 и бюджетный эффект К2) зависят от входных контрактов и имеют тег ASSUMPTION/MODEL до сверки с фактическими актами 2027 г.",
+    "Система работает строго в режиме Read-Only Shadow Mode (fgis_write_back = false, pdn_152fz_processed = false): юридически значимое решение и ввод распоряжений во ФГИС остаются за диспетчером.",
+]
+
+PROVENANCE_LEGEND_RU: dict[str, str] = {
+    "FACT_2026": "Верифицированный факт 2026 года (официальные сводки, Росгидромет, AllRivers, ГБУ).",
+    "FACT_SENTINEL1_SAR": "Всепогодная радарная съёмка Sentinel-1 SAR RTC (VV/VH, 2-этапный локальный контраст).",
+    "MODEL": "Детерминированный расчёт ML-прогноза (conformal p05/p02) или оптимизатора SciPy HiGHS MILP.",
+    "ASSUMPTION": "Экспертное допущение / модельный тариф, подлежащий сверке с фактическими договорами 2027 г.",
+}
+
 _SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+$")
 _MAX_ACTIONS_VALIDATE = 5000
 _MAX_ERROR_DETAILS = 20
@@ -293,6 +326,8 @@ class HealthResponse(BaseModel):
     precomputed_loaded: bool = False
     precomputed_sha256: str | None = None
     precomputed_regions: list[str] = Field(default_factory=list)
+    model_bundle_sha256: str | None = None
+    applicability_boundaries_ru: list[str] = Field(default_factory=list)
 
 
 class RegionCenter(BaseModel):
@@ -631,6 +666,8 @@ class ForecastResponse(BaseModel):
     overall_risk_level: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
     nodes: list[ForecastNode]
     metrics: ForecastMetrics
+    model_bundle_sha256: str | None = None
+    applicability_boundaries_ru: list[str] = Field(default_factory=list)
     provenance: Provenance = "MODEL"
 
 
@@ -963,6 +1000,251 @@ class SentinelEvenkiaResponse(BaseModel):
     generated_at_utc: str
 
 
+class ProvenanceResponse(BaseModel):
+    contract_version: str
+    deployment_mode: Literal["STANDALONE_SHADOW_MODE"] = "STANDALONE_SHADOW_MODE"
+    fgis_write_back: bool = False
+    pdn_152fz_processed: bool = False
+    offline_capable: bool = True
+    model_bundle_path: str
+    model_bundle_sha256: str | None = None
+    metrics_artifact_sha256: str | None = None
+    regions_dataset_sha256: str | None = None
+    precomputed_sha256: str | None = None
+    applicability_boundaries_title_ru: str = APPLICABILITY_BOUNDARIES_TITLE_RU
+    applicability_boundaries_ru: list[str]
+    provenance_legend_ru: dict[str, str]
+    provenance: Provenance = "MODEL"
+
+
+class ShoalsSarGeometry(BaseModel):
+    type: str
+    coordinates: (
+        list[float]
+        | list[list[float]]
+        | list[list[list[float]]]
+        | list[list[list[list[float]]]]
+    )
+
+
+class ShoalsSarFeature(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    type: Literal["Feature"]
+    properties: dict[str, Any]
+    geometry: ShoalsSarGeometry
+
+
+class ShoalsSarFeatureCollection(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    type: Literal["FeatureCollection"]
+    name: str | None = None
+    region_id: str
+    available: bool
+    features_count: int = Field(default=0, ge=0)
+    sensor: str | None = None
+    method: str | None = None
+    note_ru: str | None = None
+    provenance: str = "MODEL"
+    features: list[ShoalsSarFeature] = Field(default_factory=list)
+
+
+class HitlQuoteRequest(BaseModel):
+    water_drop_cm: int = Field(default=0, ge=0, le=120)
+    early_warning_days: int = Field(default=14, ge=3, le=35)
+    storm_disruption: bool = Field(default=True)
+    allow_lighterage: bool = Field(default=True)
+    allow_winter_road: bool = Field(default=True)
+    scenario: Literal["baseline", "optimistic"] = Field(default="baseline")
+    excluded_actions: list[str] = Field(default_factory=list)
+    node_caps: dict[str, dict[str, float]] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _validate_caps(self) -> "HitlQuoteRequest":
+        # Reuse RerouteRequest validation for excluded_actions & node_caps
+        RerouteRequest(
+            water_drop_cm=self.water_drop_cm,
+            early_warning_days=self.early_warning_days,
+            storm_disruption=self.storm_disruption,
+            allow_lighterage=self.allow_lighterage,
+            allow_winter_road=self.allow_winter_road,
+            scenario=self.scenario,
+            excluded_actions=self.excluded_actions,
+            node_caps=self.node_caps,
+        )
+        return self
+
+
+class HitlQuoteResponse(BaseModel):
+    quote_id: str
+    region_id: str
+    scenario: Literal["baseline", "optimistic"]
+    created_at_utc: str
+    excluded_actions: list[str] = Field(default_factory=list)
+    node_caps: dict[str, dict[str, float]] = Field(default_factory=dict)
+    baseline_sha256: str
+    plan_sha256: str
+    compute_ms: float = Field(ge=0.0, allow_inf_nan=False)
+    delta_cost_mln_rub: float = Field(allow_inf_nan=False)
+    delta_cost_pct: float = Field(allow_inf_nan=False)
+    delta_aviation_flights: int
+    delta_cat1_timely_pre_freeze_pct: float = Field(allow_inf_nan=False)
+    delta_unmet_tons: float = Field(allow_inf_nan=False)
+    risk_tier: HitlRiskTier
+    critical_budget_impact: bool
+    requires_reason_confirmation: bool
+    slo_411fz_status: Slo411fzStatus
+    risk_reasons_ru: list[str] = Field(default_factory=list)
+    price_of_override_ru: str
+    baseline_summary: RerouteSummary
+    quoted_summary: RerouteSummary
+    quoted_plan: ReroutePlan
+    fgis_write_back: bool = False
+    provenance: Provenance = "MODEL"
+
+
+class HitlCommitRequest(BaseModel):
+    quote_id: str = Field(min_length=1, max_length=64)
+    expected_plan_sha256: str = Field(min_length=64, max_length=64)
+    idempotency_key: str = Field(min_length=1, max_length=128)
+    approved_by: str = Field(default="Диспетчер штаба", max_length=120)
+    reason_code: str | None = Field(default=None, max_length=80)
+    reason_text: str | None = Field(default=None, max_length=500)
+    confirm_red_override: bool = Field(default=False)
+
+
+class HitlJournalEntry(BaseModel):
+    commit_id: str
+    quote_id: str
+    region_id: str
+    scenario: Literal["baseline", "optimistic"]
+    idempotency_key: str
+    committed_at_utc: str
+    approved_by: str
+    reason_code: str | None = None
+    reason_text: str | None = None
+    excluded_actions: list[str] = Field(default_factory=list)
+    node_caps: dict[str, dict[str, float]] = Field(default_factory=dict)
+    plan_sha256: str
+    baseline_sha256: str
+    risk_tier: HitlRiskTier
+    critical_budget_impact: bool
+    slo_411fz_status: Slo411fzStatus
+    delta_cost_mln_rub: float = Field(allow_inf_nan=False)
+    delta_cost_pct: float = Field(allow_inf_nan=False)
+    delta_aviation_flights: int
+    delta_cat1_timely_pre_freeze_pct: float = Field(allow_inf_nan=False)
+    delta_unmet_tons: float = Field(allow_inf_nan=False)
+    price_of_override_ru: str
+    quoted_summary: RerouteSummary
+    fgis_write_back: bool = False
+    provenance: Provenance = "MODEL"
+
+
+class HitlCommitResponse(BaseModel):
+    committed: bool = True
+    idempotent_replay: bool = False
+    commit_id: str
+    quote_id: str
+    region_id: str
+    plan_sha256: str
+    risk_tier: HitlRiskTier
+    slo_411fz_status: Slo411fzStatus
+    entry: HitlJournalEntry
+    committed_plan: ReroutePlan
+    fgis_write_back: bool = False
+    provenance: Provenance = "MODEL"
+
+
+class HitlJournalResponse(BaseModel):
+    region_id: str
+    entries_count: int = Field(ge=0)
+    entries: list[HitlJournalEntry] = Field(default_factory=list)
+    fgis_write_back: bool = False
+    provenance: Provenance = "MODEL"
+
+
+class ParetoPortfolioRequest(BaseModel):
+    water_drop_cm: int = Field(default=0, ge=0, le=120)
+    early_warning_days: int = Field(default=14, ge=3, le=35)
+    storm_disruption: bool = Field(default=True)
+    allow_lighterage: bool = Field(default=True)
+    allow_winter_road: bool = Field(default=True)
+    scenario: Literal["baseline", "optimistic"] = Field(default="baseline")
+    excluded_actions: list[str] = Field(default_factory=list)
+    node_caps: dict[str, dict[str, float]] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _validate_caps(self) -> "ParetoPortfolioRequest":
+        RerouteRequest(
+            water_drop_cm=self.water_drop_cm,
+            early_warning_days=self.early_warning_days,
+            storm_disruption=self.storm_disruption,
+            allow_lighterage=self.allow_lighterage,
+            allow_winter_road=self.allow_winter_road,
+            scenario=self.scenario,
+            excluded_actions=self.excluded_actions,
+            node_caps=self.node_caps,
+        )
+        return self
+
+
+class ParetoPortfolioResponse(BaseModel):
+    region_id: str
+    scenario: Literal["baseline", "optimistic"]
+    strategies: list[ParetoStrategy]
+    compute_ms: float = Field(ge=0.0, allow_inf_nan=False)
+    fgis_write_back: bool = False
+    provenance: Provenance = "MODEL"
+
+
+class McpJsonRpcRequest(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    jsonrpc: str = Field(default="2.0")
+    id: str | int | None = None
+    method: str = Field(min_length=1, max_length=120)
+    params: dict[str, Any] | None = None
+
+
+class McpJsonRpcResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    jsonrpc: str = Field(default="2.0")
+    id: str | int | None = None
+    result: dict[str, Any] | None = None
+    error: dict[str, Any] | None = None
+
+
+class McpToolSpec(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    name: str
+    description: str
+    inputSchema: dict[str, Any]
+    annotations: dict[str, Any] | None = None
+
+
+class McpDiscoveryResponse(BaseModel):
+    protocol: str = "mcp-stateless-jsonrpc-2.0"
+    endpoint: str = "/api/mcp"
+    stateless: bool = True
+    fgis_write_back: bool = False
+    server_info: dict[str, Any]
+    tools_count: int = Field(ge=0)
+    tools: list[McpToolSpec] = Field(default_factory=list)
+
+
+class SarShoalsFeatureCollection(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    type: Literal["FeatureCollection"]
+    name: str | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    features: list[GeoFeature]
+
+
 # ---------------------------------------------------------------------------
 # FastAPI App, CORS & Exception Handling
 # ---------------------------------------------------------------------------
@@ -1045,6 +1327,51 @@ _GEO_CACHE_MAXSIZE = 32
 _COMPUTE_CACHE_LOCK = threading.Lock()
 _COMPUTE_CACHE: OrderedDict[tuple[Any, ...], Any] = OrderedDict()
 _COMPUTE_CACHE_MAXSIZE = 256
+
+_SHA256_CACHE_LOCK = threading.Lock()
+_SHA256_CACHE: OrderedDict[tuple[str, int, int], str] = OrderedDict()
+_SHA256_CACHE_MAXSIZE = 32
+
+_HITL_LOCK = threading.Lock()
+_HITL_QUOTES: OrderedDict[str, dict[str, Any]] = OrderedDict()
+_HITL_QUOTES_MAXSIZE = 256
+_HITL_COMMITS_BY_KEY: OrderedDict[tuple[str, str], dict[str, Any]] = OrderedDict()
+_HITL_COMMITS_MAXSIZE = 512
+_HITL_JOURNAL: dict[str, list[dict[str, Any]]] = {}
+_HITL_JOURNAL_MAX_PER_REGION = 200
+
+
+def clear_hitl_state() -> None:
+    """Clear in-memory LATCH quotes, idempotency keys, and disputed-trips journal (for tests)."""
+    with _HITL_LOCK:
+        _HITL_QUOTES.clear()
+        _HITL_COMMITS_BY_KEY.clear()
+        _HITL_JOURNAL.clear()
+
+
+def _cached_file_sha256(path: Path) -> str | None:
+    if not path.is_file():
+        return None
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    key = (str(path), st.st_mtime_ns, st.st_size)
+    with _SHA256_CACHE_LOCK:
+        cached = _SHA256_CACHE.get(key)
+        if cached is not None:
+            _SHA256_CACHE.move_to_end(key)
+            return cached
+    try:
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return None
+    with _SHA256_CACHE_LOCK:
+        _SHA256_CACHE[key] = digest
+        _SHA256_CACHE.move_to_end(key)
+        while len(_SHA256_CACHE) > _SHA256_CACHE_MAXSIZE:
+            _SHA256_CACHE.popitem(last=False)
+    return digest
 
 
 def _file_sig(path: Path) -> tuple[str, int, int]:
@@ -1385,6 +1712,10 @@ def _load_precomputed_status() -> dict[str, Any]:
 
 
 def _req_cache_tuple(req: RerouteRequest) -> tuple[Any, ...]:
+    caps_key = tuple(
+        (nid, tuple(sorted((m, float(v)) for m, v in mdict.items())))
+        for nid, mdict in sorted(req.node_caps.items())
+    )
     return (
         int(req.water_drop_cm),
         int(req.early_warning_days),
@@ -1393,6 +1724,9 @@ def _req_cache_tuple(req: RerouteRequest) -> tuple[Any, ...]:
         bool(req.allow_winter_road),
         str(req.scenario),
         req.as_of_date,
+        tuple(req.excluded_actions),
+        caps_key,
+        bool(req.pareto_mode),
     )
 
 
@@ -1539,6 +1873,7 @@ def health() -> HealthResponse:
         FRONTEND_DIR / "index.html"
     ).is_file()
     pre = _load_precomputed_status()
+    model_bundle_sha256 = _cached_file_sha256(ML_BUNDLE_PATH)
     return HealthResponse(
         status="ok",
         version=CONTRACT_VERSION,
@@ -1548,6 +1883,38 @@ def health() -> HealthResponse:
         precomputed_loaded=bool(pre["available"] and pre["valid_json"]),
         precomputed_sha256=pre["sha256"],
         precomputed_regions=pre["regions"],
+        model_bundle_sha256=model_bundle_sha256,
+        applicability_boundaries_ru=list(APPLICABILITY_BOUNDARIES_RU),
+    )
+
+
+@app.get(
+    "/api/provenance",
+    response_model=ProvenanceResponse,
+    responses={200: {"description": "Криптографический provenance артефактов модели и границы применимости"}},
+)
+def get_provenance() -> ProvenanceResponse:
+    """Expose dynamic SHA-256 hashes of model/data artifacts and applicability boundaries."""
+    pre = _load_precomputed_status()
+    try:
+        rel_bundle = ML_BUNDLE_PATH.relative_to(ROOT_DIR).as_posix()
+    except ValueError:
+        rel_bundle = str(ML_BUNDLE_PATH)
+    return ProvenanceResponse(
+        contract_version=CONTRACT_VERSION,
+        deployment_mode="STANDALONE_SHADOW_MODE",
+        fgis_write_back=False,
+        pdn_152fz_processed=False,
+        offline_capable=True,
+        model_bundle_path=rel_bundle,
+        model_bundle_sha256=_cached_file_sha256(ML_BUNDLE_PATH),
+        metrics_artifact_sha256=_cached_file_sha256(ML_METRICS_PATH),
+        regions_dataset_sha256=_cached_file_sha256(DATA_PATH),
+        precomputed_sha256=pre["sha256"],
+        applicability_boundaries_title_ru=APPLICABILITY_BOUNDARIES_TITLE_RU,
+        applicability_boundaries_ru=list(APPLICABILITY_BOUNDARIES_RU),
+        provenance_legend_ru=dict(PROVENANCE_LEGEND_RU),
+        provenance="MODEL",
     )
 
 
@@ -1694,6 +2061,55 @@ def post_stress_test(req: StressTestRequest) -> StressTestResponse:
     return run_stress_test(region, req)
 
 
+def _resolve_baseline_plan_for_agent(region_id: str, scenario: str = "baseline") -> ReroutePlan:
+    region = _get(region_id)
+    sc: Literal["baseline", "optimistic"] = "optimistic" if scenario == "optimistic" else "baseline"
+    ew = 21 if sc == "optimistic" else 14
+    req = RerouteRequest(
+        water_drop_cm=0,
+        early_warning_days=ew,
+        storm_disruption=True,
+        allow_lighterage=True,
+        allow_winter_road=True,
+        scenario=sc,
+    )
+    return _cached_reroute_plan(region_id, region, req, with_counterfactuals=False)
+
+
+def _mcp_region_resolver(region_id: str) -> dict[str, Any] | None:
+    regs = _load_regions_ref()
+    if region_id in regs:
+        return copy.deepcopy(regs[region_id])
+    dynamic = get_dynamic_regions()
+    if region_id in dynamic:
+        return copy.deepcopy(dynamic[region_id])
+    return None
+
+
+def _mcp_baseline_plan_resolver(region_id: str, scenario: str = "baseline") -> ReroutePlan | None:
+    region = _mcp_region_resolver(region_id)
+    if region is None:
+        return None
+    sc: Literal["baseline", "optimistic"] = "optimistic" if scenario == "optimistic" else "baseline"
+    ew = 21 if sc == "optimistic" else 14
+    req = RerouteRequest(
+        water_drop_cm=0,
+        early_warning_days=ew,
+        storm_disruption=True,
+        allow_lighterage=True,
+        allow_winter_road=True,
+        scenario=sc,
+    )
+    return _cached_reroute_plan(region_id, region, req, with_counterfactuals=False)
+
+
+def _mcp_forecast_resolver(region_id: str, water_drop_cm: int = 0) -> dict[str, Any] | None:
+    region = _mcp_region_resolver(region_id)
+    if region is None:
+        return None
+    return _cached_region_forecast(region_id, region, int(water_drop_cm))
+
+
 @app.post(
     "/api/whatif-agent",
     response_model=WhatIfAgentResponse,
@@ -1701,9 +2117,77 @@ def post_stress_test(req: StressTestRequest) -> StressTestResponse:
 )
 def post_whatif_agent(req: WhatIfAgentRequest) -> WhatIfAgentResponse:
     """Agentic What-If advisor with optional LLM tool-calling and 100% offline deterministic NLU."""
-    _get(req.region_id)
+    region = _get(req.region_id)
     all_regions = _load_all_regions()
-    return run_whatif_agent(req, all_regions, _get)
+    fc = _cached_region_forecast(req.region_id, region, 0)
+    baseline_plan = _resolve_baseline_plan_for_agent(req.region_id, req.scenario)
+    return run_whatif_agent(
+        req,
+        all_regions,
+        _get,
+        region=region,
+        baseline_plan=baseline_plan,
+        forecast=fc,
+        region_resolver=_get,
+        plan_resolver=_resolve_baseline_plan_for_agent,
+        forecast_resolver=_mcp_forecast_resolver,
+    )
+
+
+def _load_mcp_module() -> Any:
+    try:
+        from backend import mcp_server  # type: ignore[import-not-found]
+    except ImportError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Stateless MCP адаптер backend/mcp_server.py ещё не инициализирован",
+        ) from exc
+    return mcp_server
+
+
+@app.get(
+    "/api/mcp",
+    response_model=McpDiscoveryResponse,
+    responses={
+        503: {"model": ErrorResponse, "description": "MCP адаптер недоступен"},
+    },
+)
+def get_mcp_discovery() -> McpDiscoveryResponse:
+    """Stateless MCP capability discovery endpoint (read-only tools, fgis_write_back=false)."""
+    mcp_mod = _load_mcp_module()
+    tools = list(getattr(mcp_mod, "MCP_TOOLS", []))
+    server_info = dict(getattr(mcp_mod, "MCP_SERVER_INFO", {"name": "severny-zavoz-ai", "version": CONTRACT_VERSION}))
+    return McpDiscoveryResponse(
+        protocol="mcp-stateless-jsonrpc-2.0",
+        endpoint="/api/mcp",
+        stateless=True,
+        fgis_write_back=False,
+        server_info=server_info,
+        tools_count=len(tools),
+        tools=[McpToolSpec.model_validate(t) for t in tools],
+    )
+
+
+@app.post(
+    "/api/mcp",
+    responses={
+        200: {"model": McpJsonRpcResponse, "description": "Stateless MCP JSON-RPC 2.0 ответ"},
+        503: {"model": ErrorResponse, "description": "MCP адаптер недоступен"},
+    },
+)
+def post_mcp_jsonrpc(req: McpJsonRpcRequest) -> JSONResponse:
+    """Stateless MCP JSON-RPC 2.0 endpoint exposing 5 read-only dispatcher tools."""
+    mcp_mod = _load_mcp_module()
+    handler = getattr(mcp_mod, "handle_mcp_jsonrpc")
+    payload = req.model_dump(exclude_none=True)
+    result = handler(
+        payload,
+        region_resolver=_mcp_region_resolver,
+        baseline_plan_resolver=_mcp_baseline_plan_resolver,
+        region_list_provider=_load_all_regions,
+        forecast_resolver=_mcp_forecast_resolver,
+    )
+    return JSONResponse(status_code=200, content=jsonable_encoder(result))
 
 
 @app.get(
@@ -1752,6 +2236,77 @@ def _build_forecast_or_422(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+def _resolve_shoals_sar_path(region_id: str) -> Path | None:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", region_id):
+        return None
+    geo_root = GEO_DIR.resolve()
+    candidates: list[str] = []
+    mapped = SHOALS_SAR_FILE_BY_REGION.get(region_id)
+    if mapped:
+        candidates.append(mapped)
+    candidates.append(f"{region_id}_shoals_sar.geojson")
+    if region_id.endswith("_2026"):
+        slug = region_id.removesuffix("_2026")
+        if slug:
+            candidates.append(f"{slug}_shoals_sar.geojson")
+    for fname in candidates:
+        cand = (geo_root / fname).resolve()
+        try:
+            cand.relative_to(geo_root)
+        except ValueError:
+            continue
+        if cand.is_file():
+            return cand
+    return None
+
+
+@app.get(
+    "/api/regions/{region_id}/shoals-sar",
+    response_model=ShoalsSarFeatureCollection,
+    response_class=GeoJSONResponse,
+    responses={
+        200: {
+            "description": "RFC 7946 полигоны обнажившихся отмелей Sentinel-1 SAR RTC (с пустым фоллбеком для новых регионов)",
+            "content": {
+                "application/geo+json": {
+                    "schema": {"$ref": "#/components/schemas/ShoalsSarFeatureCollection"},
+                }
+            },
+        },
+    },
+)
+def get_region_shoals_sar(region_id: str) -> dict[str, Any]:
+    """Serve static RFC 7946 Sentinel-1 SAR shoal overlays or a clean empty fallback for unseen regions."""
+    sar_path = _resolve_shoals_sar_path(region_id)
+    if sar_path is not None:
+        data = _load_geo_payload(sar_path)
+        features = data.get("features") if isinstance(data.get("features"), list) else []
+        data["type"] = "FeatureCollection"
+        data["region_id"] = region_id
+        data["available"] = True
+        data["features_count"] = len(features)
+        data.setdefault("sensor", "Sentinel-1 SAR RTC (VV/VH)")
+        data.setdefault("method", "2-stage local contrast (CPU)")
+        data.setdefault("provenance", "FACT_SENTINEL1_SAR")
+        return data
+    safe_rid = re.sub(r"[^A-Za-z0-9_-]", "_", region_id)[:64] or "unknown"
+    return {
+        "type": "FeatureCollection",
+        "name": f"{safe_rid}_shoals_sar",
+        "region_id": safe_rid,
+        "available": False,
+        "features_count": 0,
+        "sensor": "Sentinel-1 SAR RTC (VV/VH)",
+        "method": "2-stage local contrast (CPU)",
+        "note_ru": (
+            f"Слой отмелей Sentinel-1 SAR для региона '{safe_rid}' не предвычислен; "
+            "карта отображает штатные коридоры MILP без ошибок."
+        ),
+        "provenance": "MODEL",
+        "features": [],
+    }
+
+
 @app.get(
     "/api/regions/{region_id}/forecast",
     response_model=ForecastResponse,
@@ -1771,7 +2326,10 @@ def get_forecast(
 ) -> dict[str, Any]:
     region = _get(region_id)
     fc = _cached_region_forecast(region_id, region, water_drop_cm, as_of_date)
-    return _apply_season_to_forecast(fc, region, season)
+    payload = _apply_season_to_forecast(fc, region, season)
+    payload["model_bundle_sha256"] = _cached_file_sha256(ML_BUNDLE_PATH)
+    payload["applicability_boundaries_ru"] = list(APPLICABILITY_BOUNDARIES_RU)
+    return payload
 
 
 @app.get(
@@ -1807,12 +2365,228 @@ def post_reroute(
     ),
 ) -> ReroutePlan:
     region = _get(region_id)
-    plan = _cached_reroute_plan(region_id, region, req, with_counterfactuals=True)
+    if req.has_opt_in_overrides:
+        fc = _cached_region_forecast(region_id, region, req.water_drop_cm)
+        plan = solve_reroute(region, req, forecast=fc, with_counterfactuals=True)
+    else:
+        plan = _cached_reroute_plan(region_id, region, req, with_counterfactuals=True)
     allowed_measures = SEASON_SPECS[season]["measure_types"]
     if allowed_measures is not None:
         filtered = [a for a in plan.actions if a.measure_type in allowed_measures]
         plan = plan.model_copy(update={"actions": filtered})
     return plan
+
+
+@app.post(
+    "/api/regions/{region_id}/hitl/quote",
+    response_model=HitlQuoteResponse,
+    responses={404: {"model": ErrorResponse, "description": "Регион не найден"}},
+)
+def post_hitl_quote(region_id: str, req: HitlQuoteRequest) -> HitlQuoteResponse:
+    """LATCH Phase 1 (quote): live HiGHS re-solve computing exact price of manual override & SHA-256."""
+    region = _get(region_id)
+    fc = _cached_region_forecast(region_id, region, req.water_drop_cm)
+    base_req = RerouteRequest(
+        water_drop_cm=req.water_drop_cm,
+        early_warning_days=req.early_warning_days,
+        storm_disruption=req.storm_disruption,
+        allow_lighterage=req.allow_lighterage,
+        allow_winter_road=req.allow_winter_road,
+        scenario=req.scenario,
+    )
+    baseline_plan = _cached_reroute_plan(region_id, region, base_req, with_counterfactuals=False)
+    quote_raw = compute_hitl_quote(
+        region,
+        baseline_plan,
+        excluded_actions=req.excluded_actions,
+        node_caps=req.node_caps,
+        scenario=req.scenario,
+        forecast=fc,
+    )
+    quote_id = f"q-{uuid.uuid4().hex[:12]}"
+    created_at_utc = datetime.now(timezone.utc).isoformat()
+    record = dict(quote_raw)
+    record["quote_id"] = quote_id
+    record["created_at_utc"] = created_at_utc
+
+    with _HITL_LOCK:
+        _HITL_QUOTES[quote_id] = copy.deepcopy(record)
+        _HITL_QUOTES.move_to_end(quote_id)
+        while len(_HITL_QUOTES) > _HITL_QUOTES_MAXSIZE:
+            _HITL_QUOTES.popitem(last=False)
+
+    return HitlQuoteResponse.model_validate(record)
+
+
+@app.post(
+    "/api/regions/{region_id}/hitl/commit",
+    response_model=HitlCommitResponse,
+    responses={
+        404: {"model": ErrorResponse, "description": "Регион или котировка LATCH не найдены"},
+        409: {"model": ErrorResponse, "description": "Конфликт SHA-256 целостности плана LATCH"},
+        422: {"model": ErrorResponse, "description": "Красный шлюз Anti-Approval-Fatigue: требуется причина и подтверждение"},
+    },
+)
+def post_hitl_commit(region_id: str, req: HitlCommitRequest) -> HitlCommitResponse:
+    """LATCH Phase 2–3 (approve SHA-256 -> idempotent commit): read-only Shadow Mode journal."""
+    _get(region_id)
+    idem_key = req.idempotency_key.strip()
+    expected_hash = req.expected_plan_sha256.strip().lower()
+
+    with _HITL_LOCK:
+        cache_key = (region_id, idem_key)
+        existing = _HITL_COMMITS_BY_KEY.get(cache_key)
+        if existing is not None:
+            _HITL_COMMITS_BY_KEY.move_to_end(cache_key)
+            stored_entry = existing["entry"]
+            if (
+                stored_entry["quote_id"] != req.quote_id
+                or not hmac.compare_digest(expected_hash, stored_entry["plan_sha256"].lower())
+            ):
+                raise HTTPException(
+                    status_code=409,
+                    detail="Ключ идемпотентности уже привязан к другой котировке или SHA-256 плана",
+                )
+            replay = copy.deepcopy(existing)
+            replay["idempotent_replay"] = True
+            return HitlCommitResponse.model_validate(replay)
+
+        quote = _HITL_QUOTES.get(req.quote_id)
+        if quote is None or quote.get("region_id") != region_id:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Котировка LATCH '{req.quote_id[:64]}' для региона '{region_id[:64]}' не найдена",
+            )
+        _HITL_QUOTES.move_to_end(req.quote_id)
+
+        actual_hash = str(quote["plan_sha256"]).lower()
+        if not hmac.compare_digest(expected_hash, actual_hash):
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Конфликт целостности LATCH: expected_plan_sha256 не совпадает с SHA-256 "
+                    "зафиксированной котировки плана."
+                ),
+            )
+
+        if quote.get("risk_tier") == "red" or quote.get("requires_reason_confirmation"):
+            reason_code_clean = (req.reason_code or "").strip()
+            if not req.confirm_red_override or not reason_code_clean:
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        "Красный шлюз Anti-Approval-Fatigue: для рискового вмешательства обязательны "
+                        "confirm_red_override=true и непустой reason_code."
+                    ),
+                )
+
+        commit_id = f"c-{uuid.uuid4().hex[:12]}"
+        committed_at_utc = datetime.now(timezone.utc).isoformat()
+        entry_dict: dict[str, Any] = {
+            "commit_id": commit_id,
+            "quote_id": req.quote_id,
+            "region_id": region_id,
+            "scenario": quote["scenario"],
+            "idempotency_key": idem_key,
+            "committed_at_utc": committed_at_utc,
+            "approved_by": (req.approved_by or "Диспетчер штаба").strip() or "Диспетчер штаба",
+            "reason_code": (req.reason_code or "").strip() or None,
+            "reason_text": (req.reason_text or "").strip() or None,
+            "excluded_actions": list(quote.get("excluded_actions", [])),
+            "node_caps": copy.deepcopy(quote.get("node_caps", {})),
+            "plan_sha256": quote["plan_sha256"],
+            "baseline_sha256": quote["baseline_sha256"],
+            "risk_tier": quote["risk_tier"],
+            "critical_budget_impact": bool(quote.get("critical_budget_impact", False)),
+            "slo_411fz_status": quote["slo_411fz_status"],
+            "delta_cost_mln_rub": quote["delta_cost_mln_rub"],
+            "delta_cost_pct": quote["delta_cost_pct"],
+            "delta_aviation_flights": quote["delta_aviation_flights"],
+            "delta_cat1_timely_pre_freeze_pct": quote["delta_cat1_timely_pre_freeze_pct"],
+            "delta_unmet_tons": quote["delta_unmet_tons"],
+            "price_of_override_ru": quote["price_of_override_ru"],
+            "quoted_summary": copy.deepcopy(quote["quoted_summary"]),
+            "fgis_write_back": False,
+            "provenance": "MODEL",
+        }
+        response_dict: dict[str, Any] = {
+            "committed": True,
+            "idempotent_replay": False,
+            "commit_id": commit_id,
+            "quote_id": req.quote_id,
+            "region_id": region_id,
+            "plan_sha256": quote["plan_sha256"],
+            "risk_tier": quote["risk_tier"],
+            "slo_411fz_status": quote["slo_411fz_status"],
+            "entry": entry_dict,
+            "committed_plan": copy.deepcopy(quote["quoted_plan"]),
+            "fgis_write_back": False,
+            "provenance": "MODEL",
+        }
+
+        _HITL_COMMITS_BY_KEY[cache_key] = copy.deepcopy(response_dict)
+        _HITL_COMMITS_BY_KEY.move_to_end(cache_key)
+        while len(_HITL_COMMITS_BY_KEY) > _HITL_COMMITS_MAXSIZE:
+            _HITL_COMMITS_BY_KEY.popitem(last=False)
+
+        journal = _HITL_JOURNAL.setdefault(region_id, [])
+        journal.append(copy.deepcopy(entry_dict))
+        if len(journal) > _HITL_JOURNAL_MAX_PER_REGION:
+            del journal[:-_HITL_JOURNAL_MAX_PER_REGION]
+
+    return HitlCommitResponse.model_validate(response_dict)
+
+
+@app.get(
+    "/api/regions/{region_id}/hitl/journal",
+    response_model=HitlJournalResponse,
+    responses={404: {"model": ErrorResponse, "description": "Регион не найден"}},
+)
+def get_hitl_journal(region_id: str) -> HitlJournalResponse:
+    """Return disputed-trips LATCH commit journal for a region (read-only Shadow Mode)."""
+    _get(region_id)
+    with _HITL_LOCK:
+        entries = copy.deepcopy(_HITL_JOURNAL.get(region_id, []))
+    return HitlJournalResponse(
+        region_id=region_id,
+        entries_count=len(entries),
+        entries=[HitlJournalEntry.model_validate(e) for e in entries],
+        fgis_write_back=False,
+        provenance="MODEL",
+    )
+
+
+@app.post(
+    "/api/regions/{region_id}/pareto",
+    response_model=ParetoPortfolioResponse,
+    responses={404: {"model": ErrorResponse, "description": "Регион не найден"}},
+)
+def post_pareto_portfolio(region_id: str, req: ParetoPortfolioRequest) -> ParetoPortfolioResponse:
+    """QD-Rec epsilon-constraint Pareto portfolio (3-4 distinct HiGHS MILP strategies in <50 ms)."""
+    region = _get(region_id)
+    fc = _cached_region_forecast(region_id, region, req.water_drop_cm)
+    base_req = RerouteRequest(
+        water_drop_cm=req.water_drop_cm,
+        early_warning_days=req.early_warning_days,
+        storm_disruption=req.storm_disruption,
+        allow_lighterage=req.allow_lighterage,
+        allow_winter_road=req.allow_winter_road,
+        scenario=req.scenario,
+        excluded_actions=list(req.excluded_actions),
+        node_caps={k: dict(v) for k, v in req.node_caps.items()},
+        pareto_mode=False,
+    )
+    t0 = time.perf_counter()
+    strategies = compute_pareto_portfolio(region, base_req, forecast=fc)
+    compute_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+    return ParetoPortfolioResponse(
+        region_id=region_id,
+        scenario=req.scenario,
+        strategies=[ParetoStrategy.model_validate(s) for s in strategies],
+        compute_ms=compute_ms,
+        fgis_write_back=False,
+        provenance="MODEL",
+    )
 
 
 @app.post(
@@ -2756,6 +3530,60 @@ def get_sentinel_by_region_image(region_id: str) -> FileResponse:
     if not candidate.is_file():
         raise HTTPException(status_code=404, detail=f"Изображение ДЗЗ {rel_img} не найдено")
     return FileResponse(str(candidate), media_type="image/png")
+
+
+def _resolve_sentinel_shoals_path(region_id: str, meta: dict[str, Any]) -> Path:
+    geo_root = GEO_DIR.resolve()
+    rel = str(
+        meta.get("shoals_geojson_path")
+        or (meta.get("sar_radar", {}) if isinstance(meta.get("sar_radar"), dict) else {}).get(
+            "shoals_geojson_path", ""
+        )
+        or ""
+    ).strip()
+    if rel:
+        candidate = (ROOT_DIR.resolve() / rel).resolve()
+        try:
+            candidate.relative_to(geo_root)
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail="Некорректный путь к SAR GeoJSON отмелей") from exc
+        if candidate.is_file():
+            return candidate
+    stem = region_id.split("_")[0]
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", stem):
+        raise HTTPException(status_code=404, detail="SAR GeoJSON отмелей не найден")
+    fallback = (geo_root / f"{stem}_shoals_sar.geojson").resolve()
+    try:
+        fallback.relative_to(geo_root)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="SAR GeoJSON отмелей не найден") from exc
+    if not fallback.is_file():
+        raise HTTPException(
+            status_code=404,
+            detail=f"Артефакт SAR-отмелей data/geo/{stem}_shoals_sar.geojson не найден",
+        )
+    return fallback
+
+
+@app.get(
+    "/api/sentinel/{region_id}/shoals",
+    response_model=SarShoalsFeatureCollection,
+    response_class=GeoJSONResponse,
+    responses={
+        404: {
+            "description": "SAR GeoJSON отмелей для региона не найден",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+        },
+        500: {
+            "description": "Повреждён SAR GeoJSON отмелей",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+        },
+    },
+)
+def get_sentinel_by_region_shoals(region_id: str) -> dict[str, Any]:
+    meta = get_sentinel_by_region(region_id)
+    shoals_path = _resolve_sentinel_shoals_path(region_id, meta)
+    return _load_geo_payload(shoals_path)
 
 
 FRONTEND_STATIC_APP = FRONTEND_DIR / "static_app"

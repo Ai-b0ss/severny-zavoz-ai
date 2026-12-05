@@ -13,7 +13,7 @@ from typing import Any, Callable
 
 from ml.bundle import rating_for_date
 from ml.config import ANCHOR_CARRY_MAX_AGE_DAYS, BULLETIN_DIR
-from ml.forecast_model import build_region_forecast, load_v3_bundle
+from ml.forecast_model import BUNDLE_PATH, build_region_forecast, load_v3_bundle
 from ml.rating import compute_synthetic_bias_ratio
 from solver.forecast_stub import (
     POINTS_DIR,
@@ -67,12 +67,9 @@ def _bulletin_depths() -> dict[tuple[str, str], tuple[tuple[date, float], ...]]:
 
 
 @lru_cache(maxsize=64)
-def _point_discharge(point_id: str) -> dict[date, float]:
-    path = POINTS_DIR / f"{point_id}.csv"
-    if not path.is_file():
-        return {}
+def _point_discharge_cached(signature: tuple[str, int, int]) -> dict[date, float]:
     values: dict[date, float] = {}
-    with path.open(encoding="utf-8", newline="") as handle:
+    with Path(signature[0]).open(encoding="utf-8", newline="") as handle:
         for row in csv.DictReader(handle):
             raw = row.get("river_discharge_m3s")
             if raw:
@@ -80,10 +77,15 @@ def _point_discharge(point_id: str) -> dict[date, float]:
     return values
 
 
+def _point_discharge(point_id: str) -> dict[date, float]:
+    signature = _file_sig(POINTS_DIR / f"{point_id}.csv")
+    return _point_discharge_cached(signature) if signature else {}
+
+
 @lru_cache(maxsize=64)
-def _point_open_water_median(point_id: str, target_year: int) -> float | None:
+def _point_open_water_median_cached(signature: tuple[str, int, int], target_year: int) -> float | None:
     """Open-water (May-Oct) median discharge strictly before target_year (rating curve reference)."""
-    values = _point_discharge(point_id)
+    values = _point_discharge_cached(signature)
     if not values:
         return None
     ow = sorted(
@@ -94,6 +96,11 @@ def _point_open_water_median(point_id: str, target_year: int) -> float | None:
         return None
     mid = len(ow) // 2
     return ow[mid] if len(ow) % 2 == 1 else 0.5 * (ow[mid - 1] + ow[mid])
+
+
+def _point_open_water_median(point_id: str, target_year: int) -> float | None:
+    signature = _file_sig(POINTS_DIR / f"{point_id}.csv")
+    return _point_open_water_median_cached(signature, target_year) if signature else None
 
 
 def _segment_carry_exponent(segment_id: str | None, passage_date: date) -> float:
@@ -365,7 +372,7 @@ class _SeasonState:
     failed_outbound: int = 0
     failed_return: int = 0
     idle_vessel_days: float = 0.0
-    sources: set[str] = field(default_factory=set)
+    source_counts: dict[str, int] = field(default_factory=dict)
     failure_log: list[dict[str, Any]] = field(default_factory=list)
 
     def copy(self) -> "_SeasonState":
@@ -378,7 +385,7 @@ class _SeasonState:
             failed_outbound=self.failed_outbound,
             failed_return=self.failed_return,
             idle_vessel_days=self.idle_vessel_days,
-            sources=set(self.sources),
+            source_counts=dict(self.source_counts),
             failure_log=list(self.failure_log),
         )
 
@@ -394,6 +401,7 @@ class _SeasonContext:
     fleet: dict[str, dict[str, Any]]
     lgt_cap: float
     region_specs: tuple[tuple[str, str | None, str | None, str, float, float], ...] = ()
+    input_signatures: tuple[tuple[str, int, int] | None, ...] = ()
 
 
 def _season_context(region: dict[str, Any]) -> _SeasonContext:
@@ -414,6 +422,9 @@ def _season_context(region: dict[str, Any]) -> _SeasonContext:
         fleet=fleet,
         lgt_cap=float(fleet.get("LIGHTERAGE_BARGE", {}).get("max_seasonal_capacity_tons", 0.0) or 0.0),
         region_specs=_region_segment_specs(region, start.year),
+        input_signatures=tuple(
+            _file_sig(path) for path in (BULLETIN_DIR / "depths_2026.csv", BUNDLE_PATH, *sorted(POINTS_DIR.glob("*.csv")))
+        ),
     )
 
 
@@ -461,7 +472,7 @@ def _advance_trips(ctx: _SeasonContext, state: _SeasonState, current: date, end_
                 break
             segment = segments[str(check["segment_id"])]
             actual, source = _resolve_actual_depth(segment, check_date, ctx.bulletin, ctx.max_age, ctx.region_specs)
-            state.sources.add(source)
+            state.source_counts[source] = state.source_counts.get(source, 0) + 1
             if actual + 1e-8 < float(check["required_cm"]):
                 offset = int(segment.get("transit_offset_days", 1))
                 loading = float(ctx.fleet[sh.mode].get("loading_days") or 2)
@@ -503,7 +514,7 @@ def _advance_trips(ctx: _SeasonContext, state: _SeasonState, current: date, end_
                 break
             segment = segments[str(check["segment_id"])]
             actual, source = _resolve_actual_depth(segment, check_date, ctx.bulletin, ctx.max_age, ctx.region_specs)
-            state.sources.add(source)
+            state.source_counts[source] = state.source_counts.get(source, 0) + 1
             if actual + 1e-8 < float(check["required_cm"]):
                 wait, recovered = _wait_days_for_depth(ctx, segment, check_date, float(check["required_cm"]))
                 state.failed_return += 1
@@ -605,7 +616,7 @@ class SeasonOutcome:
     idle_vessel_days: float
     demurrage_rub: float
     freight_rub: float
-    sources: tuple[str, ...]
+    source_counts: dict[str, int]
     failure_log: tuple[dict[str, Any], ...]
     switch_date: date | None
 
@@ -698,7 +709,7 @@ def _finish_season(ctx: _SeasonContext, state: _SeasonState, switch_date: date |
         idle_vessel_days=state.idle_vessel_days,
         demurrage_rub=demurrage,
         freight_rub=freight,
-        sources=tuple(sorted(state.sources)),
+        source_counts=dict(sorted(state.source_counts.items())),
         failure_log=tuple(state.failure_log),
         switch_date=switch_date,
     )
@@ -710,8 +721,8 @@ class _StatusQuoRun:
 
 
 _ROLLING_LOCK = threading.RLock()
-_STATUS_QUO_CACHE: dict[str, _StatusQuoRun] = {}
-_SCENARIO_CACHE: dict[tuple[str, str], SeasonOutcome] = {}
+_STATUS_QUO_CACHE: dict[tuple, _StatusQuoRun] = {}
+_SCENARIO_CACHE: dict[tuple, SeasonOutcome] = {}
 _MAX_ROLLING_CACHE_ENTRIES = 64
 
 
@@ -722,7 +733,7 @@ def _status_quo_run(region: dict[str, Any]) -> tuple[_SeasonContext, _StatusQuoR
     can branch off at its switch date and F19 can read what had been dispatched before a decision date.
     """
     ctx = _season_context(region)
-    key = _pre_decision_cache_key(region)
+    key = (_pre_decision_cache_key(region), ctx.input_signatures)
     with _ROLLING_LOCK:
         run = _STATUS_QUO_CACHE.get(key)
         if run is None:
@@ -756,7 +767,7 @@ def _full_region_key(region: dict[str, Any]) -> str:
 
 def status_quo_outcome(region: dict[str, Any]) -> SeasonOutcome:
     ctx, run = _status_quo_run(region)
-    full_key = (_full_region_key(region), "status_quo")
+    full_key = (_full_region_key(region), ctx.input_signatures, "status_quo")
     cached = _SCENARIO_CACHE.get(full_key)
     if cached is None:
         final_state = run.snapshots[(ctx.freeze + timedelta(days=1)).isoformat()].copy()
@@ -780,7 +791,7 @@ def scenario_switch_date(region: dict[str, Any], warning_days: int) -> date:
 def scenario_outcome(region: dict[str, Any], warning_days: int) -> SeasonOutcome:
     ctx, run = _status_quo_run(region)
     switch = scenario_switch_date(region, warning_days)
-    cache_key = (_full_region_key(region), switch.isoformat())
+    cache_key = (_full_region_key(region), ctx.input_signatures, switch.isoformat())
     cached = _SCENARIO_CACHE.get(cache_key)
     if cached is not None:
         return cached
@@ -976,7 +987,7 @@ def _rolling_plan(region: dict[str, Any], warning_days: int) -> tuple[ReroutePla
     outcome = scenario_outcome(region, warning_days)
     plan = _outcome_plan(region, outcome, status_quo, warning_days)
     ctx = _season_context(region)
-    source_label = ",".join(outcome.sources) if outcome.sources else "ASSUMPTION_CLIMATOLOGY"
+    source_label = ",".join(outcome.source_counts) if outcome.source_counts else "ASSUMPTION_CLIMATOLOGY"
     failed = outcome.failed_outbound + outcome.failed_return
     return plan, (ctx.freeze - ctx.start).days + 1, failed, source_label
 
@@ -999,6 +1010,7 @@ def _outcome_block(outcome: SeasonOutcome, plan: ReroutePlan) -> dict[str, Any]:
         "failed_trips_loaded": outcome.failed_outbound,
         "failed_trips_empty_return": outcome.failed_return,
         "idle_vessel_days": round(outcome.idle_vessel_days, 2),
+        "actual_depth_source_counts": outcome.source_counts,
         "cat1_timely_pre_freeze_pct": s.cat1_timely_pre_freeze_pct,
     }
 

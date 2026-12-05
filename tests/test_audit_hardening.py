@@ -174,8 +174,9 @@ def test_a3_zero_tariff_and_zero_capacity_rejected_and_guarded(client: TestClien
         if f["type"] == "AVIATION_AN26":
             f["capacity_tons"] = 0.0
     m_avia_direct["historical_2026"]["fact_emergency_aviation_flights"] = 0
-    cmp = optimizer.compare_2026_retrospective(m_avia_direct)
-    assert math.isfinite(cmp["as_was_2026"]["estimated_total_cost_mln_rub"])
+    # Прямой вызов ретроспективы должен явно отклонять нулевую вместимость авиации.
+    with pytest.raises(ValueError, match=r"AVIATION_AN26.*capacity_tons"):
+        optimizer.compare_2026_retrospective(m_avia_direct)
 
 
 # ---------------------------------------------------------------------------

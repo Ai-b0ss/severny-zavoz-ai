@@ -128,6 +128,8 @@ class StressTestResponse(BaseModel):
     baseline_cost_rub: float = Field(ge=0.0)
     baseline_cost_mln_rub: float = Field(ge=0.0)
     as_was_2026_cost_rub: float = Field(ge=0.0)
+    comparison_base_cost_rub: float = Field(ge=0.0)
+    comparison_base: Literal["status_quo_2026", "as_was_2026"]
     delta_cost_rub: float
     delta_cost_mln_rub: float
     delta_cost_pct: float
@@ -339,9 +341,11 @@ def _apply_perturbations(
     hist["logistics_cutoff_gap_days"] = new_cutoff
     fc["freeze_up_date"] = new_freeze_str
     fc["dead_gap_days"] = new_dead_gap
-    if isinstance(fc.get("freeze_up_forecast"), dict):
-        fc["freeze_up_forecast"]["p10"] = new_freeze_str
-        fc["freeze_up_forecast"]["p50"] = new_freeze_str
+    for freeze_forecast in (fc.get("freeze_up_forecast"), *(fc.get("freeze_up_by_river") or {}).values()):
+        if isinstance(freeze_forecast, dict):
+            for quantile in ("p10", "p50", "p90"):
+                baseline_day = date.fromisoformat(freeze_forecast[quantile])
+                freeze_forecast[quantile] = (baseline_day + timedelta(days=freeze_shift)).isoformat()
 
     # 1. Freeze-up date shift effects on navigation constraints, fleet throughput & river delivery
     nav_constraints = reg.setdefault("navigation_constraints", {})
@@ -521,18 +525,15 @@ def run_stress_test(region: dict[str, Any], req: StressTestRequest) -> StressTes
 
     stressed_snap = _snapshot_from_plan(stressed_plan, fc_stressed, new_freeze_str, new_dead_gap)
 
-    # Symmetric comparison basis (R4 #9): compare MILP plan against status_quo_2026
-    # produced by the same rolling simulator for MODEL regions; fall back to the
-    # historical_2026 estimate for dynamic drop-in regions without daily series.
+    # Для региона без рядов статус-кво базой остаётся оценка затрат из исторической сводки.
+    as_was_cost_rub = round(_compute_as_was_2026_cost_mln(region) * 1_000_000.0)
+    comparison_base: Literal["status_quo_2026", "as_was_2026"]
     if fc_base.get("provenance") == "MODEL":
-        try:
-            sq_out = status_quo_outcome(region)
-            as_was_cost_mln = round(float(sq_out.result.objective_rub) / 1_000_000.0, 1)
-        except Exception:
-            as_was_cost_mln = _compute_as_was_2026_cost_mln(region)
+        comparison_base = "status_quo_2026"
+        comparison_cost_rub = float(status_quo_outcome(region).result.objective_rub)
     else:
-        as_was_cost_mln = _compute_as_was_2026_cost_mln(region)
-    as_was_cost_rub = round(as_was_cost_mln * 1_000_000.0, 0)
+        comparison_base = "as_was_2026"
+        comparison_cost_rub = float(as_was_cost_rub)
 
     delta_cost_mln = round(stressed_snap.total_cost_mln_rub - base_snap.total_cost_mln_rub, 1)
     delta_cost_rub = round(stressed_snap.total_cost_rub - base_snap.total_cost_rub, 0)
@@ -541,8 +542,8 @@ def run_stress_test(region: dict[str, Any], req: StressTestRequest) -> StressTes
         if base_snap.total_cost_mln_rub > 0
         else 0.0
     )
-    savings_vs_baseline_mln = round(as_was_cost_mln - stressed_snap.total_cost_mln_rub, 1)
-    savings_vs_baseline_rub = round(as_was_cost_rub - stressed_snap.total_cost_rub, 0)
+    savings_vs_baseline_rub = round(comparison_cost_rub - stressed_snap.total_cost_rub, 0)
+    savings_vs_baseline_mln = round(savings_vs_baseline_rub / 1_000_000.0, 1)
 
     # Build live draft cross-section payload per node
     base_fc_by_id = {str(n["node_id"]): n for n in fc_base.get("nodes", [])}
@@ -668,6 +669,8 @@ def run_stress_test(region: dict[str, Any], req: StressTestRequest) -> StressTes
         baseline_cost_rub=base_snap.total_cost_rub,
         baseline_cost_mln_rub=base_snap.total_cost_mln_rub,
         as_was_2026_cost_rub=as_was_cost_rub,
+        comparison_base_cost_rub=round(comparison_cost_rub, 0),
+        comparison_base=comparison_base,
         delta_cost_rub=delta_cost_rub,
         delta_cost_mln_rub=delta_cost_mln,
         delta_cost_pct=delta_cost_pct,

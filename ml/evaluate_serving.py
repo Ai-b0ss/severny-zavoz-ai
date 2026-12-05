@@ -89,6 +89,8 @@ def evaluate_serving(
     region_id: str | None = None,
     start_date: str = "2026-06-01",
     end_date: str = "2026-10-10",
+    *,
+    apply_online_calibration: bool = True,
 ) -> dict[str, Any]:
     regions_data = json.loads(REGIONS_PATH.read_text(encoding="utf-8"))
     regions_list = regions_data["regions"]
@@ -129,7 +131,9 @@ def evaluate_serving(
 
     cur = start
     while cur <= end:
-        fc = build_region_forecast(region, water_drop_cm=0, as_of_date=cur.isoformat())
+        fc = build_region_forecast(
+            region, water_drop_cm=0, as_of_date=cur.isoformat(), apply_online_calibration=apply_online_calibration,
+        )
         seen_segments: set[str] = set()
         for node in fc.get("nodes", []):
             for seg in node.get("route", []):
@@ -189,6 +193,7 @@ def evaluate_serving(
         "region_id": region_id,
         "start_date": start_date,
         "end_date": end_date,
+        "online_calibration_enabled": apply_online_calibration,
         "overall": _summarize(records),
         "aug_sep": _summarize(aug_sep),
         "by_segment": _group(records, "segment_id"),
@@ -244,9 +249,14 @@ def main() -> None:
     parser.add_argument("--start", default="2026-06-01")
     parser.add_argument("--end", default="2026-10-10")
     parser.add_argument("--out", default=str(ARTIFACTS_DIR / "serving_eval_2026.json"))
+    parser.add_argument("--without-online-calibration", action="store_true", help="Отключить онлайн-поправку в контрольном прогоне.")
     args = parser.parse_args()
 
-    report = evaluate_serving(args.region, args.start, args.end)
+    if args.without_online_calibration and Path(args.out) == ARTIFACTS_DIR / "serving_eval_2026.json":
+        parser.error("Для контрольного прогона укажите отдельный путь --out.")
+    report = evaluate_serving(
+        args.region, args.start, args.end, apply_online_calibration=not args.without_online_calibration,
+    )
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

@@ -50,13 +50,16 @@ def test_r2_2_consistency_check_rejects_divergent_normals():
 
 
 @pytest.mark.parametrize("as_of", ["2026-07-17", "2026-10-04"])
-def test_r2_1_stale_bulletin_is_carried_not_replaced_by_synthetic(as_of):
-    # 16.07→17.07 и 03.10→04.10 раньше переключали якорь с факта на завышенную синтетику.
+def test_r2_1_stale_bulletin_is_carried_not_replaced_by_synthetic(as_of: str) -> None:
+    # 17 июля есть более свежая нижняя граница. 4 октября переносится точный замер.
     fc = build_region_forecast(REGIONS["yakutia_2026"], as_of_date=as_of)
     anchor = _segment(fc, "yana_ust_kuyga", "yana_severny_nizhneyansk")["anchor"]
     assert anchor["source"] == "FACT_2026"
-    assert anchor["method"] == "bulletin_carried"
-    assert anchor["age_days"] >= 4
+    if as_of == "2026-07-17":
+        assert anchor["method"] == "bulletin_censored"
+    else:
+        assert anchor["method"] == "bulletin_carried"
+        assert anchor["age_days"] >= 4
 
 
 def test_r2_2_same_segment_same_anchor_in_every_node():
@@ -106,6 +109,24 @@ def test_step_3_2_actual_depth_carries_bulletin_in_36_day_gap():
     assert 50.0 < depth < 600.0
 
 
+def test_rolling_cache_refreshes_after_bulletin_update(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from solver import rolling
+
+    monkeypatch.setattr(rolling, "BULLETIN_DIR", tmp_path)
+    bulletin = tmp_path / "depths_2026.csv"
+    header = "date,river,section,depth_cm,censored,qc_flag\n"
+    bulletin.write_text(header, encoding="utf-8")
+    region = REGIONS["yakutia_2026"]
+    context, first = rolling._status_quo_run(region)
+    assert not context.bulletin
+    assert rolling._status_quo_run(region)[1] is first
+
+    bulletin.write_text(header + "2026-08-14,Яна,Усть-Куйга – Северный,250,,\n", encoding="utf-8")
+    context, second = rolling._status_quo_run(region)
+    assert context.bulletin[("Яна", "Усть-Куйга – Северный")]
+    assert second is not first
+
+
 def test_step_3_3_strict_causality_under_future_mutation(tmp_path, monkeypatch):
     """Подмена всех бюллетеней (+111 см) и рядов расхода (×0.3 − 7) после t не должна менять прогноз на дату t."""
     import csv
@@ -123,37 +144,39 @@ def test_step_3_3_strict_causality_under_future_mutation(tmp_path, monkeypatch):
     # Копируем и мутируем ряды расхода строго после as_of
     mut_points = tmp_path / "points"
     mut_points.mkdir()
-    for src in ml_config.POINTS_DIR.glob("*.csv"):
+    changed_discharge_rows = 0
+    for src in sorted(ml_config.POINTS_DIR.glob("*.csv")):
         dst = mut_points / src.name
         with src.open(encoding="utf-8", newline="") as fin, dst.open("w", encoding="utf-8", newline="") as fout:
             reader = csv.DictReader(fin)
             writer = csv.DictWriter(fout, fieldnames=reader.fieldnames)
             writer.writeheader()
             for row in reader:
-                if row["date"] > as_of and row.get("discharge_m3s"):
-                    try:
-                        val = float(row["discharge_m3s"])
-                        row["discharge_m3s"] = f"{max(0.1, val * 0.3 - 7.0):.4f}"
-                    except ValueError:
-                        pass
+                if row["date"] > as_of:
+                    for column, value in row.items():
+                        if column != "date" and value:
+                            row[column] = str(float(value) * 0.3 - 7.0)
+                            if column == "river_discharge_m3s":
+                                changed_discharge_rows += 1
                 writer.writerow(row)
+    assert changed_discharge_rows > 0
 
     # Копируем и мутируем бюллетень строго после as_of
     mut_bul = tmp_path / "bulletins"
     mut_bul.mkdir()
     src_bul = ml_config.BULLETIN_DIR / "depths_2026.csv"
     dst_bul = mut_bul / "depths_2026.csv"
+    changed_bulletin_rows = 0
     with src_bul.open(encoding="utf-8", newline="") as fin, dst_bul.open("w", encoding="utf-8", newline="") as fout:
         reader = csv.DictReader(fin)
         writer = csv.DictWriter(fout, fieldnames=reader.fieldnames)
         writer.writeheader()
         for row in reader:
             if row["date"] > as_of and row.get("depth_cm"):
-                try:
-                    row["depth_cm"] = f"{float(row['depth_cm']) + 111.0:.1f}"
-                except ValueError:
-                    pass
+                row["depth_cm"] = f"{float(row['depth_cm']) + 111.0:.1f}"
+                changed_bulletin_rows += 1
             writer.writerow(row)
+    assert changed_bulletin_rows > 0
 
     monkeypatch.setattr(fm, "POINTS_DIR", mut_points)
     monkeypatch.setattr(fm, "BULLETIN_DIR", mut_bul)
@@ -203,6 +226,7 @@ def test_ml_5_b0_decades_widen_with_horizon():
     for a, b in zip(dec_p05, dec_p05[1:]):
         assert b <= a + 1e-6
     assert dec_p05[-1] < dec_p05[0]
+    assert len({decade["min_depth_p50_cm"] for decade in bar["decades"]}) > 1
 
 
 def test_ml_7_censored_bulletin_gt_floor():
@@ -214,6 +238,59 @@ def test_ml_7_censored_bulletin_gt_floor():
     assert nemkov["anchor"]["method"] == "bulletin_censored"
     assert nemkov["anchor"]["depth_cm"] >= 400.0
     assert nemkov["anchor"]["source"] == "FACT_2026"
+
+
+def test_ml_7_newer_censored_bulletin_is_used_even_below_carried_depth(monkeypatch: pytest.MonkeyPatch) -> None:
+    from datetime import date
+
+    from ml import forecast_model as forecast
+
+    section = ("Яна", "Уэдей – залив Янский")
+    exact = {**forecast._get_bulletin_depths(), section: ((date(2026, 8, 13), 290.0),)}
+    censored = {**forecast._get_bulletin_censored(), section: ((date(2026, 8, 14), 200.0),)}
+    monkeypatch.setattr(forecast, "_get_bulletin_depths", lambda: exact)
+    monkeypatch.setattr(forecast, "_get_bulletin_censored", lambda: censored)
+    forecast.clear_forecast_caches()
+    try:
+        result = build_region_forecast(REGIONS["yakutia_2026"], as_of_date="2026-08-14")
+    finally:
+        forecast.clear_forecast_caches()
+    bar = next(seg for node in result["nodes"] for seg in node["route"] if seg["segment_id"] == "yana_bar_cut")
+    assert bar["anchor"]["depth_cm"] == 290.0
+    assert bar["anchor"]["method"] == "bulletin_censored"
+    assert bar["anchor"]["date"] == "2026-08-14"
+
+
+def test_forecast_api_preserves_anchor_age_and_freeze_by_river() -> None:
+    from fastapi.testclient import TestClient
+
+    from backend.main import app
+
+    with TestClient(app) as client:
+        response = client.get("/api/regions/yakutia_2026/forecast", params={"as_of_date": "2026-10-04"})
+    assert response.status_code == 200
+    forecast = response.json()
+    bar = next(seg for node in forecast["nodes"] for seg in node["route"] if seg["segment_id"] == "yana_bar_cut")
+    assert bar["anchor"]["method"] == "bulletin_carried"
+    assert bar["anchor"]["age_days"] == 4
+    assert forecast["freeze_up_forecast"]["p10"] == min(
+        item["p10"] for item in forecast["freeze_up_by_river"].values()
+    )
+
+
+def test_stress_shift_reaches_each_rivers_freeze_quantiles() -> None:
+    from datetime import date, timedelta
+
+    from backend.stress_test import StressTestRequest, _apply_perturbations
+
+    region = REGIONS["yakutia_2026"]
+    forecast = build_region_forecast(region)
+    stress = StressTestRequest(region_id=region["region_id"], freeze_shift_days=-14)
+    _, perturbed, _, _, _ = _apply_perturbations(region, forecast, stress)
+    for river, before in forecast["freeze_up_by_river"].items():
+        for quantile in ("p10", "p50", "p90"):
+            expected = date.fromisoformat(before[quantile]) - timedelta(days=14)
+            assert perturbed["freeze_up_by_river"][river][quantile] == expected.isoformat()
 
 
 def test_ml_9_freeze_up_by_river_and_fallback():
@@ -314,6 +391,22 @@ def test_zone_a_1_depth_measurement_floor_uses_p50_not_p25():
     # От p50=300: p10 <= 295, p05 <= 290, p02 <= 287, p01 <= 285 (а не от p25=200 -> 190!).
     assert out[ALL_QUANTILES.index(0.05)] == 290.0
     assert out[ALL_QUANTILES.index(0.01)] == 285.0
+
+
+def test_zone_a_oof_calibration_uses_only_prior_years() -> None:
+    from ml.train import _apply_prior_year_conformal
+
+    data = {
+        "years": np.array([2022, 2023, 2024]),
+        "rivers": np.array(["Яна"] * 3),
+        "horizons": np.array([1] * 3),
+        "y": np.array([10.0, 20.0, 30.0]),
+        "prediction": np.zeros((3, len(ALL_QUANTILES))),
+    }
+    baseline = _apply_prior_year_conformal(data, "daily")
+    data["y"][2] = 999.0
+    np.testing.assert_array_equal(baseline, _apply_prior_year_conformal(data, "daily"))
+    np.testing.assert_array_equal(baseline[1], np.full(len(ALL_QUANTILES), 10.0))
 
 
 def test_zone_b_4_lp_engine_rejects_invalid_fleet_and_constraints():

@@ -786,6 +786,8 @@ export interface StressTestResponse {
   baseline_cost_rub: number;
   baseline_cost_mln_rub: number;
   as_was_2026_cost_rub: number;
+  comparison_base_cost_rub: number;
+  comparison_base: "status_quo_2026" | "as_was_2026";
   delta_cost_rub: number;
   delta_cost_mln_rub: number;
   delta_cost_pct: number;

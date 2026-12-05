@@ -325,6 +325,19 @@ def _apply_conformal(data: dict[str, np.ndarray], corrections: dict[str, dict[st
     return calibrated_quantiles(data["prediction"], correction)
 
 
+def _apply_prior_year_conformal(data: dict[str, np.ndarray], layer: str) -> np.ndarray:
+    """Для каждого года OOF применяет поправки, рассчитанные по предыдущим годам."""
+    predictions = data["prediction"].copy()
+    for year in np.unique(data["years"]):
+        past = data["years"] < year
+        if not np.any(past):
+            continue
+        current = data["years"] == year
+        corrections = _conformal({key: value[past] for key, value in data.items()}, layer)
+        predictions[current] = _apply_conformal({key: value[current] for key, value in data.items()}, corrections)
+    return predictions
+
+
 def _fit_final(rows: TrainingRows, selected: dict[str, dict[str, str]], trees: int) -> dict[str, QuantileModel]:
     result: dict[str, QuantileModel] = {}
     cache: dict[tuple[str, str], QuantileModel] = {}
@@ -385,7 +398,7 @@ def _metrics_by_river(data: dict[str, np.ndarray], prediction: np.ndarray) -> di
 
 
 def _probability_models(oof: dict[str, np.ndarray], calibrated_oof: np.ndarray,
-                        final_rows: TrainingRows) -> tuple[dict[str, Any], dict[str, Any]]:
+                        final_rows: TrainingRows, series: dict[str, PointSeries]) -> tuple[dict[str, Any], dict[str, Any]]:
     from sklearn.ensemble import HistGradientBoostingClassifier
     from sklearn.isotonic import IsotonicRegression
     from sklearn.metrics import brier_score_loss
@@ -394,18 +407,29 @@ def _probability_models(oof: dict[str, np.ndarray], calibrated_oof: np.ndarray,
     point_depth = {route["point_id"]: float(route["normal_depth_cm"])
                    for region in regions for node in region["nodes"] for route in node["route"]}
 
-    def expanded(X: np.ndarray, point_ids: np.ndarray, targets: np.ndarray | None = None
-                 ) -> tuple[np.ndarray, np.ndarray | None, np.ndarray]:
+    def expanded(
+        X: np.ndarray, point_ids: np.ndarray, issue_indices: np.ndarray,
+        issue_years: np.ndarray, targets: np.ndarray,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         normal = np.array([point_depth[point_id] for point_id in point_ids])
-        threshold = np.column_stack([np.log(draft / normal) / RATING_B_PRIOR - X[:, 0] for draft in (290, 190)])
+        log_open_water_ratio = np.empty(len(point_ids), dtype=float)
+        for point_id in np.unique(point_ids):
+            point = series[str(point_id)]
+            at_point = point_ids == point_id
+            for year in np.unique(issue_years[at_point]):
+                mask = at_point & (issue_years == year)
+                reference = open_water_q_reference(point, int(year))
+                log_open_water_ratio[mask] = np.log(point.q[issue_indices[mask]] / reference)
+        threshold = np.column_stack([
+            np.log(draft / normal) / RATING_B_PRIOR - log_open_water_ratio for draft in (290, 190)
+        ])
         expanded_x = np.repeat(X, 2, axis=0)
         expanded_threshold = threshold.reshape(-1)
         expanded_x = np.column_stack([expanded_x, expanded_threshold])
-        label = (np.repeat(targets, 2) < expanded_threshold).astype(int) if targets is not None else None
+        label = (np.repeat(targets, 2) < expanded_threshold).astype(int)
         return expanded_x, label, expanded_threshold
 
-    X, labels, thresholds = expanded(oof["X"], oof["point_ids"], oof["y"])
-    assert labels is not None
+    X, labels, thresholds = expanded(oof["X"], oof["point_ids"], oof["issue_indices"], oof["years"], oof["y"])
     years = np.repeat(oof["years"], 2)
     cdf = np.array([cdf_below(calibrated_oof[i], threshold) for i, threshold in
                     zip(np.repeat(np.arange(len(oof["y"])), 2), thresholds)])
@@ -428,8 +452,10 @@ def _probability_models(oof: dict[str, np.ndarray], calibrated_oof: np.ndarray,
     classifier_brier = float(brier_score_loss(labels[evaluation_mask], calibrated_classifier))
     method = "histgbr_classifier" if classifier_brier < cdf_brier else "quantile_cdf"
     final_mask = final_rows.years <= 2025
-    final_X, final_y, _ = expanded(final_rows.X[final_mask], final_rows.point_ids[final_mask], final_rows.y[final_mask])
-    assert final_y is not None
+    final_X, final_y, _ = expanded(
+        final_rows.X[final_mask], final_rows.point_ids[final_mask], final_rows.issue_indices[final_mask],
+        np.full(np.count_nonzero(final_mask), TEST_YEAR), final_rows.y[final_mask],
+    )
     final_classifier = HistGradientBoostingClassifier(max_iter=CLASSIFIER_TREES,
                         max_depth=CLASSIFIER_MAX_DEPTH, max_leaf_nodes=LIGHTGBM_NUM_LEAVES,
                         learning_rate=CLASSIFIER_LEARNING_RATE,
@@ -1092,7 +1118,7 @@ def main() -> None:
                         {river: item["chosen"] for river, item in guard.items()})
         corrections = _conformal(oof, layer)
         conformal[layer] = corrections
-        calibrated_oof = _apply_conformal(oof, corrections)
+        calibrated_oof = _apply_prior_year_conformal(oof, layer)
         final_rows = build_training_rows(series, contexts_2025, layer, TRAIN_DATE_STEP if not args.fast else 7)
         models[layer] = _fit_final(final_rows, selected[layer], trees)
         if layer == "decade":
@@ -1118,7 +1144,7 @@ def main() -> None:
             for metadata_name in ("point_ids", "issue_indices", "horizons", "years"):
                 saved_predictions[f"{layer}_{split_name}_{metadata_name}"] = split_data[metadata_name]
         if layer == "daily":
-            probability_report, probability_model = _probability_models(oof, calibrated_oof, final_rows)
+            probability_report, probability_model = _probability_models(oof, calibrated_oof, final_rows, series)
             evaluation[layer]["probability"] = probability_report
             p50 = ALL_QUANTILES.index(0.5)
             climate = QuantileModel("climatology").fit(final_rows.X[final_rows.years <= 2025], final_rows.y[final_rows.years <= 2025])
@@ -1133,11 +1159,14 @@ def main() -> None:
         test_data_by_layer["daily"], test_predictions_by_layer["daily"], series, ratings
     )
     persistence_bands = fit_persistence_bands(ratings)
-    persistence_band_enabled, persistence_band_report = _validate_persistence_bands(
+    # Полосу выбираем по результату подбора июня и июля. Август и сентябрь нужны только для оценки.
+    persistence_band_enabled = bool(persistence_bands)
+    _, persistence_band_report = _validate_persistence_bands(
         daily_records_flat, ratings, persistence_bands
     )
+    persistence_band_report["enabled_in_bundle"] = persistence_band_enabled
     LOGGER.info(
-        "Полоса b=0 (F37): accepted=%s (p05_closer=%s, dm_not_worse=%s)",
+        "Полоса b=0 (F37): enabled=%s (p05_closer=%s, dm_not_worse=%s)",
         persistence_band_enabled,
         persistence_band_report.get("p05_closer_to_5pct"),
         persistence_band_report.get("dangerous_miss_not_worse"),
@@ -1192,9 +1221,9 @@ def main() -> None:
                   "depth_calibration": "disabled: failed independent Aug-Sep 2026 validation (T05b)",
                   "depth_calibration_source": "yakutia_bulletins_transfer",
                   "persistence_band": (
-                      "enabled: improved Aug-Sep 2026 p05 coverage and dangerous miss rate on b=0 segments (F37)"
+                      "enabled: fitted on June-July 2026; Aug-Sep used only for evaluation (F37)"
                       if persistence_band_enabled
-                      else "disabled: failed Aug-Sep 2026 acceptance criterion on b=0 segments (F37)"
+                      else "disabled: no eligible fitted bands on b=0 segments (F37)"
                   ),
               },
               "depth_climatology": depth_climatology,

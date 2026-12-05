@@ -311,7 +311,7 @@ def clear_forecast_caches() -> None:
 
 
 _ONLINE_RAW_DEPTH_CACHE: dict[
-    tuple[str, str, tuple[str, int, int], tuple[str, int, int] | None, tuple[str, int, int]],
+    tuple[Any, ...],
     tuple[str, str, np.ndarray],
 ] = {}
 
@@ -322,6 +322,7 @@ def _online_calibration_residuals(
     bundle: dict[str, Any],
     bundle_sig: tuple[str, int, int],
     bulletin: dict[tuple[str, str], tuple[tuple[date, float], ...]],
+    bulletin_censored: dict[tuple[str, str], tuple[tuple[date, float], ...]],
     point_series_map: dict[str, PointSeries],
     point_sig_map: dict[str, tuple[str, int, int]],
     max_bul_age: int,
@@ -352,6 +353,17 @@ def _online_calibration_residuals(
     if not unique_segs:
         return residuals
 
+    # Поправка синтетики зависит от всех участков и рядов региона.
+    region_key = (
+        tuple(sorted(point_sig_map.items())),
+        tuple(
+            (seg["segment_id"], seg["point_id"], seg["bulletin_river"], seg["bulletin_section"], seg["normal_depth_cm"])
+            for seg in unique_segs
+        ),
+        max_bul_age,
+        bul_sig,
+        bundle_sig,
+    )
     synth_bias_by_day: dict[date, float] = {}
 
     for seg in unique_segs:
@@ -381,7 +393,7 @@ def _online_calibration_residuals(
                 if u_dt < season_start or u_dt >= as_of_dt:
                     continue
                 u_iso = u_dt.isoformat()
-                cache_key = (seg_id, u_iso, ps_sig, bul_sig, bundle_sig)
+                cache_key = (seg_id, u_iso, region_key)
                 cached = _ONLINE_RAW_DEPTH_CACHE.get(cache_key)
                 if cached is None:
                     try:
@@ -443,6 +455,13 @@ def _online_calibration_residuals(
                             anchor_u = float(prior_u["h_ref_cm"]) * (
                                 (q_u / max(1e-6, q_ow_u)) ** RATING_B_PRIOR
                             ) * sb_u
+
+                    lower_bound = _latest_censored_bound(
+                        bulletin_censored, seg, u_dt, max_bul_age, bul_hit_u
+                    )
+                    if lower_bound is not None:
+                        anchor_u = max(anchor_u, lower_bound[1])
+                        anchor_kind_u = "bulletin"
 
                     raw_mat = np.empty((H_DAYS, 4), dtype=float)
                     for hh_idx in range(H_DAYS):
@@ -546,6 +565,22 @@ def _latest_bulletin_anchor(
         if obs_d >= earliest:
             best = (obs_d, depth)
     return best
+
+
+def _latest_censored_bound(
+    censored: dict[tuple[str, str], tuple[tuple[date, float], ...]],
+    segment: dict[str, Any],
+    issue_date: date,
+    max_bulletin_age_days: int,
+    exact: tuple[date, float] | None,
+) -> tuple[date, float] | None:
+    bound = _latest_bulletin_anchor(
+        censored, segment.get("bulletin_river"), segment.get("bulletin_section"), issue_date,
+        max_age_days=max(max_bulletin_age_days, ANCHOR_CARRY_MAX_AGE_DAYS),
+    )
+    if bound is not None and bound[0].year == issue_date.year and (exact is None or bound[0] > exact[0]):
+        return bound
+    return None
 
 
 def _synthetic_bias_ratio(
@@ -1369,6 +1404,8 @@ def build_region_forecast(
     region: dict[str, Any],
     water_drop_cm: int = 0,
     as_of_date: str | None = None,
+    *,
+    apply_online_calibration: bool = True,
 ) -> dict[str, Any]:
     """Строит причинный гидрологический прогноз ML v3 по контракту §3."""
     if not isinstance(water_drop_cm, (int, float)) or isinstance(water_drop_cm, bool):
@@ -1482,8 +1519,12 @@ def build_region_forecast(
     )
 
     synth_bias, synth_bias_pairs = _synthetic_bias_ratio(bundle, raw_nodes, bulletin, point_series_map, as_of_dt)
-    online_residuals = _online_calibration_residuals(
-        raw_nodes, as_of_dt, bundle, bundle_sig, bulletin, point_series_map, point_sig_map, max_bul_age
+    online_residuals = (
+        _online_calibration_residuals(
+            raw_nodes, as_of_dt, bundle, bundle_sig, bulletin, bulletin_censored,
+            point_series_map, point_sig_map, max_bul_age,
+        )
+        if apply_online_calibration else {}
     )
 
     nodes_out: list[dict[str, Any]] = []
@@ -1580,17 +1621,9 @@ def build_region_forecast(
 
             # ML #7: если последнее наблюдение по секции — цензурированное '>N' (свежее точного или точного нет),
             # используем нижнюю границу max(anchor_depth, N) с anchor.method = "bulletin_censored".
-            cen_hit = _latest_bulletin_anchor(
-                bulletin_censored,
-                seg.get("bulletin_river"),
-                seg.get("bulletin_section"),
-                as_of_dt,
-                max_age_days=max(max_bul_age, ANCHOR_CARRY_MAX_AGE_DAYS),
-            )
-            if cen_hit is not None and cen_hit[0].year != as_of_dt.year:
-                cen_hit = None
-            if cen_hit is not None and (bul_hit is None or (cen_hit[0] > bul_hit[0] and float(cen_hit[1]) > anchor_depth)):
-                anchor_depth = max(anchor_depth, float(cen_hit[1]))
+            cen_hit = _latest_censored_bound(bulletin_censored, seg, as_of_dt, max_bul_age, bul_hit)
+            if cen_hit is not None:
+                anchor_depth = max(anchor_depth, cen_hit[1])
                 anchor_date_iso = cen_hit[0].isoformat()
                 anchor_age_days = (as_of_dt - cen_hit[0]).days
                 anchor_method = "bulletin_censored"
@@ -1676,6 +1709,14 @@ def build_region_forecast(
                         bundle, seg_id, anchor_depth, window, as_of_str, water_drop_cm=0.0
                     )
                     raw_d = band_d if band_d is not None else anchor_depth * np.exp(b_val * lq)
+                    # ASSUMPTION: для бара без связи H(Q) переносим сезонное изменение медианы точки.
+                    climatology = depth_clim_map.get(pid) or {}
+                    today_climatology = climatology.get(str(as_of_dt.timetuple().tm_yday), {}).get("0.5")
+                    window_days = (as_of_dt + timedelta(days=h) for h in range(h_from, h_to + 1))
+                    window_climatology = [climatology.get(str(day.timetuple().tm_yday), {}).get("0.5") for day in window_days]
+                    if today_climatology and all(depth is not None for depth in window_climatology):
+                        minimum_climatology = min(float(depth) for depth in window_climatology if depth is not None)
+                        raw_d = np.maximum(0.0, raw_d + anchor_depth * (minimum_climatology / float(today_climatology) - 1.0))
                 else:
                     raw_d = anchor_depth * np.exp(b_val * lq)
                 cal_d = apply_depth_calibration(

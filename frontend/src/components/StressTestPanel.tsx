@@ -872,7 +872,7 @@ export function StressTestPanel({
                 </span>
               </div>
               <div className="kpi-sub mono">
-                Зимник: {fmtInt(Math.round(r.winter_road_tons))} т · vs 2026: {fmtSigned(r.savings_vs_baseline_mln_rub)} млн
+                Зимник: {fmtInt(Math.round(r.winter_road_tons))} т · Экономия к {r.comparison_base === "status_quo_2026" ? "статус-кво" : "оценке факта"}: {fmtSigned(r.savings_vs_baseline_mln_rub)} млн
               </div>
             </div>
           </div>

@@ -468,7 +468,7 @@ class SeasonalOutlook(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     issued_at: str
-    flood_volume_class: Literal["low", "normal", "high"]
+    flood_volume_class: Literal["low", "normal", "high"] | None
     recession_date: QuantileDateBand
     navigable_days_std: QuantileIntBand
     navigable_days_lgt: QuantileIntBand
@@ -480,6 +480,8 @@ class SegmentAnchor(BaseModel):
     date: str
     depth_cm: float = Field(ge=0.0)
     source: Provenance
+    method: str | None = None
+    age_days: int | None = Field(default=None, ge=0)
 
 
 class SegmentRating(BaseModel):
@@ -623,6 +625,7 @@ class ForecastResponse(BaseModel):
     horizon_days: int = 14
     freeze_up_date: str
     freeze_up_forecast: ForecastFreezeUp | None = None
+    freeze_up_by_river: dict[str, ForecastFreezeUp] | None = None
     winter_road_open_date: str
     dead_gap_days: int
     scenario: ForecastScenario | None = None
@@ -782,6 +785,7 @@ class SeasonRunSummary(BaseModel):
     failed_trips_loaded: int
     failed_trips_empty_return: int
     idle_vessel_days: float = Field(allow_inf_nan=False)
+    actual_depth_source_counts: dict[str, int] = Field(default_factory=dict)
     cat1_timely_pre_freeze_pct: float = Field(allow_inf_nan=False)
 
 

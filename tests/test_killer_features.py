@@ -246,7 +246,7 @@ def test_stress_test_monotonicity_across_all_three_axes(client: TestClient):
         ).json()
         assert r0["delta_cost_rub"] == 0.0
         assert r0["savings_vs_baseline_rub"] == pytest.approx(
-            r0["as_was_2026_cost_rub"] - r0["total_cost_rub"], abs=1.0
+            r0["comparison_base_cost_rub"] - r0["total_cost_rub"], abs=1.0
         )
         assert r0["status_badge"] == "STABLE"
     assert freeze_sensitive["evenkia_2026"], "evenkia: freeze sweep had zero cost sensitivity"

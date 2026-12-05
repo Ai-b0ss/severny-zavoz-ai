@@ -52,7 +52,6 @@ import {
   labelVisibleOnGlobe,
   QualityGovernor,
   buildGraticule,
-  cometGradient,
   densifyAviationCorridors,
   goldenPhase,
   isFatalMapError,
@@ -61,6 +60,34 @@ import {
   revealGradient,
   watchMapVisibility,
 } from "../utils/globe";
+import {
+  MAP_CREDITS_RIVERS,
+  MAP_CREDITS_SATELLITE,
+  SAT_PROTOCOL,
+  applyRules,
+  basemapRules,
+  loadBasinTile,
+  mapColorsFor,
+  patchStyle,
+  satelliteLayers,
+  satelliteSources,
+  type BasemapMode,
+  type MapColors,
+} from "../utils/basemap";
+import { PLACE_SOURCE, placeFeatures, placeLayers, placeSource, preparePlaceLabels } from "../utils/places";
+import {
+  FleetAnimator,
+  VEHICLE_KINDS,
+  composeFleet,
+  corridorLegs,
+  fleetLayers,
+  fleetSource,
+  riverLegs,
+  shoalWindows,
+  type LngLat,
+  type Route,
+  type VehicleKind,
+} from "../utils/vehicles";
 import { GLOBE_OVERVIEW_EVENT } from "./QuickJumpModal";
 import { useSlidingIndicator } from "../utils/useSlidingIndicator";
 
@@ -91,7 +118,7 @@ export interface MapFlowSnapshot {
   byNode?: Record<string, NodeFlowBreakdown>;
 }
 
-/** Flow pulse layers (line-gradient overlays on top of the static corridor dashes). */
+/** One-off "route draw" layers (line-gradient overlays shown while a plan appears). */
 const FLOW_PULSE_LAYERS = [
   "flow-pulse-river",
   "flow-pulse-lighterage",
@@ -99,9 +126,26 @@ const FLOW_PULSE_LAYERS = [
   "flow-pulse-aviation",
 ] as const;
 type FlowPulseLayer = (typeof FLOW_PULSE_LAYERS)[number];
-const FLOW_PULSE_PERIOD_MS = 3400;
 const FLOW_DRAW_MS = 900;
+/** Half of the 12px status dot of an HTML node marker. */
+const NODE_DOT_RADIUS = 6;
 const FINE_POINTER_QUERY = "(hover: hover) and (pointer: fine)";
+const HAS_GLOBE_RASTER = typeof __BLUEMARBLE__ !== "undefined" && __BLUEMARBLE__;
+const HAS_BASIN_TILES = typeof __SATBASINS__ !== "undefined" && __SATBASINS__;
+/** Route lines stay thin and translucent so the real channel reads through; the models carry motion. */
+const ROUTE_ALPHA = 0.7;
+const routeWidth = (flowWidth: number) => Number(Math.max(0.9, Math.min(2.6, flowWidth * 0.42)).toFixed(2));
+
+/** River contour widths: slim line over a soft dark halo, per zoom and active basin. */
+function riverWidthExpr(region: string, active: number, extra = 0, scale = 1): maplibregl.ExpressionSpecification {
+  const at = (factor: number) => [
+    "case",
+    ["==", ["get", "region_id"], region],
+    Number((active * factor * scale + extra).toFixed(2)),
+    Number((1.4 * factor * scale + extra).toFixed(2)),
+  ];
+  return ["interpolate", ["linear"], ["zoom"], 4, at(0.7), 7, at(0.6), 11, at(0.74)] as unknown as maplibregl.ExpressionSpecification;
+}
 
 function computeFlowStrokeWidth(
   mode: "river" | "lighterage" | "winter_road" | "aviation",
@@ -126,6 +170,23 @@ function computeFlowStrokeWidth(
   if (tons <= 0.1 && aviationFlights <= 0) return 1.3;
   const flightBoost = Math.min(3.4, Math.sqrt(Math.max(0, aviationFlights)) * 0.36);
   return Number((1.8 + Math.sqrt(share) * 3.0 + flightBoost).toFixed(2));
+}
+
+interface RouteFeature {
+  properties?: Record<string, unknown> | null;
+  geometry?: { type: string; coordinates: unknown };
+}
+
+interface RouteGeo {
+  rivers: RouteFeature[];
+  corridors: RouteFeature[];
+}
+
+function linesOf(feature: RouteFeature): LngLat[][] {
+  const g = feature.geometry;
+  if (g?.type === "LineString") return [g.coordinates as LngLat[]];
+  if (g?.type === "MultiLineString") return g.coordinates as LngLat[][];
+  return [];
 }
 
 function polygonCentroid(geom?: { type: string; coordinates: unknown }): [number, number] | null {
@@ -323,49 +384,26 @@ interface ArcticMapProps {
   allowWinterRoad: boolean;
   onOpenDropIn: () => void;
   flowSnapshot?: MapFlowSnapshot | null;
+  /** Emergency flights of the 2026 season (drives the "Fact 2026" fleet). */
+  factAviationFlights?: number | null;
   onResetFlowOverride?: () => void;
   /** Globe ↔ tactical map state (the shell hides the dock over the globe). */
   onProjectionChange?: (mode: "globe" | "mercator") => void;
 }
 
-function readMapColors() {
-  const cs = getComputedStyle(document.documentElement);
-  const g = (v: string, fb: string) => cs.getPropertyValue(v).trim() || fb;
-  return {
-    ocean: g("--map-ocean", "#dcebf7"),
-    land: g("--map-land", "#f7f8fa"),
-    coast: g("--map-coast", "#b8cfe2"),
-    border: g("--map-border", "#dfe4ea"),
-    riverCtx: g("--map-river-ctx", "#96c2e8"),
-    riverActive: g("--map-river-active", "#017bfe"),
-    riverGlow: g("--map-river-glow", "#4da3fe"),
-    riverDim: g("--map-river-dim", "#9ab3c8"),
-    smp: g("--map-smp", "#0284c7"),
-    winter: g("--map-winter", "#1d4ed8"),
-    avia: g("--map-avia", "#e9033a"),
-    rescued: g("--map-rescued", "#30aa6e"),
-    lighterage: g("--status-warning-solid", "#f59e0b"),
-    sarFill: g("--status-sar-solid", "#ea580c"),
-    sarOutline: g("--map-sar", "#ea580c"),
-    beacon: g("--globe-beacon", "#0284c7"),
-    sky: g("--globe-sky", "#dcebf8"),
-    horizon: g("--globe-horizon", "#eef6fc"),
-    accent: g("--accent-primary", "#0056b3"),
-  };
-}
-
-let blueMarbleProtocolReady = false;
-function ensureBlueMarbleProtocol(): void {
-  if (blueMarbleProtocolReady) return;
-  blueMarbleProtocolReady = true;
+let tileProtocolsReady = false;
+function ensureTileProtocols(): void {
+  if (tileProtocolsReady) return;
+  tileProtocolsReady = true;
   maplibregl.addProtocol(BLUEMARBLE_PROTOCOL, loadBlueMarbleTile);
+  maplibregl.addProtocol(SAT_PROTOCOL, loadBasinTile);
 }
 
 function isDarkTheme(): boolean {
   return document.documentElement.getAttribute("data-theme") === "dark";
 }
 
-function skyFor(c: ReturnType<typeof readMapColors>) {
+function skyFor(c: MapColors) {
   return {
     "sky-color": c.sky,
     "horizon-color": c.horizon,
@@ -377,22 +415,10 @@ function skyFor(c: ReturnType<typeof readMapColors>) {
   } as maplibregl.SkySpecification;
 }
 
-function blueMarblePaint(dark: boolean): Record<string, unknown> {
-  return {
-    "raster-opacity": dark
-      ? ["interpolate", ["linear"], ["zoom"], 1.5, 0.95, 3.8, 0.45, 5.0, 0.0]
-      : ["interpolate", ["linear"], ["zoom"], 1.5, 0.9, 3.8, 0.32, 5.0, 0.0],
-    "raster-brightness-min": dark ? 0.0 : 0.12,
-    "raster-brightness-max": dark ? 0.78 : 0.98,
-    "raster-saturation": dark ? -0.18 : -0.3,
-    "raster-contrast": dark ? 0.14 : 0.0,
-  };
-}
-
-function buildStyleFromTokens(): StyleSpecification {
-  const c = readMapColors();
-  const hasBlueMarble = typeof __BLUEMARBLE__ !== "undefined" && __BLUEMARBLE__;
-  if (hasBlueMarble) ensureBlueMarbleProtocol();
+function buildStyleFromTokens(basemap: BasemapMode): StyleSpecification {
+  const c = mapColorsFor(basemap);
+  const rasterFadeMs = prefersReducedMotion() ? 0 : 180;
+  ensureTileProtocols();
   const pulseBase = (id: FlowPulseLayer, source: string, filter: unknown[]): maplibregl.LineLayerSpecification => ({
     id,
     type: "line",
@@ -405,17 +431,13 @@ function buildStyleFromTokens(): StyleSpecification {
       "line-gradient": ["interpolate", ["linear"], ["line-progress"], 0, "rgba(0,0,0,0)", 1, "rgba(0,0,0,0)"],
     },
   });
-  // Land fades in while the Blue Marble raster dissolves (z2.6 → z4.4)
-  const landOpacity = hasBlueMarble
-    ? (["interpolate", ["linear"], ["zoom"], 2.6, 0.0, 4.4, 0.98] as unknown as number)
-    : 0.98;
-  return {
+  const style: StyleSpecification = {
     version: 8,
     name: "Arctic Basin Offline",
     projection: GLOBE_PROJECTION as unknown as maplibregl.ProjectionSpecification,
     sky: skyFor(c),
     sources: {
-      ...(hasBlueMarble
+      ...(HAS_GLOBE_RASTER
         ? {
             bluemarble: {
               type: "raster" as const,
@@ -435,6 +457,9 @@ function buildStyleFromTokens(): StyleSpecification {
             },
           }
         : {}),
+      ...(HAS_BASIN_TILES ? satelliteSources() : {}),
+      "fleet-geo": fleetSource(),
+      [PLACE_SOURCE]: placeSource(),
       graticule: { type: "geojson", data: buildGraticule() as unknown as GeoJSON.FeatureCollection },
       "arctic-basins-beacons": {
         type: "geojson",
@@ -460,29 +485,24 @@ function buildStyleFromTokens(): StyleSpecification {
     },
     layers: [
       { id: "ocean-bg", type: "background", paint: { "background-color": c.ocean } },
-      ...(hasBlueMarble
+      ...(HAS_GLOBE_RASTER
         ? [
             {
               id: "bluemarble-raster",
               type: "raster" as const,
               source: "bluemarble",
-              paint: {
-                ...blueMarblePaint(isDarkTheme()),
-                "raster-fade-duration": prefersReducedMotion() ? 0 : 180,
-              } as maplibregl.RasterLayerSpecification["paint"],
+              paint: { "raster-fade-duration": rasterFadeMs },
             },
             {
               id: "bluemarble-arctic-raster",
               type: "raster" as const,
               source: "bluemarble-arctic",
               minzoom: 4.4,
-              paint: {
-                ...blueMarblePaint(isDarkTheme()),
-                "raster-fade-duration": prefersReducedMotion() ? 0 : 180,
-              } as maplibregl.RasterLayerSpecification["paint"],
+              paint: { "raster-fade-duration": rasterFadeMs },
             },
           ]
         : []),
+      ...(HAS_BASIN_TILES ? satelliteLayers(rasterFadeMs) : []),
       {
         id: "globe-graticule",
         type: "line",
@@ -494,7 +514,7 @@ function buildStyleFromTokens(): StyleSpecification {
           "line-opacity": ["interpolate", ["linear"], ["zoom"], 1.4, 0.55, 3.4, 0.35, 4.4, 0],
         },
       },
-      { id: "arctic-land-fill", type: "fill", source: "arctic-land", paint: { "fill-color": c.land, "fill-opacity": landOpacity } },
+      { id: "arctic-land-fill", type: "fill", source: "arctic-land", paint: { "fill-color": c.land, "fill-opacity": 0.98 } },
       { id: "arctic-coastline", type: "line", source: "arctic-land", paint: { "line-color": c.coast, "line-width": 1.15 } },
       {
         id: "arctic-admin-borders",
@@ -515,74 +535,90 @@ function buildStyleFromTokens(): StyleSpecification {
         type: "line",
         source: "corridors",
         filter: ["==", ["get", "kind"], "smp"],
-        paint: { "line-color": c.smp, "line-width": 2.2, "line-dasharray": [6, 4], "line-opacity": 0.8 },
+        paint: { "line-color": c.smp, "line-width": 1.1, "line-dasharray": [6, 4], "line-opacity": 0.56 },
       },
       {
         id: "corridor-winter_road",
         type: "line",
         source: "corridors",
         filter: ["==", ["get", "kind"], "winter_road"],
-        paint: { "line-color": c.winter, "line-width": 2.2, "line-dasharray": [3, 3], "line-opacity": 0.85 },
+        paint: { "line-color": c.winter, "line-width": 1.1, "line-dasharray": [3, 3], "line-opacity": 0.6 },
       },
       {
         id: "corridor-aviation",
         type: "line",
         source: "corridors",
         filter: ["==", ["get", "kind"], "aviation"],
-        paint: { "line-color": c.avia, "line-width": 2.2, "line-dasharray": [2, 4], "line-opacity": 0.85 },
+        paint: { "line-color": c.avia, "line-width": 1.1, "line-dasharray": [2, 4], "line-opacity": 0.6 },
+      },
+      {
+        id: "rivers-target-casing",
+        type: "line",
+        source: "rivers-target",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": c.casing, "line-width": 5.5, "line-blur": 2.2, "line-opacity": 0.55 },
       },
       {
         id: "rivers-target-glow",
         type: "line",
         source: "rivers-target",
-        paint: { "line-color": c.riverGlow, "line-width": 9, "line-blur": 5, "line-opacity": 0.34 },
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": c.riverGlow, "line-width": 6, "line-blur": 4, "line-opacity": 0.28 },
       },
       {
         id: "rivers-target-core",
         type: "line",
         source: "rivers-target",
-        paint: { "line-color": c.riverActive, "line-width": 3.5, "line-opacity": 0.96 },
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": c.riverActive, "line-width": 2, "line-opacity": 0.92 },
       },
       {
         id: "rivers-lighterage-flow",
         type: "line",
         source: "rivers-target",
-        paint: { "line-color": c.lighterage, "line-width": 2.6, "line-dasharray": [3, 4], "line-opacity": 0 },
+        paint: { "line-color": c.lighterage, "line-width": 1.2, "line-dasharray": [3, 5], "line-opacity": 0 },
       },
       {
         id: "dynamic-corridor-winter",
         type: "line",
         source: "dynamic-region-geo",
         filter: ["==", ["get", "kind"], "winter_road"],
-        paint: { "line-color": c.winter, "line-width": 2.4, "line-dasharray": [3, 3], "line-opacity": 0.88 },
+        paint: { "line-color": c.winter, "line-width": 1.2, "line-dasharray": [3, 3], "line-opacity": 0.62 },
       },
       {
         id: "dynamic-corridor-aviation",
         type: "line",
         source: "dynamic-region-geo",
         filter: ["==", ["get", "kind"], "aviation"],
-        paint: { "line-color": c.avia, "line-width": 2.2, "line-dasharray": [2, 4], "line-opacity": 0.82 },
+        paint: { "line-color": c.avia, "line-width": 1.1, "line-dasharray": [2, 4], "line-opacity": 0.58 },
       },
       {
         id: "dynamic-corridor-smp",
         type: "line",
         source: "dynamic-region-geo",
         filter: ["==", ["get", "kind"], "smp"],
-        paint: { "line-color": c.smp, "line-width": 2.4, "line-dasharray": [6, 4], "line-opacity": 0.85 },
+        paint: { "line-color": c.smp, "line-width": 1.2, "line-dasharray": [6, 4], "line-opacity": 0.6 },
+      },
+      {
+        id: "dynamic-river-casing",
+        type: "line",
+        source: "dynamic-region-geo",
+        filter: ["==", ["get", "kind"], "river"],
+        paint: { "line-color": c.casing, "line-width": 5.5, "line-blur": 2.2, "line-opacity": 0.55 },
       },
       {
         id: "dynamic-river-glow",
         type: "line",
         source: "dynamic-region-geo",
         filter: ["==", ["get", "kind"], "river"],
-        paint: { "line-color": c.riverGlow, "line-width": 9, "line-blur": 5, "line-opacity": 0.42 },
+        paint: { "line-color": c.riverGlow, "line-width": 6, "line-blur": 4, "line-opacity": 0.32 },
       },
       {
         id: "dynamic-river-core",
         type: "line",
         source: "dynamic-region-geo",
         filter: ["==", ["get", "kind"], "river"],
-        paint: { "line-color": c.rescued, "line-width": 3.8, "line-opacity": 0.96 },
+        paint: { "line-color": c.rescued, "line-width": 2.2, "line-opacity": 0.92 },
       },
       pulseBase("flow-pulse-river", "rivers-target", ["==", ["get", "region_id"], "__none__"]),
       pulseBase("flow-pulse-lighterage", "rivers-target", ["==", ["get", "region_id"], "__none__"]),
@@ -596,11 +632,18 @@ function buildStyleFromTokens(): StyleSpecification {
         paint: { "fill-color": c.sarFill, "fill-opacity": 0.4 },
       },
       {
+        id: "sar-shoals-casing",
+        type: "line",
+        source: "sar-shoals-geo",
+        layout: { visibility: "none" },
+        paint: { "line-color": c.casing, "line-width": 4.6, "line-blur": 1, "line-opacity": 0.75 },
+      },
+      {
         id: "sar-shoals-outline",
         type: "line",
         source: "sar-shoals-geo",
         layout: { visibility: "none" },
-        paint: { "line-color": c.sarOutline, "line-width": 2.2, "line-opacity": 0.95 },
+        paint: { "line-color": c.sarOutline, "line-width": 1.8, "line-opacity": 0.98 },
       },
       {
         id: "risk-nodes-halo",
@@ -660,6 +703,7 @@ function buildStyleFromTokens(): StyleSpecification {
       },
     ],
   };
+  return patchStyle(style, basemapRules(basemap, isDarkTheme(), HAS_GLOBE_RASTER));
 }
 
 export function ArcticMap({
@@ -683,6 +727,7 @@ export function ArcticMap({
   allowWinterRoad,
   onOpenDropIn,
   flowSnapshot = null,
+  factAviationFlights = null,
   onResetFlowOverride,
   onProjectionChange,
 }: ArcticMapProps) {
@@ -701,6 +746,11 @@ export function ArcticMap({
   const [is3D, setIs3D] = useState(true);
   const [hoverText, setHoverText] = useState<string | null>(null);
   const [mapLayer, setMapLayer] = useState<MapLayerMode>("milp_flows");
+  const [basemap, setBasemap] = useState<BasemapMode>(HAS_GLOBE_RASTER ? "hybrid" : "scheme");
+  const basemapRef = useRef(basemap);
+  basemapRef.current = basemap;
+  const fleetRef = useRef<FleetAnimator | null>(null);
+  const [routeGeo, setRouteGeo] = useState<RouteGeo | null>(null);
   const [sarShoals, setSarShoals] = useState<SarShoalsGeoJson | null>(null);
   const [sarLoading, setSarLoading] = useState(false);
   const [hoveredSar, setHoveredSar] = useState<NormalizedSarShoal | null>(null);
@@ -739,8 +789,28 @@ export function ArcticMap({
       lighterageWidth: computeFlowStrokeWidth("lighterage", lighterageTons, totalTons),
       winterWidth: computeFlowStrokeWidth("winter_road", winterRoadTons, totalTons),
       aviationWidth: computeFlowStrokeWidth("aviation", aviationTons, totalTons, aviationFlights),
+      byNode: flowSnapshot?.byNode ?? null,
     };
   }, [flowSnapshot]);
+
+  // Surveyed route geometry for the transport models (same local files the style already uses)
+  useEffect(() => {
+    let cancelled = false;
+    const load = (url: string): Promise<RouteFeature[]> =>
+      fetch(url)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((fc) => (Array.isArray(fc?.features) ? (fc.features as RouteFeature[]) : []))
+        .catch(() => []);
+    void Promise.all([load("/map/rivers_target.geojson"), load("/map/corridors.geojson")]).then(([rivers, corridors]) => {
+      if (!cancelled) setRouteGeo({ rivers, corridors });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  /** A region with a surveyed channel never shows the generalised river of its upload on top. */
+  const hasSurveyedRiver = Boolean(routeGeo?.rivers.some((f) => f.properties?.region_id === currentRegion));
 
   const isDynamicRegion = useMemo(() => {
     const reg = regions.find((item) => item.region_id === currentRegion);
@@ -847,14 +917,14 @@ export function ArcticMap({
     try {
       map = new maplibregl.Map({
         container: containerRef.current,
-        style: buildStyleFromTokens(),
+        style: buildStyleFromTokens(basemapRef.current),
         center: cam.center,
         zoom: cam.zoom,
         pitch: prefersReducedMotion() ? 0 : cam.pitch,
         bearing: cam.bearing,
         attributionControl: false,
         minZoom: 1.4,
-        maxZoom: 9.5,
+        maxZoom: 11.5,
         pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
       });
       mapRef.current = map;
@@ -865,6 +935,15 @@ export function ArcticMap({
         setProjectionMode((prev) => nextProjectionMode(prev, z));
       };
       map.on("load", () => {
+        if (!map) return;
+        const target = map;
+        fleetRef.current = new FleetAnimator(target);
+        for (const layer of fleetLayers()) target.addLayer(layer, "basin-beacon-halo");
+        void preparePlaceLabels(target).then(() => {
+          if (mapRef.current !== target) return;
+          for (const layer of placeLayers()) target.addLayer(layer, "fleet-surface");
+          applyRules(target, basemapRules(basemapRef.current, isDarkTheme(), HAS_GLOBE_RASTER));
+        });
         loadedRef.current = true;
         setLoaded(true);
         syncTelemetry();
@@ -975,7 +1054,7 @@ export function ArcticMap({
           }
           setHoveredSar(null);
           const kind = String(props.kind ?? "");
-          const name = String(props.name ?? props.river ?? "");
+          const name = String(props.river_ru ?? props.name ?? props.river ?? "");
           if (kind && CORRIDOR_KIND_RU[kind]) {
             setHoverText(name ? `${CORRIDOR_KIND_RU[kind]} · ${name}` : CORRIDOR_KIND_RU[kind]);
           } else if (name) {
@@ -1010,6 +1089,8 @@ export function ArcticMap({
       if (hoverRaf) cancelAnimationFrame(hoverRaf);
       governor?.dispose();
       stopVisibilityWatch?.();
+      fleetRef.current?.dispose();
+      fleetRef.current = null;
       markersRef.current.forEach((m) => m.remove());
       markersRef.current = [];
       sarMarkersRef.current.forEach((m) => m.remove());
@@ -1050,46 +1131,25 @@ export function ArcticMap({
     };
   }, [webglUnavailable, fallbackGeo]);
 
-  // Re-apply CSS-token colors dynamically on Light <-> Dark theme switch
+  // Re-apply the basemap paint table on Light <-> Dark theme and Hybrid <-> Scheme switches
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !loaded) return;
-    const c = readMapColors();
-    map.setPaintProperty("ocean-bg", "background-color", c.ocean);
-    map.setPaintProperty("arctic-land-fill", "fill-color", c.land);
-    map.setPaintProperty("arctic-coastline", "line-color", c.coast);
-    map.setPaintProperty("arctic-admin-borders", "line-color", c.border);
-    map.setPaintProperty("rivers-context-line", "line-color", c.riverCtx);
-    map.setPaintProperty("corridor-smp", "line-color", c.smp);
-    map.setPaintProperty("corridor-winter_road", "line-color", c.winter);
-    map.setPaintProperty("corridor-aviation", "line-color", c.avia);
+    const c = mapColorsFor(basemap);
+    applyRules(map, basemapRules(basemap, theme === "dark", HAS_GLOBE_RASTER));
     map.setPaintProperty("rivers-target-glow", "line-color", mapMode === "plan" ? c.rescued : c.riverGlow);
-    map.setPaintProperty("globe-graticule", "line-color", c.coast);
     for (const lid of ["basin-beacon-halo", "basin-beacon-core"]) {
       if (map.getLayer(lid)) map.setPaintProperty(lid, "circle-color", c.beacon);
     }
     if (map.getLayer("basin-beacon-halo")) map.setPaintProperty("basin-beacon-halo", "circle-stroke-color", c.beacon);
-    if (map.getLayer("sar-shoals-fill")) map.setPaintProperty("sar-shoals-fill", "fill-color", c.sarFill);
-    if (map.getLayer("sar-shoals-outline")) map.setPaintProperty("sar-shoals-outline", "line-color", c.sarOutline);
-    for (const lid of ["bluemarble-raster", "bluemarble-arctic-raster"]) {
-      if (!map.getLayer(lid)) continue;
-      for (const [k, v] of Object.entries(blueMarblePaint(theme === "dark"))) {
-        map.setPaintProperty(lid, k, v);
-      }
-    }
     try {
       map.setSky(skyFor(c));
     } catch {
       /* sky unsupported on this GPU path */
     }
-    if (map.getLayer("dynamic-river-core")) {
-      map.setPaintProperty("dynamic-river-core", "line-color", mapMode === "plan" ? c.rescued : c.riverActive);
-      map.setPaintProperty("dynamic-river-glow", "line-color", mapMode === "plan" ? c.rescued : c.riverGlow);
-      map.setPaintProperty("dynamic-corridor-winter", "line-color", c.winter);
-      map.setPaintProperty("dynamic-corridor-aviation", "line-color", c.avia);
-      map.setPaintProperty("dynamic-corridor-smp", "line-color", c.smp);
-    }
-  }, [theme, loaded, mapMode]);
+    map.setPaintProperty("dynamic-river-core", "line-color", mapMode === "plan" ? c.rescued : c.riverActive);
+    map.setPaintProperty("dynamic-river-glow", "line-color", mapMode === "plan" ? c.rescued : c.riverGlow);
+  }, [theme, loaded, mapMode, basemap]);
 
   // Fetch and render live GeoJSON for dynamically loaded 3rd/4th basins
   useEffect(() => {
@@ -1182,8 +1242,8 @@ export function ArcticMap({
     if (map.getLayer("sar-shoals-fill")) {
       map.setLayoutProperty("sar-shoals-fill", "visibility", sarVisible ? "visible" : "none");
     }
-    if (map.getLayer("sar-shoals-outline")) {
-      map.setLayoutProperty("sar-shoals-outline", "visibility", sarVisible ? "visible" : "none");
+    for (const lid of ["sar-shoals-casing", "sar-shoals-outline"]) {
+      if (map.getLayer(lid)) map.setLayoutProperty(lid, "visibility", sarVisible ? "visible" : "none");
     }
 
     const riskSrc = map.getSource("risk-nodes-geo") as maplibregl.GeoJSONSource | undefined;
@@ -1259,11 +1319,11 @@ export function ArcticMap({
     };
   }, [loaded, mapLayer, sarShoals]);
 
-  // Apply active region filters, data-driven MILP flow widths, USACiv layers & procedural f(t) dash animation
+  // Apply active region filters, data-driven MILP flow widths, analytical layers & the route draw
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !loaded) return;
-    const c = readMapColors();
+    const c = mapColorsFor(basemap);
 
     const hasLiveFlows = flowMetrics.totalTons > 1;
     const riverColor =
@@ -1284,17 +1344,14 @@ export function ArcticMap({
       riverColor,
       c.riverDim,
     ]);
-    map.setPaintProperty("rivers-target-core", "line-width", [
-      "case",
-      ["==", ["get", "region_id"], currentRegion],
-      riverWidthActive,
-      1.6,
-    ]);
+    map.setPaintProperty("rivers-target-core", "line-width", riverWidthExpr(currentRegion, riverWidthActive));
+    map.setPaintProperty("rivers-target-casing", "line-width", riverWidthExpr(currentRegion, riverWidthActive, 3.6));
+    map.setPaintProperty("rivers-target-glow", "line-width", riverWidthExpr(currentRegion, riverWidthActive, 2, 1.5));
     map.setPaintProperty("rivers-target-glow", "line-opacity", [
       "case",
       ["==", ["get", "region_id"], currentRegion],
-      mapLayer === "sar_shoals" ? 0.16 : mapMode === "plan" ? 0.5 : 0.34,
-      0.06,
+      mapLayer === "sar_shoals" ? 0.12 : mapMode === "plan" ? 0.38 : 0.26,
+      0.05,
     ]);
 
     if (map.getLayer("rivers-lighterage-flow")) {
@@ -1307,9 +1364,9 @@ export function ArcticMap({
       map.setPaintProperty(
         "rivers-lighterage-flow",
         "line-width",
-        Math.max(2.2, flowMetrics.lighterageWidth)
+        Number((routeWidth(flowMetrics.lighterageWidth) * 0.8).toFixed(2))
       );
-      map.setPaintProperty("rivers-lighterage-flow", "line-opacity", showLighterage ? 0.92 : 0);
+      map.setPaintProperty("rivers-lighterage-flow", "line-opacity", showLighterage ? 0.78 : 0);
     }
 
     for (const kind of ["smp", "winter_road", "aviation"] as const) {
@@ -1323,64 +1380,64 @@ export function ArcticMap({
     const aviaActive = flowMetrics.aviationTons > 0.5 || flowMetrics.aviationFlights > 0;
     const winterActive = flowMetrics.winterRoadTons > 0.5;
 
+    const routeAlpha = (lid: string, value: number) => map.setPaintProperty(lid, "line-opacity", Number((value * ROUTE_ALPHA).toFixed(3)));
+    const routeLine = (lid: string, width: number) => map.setPaintProperty(lid, "line-width", routeWidth(width));
+
     if (seasonFilter === "navigation") {
-      map.setPaintProperty("corridor-smp", "line-opacity", 0.92 * layerDim);
-      map.setPaintProperty("corridor-aviation", "line-opacity", 0.14 * layerDim);
-      map.setPaintProperty("corridor-aviation", "line-width", 1.2);
-      map.setPaintProperty("corridor-winter_road", "line-opacity", 0.14 * layerDim);
-      map.setPaintProperty("corridor-winter_road", "line-width", 1.2);
+      routeAlpha("corridor-smp", 0.92 * layerDim);
+      routeAlpha("corridor-aviation", 0.14 * layerDim);
+      routeLine("corridor-aviation", 1.2);
+      routeAlpha("corridor-winter_road", 0.14 * layerDim);
+      routeLine("corridor-winter_road", 1.2);
     } else if (seasonFilter === "dead_gap") {
-      map.setPaintProperty("corridor-smp", "line-opacity", 0.2 * layerDim);
-      map.setPaintProperty("corridor-aviation", "line-opacity", 0.95 * layerDim);
-      map.setPaintProperty("corridor-aviation", "line-width", Math.max(2.8, dynAviaW));
-      map.setPaintProperty("corridor-winter_road", "line-opacity", 0.25 * layerDim);
-      map.setPaintProperty("corridor-winter_road", "line-width", 1.4);
+      routeAlpha("corridor-smp", 0.2 * layerDim);
+      routeAlpha("corridor-aviation", 0.95 * layerDim);
+      routeLine("corridor-aviation", Math.max(2.8, dynAviaW));
+      routeAlpha("corridor-winter_road", 0.25 * layerDim);
+      routeLine("corridor-winter_road", 1.4);
     } else if (seasonFilter === "winter") {
-      map.setPaintProperty("corridor-smp", "line-opacity", 0.15 * layerDim);
-      map.setPaintProperty("corridor-aviation", "line-opacity", 0.2 * layerDim);
-      map.setPaintProperty("corridor-aviation", "line-width", 1.4);
-      map.setPaintProperty("corridor-winter_road", "line-opacity", 0.96 * layerDim);
-      map.setPaintProperty("corridor-winter_road", "line-width", Math.max(3.0, dynWinW));
+      routeAlpha("corridor-smp", 0.15 * layerDim);
+      routeAlpha("corridor-aviation", 0.2 * layerDim);
+      routeLine("corridor-aviation", 1.4);
+      routeAlpha("corridor-winter_road", 0.96 * layerDim);
+      routeLine("corridor-winter_road", Math.max(3.0, dynWinW));
     } else if (mapMode === "fact") {
-      map.setPaintProperty("corridor-smp", "line-opacity", 0.8 * layerDim);
-      map.setPaintProperty("corridor-aviation", "line-opacity", 0.95 * layerDim);
-      map.setPaintProperty("corridor-aviation", "line-width", Math.max(2.8, dynAviaW));
-      map.setPaintProperty("corridor-winter_road", "line-opacity", 0.45 * layerDim);
-      map.setPaintProperty("corridor-winter_road", "line-width", dynWinW);
+      routeAlpha("corridor-smp", 0.8 * layerDim);
+      routeAlpha("corridor-aviation", 0.95 * layerDim);
+      routeLine("corridor-aviation", Math.max(2.8, dynAviaW));
+      routeAlpha("corridor-winter_road", 0.45 * layerDim);
+      routeLine("corridor-winter_road", dynWinW);
     } else if (mapMode === "plan") {
-      map.setPaintProperty("corridor-smp", "line-opacity", 0.8 * layerDim);
-      map.setPaintProperty(
-        "corridor-aviation",
-        "line-opacity",
+      routeAlpha("corridor-smp", 0.8 * layerDim);
+      routeAlpha("corridor-aviation",
         (flowMetrics.isLiveOverride && aviaActive ? 0.94 : allowLighterage && !aviaActive ? 0.2 : 0.78) * layerDim
       );
-      map.setPaintProperty("corridor-aviation", "line-width", dynAviaW);
-      map.setPaintProperty(
-        "corridor-winter_road",
-        "line-opacity",
+      routeLine("corridor-aviation", dynAviaW);
+      routeAlpha("corridor-winter_road",
         (allowWinterRoad || winterActive ? 0.92 : 0.15) * layerDim
       );
-      map.setPaintProperty(
-        "corridor-winter_road",
-        "line-width",
+      routeLine("corridor-winter_road",
         allowWinterRoad || winterActive ? dynWinW : 1.2
       );
     } else {
-      map.setPaintProperty("corridor-smp", "line-opacity", 0.8 * layerDim);
-      map.setPaintProperty("corridor-aviation", "line-opacity", 0.65 * layerDim);
-      map.setPaintProperty("corridor-aviation", "line-width", dynAviaW);
-      map.setPaintProperty("corridor-winter_road", "line-opacity", 0.9 * layerDim);
-      map.setPaintProperty("corridor-winter_road", "line-width", dynWinW);
+      routeAlpha("corridor-smp", 0.8 * layerDim);
+      routeAlpha("corridor-aviation", 0.65 * layerDim);
+      routeLine("corridor-aviation", dynAviaW);
+      routeAlpha("corridor-winter_road", 0.9 * layerDim);
+      routeLine("corridor-winter_road", dynWinW);
     }
 
     if (map.getLayer("dynamic-river-core")) {
-      map.setPaintProperty("dynamic-river-core", "line-width", Math.max(2.6, riverWidthActive));
-      map.setPaintProperty("dynamic-corridor-aviation", "line-width", dynAviaW);
-      map.setPaintProperty("dynamic-corridor-winter", "line-width", dynWinW);
+      for (const [lid, extra, scale] of [["dynamic-river-casing", 3.6, 1], ["dynamic-river-glow", 2, 1.5], ["dynamic-river-core", 0, 1]] as const) {
+        map.setPaintProperty(lid, "line-width", Number((riverWidthActive * 0.62 * scale + extra).toFixed(2)));
+        map.setFilter(lid, ["==", ["get", "kind"], hasSurveyedRiver ? "__surveyed__" : "river"]);
+      }
+      routeLine("dynamic-corridor-aviation", dynAviaW);
+      routeLine("dynamic-corridor-winter", dynWinW);
     }
 
     const targetRiverOpacity =
-      mapLayer === "sar_shoals" ? 0.62 : seasonFilter === "winter" ? 0.35 : 0.97;
+      mapLayer === "sar_shoals" ? 0.6 : seasonFilter === "winter" ? 0.4 : 0.92;
     if (prefersReducedMotion()) {
       if (map.getLayer("rivers-target-core")) {
         map.setPaintProperty("rivers-target-core", "line-opacity", targetRiverOpacity);
@@ -1391,36 +1448,35 @@ export function ArcticMap({
       return;
     }
 
-    // Smooth native flows: 900 ms line-gradient "draw", then a calm 30 fps light pulse
-    // (lineMetrics + line-gradient — no deck.gl, sleeps on hidden tabs).
+    // A single 900 ms line-gradient "draw" announces the routes; continuous motion belongs to the models
     const dark = isDarkTheme();
     const pulseSpecs: { id: FlowPulseLayer; show: boolean; color: string; width: number; filter: unknown[] }[] = [
       {
         id: "flow-pulse-river",
         show: mapLayer === "milp_flows" && seasonFilter !== "winter",
         color: dark ? "#e0f2fe" : "#ffffff",
-        width: Math.max(1.6, riverWidthActive * 0.62),
+        width: Math.max(1.4, riverWidthActive * 0.5),
         filter: ["==", ["get", "region_id"], currentRegion],
       },
       {
         id: "flow-pulse-lighterage",
         show: mapLayer === "milp_flows" && seasonFilter !== "winter" && flowMetrics.lighterageTons > 0.5,
         color: c.lighterage,
-        width: Math.max(2.2, flowMetrics.lighterageWidth),
+        width: routeWidth(Math.max(2.2, flowMetrics.lighterageWidth)),
         filter: ["==", ["get", "region_id"], currentRegion],
       },
       {
         id: "flow-pulse-winter",
         show: mapLayer === "milp_flows" && winterActive,
         color: c.winter,
-        width: Math.max(2.2, dynWinW),
+        width: routeWidth(dynWinW),
         filter: ["all", ["==", ["get", "kind"], "winter_road"], ["==", ["get", "region_id"], currentRegion]],
       },
       {
         id: "flow-pulse-aviation",
         show: mapLayer === "milp_flows" && aviaActive,
         color: c.avia,
-        width: Math.max(2.2, dynAviaW),
+        width: routeWidth(dynAviaW),
         filter: ["all", ["==", ["get", "kind"], "aviation"], ["==", ["get", "region_id"], currentRegion]],
       },
     ];
@@ -1438,35 +1494,90 @@ export function ArcticMap({
     const animate = (now: number) => {
       frame = 0;
       if (!mapRef.current) return;
-      if (document.hidden) {
+      const elapsed = now - start;
+      const t = Math.min(1, elapsed / 420);
+      const eased = 1 - Math.pow(1 - t, 3);
+      if (map.getLayer("rivers-target-core")) {
+        map.setPaintProperty("rivers-target-core", "line-opacity", 0.25 + (targetRiverOpacity - 0.25) * eased);
+      }
+      const drawing = elapsed < FLOW_DRAW_MS;
+      if (drawing && now - lastTick >= 33) {
+        lastTick = now;
+        for (const spec of activePulses) {
+          const gradient = revealGradient(elapsed / FLOW_DRAW_MS, spec.color);
+          map.setPaintProperty(spec.id, "line-gradient", gradient as maplibregl.ExpressionSpecification);
+        }
+      }
+      if (drawing) {
         frame = requestAnimationFrame(animate);
         return;
       }
-      const t = Math.min(1, (now - start) / 420);
-      const eased = 1 - Math.pow(1 - t, 3);
-      if (map.getLayer("rivers-target-core") && t <= 1) {
-        map.setPaintProperty("rivers-target-core", "line-opacity", 0.25 + (targetRiverOpacity - 0.25) * eased);
-      }
-      if (now - lastTick >= 33) {
-        lastTick = now;
-        const elapsed = now - start;
-        activePulses.forEach((spec, i) => {
-          const gradient =
-            elapsed < FLOW_DRAW_MS
-              ? revealGradient(elapsed / FLOW_DRAW_MS, spec.color)
-              : cometGradient(((elapsed - FLOW_DRAW_MS) / FLOW_PULSE_PERIOD_MS + goldenPhase(i)) % 1, spec.color);
-          map.setPaintProperty(spec.id, "line-gradient", gradient as maplibregl.ExpressionSpecification);
-        });
-      }
-      if (activePulses.length > 0 || t < 1) {
-        frame = requestAnimationFrame(animate);
-      }
+      for (const spec of activePulses) map.setLayoutProperty(spec.id, "visibility", "none");
     };
     frame = requestAnimationFrame(animate);
     return () => {
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [currentRegion, mapMode, seasonFilter, loaded, allowLighterage, allowWinterRoad, mapLayer, flowMetrics]);
+  }, [currentRegion, mapMode, seasonFilter, loaded, allowLighterage, allowWinterRoad, mapLayer, flowMetrics, basemap, theme, hasSurveyedRiver]);
+
+  // Operational legs of the active basin for each kind of transport model
+  const fleetLegs = useMemo<Record<VehicleKind, Route[]>>(() => {
+    const legs: Record<VehicleKind, Route[]> = { barge: [], lighter: [], plane: [], truck: [] };
+    if (!routeGeo || forecast?.region_id !== currentRegion) return legs;
+    const nodes = forecast.nodes;
+    const stops = nodes.map((n): LngLat => [n.lon, n.lat]);
+    const own = (f: RouteFeature) => f.properties?.region_id === currentRegion;
+    const uploaded = (kind: string) => (dynamicGeoFeatures as RouteFeature[]).filter((f) => f.properties?.kind === kind);
+
+    // The first part of a surveyed river is its navigable main stem
+    const surveyed = routeGeo.rivers.filter(own).flatMap((f) => linesOf(f).slice(0, 1));
+    const rivers = surveyed.length ? surveyed : uploaded("river").flatMap(linesOf);
+    const lighterNodes = nodes.filter((n) => (flowMetrics.byNode?.[n.node_id]?.lighterageTons ?? 0) > 0.5);
+    const shoals = (lighterNodes.length ? lighterNodes : nodes).map((n): LngLat => [n.lon, n.lat]);
+    for (const line of rivers) {
+      legs.barge.push(...riverLegs(line, stops));
+      legs.lighter.push(...shoalWindows(line, shoals));
+    }
+
+    const corridors = (kind: string) => [...routeGeo.corridors.filter((f) => own(f) && f.properties?.kind === kind), ...uploaded(kind)];
+    const arcs = densifyAviationCorridors({
+      type: "FeatureCollection" as const,
+      features: corridors("aviation").map((f) => ({ type: "Feature" as const, properties: { kind: "aviation" }, geometry: f.geometry! })),
+    });
+    legs.plane = (arcs.features as RouteFeature[]).flatMap(linesOf).flatMap((line) => corridorLegs(line, stops));
+    legs.truck = corridors("winter_road").flatMap(linesOf).flatMap((line) => corridorLegs(line, stops));
+    return legs;
+  }, [routeGeo, forecast, currentRegion, dynamicGeoFeatures, flowMetrics.byNode]);
+
+  const fleetCounts = useMemo(() => {
+    const planned = composeFleet({
+      mapMode,
+      seasonFilter,
+      riverTons: flowMetrics.riverTons,
+      lighterageTons: flowMetrics.lighterageTons,
+      winterRoadTons: flowMetrics.winterRoadTons,
+      aviationTons: flowMetrics.aviationTons,
+      aviationFlights: flowMetrics.aviationFlights,
+      factFlights: factAviationFlights,
+      allowWinterRoad,
+    });
+    // Models belong to the flow layer, and only where a route exists for them
+    for (const kind of VEHICLE_KINDS) {
+      if (mapLayer !== "milp_flows" || !fleetLegs[kind].length) planned[kind] = 0;
+    }
+    return planned;
+  }, [mapMode, seasonFilter, flowMetrics, factAviationFlights, allowWinterRoad, mapLayer, fleetLegs]);
+
+  useEffect(() => {
+    if (loaded) fleetRef.current?.setScene(fleetLegs, fleetCounts, !prefersReducedMotion());
+  }, [loaded, fleetLegs, fleetCounts]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !loaded) return;
+    const src = map.getSource(PLACE_SOURCE) as maplibregl.GeoJSONSource | undefined;
+    src?.setData(placeFeatures(forecast?.region_id === currentRegion ? forecast.nodes : []));
+  }, [loaded, forecast, currentRegion]);
 
   // Fly / fitBounds to region whenever currentRegion or async dynamic camera updates
   const camKey = `${resolvedCamera.center[0].toFixed(3)},${resolvedCamera.center[1].toFixed(3)},${resolvedCamera.zoom.toFixed(2)},${resolvedCamera.bounds ? resolvedCamera.bounds.flat().map((v) => v.toFixed(2)).join(",") : "nobounds"}`;
@@ -1634,7 +1745,7 @@ export function ArcticMap({
     };
   }, [loaded, projectionMode, webglUnavailable]);
 
-  // Horizon label culling on the globe (amCharts-style): labels facing away from the camera or
+  // Horizon label culling on the globe: labels facing away from the camera or
   // without enough pixel budget fade out; overlapping survivors yield to the riskier node.
   useEffect(() => {
     const map = mapRef.current;
@@ -1666,8 +1777,8 @@ export function ArcticMap({
         let visible = c.ok;
         if (visible) {
           const pt = map.project(c.ll);
-          const halfW = (c.label.length * 6.6 + 64) / 2;
-          const box = { x0: pt.x - halfW, x1: pt.x + halfW, y0: pt.y - 13, y1: pt.y + 13 };
+          const width = c.label.length * 6.6 + 64;
+          const box = { x0: pt.x - NODE_DOT_RADIUS, x1: pt.x - NODE_DOT_RADIUS + width, y0: pt.y - 13, y1: pt.y + 13 };
           visible = !placed.some((p) => box.x0 < p.x1 && box.x1 > p.x0 && box.y0 < p.y1 && box.y1 > p.y0);
           if (visible) placed.push(box);
         }
@@ -1755,7 +1866,8 @@ export function ArcticMap({
         </div>
       `);
 
-      const marker = new maplibregl.Marker({ element: el, anchor: "center" })
+      // The status dot sits exactly on the node; the label pill trails to the right of the channel point
+      const marker = new maplibregl.Marker({ element: el, anchor: "left", offset: [-NODE_DOT_RADIUS, 0] })
         .setLngLat([n.lon, n.lat])
         .setPopup(popup)
         .addTo(map);
@@ -1883,6 +1995,11 @@ export function ArcticMap({
       data-zoom={zoomAttr}
       data-center={centerAttr}
       data-projection={projectionAttr}
+      data-basemap={webglUnavailable ? "scheme" : basemap}
+      data-fleet-barges={String(fleetCounts.barge)}
+      data-fleet-lighters={String(fleetCounts.lighter)}
+      data-fleet-planes={String(fleetCounts.plane)}
+      data-fleet-trucks={String(fleetCounts.truck)}
     >
       <div ref={containerRef} className="map-canvas" />
       {showFallbackGlobe && (
@@ -2017,7 +2134,7 @@ export function ArcticMap({
                     const kind = String(feat.properties?.kind ?? "");
                     const dPath = featureToSvgPath(feat, fbCam.center, fbZoom, fbW, fbH);
                     if (!dPath) return null;
-                    if (kind === "river") {
+                    if (kind === "river" && !hasSurveyedRiver) {
                       const activeStroke = mapMode === "plan" ? "var(--map-rescued)" : "var(--map-river-active)";
                       return (
                         <g key={`dyn-riv-${i}`}>
@@ -2194,7 +2311,7 @@ export function ArcticMap({
         </div>
       )}
 
-      {/* Top-left floating bar: Brand + Region switcher + Map Mode + 3-button USACiv Layer Switcher */}
+      {/* Top-left floating bar: Brand + Region switcher + Map Mode + basemap + analytical layers */}
       <div className="map-topbar">
         <div className="glass-pill brand-chip">
           <span className="brand-mark">
@@ -2264,7 +2381,31 @@ export function ArcticMap({
           </button>
         </div>
 
-        {/* Compact 3-button USACiv Analytical Layer Switcher */}
+        {HAS_GLOBE_RASTER && !webglUnavailable && (
+          <div className="segmented segmented-glass basemap-switch" role="group" aria-label="Подложка карты" data-testid="basemap-switch">
+            {(
+              [
+                ["hybrid", "Гибрид", "Тактический гибрид: приглушённый спутник и акцент по целевым рекам"],
+                ["scheme", "Схема", "Векторная схема бассейна без спутника"],
+              ] as const
+            ).map(([mode, label, hint]) => (
+              <button
+                key={mode}
+                type="button"
+                data-basemap-option={mode}
+                data-testid={`basemap-btn-${mode}`}
+                aria-pressed={basemap === mode}
+                className={`seg-btn ${basemap === mode ? "active" : ""}`}
+                onClick={() => setBasemap(mode)}
+                title={hint}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Compact 3-button analytical layer switcher */}
         <div
           className="segmented segmented-glass map-layer-switcher"
           role="group"
@@ -2561,6 +2702,13 @@ export function ArcticMap({
           </div>
         </div>
       </div>
+
+      {HAS_GLOBE_RASTER && !webglUnavailable && (
+        <div className="map-credits">
+          {basemap === "hybrid" ? `${MAP_CREDITS_SATELLITE} · ` : ""}
+          {MAP_CREDITS_RIVERS}
+        </div>
+      )}
 
       {!dockOpen && (
         <button type="button" className="dock-launcher" onClick={onToggleDock}>

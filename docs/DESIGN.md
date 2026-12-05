@@ -193,6 +193,8 @@
 - **Ноль внешних запросов:** запрещены любые внешние CDN (сторонние шрифтовые хостинги, внешние JS/CSS CDN и внешние картографические тайл-серверы).
 - **Шрифты:** локальные WOFF2 бандлы `@fontsource-variable/inter` и `@fontsource-variable/jetbrains-mono` в `frontend/static_app/assets/`.
 - **Карта:** локальные GeoJSON-слои `/map/arctic_land.geojson`, `/map/arctic_admin1.geojson`, `/map/rivers_context.geojson`, `/map/rivers_target.geojson`, `/map/corridors.geojson` + динамический `/api/regions/{id}/geo` + встроенный SVG-фолбэк при отсутствии WebGL.
+- **Спутниковые тайлы бассейнов («Тактический гибрид»):** `/map/tiles/sat_basins/{z}/{x}/{y}.webp` + `manifest.json` (z6..z12), собираются `scripts/build_basin_satellite_tiles.py`; протокол `offline-sat` не запрашивает тайлы вне покрытия. Источник: Sentinel-2 cloudless 2016 © EOX IT Services GmbH (modified Copernicus Sentinel data 2016 & 2017), **CC BY 4.0** — подпись на карте обязательна.
+- **Русла целевых рек:** `rivers_target.geojson` собирается `scripts/refine_target_rivers.py` из © OpenStreetMap contributors (**ODbL**) — подпись на карте обязательна.
 - **ДЗЗ-снимки:** локальный PNG-артефакт `/api/sentinel/{region_id}/image` с клиентской обрезкой 3 пиксельно-выровненных панелей на `<canvas>`.
 - **Motion safety:** полное соблюдение `@media (prefers-reduced-motion: reduce)` (мгновенный переход камеры, отключённые анимации переходов темы и скелетонов).
 

@@ -588,6 +588,7 @@ export function App() {
         allowWinterRoad={request.allow_winter_road}
         onOpenDropIn={handleOpenDropIn}
         flowSnapshot={effectiveFlowSnapshot}
+        factAviationFlights={execStrip.factFlights}
         onResetFlowOverride={handleResetFlowOverride}
       />
 

@@ -60,3 +60,11 @@
 - Basin beacons (circle layer, GPU `feature-state` hover) are the only interactive objects on the globe; click → `flyTo` region camera.
 - Offline NASA Blue Marble raster lives in `frontend/public/map/tiles/bluemarble/{z}/{x}/{y}.webp` (served by the existing `/map` mount). The build sets `__BLUEMARBLE__` only when the pyramid exists, so a checkout without tiles never issues a 404.
 - No political borders on the globe. No neon, no glow stacks inside the dispatcher dock.
+
+## 7. Tactical Hybrid, River Contours & Transport Models
+- Default basemap is **Hybrid** (`.map-stage[data-basemap]`), with a segmented `Гибрид / Схема` switch. The globe raster stays underneath at every zoom; basin satellite tiles cross-fade over it (`z6..z8` basins from map zoom 4.5, `z9..z10` river corridors from 7.5, `z11..z12` ports and shoals from 9.5). No blank-canvas flash.
+- Imagery is deliberately muted (`raster-saturation: -0.25` light / `-0.32` dark); only data is bright. Hybrid switches rivers and routes to the `--map-hybrid-*` tokens in both themes.
+- Target rivers: dark soft casing (`--map-hybrid-casing`) → faint glow → slim core, so the real channel stays comparable. The generalised coastline and context rivers fade out before z6.5.
+- Place labels are MapLibre symbols rasterised locally from Inter (no glyph server) with halo and collision; a transparent mask keeps them out of the HTML node pills.
+- Routes are thin and translucent. Motion is carried by canvas-drawn models: barge / lighter with wake, An-26 with a down-right shadow, winter-road tractor convoy. Constant screen speed (8–30 px/s), heading from the segment azimuth, hidden below z2.5, one static frame under reduced motion.
+- Fleet mix: `Факт 2026` is aviation-heavy (7 aircraft, 2 barges, no lighterage); `План MILP` draws barges, lighterage and winter road, with aircraft scaled by plan / fact sorties. The season filter and non-flow layers thin the fleet accordingly.

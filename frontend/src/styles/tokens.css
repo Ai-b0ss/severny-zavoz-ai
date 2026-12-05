@@ -214,6 +214,17 @@
   --globe-beacon: #0284c7;
   --map-avia: #be123c;
   --map-rescued: #15803d;
+  /* Tactical hybrid: bright data palette over satellite imagery (same in both themes) */
+  --map-hybrid-river: #4cc9ff;
+  --map-hybrid-river-dim: #a9cfe4;
+  --map-hybrid-rescued: #4ee3a0;
+  --map-hybrid-smp: #8fdcff;
+  --map-hybrid-winter: #b9cfff;
+  --map-hybrid-avia: #ff8fa3;
+  --map-hybrid-lighterage: #ffc53d;
+  --map-hybrid-label: #f8fafc;
+  --map-hybrid-casing: #04111d;
+  --map-hybrid-ground: #2a3a35;
 
   /* Native UI adaptation */
   --scrollbar-track: #edf2f7;
@@ -339,6 +350,7 @@
   --globe-beacon: #38bdf8;
   --map-avia: #fb7185;
   --map-rescued: #34d399;
+  --map-hybrid-ground: #172420;
 
   --scrollbar-track: #0b1120;
   --scrollbar-thumb: #475569;

@@ -9,11 +9,17 @@ const BLUEMARBLE_PRESENT = existsSync(
   fileURLToPath(new URL("./public/map/tiles/bluemarble/4/15/15.webp", import.meta.url))
 );
 
+// Basin satellite tiles behind the tactical hybrid; the manifest lists exactly what is bundled
+const SAT_BASINS_PRESENT = existsSync(
+  fileURLToPath(new URL("./public/map/tiles/sat_basins/manifest.json", import.meta.url))
+);
+
 export default defineConfig({
   plugins: [react()],
   base: "/",
   define: {
     __BLUEMARBLE__: JSON.stringify(BLUEMARBLE_PRESENT),
+    __SATBASINS__: JSON.stringify(SAT_BASINS_PRESENT),
   },
   build: {
     outDir: "static_app",

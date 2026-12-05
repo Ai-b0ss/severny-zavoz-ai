@@ -4,7 +4,7 @@
  * - projection / camera constants for the 3D Arctic globe entry
  * - geodesic densification for aviation corridors (great-circle arcs)
  * - navigation graticule (60/70/80°N + meridians) as GeoJSON
- * - comet-style line-gradient for MILP flow pulses
+ * - line-gradient for the one-off "draw" of the MILP routes
  * - QualityGovernor (FPS hysteresis → pixel ratio) and fatal-error classification
  * - orthographic projection for the no-WebGL SVG globe
  */
@@ -17,7 +17,7 @@ export const GLOBE_CAMERA = {
 };
 
 /**
- * Globe ↔ basin threshold (Google Earth / MapLibre v5 "press-down" model):
+ * Globe ↔ basin threshold ("press-down" model):
  * the sphere flattens into the tactical 2D map once zoom reaches 2.35 and rolls back
  * into the globe when zooming out below 2.3 — a small hysteresis band so the dock and
  * HUD never flicker while the wheel hovers around the threshold.
@@ -39,7 +39,7 @@ export const GLOBE_PROJECTION = {
   type: ["interpolate", ["linear"], ["zoom"], GLOBE_ENTER_ZOOM, "vertical-perspective", 3, "mercator"],
 } as const;
 
-/** Calm idle rotation over the globe (earth3dmap-style, slower than amCharts' 12°/s). */
+/** Calm idle rotation over the globe. */
 export const GLOBE_SPIN_DEG_PER_S = 5;
 /** Idle time after the last interaction before the globe resumes spinning. */
 export const GLOBE_SPIN_RESUME_MS = 7000;
@@ -61,7 +61,7 @@ export function globeSlant(lon: number, lat: number, centerLon: number, centerLa
 }
 
 /**
- * amCharts-style label budget: a label survives only if it faces the camera (slant > 0.18)
+ * Label budget: a label survives only if it faces the camera (slant > 0.18)
  * and its importance × slant, scaled by zoom, buys enough pixels for its text length.
  */
 export function labelVisibleOnGlobe(label: string, importance: number, slant: number, zoom: number): boolean {
@@ -181,31 +181,6 @@ function withAlpha(color: string, alpha: number): string {
     return `rgba(${r}, ${g}, ${b}, ${alpha})`;
   }
   return alpha === 0 ? "rgba(0, 0, 0, 0)" : color;
-}
-
-/**
- * `line-gradient` for a light pulse travelling along a line (`phase` in 0..1).
- * A soft tail of `tail` line-progress fades into the bright head.
- */
-export function cometGradient(phase: number, color: string, tail = 0.16): unknown[] {
-  const clear = withAlpha(color, 0);
-  const head = withAlpha(color, 0.95);
-  const raw: [number, string][] = [
-    [0, clear],
-    [phase - tail, clear],
-    [phase - tail * 0.45, withAlpha(color, 0.35)],
-    [phase, head],
-    [phase + 0.02, clear],
-    [1, clear],
-  ];
-  const stops: [number, string][] = [];
-  for (const [p, c] of raw) {
-    const clamped = Math.min(1, Math.max(0, p));
-    if (stops.length && clamped <= stops[stops.length - 1][0]) continue;
-    stops.push([Number(clamped.toFixed(4)), c]);
-  }
-  if (stops.length < 2) return ["interpolate", ["linear"], ["line-progress"], 0, clear, 1, clear];
-  return ["interpolate", ["linear"], ["line-progress"], ...stops.flat()];
 }
 
 /** Gradient that reveals a line from 0 up to `progress` (used for the 900 ms "draw"). */
@@ -371,22 +346,21 @@ export function watchMapVisibility(onHidden: () => void, onVisible: () => void):
   return () => document.removeEventListener("visibilitychange", handler);
 }
 
-// 1×1 transparent PNG returned when a Blue Marble tile is missing (never a visible 404 hole)
+// 1×1 fully transparent PNG returned when a raster tile is missing (never a visible 404 hole)
 const EMPTY_TILE = Uint8Array.from(
-  atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="),
+  atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII="),
   (c) => c.charCodeAt(0)
 ).buffer;
 const tileCache = new Map<string, Promise<ArrayBuffer>>();
 
-export const BLUEMARBLE_PROTOCOL = "offline-bm";
+/** A fresh copy each time: MapLibre transfers tile buffers to its worker. */
+export const transparentTile = (): ArrayBuffer => EMPTY_TILE.slice(0);
 
 /**
- * Protocol handler for `offline-bm://map/tiles/bluemarble/{z}/{x}/{y}.webp`.
  * Requests are deliberately NOT aborted when the camera moves: each tile is fetched once,
  * cached in memory and reused, so fast globe flights never leave aborted/failed requests.
  */
-export function loadBlueMarbleTile(params: { url: string }): Promise<{ data: ArrayBuffer }> {
-  const path = params.url.replace(`${BLUEMARBLE_PROTOCOL}://`, "/");
+export function fetchTile(path: string): Promise<{ data: ArrayBuffer }> {
   let pending = tileCache.get(path);
   if (!pending) {
     pending = fetch(path)
@@ -395,4 +369,11 @@ export function loadBlueMarbleTile(params: { url: string }): Promise<{ data: Arr
     tileCache.set(path, pending);
   }
   return pending.then((data) => ({ data: data.slice(0) }));
+}
+
+export const BLUEMARBLE_PROTOCOL = "offline-bm";
+
+/** Protocol handler for `offline-bm://map/tiles/bluemarble/{z}/{x}/{y}.webp`. */
+export function loadBlueMarbleTile(params: { url: string }): Promise<{ data: ArrayBuffer }> {
+  return fetchTile(params.url.replace(`${BLUEMARBLE_PROTOCOL}://`, "/"));
 }

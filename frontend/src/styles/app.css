@@ -136,7 +136,7 @@ video {
   height: 100%;
 }
 
-/* Floating top-left command bar (DataLens GeoLayer toolbar style) */
+/* Floating top-left command bar (map toolbar) */
 .map-topbar {
   position: absolute;
   top: 14px;
@@ -200,7 +200,7 @@ video {
   color: var(--text-muted);
 }
 
-/* Gravity UI SegmentedRadioGroup */
+/* Segmented radio group */
 .segmented {
   display: inline-flex;
   align-items: center;
@@ -267,7 +267,7 @@ video {
   color: #ffffff;
 }
 
-/* Floating top-right map controls (Yandex Maps / DataLens clean controls) */
+/* Floating top-right map controls (clean icon column) */
 .map-controls-tr {
   position: absolute;
   top: 14px;
@@ -565,7 +565,7 @@ video {
   box-shadow: 0 0 0 5px var(--status-danger-soft);
 }
 
-/* Floating seasonal scrubber (DataLens timeline control bar) */
+/* Floating seasonal scrubber (timeline control bar) */
 .season-scrubber {
   background: var(--surface-raised);
   border: 1px solid var(--border-subtle);
@@ -656,7 +656,7 @@ video {
   color: #ffffff;
 }
 
-/* Map markers (DataLens GeoLayer crisp labels) */
+/* Map markers (crisp labels) */
 .shoal-marker {
   display: inline-flex;
   align-items: center;
@@ -1013,7 +1013,7 @@ video {
   max-width: 100%;
 }
 
-/* ==================== DATALENS UNIFIED SUMMARY STRIP, WIDGETS & INLINE STATUSES ==================== */
+/* ==================== UNIFIED SUMMARY STRIP, WIDGETS & INLINE STATUSES ==================== */
 .kpi-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1512,7 +1512,7 @@ video {
   margin-top: 4px;
 }
 
-/* Navigation Gantt (DataLens chart bar palette) */
+/* Navigation Gantt (chart bar palette) */
 .gantt-grid {
   display: flex;
   flex-direction: column;
@@ -1625,7 +1625,7 @@ video {
   margin-top: 10px;
 }
 
-/* Gravity UI Selectable Chip / Checkbox Button */
+/* Selectable chip / checkbox button */
 .toggle-chip {
   display: inline-flex;
   align-items: center;
@@ -1652,7 +1652,7 @@ video {
   color: var(--accent-primary);
 }
 
-/* Unified Counterfactual 2x2 Widget (DataLens surface, zero decorative dark box) */
+/* Unified Counterfactual 2x2 Widget (flat surface, zero decorative dark box) */
 .inverse-deck {
   flex-shrink: 0;
   background: var(--surface-raised);
@@ -1727,7 +1727,7 @@ video {
   line-height: 16px;
 }
 
-/* Horizontal Progress Bars (DataLens flat bars) */
+/* Horizontal Progress Bars (flat bars) */
 .bar-list {
   display: flex;
   flex-direction: column;
@@ -1786,7 +1786,7 @@ video {
   border-bottom: none;
 }
 
-/* ==================== DATALENS TABLES & CODE EDITOR ==================== */
+/* ==================== TABLES & CODE EDITOR ==================== */
 .table-wrap {
   width: 100%;
   max-inline-size: 100%;
@@ -1902,7 +1902,7 @@ video {
   background: var(--status-danger-soft);
 }
 
-/* MapLibre popup styled as Gravity UI Popover */
+/* Map popup styled as a popover */
 .maplibregl-popup-content {
   background: var(--surface-raised) !important;
   color: var(--text-primary) !important;
@@ -4092,6 +4092,37 @@ textarea:focus-visible,
   }
   .map-layer-switcher .seg-btn-layer {
     padding-inline: 6px;
+  }
+}
+
+/* Data credits required by the imagery and centreline licences; sits in the gap under the bottom bar */
+.map-credits {
+  position: absolute;
+  right: 14px;
+  bottom: 1px;
+  z-index: 15;
+  max-width: calc(100% - 28px);
+  padding: 0 5px;
+  border-radius: var(--radius-xs);
+  background: color-mix(in oklab, var(--surface-raised) 78%, transparent);
+  color: var(--text-secondary);
+  font-size: 9px;
+  line-height: 11.5px;
+  text-align: end;
+  pointer-events: none;
+}
+
+/* Phones: the basemap switch drops to the lower-left corner so the topbar stays three rows */
+@media (max-width: 640px) {
+  .map-topbar {
+    bottom: 30px;
+    align-content: flex-start;
+    align-items: flex-start;
+  }
+  .map-topbar .basemap-switch {
+    position: absolute;
+    left: 0;
+    bottom: 0;
   }
 }
 

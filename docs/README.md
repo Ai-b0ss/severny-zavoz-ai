@@ -1,26 +1,13 @@
-# Документация проекта «Северный завоз AI»
+# Документация проекта
 
-## Главное для жюри (100-балльная рубрика)
-- [Навигатор для жюри (100 баллов)](for-jury.md)
-- [Отчёт автоматической приёмки (`ACCEPTANCE_REPORT.md`)](ACCEPTANCE_REPORT.md)
-- [Матрица трассировки требований (`REQUIREMENT_MATRIX.md`)](REQUIREMENT_MATRIX.md)
-- [Презентация проекта — PDF (`deck_v2.pdf`)](../pitch/deck_v2.pdf) · [Автономный HTML (`deck_v2_selfcontained.html`)](../pitch/deck_v2_selfcontained.html)
-- [Интерактивная схема потоков данных (`data-flow.html`)](data-flow.html)
-- [Интерактивный ROI-калькулятор ЛОРП/ЕРП (`roi-calculator.html`)](roi-calculator.html)
-- [Уточнения постановки задачи и ограничений](organizer-clarifications.md)
-- [Корпоративная экономика ПАО «ЛОРП» и АО «ЕРП»](CORPORATE_ECONOMICS_LORP_ERP.md)
-- [Финансовая модель 2 сценариев, стресс-тест ±20% и нацпроекты](ECONOMICS_2_SCENARIOS.md)
-- [Доказательная база 2025–2026 (`FACT_2026`)](evidence.md)
-- [Геосправочник WGS84 (посёлки Эвенкии и перекаты Якутии)](GEO_REFERENCE_2026.md)
-- [Боевая карточка Q&A (`QA_BATTLE_CARD.md`)](QA_BATTLE_CARD.md) · [Полная шпаргалка команды (`TEAM_QA_CHEATSHEET.md`)](TEAM_QA_CHEATSHEET.md)
+- [Архитектура и запуск обучения](ARCHITECTURE_FOR_ARTEM.md)
+- [Простое описание системы](ARCHITECTURE_SIMPLE.md)
+- [Контракт REST и данных](../CONTRACT.md)
+- [Детали интеграции](integration-contract.md)
+- [Доказательная база и метрики ML v3](evidence.md)
+- [Ограничения](limitations.md)
+- [Экономика текущего сценария](ECONOMICS_2_SCENARIOS.md)
+- [Проверка прототипа](for-jury.md)
+- [Шпаргалка для защиты](TEAM_QA_CHEATSHEET.md)
 
-## Архитектура, контракты и спецификации
-- [Краткая схема архитектуры](architecture.md) · [Архитектурный мастер-план](ARCHITECTURE_MASTER_PLAN.md)
-- [Внешний JSON/REST контракт (`CONTRACT.md`)](../CONTRACT.md)
-- [Контракт обмена и режим параллельного расчёта (Shadow Mode)](integration-contract.md)
-- [Спецификация OpenAPI (`openapi.json`)](api/openapi.json)
-- [Схема CSV-экспорта (`datapackage.json`)](contracts/datapackage.json)
-- [JSON Schema пакета экспорта (`reroute_export.schema.json`)](contracts/reroute_export.schema.json)
-- [Ограничения и допущения (`ASSUMPTION`)](limitations.md)
-- [Глоссарий предметной области](glossary.md)
-- [ADR 0001 — Автономная оболочка рядом с ФГИС](adr/0001-standalone-no-fgis.md) · [ADR 0002 — Walk-forward ML, HiGHS MILP и provenance](adr/0002-deterministic-solver-provenance.md) · [ADR 0003 — 2+ региона и реальный ДЗЗ Sentinel-2B L2A](adr/0003-dual-region-dzz-evenkia.md)
+Спецификация API: `api/openapi.json`. Текущий экономический предрасчёт: `../data/precomputed_2026.json`. Числа планировщика следует обновлять вместе с предрасчётом после изменения рабочего прогноза.

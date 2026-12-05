@@ -1832,7 +1832,7 @@ export function ArcticMap({
       {/* Top-right controls: Theme (View Transitions), Dock toggle, Zoom, 3D, Reset */}
       <div className="map-controls-tr">
         <button type="button" className="icon-btn" onClick={onToggleTheme} title="Сменить тему" aria-label="Сменить тему">
-          {theme === "light" ? <Moon size={16} /> : <Sun size={16} />}
+          {theme === "light" ? <Moon size={16} aria-hidden="true" /> : <Sun size={16} aria-hidden="true" />}
         </button>
         <button
           type="button"
@@ -1841,19 +1841,31 @@ export function ArcticMap({
           title={dockOpen ? "Свернуть панель" : "Открыть панель"}
           aria-label={dockOpen ? "Свернуть панель" : "Открыть панель"}
         >
-          {dockOpen ? <PanelRightClose size={16} /> : <PanelRightOpen size={16} />}
+          {dockOpen ? <PanelRightClose size={16} aria-hidden="true" /> : <PanelRightOpen size={16} aria-hidden="true" />}
         </button>
         <button type="button" className="icon-btn" onClick={handleZoomIn} title="Приблизить" aria-label="Приблизить">
-          <Plus size={16} />
+          <Plus size={16} aria-hidden="true" />
         </button>
         <button type="button" className="icon-btn" onClick={handleZoomOut} title="Отдалить" aria-label="Отдалить">
-          <Minus size={16} />
+          <Minus size={16} aria-hidden="true" />
         </button>
-        <button type="button" className="icon-btn" onClick={handleToggle3D} title="Наклон камеры 2D/3D" aria-label="Наклон камеры 2D/3D">
-          <Compass size={16} />
+        <button
+          type="button"
+          className="icon-btn icon-btn-secondary"
+          onClick={handleToggle3D}
+          title="Наклон камеры 2D/3D"
+          aria-label="Наклон камеры 2D/3D"
+        >
+          <Compass size={16} aria-hidden="true" />
         </button>
-        <button type="button" className="icon-btn" onClick={handleResetView} title="Сбросить вид" aria-label="Сбросить вид">
-          <RotateCcw size={15} />
+        <button
+          type="button"
+          className="icon-btn icon-btn-secondary"
+          onClick={handleResetView}
+          title="Сбросить вид"
+          aria-label="Сбросить вид"
+        >
+          <RotateCcw size={15} aria-hidden="true" />
         </button>
       </div>
 

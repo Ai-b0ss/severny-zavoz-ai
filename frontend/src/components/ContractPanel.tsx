@@ -187,14 +187,14 @@ export function ContractPanel({
             </div>
           </div>
         </div>
-        <div className="table-wrap">
+        <div className="table-wrap" tabIndex={0} role="region" aria-label="Дорожная карта пилота Shadow Mode">
           <table className="data-table roadmap-table">
             <thead>
               <tr>
-                <th style={{ width: "26%" }}>Этап</th>
-                <th style={{ width: "22%" }}>Режим</th>
-                <th style={{ width: "18%" }}>ФГИС</th>
-                <th style={{ width: "34%" }}>KPI и результат</th>
+                <th>Этап</th>
+                <th>Режим</th>
+                <th>ФГИС</th>
+                <th>KPI и результат</th>
               </tr>
             </thead>
             <tbody>

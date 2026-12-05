@@ -14,8 +14,12 @@ import { useLayoutEffect, useRef, type RefObject } from "react";
 export function useSlidingIndicator(
   containerRef: RefObject<HTMLElement | null>,
   activeKey: string,
-  attr = "data-tab"
+  attr = "data-tab",
+  opts: { padX?: number; fullHeight?: boolean; radius?: number } = {}
 ): RefObject<HTMLSpanElement | null> {
+  const padX = opts.padX ?? 4;
+  const fullHeight = opts.fullHeight ?? false;
+  const radius = opts.radius ?? 2;
   const indicatorRef = useRef<HTMLSpanElement | null>(null);
   const animRef = useRef<Animation | null>(null);
   const firstRef = useRef(true);
@@ -28,9 +32,11 @@ export function useSlidingIndicator(
     const targetClip = (): string | null => {
       const btn = container.querySelector<HTMLElement>(`[${attr}="${CSS.escape(activeKey)}"]`);
       if (!btn) return null;
-      const left = btn.offsetLeft + 4;
-      const right = Math.max(0, container.clientWidth - (btn.offsetLeft + btn.offsetWidth) + 4);
-      return `inset(0px ${right}px 0px ${left}px round 2px)`;
+      const left = btn.offsetLeft + padX;
+      const right = Math.max(0, container.clientWidth - (btn.offsetLeft + btn.offsetWidth) + padX);
+      const top = fullHeight ? btn.offsetTop : 0;
+      const bottom = fullHeight ? Math.max(0, container.clientHeight - (btn.offsetTop + btn.offsetHeight)) : 0;
+      return `inset(${top}px ${right}px ${bottom}px ${left}px round ${radius}px)`;
     };
 
     const place = (animate: boolean) => {
@@ -56,7 +62,7 @@ export function useSlidingIndicator(
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => place(false)) : null;
     ro?.observe(container);
     return () => ro?.disconnect();
-  }, [containerRef, activeKey, attr]);
+  }, [containerRef, activeKey, attr, padX, fullHeight, radius]);
 
   return indicatorRef;
 }

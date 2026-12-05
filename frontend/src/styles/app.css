@@ -4456,6 +4456,41 @@ details.meta-disclosure-flush > summary {
   color: var(--text-secondary);
 }
 
+/* Anti-flicker loading: skeleton appears only if loading lasts > 200 ms */
+.panel-skeleton {
+  animation: kf-skel-reveal 1ms linear 200ms both;
+}
+@keyframes kf-skel-reveal {
+  from {
+    visibility: hidden;
+  }
+  to {
+    visibility: visible;
+  }
+}
+/* Background re-solve: keep last data, dim it slightly (no layout shift, no wipe) */
+.dock-scroll > * {
+  transition: opacity var(--dur-base) var(--ease-out);
+}
+.dock-scroll[data-refreshing="true"] > * {
+  opacity: 0.62;
+}
+.refetch-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--status-warning-border);
+  background: var(--status-warning-soft);
+  color: var(--status-warning);
+  font-size: 12px;
+}
+.refetch-banner span {
+  flex: 1;
+  min-width: 0;
+}
+
 /* Sliding tab indicator (WAAPI clip-path, see utils/useSlidingIndicator.ts) */
 .dock-tabs {
   position: relative;
@@ -4470,6 +4505,27 @@ details.meta-disclosure-flush > summary {
 }
 .dock-tabs.has-indicator .dock-tab::after {
   content: none;
+}
+
+/* Map mode switch: one sliding pill instead of three background swaps */
+.mode-switch {
+  position: relative;
+  isolation: isolate;
+}
+.seg-indicator {
+  display: none;
+}
+.mode-switch.has-indicator .seg-indicator {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--accent-soft);
+  pointer-events: none;
+  clip-path: inset(0 100% 0 0);
+}
+.mode-switch.has-indicator .seg-btn.active {
+  background: transparent;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -55,6 +55,7 @@ import {
   watchMapVisibility,
 } from "../utils/globe";
 import { GLOBE_OVERVIEW_EVENT } from "./QuickJumpModal";
+import { useSlidingIndicator } from "../utils/useSlidingIndicator";
 
 export type MapCompareMode = "fact" | "plan" | "diff";
 export type MapLayerMode = "milp_flows" | "disruption_risk" | "sar_shoals";
@@ -414,6 +415,15 @@ function buildStyleFromTokens(): StyleSpecification {
               minzoom: 0,
               maxzoom: 4,
             },
+            // Arctic-only z5 (Siberian basins) — sharper surface on the globe→basin descent.
+            "bluemarble-arctic": {
+              type: "raster" as const,
+              tiles: [`${BLUEMARBLE_PROTOCOL}://map/tiles/bluemarble/{z}/{x}/{y}.webp`],
+              tileSize: 256,
+              minzoom: 5,
+              maxzoom: 5,
+              bounds: [60, 50, 179.99, 82] as [number, number, number, number],
+            },
           }
         : {}),
       graticule: { type: "geojson", data: buildGraticule() as unknown as GeoJSON.FeatureCollection },
@@ -447,6 +457,16 @@ function buildStyleFromTokens(): StyleSpecification {
               id: "bluemarble-raster",
               type: "raster" as const,
               source: "bluemarble",
+              paint: {
+                ...blueMarblePaint(isDarkTheme()),
+                "raster-fade-duration": prefersReducedMotion() ? 0 : 180,
+              } as maplibregl.RasterLayerSpecification["paint"],
+            },
+            {
+              id: "bluemarble-arctic-raster",
+              type: "raster" as const,
+              source: "bluemarble-arctic",
+              minzoom: 4.4,
               paint: {
                 ...blueMarblePaint(isDarkTheme()),
                 "raster-fade-duration": prefersReducedMotion() ? 0 : 180,
@@ -677,6 +697,8 @@ export function ArcticMap({
   const introEnabled = useRef(!prefersReducedMotion()).current;
   const introPendingRef = useRef(introEnabled);
   const [projectionMode, setProjectionMode] = useState<"globe" | "mercator">(introEnabled ? "globe" : "mercator");
+  const modeSwitchRef = useRef<HTMLDivElement | null>(null);
+  const modeIndicatorRef = useSlidingIndicator(modeSwitchRef, mapMode, "data-mode", { padX: 0, fullHeight: true, radius: 6 });
   const [fallbackView, setFallbackView] = useState<"basin" | "globe">("basin");
   const [hoveredBeacon, setHoveredBeacon] = useState<{ rid: string; name: string; x: number; y: number } | null>(null);
   const onSelectRegionRef = useRef(onSelectRegion);
@@ -1038,9 +1060,10 @@ export function ArcticMap({
     if (map.getLayer("basin-beacon-halo")) map.setPaintProperty("basin-beacon-halo", "circle-stroke-color", c.beacon);
     if (map.getLayer("sar-shoals-fill")) map.setPaintProperty("sar-shoals-fill", "fill-color", c.sarFill);
     if (map.getLayer("sar-shoals-outline")) map.setPaintProperty("sar-shoals-outline", "line-color", c.sarOutline);
-    if (map.getLayer("bluemarble-raster")) {
+    for (const lid of ["bluemarble-raster", "bluemarble-arctic-raster"]) {
+      if (!map.getLayer(lid)) continue;
       for (const [k, v] of Object.entries(blueMarblePaint(theme === "dark"))) {
-        map.setPaintProperty("bluemarble-raster", k, v);
+        map.setPaintProperty(lid, k, v);
       }
     }
     try {
@@ -2059,9 +2082,12 @@ export function ArcticMap({
           </button>
         </div>
 
-        <div className="segmented segmented-glass" role="group" aria-label="Режим карты">
+        <div ref={modeSwitchRef} className="segmented segmented-glass mode-switch" role="group" aria-label="Режим карты">
+          <span ref={modeIndicatorRef} className="seg-indicator" aria-hidden="true" />
           <button
             type="button"
+            data-mode="fact"
+            aria-pressed={mapMode === "fact"}
             className={`seg-btn ${mapMode === "fact" ? "active" : ""}`}
             onClick={() => onMapModeChange("fact")}
           >
@@ -2069,6 +2095,8 @@ export function ArcticMap({
           </button>
           <button
             type="button"
+            data-mode="plan"
+            aria-pressed={mapMode === "plan"}
             className={`seg-btn ${mapMode === "plan" ? "active" : ""}`}
             onClick={() => onMapModeChange("plan")}
           >
@@ -2076,6 +2104,8 @@ export function ArcticMap({
           </button>
           <button
             type="button"
+            data-mode="diff"
+            aria-pressed={mapMode === "diff"}
             className={`seg-btn ${mapMode === "diff" ? "active" : ""}`}
             onClick={() => onMapModeChange("diff")}
           >

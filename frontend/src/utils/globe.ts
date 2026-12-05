@@ -85,15 +85,24 @@ interface LineFeature {
 /** Densifies every vertex pair of aviation corridors into smooth great-circle arcs. */
 export function densifyAviationCorridors<T extends { features: LineFeature[] }>(fc: T): T {
   const features = fc.features.map((f) => {
-    if (f?.properties?.kind !== "aviation" || f.geometry?.type !== "LineString") return f;
-    const coords = f.geometry.coordinates as [number, number][];
-    if (!Array.isArray(coords) || coords.length < 2) return f;
-    const dense: [number, number][] = [];
-    for (let i = 0; i < coords.length - 1; i++) {
-      const seg = geodesicArc(coords[i], coords[i + 1], 24);
-      dense.push(...(i === 0 ? seg : seg.slice(1)));
+    if (f?.properties?.kind !== "aviation") return f;
+    const densify = (coords: [number, number][]): [number, number][] => {
+      if (!Array.isArray(coords) || coords.length < 2) return coords;
+      const dense: [number, number][] = [];
+      for (let i = 0; i < coords.length - 1; i++) {
+        const seg = geodesicArc(coords[i], coords[i + 1], 24);
+        dense.push(...(i === 0 ? seg : seg.slice(1)));
+      }
+      return dense;
+    };
+    if (f.geometry?.type === "LineString") {
+      return { ...f, geometry: { type: "LineString", coordinates: densify(f.geometry.coordinates as [number, number][]) } };
     }
-    return { ...f, geometry: { type: "LineString", coordinates: dense } };
+    if (f.geometry?.type === "MultiLineString") {
+      const lines = (f.geometry.coordinates as [number, number][][]).map(densify);
+      return { ...f, geometry: { type: "MultiLineString", coordinates: lines } };
+    }
+    return f;
   });
   return { ...fc, features };
 }

@@ -205,8 +205,8 @@ export function App() {
   });
 
   const contractQuery = useQuery({
-    queryKey: ["exportContract", currentRegion],
-    queryFn: () => api.exportContract(currentRegion),
+    queryKey: ["exportContract", currentRegion, request],
+    queryFn: () => api.exportContract(currentRegion, request),
   });
 
   const handleSelectRegion = useCallback((rid: string) => {

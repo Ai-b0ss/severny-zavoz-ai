@@ -82,41 +82,64 @@ def _fleet_map(region: dict[str, Any]) -> dict[str, dict[str, Any]]:
 
 
 def _allocate_units_decimal(values: list[float], target_total: float, decimals: int = 1) -> list[float]:
-    """Exact Decimal largest-remainder rounding so rounded parts sum strictly to target_total."""
+    """Exact Decimal largest-remainder rounding so rounded parts sum strictly to target_total.
+
+    Never allocates remainder units onto zero-valued (blocked) entries.
+    """
     n = len(values)
     if n == 0:
         return []
+    if not math.isfinite(target_total):
+        raise ValueError(f"Non-finite target_total: {target_total!r}")
     scale = 10**decimals
     target_dec = Decimal(str(round(max(0.0, target_total), decimals)))
     target_units = int((target_dec * scale).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
     if target_units <= 0:
         return [0.0] * n
 
-    cleaned = [v if v > 1e-4 else 0.0 for v in values]
-    raw_sum = sum(cleaned)
-    if raw_sum <= 0.0:
+    dec_vals = [
+        Decimal(str(v)) if (math.isfinite(v) and v > 1e-4) else Decimal("0")
+        for v in values
+    ]
+    active_indices = [idx for idx, dv in enumerate(dec_vals) if dv > 0]
+    raw_sum_dec = sum(dec_vals, Decimal("0"))
+    if not active_indices or raw_sum_dec <= 0:
         out = [0.0] * n
         out[-1] = float(Decimal(target_units) / Decimal(scale))
         return out
 
-    exact_units = [Decimal(str(v)) * Decimal(target_units) / Decimal(str(raw_sum)) for v in cleaned]
+    target_units_dec = Decimal(target_units)
+    exact_units = [
+        (dv * target_units_dec) / raw_sum_dec if dv > 0 else Decimal("0")
+        for dv in dec_vals
+    ]
     floors = [int(u.to_integral_value(rounding="ROUND_FLOOR")) for u in exact_units]
     remainder = target_units - sum(floors)
     if remainder > 0:
         fracs = sorted(
-            range(n),
+            active_indices,
             key=lambda idx: (-(exact_units[idx] - Decimal(floors[idx])), idx),
         )
-        for idx in fracs[:remainder]:
-            floors[idx] += 1
+        k = len(fracs)
+        for step in range(remainder):
+            floors[fracs[step % k]] += 1
     elif remainder < 0:
         fracs = sorted(
-            range(n),
+            [idx for idx in active_indices if floors[idx] > 0],
             key=lambda idx: (exact_units[idx] - Decimal(floors[idx]), idx),
         )
-        for idx in fracs[: -remainder]:
-            if floors[idx] > 0:
-                floors[idx] -= 1
+        rem_neg = -remainder
+        while rem_neg > 0 and fracs:
+            progressed = False
+            for idx in fracs:
+                if rem_neg <= 0:
+                    break
+                if floors[idx] > 0:
+                    floors[idx] -= 1
+                    rem_neg -= 1
+                    progressed = True
+            if not progressed:
+                break
 
     return [float(Decimal(u) / Decimal(scale)) for u in floors]
 
@@ -253,6 +276,10 @@ def _prepare_node_contexts(
     for node in region["nodes"]:
         c1 = float(node["demand_cat1_tons"])
         c2 = float(node["demand_cat2_tons"])
+        if not (math.isfinite(c1) and math.isfinite(c2)) or c1 < 0.0 or c2 < 0.0:
+            raise ValueError(
+                f"Node {node.get('id')} has invalid demand: cat1={c1!r}, cat2={c2!r}"
+            )
         if c1 + c2 <= 0:
             continue
 
@@ -1141,6 +1168,7 @@ def _run_mandate_guard(
     actions: list[RerouteAction],
     contexts: list[_NodeContext],
     params: dict[str, Any],
+    acc_shallow_tons: float = 0.0,
 ) -> tuple[bool, list[str], int, int, float]:
     """Fail-closed Decimal verification of draft, empty-return, 411-FZ, and mass-balance invariants."""
     breaches: list[str] = []
@@ -1175,10 +1203,11 @@ def _run_mandate_guard(
             else:
                 return_checks_passed += 1
 
-    # 4. Regional lighterage seasonal capacity check
+    # 4. Regional shallow-draft barge seasonal capacity check (lighterage + shallow-draft expedite)
     lgt_cap = params["lgt_seasonal_cap"]
-    if summary.lighterage_tons > lgt_cap + 1.0:
-        breaches.append(f"lighterage_cap_exceeded:{summary.lighterage_tons}>{lgt_cap}")
+    shallow_barge_total = round(summary.lighterage_tons + max(0.0, float(acc_shallow_tons)), 1)
+    if shallow_barge_total > lgt_cap + 1.0:
+        breaches.append(f"lighterage_cap_exceeded:{shallow_barge_total}>{lgt_cap}")
 
     # 5. Finite non-negative numeric sanity
     for val in (
@@ -1453,9 +1482,11 @@ def _compute_plan_core(
             c1_d = round(c1_d + lt_c1, 1)
             c1_timely = round(c1_timely + lt_c1, 1)
             lgt_t = round(lgt_t + lt_c1, 1)
-            avia_ratio = round(
-                float(aviation["tariff_rub_per_ton"]) / float(lighterage["tariff_rub_per_ton"]),
-                1,
+            lgt_tariff = float(lighterage["tariff_rub_per_ton"])
+            avia_ratio = (
+                round(float(aviation["tariff_rub_per_ton"]) / lgt_tariff, 1)
+                if lgt_tariff > 0.0
+                else 0.0
             )
             tpc_pct = round(ctx.tpc_load_ratio * 100.0, 1)
             surge_note = f", сгон −{ctx.storm_surge_cm} см" if ctx.storm_surge_cm > 0 else ""
@@ -1673,6 +1704,29 @@ def _compute_plan_core(
             unmet_penalty_c += penalty_c1
             tot_unmet = round(tot_unmet + unmet_c1, 1)
             dead_gap_protected_all = False
+            actions.append(
+                RerouteAction(
+                    node_id=ctx.node_id,
+                    node_name=ctx.node_name,
+                    river=ctx.river,
+                    measure_type="UNMET_DEMAND",
+                    measure_label_ru="Недопоставка 1-й кат. (критический дефицит 411-ФЗ)",
+                    cargo_category=1,
+                    tons=unmet_c1,
+                    cost_mln_rub=penalty_c1,
+                    lead_time_days=ctx.cutoff_gap,
+                    physical_depth_cm=ctx.eff_depth,
+                    required_draft_cm=0,
+                    under_keel_clearance_cm=0,
+                    return_depth_cm=0,
+                    required_empty_draft_cm=0,
+                    voyages_count=0,
+                    explanation_ru=(
+                        f"Критический дефицит провозной способности: {_fmt_num(unmet_c1, 1)} т грузов "
+                        f"1-й категории не обеспечены доставкой (штрафная оценка {_fmt_num(penalty_c1, 1)} млн ₽)."
+                    ),
+                )
+            )
 
         node_c1_timely = ctx.c1_std + acc_std + acc_sh + realloc_v + lt_c1 + av_c1_timely
         node_dg_pct = round(min(100.0, (node_c1_timely / ctx.c1) * 100.0), 1) if ctx.c1 > 0 else 100.0
@@ -1731,6 +1785,7 @@ def _compute_plan_core(
         actions=actions,
         contexts=contexts,
         params=params,
+        acc_shallow_tons=acc_shallow_t,
     )
     if groundings > 0:
         summary = summary.model_copy(update={"groundings_count": groundings})
@@ -1920,7 +1975,8 @@ def compare_2026_retrospective(region: dict[str, Any]) -> dict[str, Any]:
     if hist.get("fact_emergency_aviation_flights") is not None:
         fl = int(hist["fact_emergency_aviation_flights"])
     else:
-        fl = int(math.ceil(float(hist["fact_emergency_aviation_tons"]) / float(aviation["capacity_tons"])))
+        avia_cap_cmp = max(0.1, float(aviation["capacity_tons"]))
+        fl = int(math.ceil(float(hist["fact_emergency_aviation_tons"]) / avia_cap_cmp))
 
     fc = build_region_forecast(region, water_drop_cm=0)
     b = solve_reroute(region, RerouteRequest(early_warning_days=14, scenario="baseline"), forecast=fc)

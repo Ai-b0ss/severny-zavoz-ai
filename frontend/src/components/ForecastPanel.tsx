@@ -166,7 +166,7 @@ export function ForecastPanel({
   ];
   const minRaw = Math.min(...allVals);
   const maxRaw = Math.max(...allVals);
-  const minY = Math.max(40, Math.floor((minRaw - 25) / 50) * 50);
+  const minY = Math.max(0, Math.floor((minRaw - 25) / 50) * 50);
   const maxY = Math.ceil((maxRaw + 25) / 50) * 50;
   const xFor = (i: number) =>
     padL + (i / Math.max(1, periods.length - 1)) * (W - padL - padR);
@@ -829,7 +829,12 @@ export function ForecastPanel({
             <span>Июн</span><span>Июл</span><span>Авг</span><span>Сен</span><span>Окт</span><span>Ноя</span><span>Дек</span><span>Янв</span><span>Фев</span>
           </div>
           {forecast.nodes.map((n) => {
-            const axisStartMs = Date.UTC(2026, 5, 1);
+            const parsedYear = Number(forecast.freeze_up_date?.slice(0, 4));
+            const ganttYear =
+              Number.isInteger(parsedYear) && parsedYear >= 2000 && parsedYear <= 2100
+                ? parsedYear
+                : 2026;
+            const axisStartMs = Date.UTC(ganttYear, 5, 1);
             const axisDays = 273;
             const parseDayOffset = (iso: string, fallback: number) => {
               const parts = iso.split("-").map(Number);
@@ -847,7 +852,7 @@ export function ForecastPanel({
             const lgtPct = Math.max(2, ((freezeDay - openDays) / axisDays) * 100);
             const crisisDay = hasStorm
               ? parseDayOffset(forecast.storm_date ?? "", Math.max(48, Math.min(freezeDay - 14, openDays - 6)))
-              : parseDayOffset(forecast.disruption_date ?? "2026-07-26", 55);
+              : parseDayOffset(forecast.disruption_date ?? `${ganttYear}-07-26`, 55);
             const crisisLeft = (crisisDay / axisDays) * 100;
             const freezeLeft = (freezeDay / axisDays) * 100;
             const deadGapPct = Math.max(2, ((winterDay - freezeDay) / axisDays) * 100);

@@ -14,7 +14,7 @@ import {
 import {
   DISPOSITION_LABEL_RU,
   type DispositionStatus,
-  makeActionDispositionKey,
+  makeActionDispositionKeys,
   summarizeDispositions,
   useDispositions,
 } from "../utils/dispositions";
@@ -57,7 +57,12 @@ export function ReroutePanel({
     plan.scenario_label_ru
   );
 
-  const indexedActions = plan.actions.map((action, origIdx) => ({ action, origIdx }));
+  const actionDispKeys = makeActionDispositionKeys(plan.region_id, plan.actions);
+  const indexedActions = plan.actions.map((action, origIdx) => ({
+    action,
+    origIdx,
+    dispKey: actionDispKeys[origIdx],
+  }));
   const filteredActions = indexedActions.filter(({ action: a }) => {
     if (filter === "ALL") return true;
     if (filter === "CAT1") return a.cargo_category === 1;
@@ -97,7 +102,7 @@ export function ReroutePanel({
       workflow: "detect_explain_recommend_hitl",
       disposition_summary: dispSummary,
       entries: plan.actions.map((a, idx) => {
-        const key = makeActionDispositionKey(plan.region_id, a, idx);
+        const key = actionDispKeys[idx];
         const rec = dispositions[key];
         return {
           ...a,
@@ -277,7 +282,7 @@ export function ReroutePanel({
                   <div className="cf-label">
                     {label}
                     {lv.id === "no_winter_deferral" && (
-                      <span className="cf-sub-clarifier"> (стресс-оценка: 2-я кат. авиамостом)</span>
+                      <span className="cf-sub-clarifier"> (ущерб недопоставки 2-й кат. + авиамост 1-й кат.)</span>
                     )}
                   </div>
                   <div className={`cf-val ${isCostIncrease ? "storm" : ""}`}>
@@ -349,10 +354,9 @@ export function ReroutePanel({
           <div className="meta-line">По выбранному фильтру мер корректировки нет.</div>
         ) : (
           <div className="action-list">
-            {filteredActions.map(({ action: a, origIdx }) => {
+            {filteredActions.map(({ action: a, origIdx, dispKey }) => {
               const hasDraftCheck = (a.required_draft_cm ?? 0) > 0 && (a.physical_depth_cm ?? 0) > 0;
               const hasReturnCheck = (a.required_empty_draft_cm ?? 0) > 0 && (a.return_depth_cm ?? 0) > 0;
-              const dispKey = makeActionDispositionKey(plan.region_id, a, origIdx);
               const dispStatus: DispositionStatus = dispositions[dispKey]?.status ?? "PENDING";
 
               const toggleDisposition = (target: DispositionStatus) => {

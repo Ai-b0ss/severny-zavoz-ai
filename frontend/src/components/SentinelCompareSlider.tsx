@@ -63,6 +63,14 @@ function fmtShortDate(iso: string): string {
   return `${parts[2]}.${parts[1]}`;
 }
 
+function deriveSentinelTitle(location?: string): string {
+  const raw = (location ?? "").trim();
+  if (!raw) return "ДЗЗ Sentinel-2";
+  const parenMatch = raw.match(/\(([^)]+)\)/);
+  const candidate = (parenMatch ? parenMatch[1] : raw).split(",")[0].trim();
+  return candidate ? `ДЗЗ Sentinel-2: ${candidate}` : "ДЗЗ Sentinel-2";
+}
+
 export function SentinelCompareSlider({ sentinel }: SentinelCompareSliderProps) {
   const [mode, setMode] = useState<SentinelViewMode>("wipe");
   const [splitPct, setSplitPct] = useState<number>(52);
@@ -169,7 +177,7 @@ export function SentinelCompareSlider({ sentinel }: SentinelCompareSliderProps) 
       <div className="card-head">
         <div>
           <h3 className="card-title">
-            <Satellite size={15} style={{ flexShrink: 0 }} /> ДЗЗ Sentinel-2: Нижняя Тунгуска
+            <Satellite size={15} style={{ flexShrink: 0 }} /> {deriveSentinelTitle(sentinel.location)}
           </h3>
           <div className="card-sub">
             {sentinel.location}

@@ -602,8 +602,22 @@ export const api = {
       return null;
     }
   },
-  exportContract: (rid: string) =>
-    getJson<ExportContractResponse>(`/api/regions/${rid}/export-contract`),
+  exportContract: (rid: string, req?: RerouteRequest) => {
+    if (!req) {
+      return getJson<ExportContractResponse>(`/api/regions/${rid}/export-contract`);
+    }
+    const qs = new URLSearchParams({
+      scenario: req.scenario,
+      water_drop_cm: String(req.water_drop_cm),
+      early_warning_days: String(req.early_warning_days),
+      allow_lighterage: String(req.allow_lighterage),
+      allow_winter_road: String(req.allow_winter_road),
+      storm_disruption: String(req.storm_disruption),
+    });
+    return getJson<ExportContractResponse>(
+      `/api/regions/${rid}/export-contract?${qs.toString()}`
+    );
+  },
   validateContract: (payload: unknown) =>
     postJson<ContractValidationResponse>("/api/validate-contract", payload),
   sentinel: async (rid: string): Promise<SentinelEvenkiaResponse | null> => {

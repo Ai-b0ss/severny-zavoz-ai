@@ -96,7 +96,9 @@ CORE_PYTHON_SOURCE_FILES = [
     "tests/test_seasonal_and_sentinel.py",
     "tests/test_unseen_region_and_ast.py",
     "tests/test_phase4_regressions.py",
+    "tests/test_audit_hardening.py",
     "tests/test_e2e_browser.py",
+    "tests/test_e2e_extreme.py",
 ]
 
 REQUIRED_ARTIFACTS = [
@@ -826,7 +828,12 @@ def _run_pytest(*, ignore_e2e: bool = True) -> tuple[bool, str]:
         "error::pydantic.PydanticDeprecatedSince20",
     ]
     if ignore_e2e:
-        cmd.append("--ignore=tests/test_e2e_browser.py")
+        cmd.extend(
+            [
+                "--ignore=tests/test_e2e_browser.py",
+                "--ignore=tests/test_e2e_extreme.py",
+            ]
+        )
     try:
         proc = subprocess.run(
             cmd,
@@ -849,9 +856,13 @@ def _run_pytest(*, ignore_e2e: bool = True) -> tuple[bool, str]:
 
 
 def _run_e2e_pytest() -> tuple[bool, str]:
-    e2e_file = ROOT / "tests" / "test_e2e_browser.py"
-    if not e2e_file.is_file():
-        return False, "tests/test_e2e_browser.py missing"
+    e2e_files = [
+        ROOT / "tests" / "test_e2e_browser.py",
+        ROOT / "tests" / "test_e2e_extreme.py",
+    ]
+    missing = [p.relative_to(ROOT).as_posix() for p in e2e_files if not p.is_file()]
+    if missing:
+        return False, f"Missing Playwright E2E suite(s): {', '.join(missing)}"
     try:
         proc = subprocess.run(
             [
@@ -859,7 +870,7 @@ def _run_e2e_pytest() -> tuple[bool, str]:
                 "-B",
                 "-m",
                 "pytest",
-                str(e2e_file),
+                *[str(p) for p in e2e_files],
                 "-q",
                 "-p",
                 "no:cacheprovider",
@@ -869,10 +880,10 @@ def _run_e2e_pytest() -> tuple[bool, str]:
             cwd=ROOT,
             capture_output=True,
             text=True,
-            timeout=120,
+            timeout=240,
         )
     except subprocess.TimeoutExpired:
-        return False, "Playwright E2E pytest timed out after 120s"
+        return False, "Playwright E2E pytest timed out after 240s"
     except OSError as exc:
         return False, f"Failed to execute Playwright E2E pytest: {exc}"
 
@@ -917,7 +928,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--with-e2e",
         action="store_true",
-        help="Also run real-browser Playwright E2E suite (tests/test_e2e_browser.py).",
+        help="Also run real-browser Playwright E2E suites (tests/test_e2e_browser.py & tests/test_e2e_extreme.py).",
     )
     parser.add_argument(
         "--write-report",
@@ -1003,7 +1014,13 @@ def main(argv: list[str] | None = None) -> int:
         # 13. Optional Playwright real-browser E2E verification
         if args.with_e2e:
             ok, detail = _run_e2e_pytest()
-            checks.append(("Playwright E2E браузерный прогон (tests/test_e2e_browser.py)", ok, detail))
+            checks.append(
+                (
+                    "Playwright E2E браузерный прогон (test_e2e_browser.py + test_e2e_extreme.py)",
+                    ok,
+                    detail,
+                )
+            )
 
     passed = sum(1 for _, is_ok, _ in checks if is_ok)
     total = len(checks)

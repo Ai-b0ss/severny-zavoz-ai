@@ -285,3 +285,50 @@ def fit_persistence_bands(
             "decade": decade_buckets,
         }
     return bands
+
+
+# ASSUMPTION: поправка смещения синтетики — окно 30 сут, ≥5 пар, сжатие 0,5 (подобрано leave-one-segment-out 2026).
+SYNTH_BIAS_WINDOW_DAYS = 30
+SYNTH_BIAS_MIN_PAIRS = 5
+SYNTH_BIAS_SHRINK = 0.5
+
+
+def compute_synthetic_bias_ratio(
+    segment_specs: list[tuple[str, str | None, str | None, str, float, float]],
+    bulletin: dict[tuple[str, str], tuple[tuple[date, float], ...]],
+    discharge_fn: Any,
+    as_of_dt: date,
+) -> tuple[float, int]:
+    """Причинная поправка смещения prior-синтетики по фактам бюллетеней региона за [t−30, t].
+
+    ``segment_specs``: список кортежей ``(segment_id, river, section, point_id, h_ref_cm, q_ref_m3s)``.
+    Множитель = (медиана fact/синтетика)^SYNTH_BIAS_SHRINK, ограничен [0.5, 1.0] (только вниз).
+    Leave-one-segment-out на Якутии 2026: смещение +41 → +6 см, MAE 70 → 55 см.
+    """
+    if as_of_dt.year < TEST_YEAR:
+        return 1.0, 0
+    ratios: list[float] = []
+    seen: set[str] = set()
+    earliest = as_of_dt - timedelta(days=SYNTH_BIAS_WINDOW_DAYS)
+    for seg_id, river, section, point_id, h_ref_cm, q_ref_m3s in segment_specs:
+        if seg_id in seen or not river or not section:
+            continue
+        seen.add(seg_id)
+        series = bulletin.get((river, section))
+        if not series:
+            continue
+        for obs_d, depth in series:
+            if obs_d > as_of_dt:
+                break
+            if obs_d < earliest or obs_d.year != as_of_dt.year:
+                continue
+            q = discharge_fn(point_id, obs_d)
+            if q is None or not np.isfinite(q) or q <= 0.0:
+                continue
+            synth = float(h_ref_cm) * (float(q) / max(1e-6, float(q_ref_m3s))) ** RATING_B_PRIOR
+            if synth > 0.0:
+                ratios.append(float(depth) / synth)
+    if len(ratios) < SYNTH_BIAS_MIN_PAIRS:
+        return 1.0, len(ratios)
+    ratio = float(np.clip(np.median(ratios), 0.5, 1.0)) ** SYNTH_BIAS_SHRINK
+    return ratio, len(ratios)

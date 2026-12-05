@@ -727,17 +727,27 @@ def _format_executive_answer(
             f"снизить затраты на {_fmt_num(abs(res.delta_cost_mln_rub), 1)} млн ₽ и минимизировать авиарейсы до {res.aviation_flights}."
         )
     else:
+        vs_sq_phrase = (
+            f"при экономии {_fmt_num(res.savings_vs_baseline_mln_rub, 1)} млн ₽ к статус-кво 2026"
+            if res.savings_vs_baseline_mln_rub >= 0
+            else f"при перерасходе {_fmt_num(abs(res.savings_vs_baseline_mln_rub), 1)} млн ₽ к статус-кво 2026"
+        )
         action_ru = (
             f"Сохранять штатный оптимальный план HiGHS MILP: речной завоз и паузка ({_fmt_num(res.river_tons)} т) "
-            f"закрывают критичные объёмы без посадок на мель при экономии {_fmt_num(res.savings_vs_baseline_mln_rub, 1)} млн ₽ к факту 2026."
+            f"закрывают критичные объёмы без посадок на мель {vs_sq_phrase}."
         )
 
     mode_label = "LLM Tool Calling → HiGHS MILP" if mode == "llm_tool_calling" else "Офлайн NLU → HiGHS MILP"
+    vs_sq_short = (
+        f"экономия к статус-кво 2026: {_fmt_num(res.savings_vs_baseline_mln_rub, 1)} млн ₽"
+        if res.savings_vs_baseline_mln_rub >= 0
+        else f"перерасход к статус-кво 2026: {_fmt_num(abs(res.savings_vs_baseline_mln_rub), 1)} млн ₽"
+    )
     answer_lines = [
         f"[{mode_label} · {res.solve_time_ms:.2f} мс] Расчёт для «{region.get('short_name', res.region_name)}»:",
         (
             f"• Итоговая стоимость плана: {_fmt_num(res.total_cost_mln_rub, 1)} млн ₽ "
-            f"(Δ к штатному MILP: {delta_cost_txt}; экономия к факту 2026: {_fmt_num(res.savings_vs_baseline_mln_rub, 1)} млн ₽)."
+            f"(Δ к штатному MILP: {delta_cost_txt}; {vs_sq_short})."
         ),
         (
             f"• Модальный баланс: река и паузка {_fmt_num(res.river_tons)} т (паузка {_fmt_num(res.lighterage_tons)} т), "

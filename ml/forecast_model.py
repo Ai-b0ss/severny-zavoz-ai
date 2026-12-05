@@ -52,13 +52,14 @@ from ml.config import (
     SEASON_ISSUE_MMDD,
     TEST_YEAR,
 )
-from ml.rating import open_water_q_reference
+from ml.rating import (
+    SYNTH_BIAS_MIN_PAIRS,
+    SYNTH_BIAS_SHRINK,
+    SYNTH_BIAS_WINDOW_DAYS,
+    compute_synthetic_bias_ratio,
+    open_water_q_reference,
+)
 from ml.series import PointSeries
-
-# ASSUMPTION: поправка смещения синтетики — окно 30 сут, ≥5 пар, сжатие 0,5 (подобрано leave-one-segment-out 2026).
-SYNTH_BIAS_WINDOW_DAYS = 30
-SYNTH_BIAS_MIN_PAIRS = 5
-SYNTH_BIAS_SHRINK = 0.5
 
 # ASSUMPTION: за 30 сут сезонный слой переходит от уровня последней декады к якорённой климатологии.
 SEASON_STITCH_DAYS = 30
@@ -343,46 +344,36 @@ def _synthetic_bias_ratio(
     point_series_map: dict[str, PointSeries],
     as_of_dt: date,
 ) -> tuple[float, int]:
-    """Причинная поправка смещения prior-синтетики по фактам бюллетеней региона за [t−30, t].
-
-    Prior ``normal·(Q/Q_ow)^0.4`` на бюллетенях 2026 систематически выше факта (медиана 1,2–1,5×).
-    Множитель = (медиана fact/синтетика)^SYNTH_BIAS_SHRINK, ограничен [0.5, 1.0] (только вниз).
-    Leave-one-segment-out на Якутии 2026: смещение +41 → +6 см, MAE 70 → 55 см.
-    """
-    if as_of_dt.year < TEST_YEAR:
-        return 1.0, 0
-    ratios: list[float] = []
-    seen: set[str] = set()
-    earliest = as_of_dt - timedelta(days=SYNTH_BIAS_WINDOW_DAYS)
+    """Причинная поправка смещения prior-синтетики по фактам бюллетеней региона за [t−30, t]."""
+    specs: list[tuple[str, str | None, str | None, str, float, float]] = []
+    ratings = bundle.get("ratings") or {}
     for node in raw_nodes:
         for seg in node.get("route", []):
             seg_id = str(seg["segment_id"])
-            if seg_id in seen or seg_id not in bundle.get("ratings", {}):
+            if seg_id not in ratings:
                 continue
-            seen.add(seg_id)
-            series = bulletin.get((seg.get("bulletin_river"), seg.get("bulletin_section")))
-            ps = point_series_map.get(str(seg["point_id"]))
-            if not series or ps is None:
-                continue
-            prior = bundle["ratings"][seg_id]["prior"]
-            for obs_d, depth in series:
-                if obs_d > as_of_dt:
-                    break
-                if obs_d < earliest or obs_d.year != as_of_dt.year:
-                    continue
-                try:
-                    q = float(ps.q[ps.index_for(obs_d.isoformat())])
-                except ValueError:
-                    continue
-                if not np.isfinite(q) or q <= 0.0:
-                    continue
-                synth = float(prior["h_ref_cm"]) * (q / max(1e-6, float(prior["q_ref_m3s"]))) ** RATING_B_PRIOR
-                if synth > 0.0:
-                    ratios.append(float(depth) / synth)
-    if len(ratios) < SYNTH_BIAS_MIN_PAIRS:
-        return 1.0, len(ratios)
-    ratio = float(np.clip(np.median(ratios), 0.5, 1.0)) ** SYNTH_BIAS_SHRINK
-    return ratio, len(ratios)
+            prior = ratings[seg_id]["prior"]
+            specs.append(
+                (
+                    seg_id,
+                    seg.get("bulletin_river"),
+                    seg.get("bulletin_section"),
+                    str(seg["point_id"]),
+                    float(prior["h_ref_cm"]),
+                    float(prior["q_ref_m3s"]),
+                )
+            )
+
+    def _q_at(point_id: str, obs_d: date) -> float | None:
+        ps = point_series_map.get(point_id)
+        if ps is None:
+            return None
+        try:
+            return float(ps.q[ps.index_for(obs_d.isoformat())])
+        except ValueError:
+            return None
+
+    return compute_synthetic_bias_ratio(specs, bulletin, _q_at, as_of_dt)
 
 
 def _enforce_quantile_order(q_vals: np.ndarray) -> np.ndarray:

@@ -86,3 +86,21 @@ def test_r4_1_calm_recovery_is_idempotent():
     assert once["calm_applied"] is True
     assert twice == once
     assert once != fc
+
+
+def test_step_3_2_actual_depth_carries_bulletin_in_36_day_gap():
+    from datetime import date
+    from solver import rolling
+
+    region = REGIONS["yakutia_2026"]
+    seg = next(
+        s
+        for n in region["nodes"]
+        for s in n["route"]
+        if s["segment_id"] == "yana_ust_kuyga_severny"
+    )
+    bulletin = rolling._bulletin_depths()
+    # Внутри 36-суточного пропуска 2026-07-08..2026-08-13 по секции «Усть-Куйга – Северный».
+    depth, src = rolling._actual_depth(seg, date(2026, 7, 25), bulletin, 3)
+    assert src == "FACT_2026_CARRIED"
+    assert 50.0 < depth < 600.0

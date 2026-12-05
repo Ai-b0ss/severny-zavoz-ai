@@ -11,7 +11,10 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable
 
-from ml.forecast_model import build_region_forecast
+from ml.bundle import rating_for_date
+from ml.config import ANCHOR_CARRY_MAX_AGE_DAYS, BULLETIN_DIR
+from ml.forecast_model import build_region_forecast, load_v3_bundle
+from ml.rating import compute_synthetic_bias_ratio
 from solver.forecast_stub import (
     POINTS_DIR,
     RATING_EXPONENT,
@@ -33,19 +36,34 @@ ROOT = Path(__file__).resolve().parent.parent
 MAX_BULLETIN_AGE_DAYS = 3
 
 
-@lru_cache(maxsize=1)
-def _bulletin_depths() -> dict[tuple[str, str], tuple[tuple[date, float], ...]]:
-    path = ROOT / "data" / "raw_cache" / "lena_bulletins" / "depths_2026.csv"
+def _file_sig(path: Path) -> tuple[str, int, int] | None:
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return (str(path.resolve()), st.st_mtime_ns, st.st_size)
+
+
+@lru_cache(maxsize=4)
+def _load_bulletin_depths_cached(
+    sig: tuple[str, int, int],
+) -> dict[tuple[str, str], tuple[tuple[date, float], ...]]:
     observations: dict[tuple[str, str], list[tuple[date, float]]] = defaultdict(list)
-    if not path.is_file():
-        return {}
-    with path.open(encoding="utf-8", newline="") as handle:
+    with Path(sig[0]).open(encoding="utf-8", newline="") as handle:
         for row in csv.DictReader(handle):
-            if row.get("depth_cm") and row.get("censored") != "gt":
+            if row.get("depth_cm") and row.get("censored") != "gt" and not row.get("qc_flag"):
                 observations[(row["river"], row["section"])].append(
                     (date.fromisoformat(row["date"]), float(row["depth_cm"]))
                 )
     return {key: tuple(sorted(values)) for key, values in observations.items()}
+
+
+def _bulletin_depths() -> dict[tuple[str, str], tuple[tuple[date, float], ...]]:
+    path = BULLETIN_DIR / "depths_2026.csv"
+    sig = _file_sig(path)
+    if sig is None:
+        return {}
+    return _load_bulletin_depths_cached(sig)
 
 
 @lru_cache(maxsize=64)
@@ -78,42 +96,127 @@ def _point_open_water_median(point_id: str, target_year: int) -> float | None:
     return ow[mid] if len(ow) % 2 == 1 else 0.5 * (ow[mid - 1] + ow[mid])
 
 
+def _segment_carry_exponent(segment_id: str | None, passage_date: date) -> float:
+    """Return RATING_EXPONENT for discharge-driven segments, or 0.0 for b=0 bar segments after calibration."""
+    if segment_id:
+        try:
+            bundle, _ = load_v3_bundle()
+            ratings = bundle.get("ratings") or {}
+            if segment_id in ratings:
+                rt = rating_for_date(bundle, segment_id, passage_date.isoformat())
+                return 0.0 if float(rt.get("b", RATING_EXPONENT)) <= 1e-9 else RATING_EXPONENT
+        except (FileNotFoundError, KeyError, ValueError):
+            pass
+    return RATING_EXPONENT
+
+
+def _region_segment_specs(
+    region: dict[str, Any], target_year: int
+) -> tuple[tuple[str, str | None, str | None, str, float, float], ...]:
+    specs: list[tuple[str, str | None, str | None, str, float, float]] = []
+    seen: set[str] = set()
+    for node in region.get("nodes", []):
+        for seg in synthesize_default_route(node):
+            seg_id = str(seg["segment_id"])
+            if seg_id in seen:
+                continue
+            seen.add(seg_id)
+            pid = str(seg.get("point_id", ""))
+            q_ref = _point_open_water_median(pid, target_year) if pid else None
+            if q_ref and q_ref > 0:
+                specs.append(
+                    (
+                        seg_id,
+                        seg.get("bulletin_river"),
+                        seg.get("bulletin_section"),
+                        pid,
+                        float(seg["normal_depth_cm"]),
+                        float(q_ref),
+                    )
+                )
+    return tuple(specs)
+
+
+def _discharge_at(point_id: str, obs_d: date) -> float | None:
+    return _point_discharge(point_id).get(obs_d)
+
+
 def _actual_depth(
     segment: dict[str, Any],
     passage_date: date,
     bulletin: dict[tuple[str, str], tuple[tuple[date, float], ...]],
     max_bulletin_age_days: int,
+    *,
+    region_specs: tuple[tuple[str, str | None, str | None, str, float, float], ...] | None = None,
 ) -> tuple[float, str]:
-    """Depth on ``passage_date``: the latest bulletin measurement at or before that date.
-
-    The latest observation (not the minimum of the last few bulletins) is the estimate of the depth on the
-    passage day; a measurement older than ``max_bulletin_age_days`` is not used. Without a bulletin the
-    depth is synthesised from GloFAS discharge (``ASSUMPTION_GLOFAS``) or climatology.
+    """Depth on ``passage_date``: fresh bulletin (<=3d), carried same-year bulletin (<=45d) with Q^b,
+    bias-corrected GloFAS synthetic depth, or climatology.
     """
     section = segment.get("bulletin_section")
+    point_id = str(segment.get("point_id", ""))
     if section:
         values = bulletin.get((segment.get("bulletin_river", ""), section), ())
-        latest: tuple[date, float] | None = None
+        latest_fresh: tuple[date, float] | None = None
+        latest_carried: tuple[date, float] | None = None
         for observed, depth in values:
             if observed > passage_date:
                 break
-            if (passage_date - observed).days <= max_bulletin_age_days:
-                if latest is None or observed >= latest[0]:
-                    latest = (observed, depth) if latest is None or observed > latest[0] else (observed, min(depth, latest[1]))
-        if latest is not None:
-            return latest[1], "FACT_2026"
-    point_id = str(segment.get("point_id", ""))
+            age = (passage_date - observed).days
+            if age <= max_bulletin_age_days:
+                if latest_fresh is None or observed > latest_fresh[0]:
+                    latest_fresh = (observed, depth)
+                elif observed == latest_fresh[0]:
+                    latest_fresh = (observed, min(depth, latest_fresh[1]))
+            elif observed.year == passage_date.year and age <= ANCHOR_CARRY_MAX_AGE_DAYS:
+                if latest_carried is None or observed > latest_carried[0]:
+                    latest_carried = (observed, depth)
+                elif observed == latest_carried[0]:
+                    latest_carried = (observed, min(depth, latest_carried[1]))
+        if latest_fresh is not None:
+            return latest_fresh[1], "FACT_2026"
+        if latest_carried is not None:
+            carried_depth = latest_carried[1]
+            b_val = _segment_carry_exponent(segment.get("segment_id"), passage_date)
+            if b_val > 1e-9 and point_id:
+                q_map = _point_discharge(point_id)
+                q_now = q_map.get(passage_date)
+                q_fact = q_map.get(latest_carried[0])
+                if q_now and q_now > 0 and q_fact and q_fact > 0:
+                    carried_depth = carried_depth * ((q_now / q_fact) ** b_val)
+            return carried_depth, "FACT_2026_CARRIED"
     if point_id:
         values = _point_discharge(point_id)
         discharge = values.get(passage_date)
         if discharge and discharge > 0:
             reference = _point_open_water_median(point_id, passage_date.year)
             if reference and reference > 0:
+                synth_bias = 1.0
+                if region_specs:
+                    synth_bias, _ = compute_synthetic_bias_ratio(
+                        list(region_specs), bulletin, _discharge_at, passage_date
+                    )
                 return (
-                    float(segment["normal_depth_cm"]) * (discharge / reference) ** RATING_EXPONENT,
+                    float(segment["normal_depth_cm"]) * ((discharge / reference) ** RATING_EXPONENT) * synth_bias,
                     "ASSUMPTION_GLOFAS",
                 )
     return _seasonal_depth(float(segment["normal_depth_cm"]), passage_date), "ASSUMPTION_CLIMATOLOGY"
+
+
+_DEFAULT_ACTUAL_DEPTH = _actual_depth
+
+
+def _resolve_actual_depth(
+    segment: dict[str, Any],
+    passage_date: date,
+    bulletin: dict[tuple[str, str], tuple[tuple[date, float], ...]],
+    max_bulletin_age_days: int,
+    region_specs: tuple[tuple[str, str | None, str | None, str, float, float], ...] | None = None,
+) -> tuple[float, str]:
+    if _actual_depth is _DEFAULT_ACTUAL_DEPTH:
+        return _actual_depth(
+            segment, passage_date, bulletin, max_bulletin_age_days, region_specs=region_specs
+        )
+    return _actual_depth(segment, passage_date, bulletin, max_bulletin_age_days)
 
 
 def _pre_decision_cache_key(region: dict[str, Any]) -> str:
@@ -213,6 +316,7 @@ def _status_quo_forecast(
         str(node["id"]): {seg["segment_id"]: seg for seg in synthesize_default_route(node)}
         for node in region["nodes"]
     }
+    region_specs = _region_segment_specs(region, as_of.year)
     nodes_out = []
     for fn in base.get("nodes", []):
         fn_out = dict(fn)
@@ -220,7 +324,7 @@ def _status_quo_forecast(
         route_out = []
         for seg in fn.get("route", []):
             cfg = segs_cfg.get(seg["segment_id"], seg)
-            observed, _ = _actual_depth(cfg, as_of, bulletin, max_bulletin_age_days)
+            observed, _ = _resolve_actual_depth(cfg, as_of, bulletin, max_bulletin_age_days, region_specs)
             seg_out = dict(seg)
             seg_out["days"] = [
                 {**row, **{k: observed for k in _DEPTH_KEYS_DAY}, **{k: 0.0 for k in _RISK_KEYS}}
@@ -289,15 +393,17 @@ class _SeasonContext:
     max_age: int
     fleet: dict[str, dict[str, Any]]
     lgt_cap: float
+    region_specs: tuple[tuple[str, str | None, str | None, str, float, float], ...] = ()
 
 
 def _season_context(region: dict[str, Any]) -> _SeasonContext:
     history = region.get("historical_2026") or {}
     constraints = region.get("navigation_constraints") or {}
     fleet = {item["type"]: item for item in region["fleet"]}
+    start = date.fromisoformat(str(history.get("navigation_start_date", "2026-06-05")))
     return _SeasonContext(
         region=region,
-        start=date.fromisoformat(str(history.get("navigation_start_date", "2026-06-05"))),
+        start=start,
         freeze=date.fromisoformat(str(history.get("freeze_up_date", "2026-10-10"))),
         bulletin=_bulletin_depths(),
         routes={
@@ -307,6 +413,7 @@ def _season_context(region: dict[str, Any]) -> _SeasonContext:
         max_age=int(constraints.get("max_bulletin_age_days", MAX_BULLETIN_AGE_DAYS)),
         fleet=fleet,
         lgt_cap=float(fleet.get("LIGHTERAGE_BARGE", {}).get("max_seasonal_capacity_tons", 0.0) or 0.0),
+        region_specs=_region_segment_specs(region, start.year),
     )
 
 
@@ -326,7 +433,7 @@ def _wait_days_for_depth(
     probe = from_date
     while probe < ctx.freeze:
         probe += timedelta(days=1)
-        depth, _ = _actual_depth(segment, probe, ctx.bulletin, ctx.max_age)
+        depth, _ = _resolve_actual_depth(segment, probe, ctx.bulletin, ctx.max_age, ctx.region_specs)
         if depth + 1e-8 >= required_cm:
             return (probe - from_date).days, True
     return max(0, (ctx.freeze - from_date).days), False
@@ -353,7 +460,7 @@ def _advance_trips(ctx: _SeasonContext, state: _SeasonState, current: date, end_
             if check_date > current and not end_of_season:
                 break
             segment = segments[str(check["segment_id"])]
-            actual, source = _actual_depth(segment, check_date, ctx.bulletin, ctx.max_age)
+            actual, source = _resolve_actual_depth(segment, check_date, ctx.bulletin, ctx.max_age, ctx.region_specs)
             state.sources.add(source)
             if actual + 1e-8 < float(check["required_cm"]):
                 offset = int(segment.get("transit_offset_days", 1))
@@ -395,7 +502,7 @@ def _advance_trips(ctx: _SeasonContext, state: _SeasonState, current: date, end_
             if check_date > current:
                 break
             segment = segments[str(check["segment_id"])]
-            actual, source = _actual_depth(segment, check_date, ctx.bulletin, ctx.max_age)
+            actual, source = _resolve_actual_depth(segment, check_date, ctx.bulletin, ctx.max_age, ctx.region_specs)
             state.sources.add(source)
             if actual + 1e-8 < float(check["required_cm"]):
                 wait, recovered = _wait_days_for_depth(ctx, segment, check_date, float(check["required_cm"]))
@@ -745,6 +852,7 @@ def clear_rolling_cache() -> None:
     with _ROLLING_LOCK:
         _STATUS_QUO_CACHE.clear()
         _SCENARIO_CACHE.clear()
+    _load_bulletin_depths_cached.cache_clear()
 
 
 def _outcome_fleet_metrics(

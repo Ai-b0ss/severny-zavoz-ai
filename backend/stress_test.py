@@ -21,6 +21,7 @@ from ml.forecast_model import build_region_forecast
 from solver.forecast_stub import build_stub_forecast
 from solver.models import MeasureType, Provenance, RejectedMeasure, ReroutePlan, RerouteRequest
 from solver.optimizer import _compute_plan_core, _decision_date
+from solver.rolling import status_quo_outcome
 
 _CACHE_LOCK = threading.RLock()
 _FORECAST_CACHE: dict[str, dict[str, Any]] = {}
@@ -520,7 +521,17 @@ def run_stress_test(region: dict[str, Any], req: StressTestRequest) -> StressTes
 
     stressed_snap = _snapshot_from_plan(stressed_plan, fc_stressed, new_freeze_str, new_dead_gap)
 
-    as_was_cost_mln = _compute_as_was_2026_cost_mln(region)
+    # Symmetric comparison basis (R4 #9): compare MILP plan against status_quo_2026
+    # produced by the same rolling simulator for MODEL regions; fall back to the
+    # historical_2026 estimate for dynamic drop-in regions without daily series.
+    if fc_base.get("provenance") == "MODEL":
+        try:
+            sq_out = status_quo_outcome(region)
+            as_was_cost_mln = round(float(sq_out.result.objective_rub) / 1_000_000.0, 1)
+        except Exception:
+            as_was_cost_mln = _compute_as_was_2026_cost_mln(region)
+    else:
+        as_was_cost_mln = _compute_as_was_2026_cost_mln(region)
     as_was_cost_rub = round(as_was_cost_mln * 1_000_000.0, 0)
 
     delta_cost_mln = round(stressed_snap.total_cost_mln_rub - base_snap.total_cost_mln_rub, 1)

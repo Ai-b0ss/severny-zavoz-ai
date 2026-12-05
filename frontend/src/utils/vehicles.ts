@@ -17,12 +17,12 @@ export type LngLat = [number, number];
 /** Below this zoom the globe overview would turn into clutter. */
 export const VEHICLE_MIN_ZOOM = 3.2;
 const SOURCE = "fleet-geo";
-const FRAME_MS = 85;
-/** Calm cruise speeds in screen pixels per second. */
-const SPEED_PX: Record<VehicleKind, number> = { barge: 11, lighter: 8, truck: 12, plane: 30 };
+const FRAME_MS = 33;
+/** Smooth, realistic cruise speeds in screen pixels per second. */
+const SPEED_PX: Record<VehicleKind, number> = { barge: 15, lighter: 11, truck: 17, plane: 40 };
 /** Emergency sorties drawn for the archived "as it was in 2026" season. */
-const FACT_PLANES = 7;
-const MAX_PLANES = 9;
+const FACT_PLANES = 4;
+const MAX_PLANES = 4;
 /** Share of a round trip a vessel covers per day of the forecast horizon. */
 const DAY_SHARE = 0.045;
 
@@ -51,23 +51,23 @@ export function composeFleet(input: FleetInput): FleetCounts {
   const hasFlows = input.riverTons + input.lighterageTons + input.winterRoadTons + input.aviationTons > 1;
   let fleet: FleetCounts;
   if (input.mapMode === "fact") {
-    fleet = { barge: 2, lighter: 0, truck: 1, plane: FACT_PLANES };
+    fleet = { barge: 1, lighter: 0, truck: 1, plane: FACT_PLANES };
   } else {
     const flying = input.aviationFlights > 0 || input.aviationTons > 0.5;
     const ratio = input.aviationFlights / Math.max(1, input.factFlights ?? 100);
     fleet = {
-      barge: !hasFlows || input.riverTons > 0.5 ? 5 : 0,
-      lighter: input.lighterageTons > 0.5 ? 3 : 0,
-      truck: input.winterRoadTons > 0.5 ? 4 : input.allowWinterRoad ? 2 : 0,
-      plane: flying ? Math.max(1, Math.min(MAX_PLANES, Math.round(FACT_PLANES * ratio))) : 0,
+      barge: !hasFlows || input.riverTons > 0.5 ? 3 : 0,
+      lighter: input.lighterageTons > 0.5 ? (input.lighterageTons > 5000 ? 2 : 1) : 0,
+      truck: input.winterRoadTons > 0.5 ? 2 : input.allowWinterRoad ? 1 : 0,
+      plane: flying ? Math.max(input.aviationFlights >= 10 ? 2 : 1, Math.min(MAX_PLANES, Math.round(FACT_PLANES * ratio))) : 0,
     };
   }
   if (input.seasonFilter === "navigation") {
-    fleet = { ...fleet, plane: Math.min(fleet.plane, 1), truck: 0 };
+    fleet = { ...fleet, plane: Math.min(fleet.plane, 2), truck: 0 };
   } else if (input.seasonFilter === "dead_gap") {
     fleet = { ...fleet, barge: 0, lighter: 0, truck: 0 };
   } else if (input.seasonFilter === "winter") {
-    fleet = { barge: 0, lighter: 0, plane: Math.min(fleet.plane, 2), truck: fleet.truck ? fleet.truck + 1 : 0 };
+    fleet = { barge: 0, lighter: 0, plane: Math.min(fleet.plane, 2), truck: fleet.truck ? Math.min(3, fleet.truck + 1) : 0 };
   }
   return fleet;
 }
@@ -592,13 +592,7 @@ export class FleetAnimator {
 
   private tick = (now: number): void => {
     this.raf = requestAnimationFrame(this.tick);
-    if (
-      this.paused ||
-      document.hidden ||
-      this.map.isMoving() ||
-      this.map.isZooming() ||
-      this.map.isRotating()
-    ) {
+    if (this.paused || document.hidden) {
       this.last = now;
       return;
     }

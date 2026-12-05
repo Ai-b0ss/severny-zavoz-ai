@@ -207,20 +207,29 @@ def test_simulate_region_malformed_nested_payload_returns_422():
 
 
 def test_parameterized_sentinel_route_evenkia_200_yakutia_and_unknown_404():
-    """GET /api/sentinel/{region_id}{,/image} returns 200 for Evenkia and 404 for Yakutia / unknown regions."""
+    """GET /api/sentinel/{region_id}{,/image,/shoals} returns 200 for Evenkia & Yakutia SAR and 404 for unknown regions."""
     with TestClient(app) as client:
-        r_evk = client.get("/api/sentinel/evenkia_2026")
-        assert r_evk.status_code == 200
-        assert r_evk.json()["region_id"] == "evenkia_2026"
+        for active_rid in ("evenkia_2026", "yakutia_2026"):
+            r_meta = client.get(f"/api/sentinel/{active_rid}")
+            assert r_meta.status_code == 200
+            assert r_meta.json()["region_id"] == active_rid
 
-        r_evk_img = client.get("/api/sentinel/evenkia_2026/image")
-        assert r_evk_img.status_code == 200
-        assert "image/png" in r_evk_img.headers["content-type"]
-        assert r_evk_img.content.startswith(b"\x89PNG\r\n\x1a\n")
+            r_img = client.get(f"/api/sentinel/{active_rid}/image")
+            assert r_img.status_code == 200
+            assert "image/png" in r_img.headers["content-type"]
+            assert r_img.content.startswith(b"\x89PNG\r\n\x1a\n")
 
-        for missing_rid in ("yakutia_2026", "kolyma_2026", "nonexistent_region"):
+            r_shoals = client.get(f"/api/sentinel/{active_rid}/shoals")
+            assert r_shoals.status_code == 200
+            assert "geo+json" in r_shoals.headers["content-type"]
+            shoals_body = r_shoals.json()
+            assert shoals_body["type"] == "FeatureCollection"
+            assert shoals_body["metadata"]["provenance"] == "FACT_SENTINEL1_SAR"
+
+        for missing_rid in ("kolyma_2026", "nonexistent_region"):
             assert client.get(f"/api/sentinel/{missing_rid}").status_code == 404
             assert client.get(f"/api/sentinel/{missing_rid}/image").status_code == 404
+            assert client.get(f"/api/sentinel/{missing_rid}/shoals").status_code == 404
 
 
 def test_acceptance_gate_has_numeric_value_strict_sign_and_decimal():

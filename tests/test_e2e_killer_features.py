@@ -451,6 +451,32 @@ def test_dropin_custom_json_upload_loads_4th_region_cleanly(killer_session: _Kil
         json.dump(custom_basin, tmp, ensure_ascii=False, indent=2)
         tmp_path = Path(tmp.name)
 
+    inflight: set[Any] = set()
+
+    def _on_api_req(req: Any) -> None:
+        if "/api/" in req.url:
+            inflight.add(req)
+
+    def _on_api_done(req: Any) -> None:
+        inflight.discard(req)
+
+    def _drain_api_requests(quiet_ms: int = 450, timeout_s: float = 12.0) -> None:
+        deadline = time.monotonic() + timeout_s
+        quiet_since: float | None = None
+        while time.monotonic() < deadline:
+            page.wait_for_timeout(50)
+            if not inflight:
+                if quiet_since is None:
+                    quiet_since = time.monotonic()
+                elif (time.monotonic() - quiet_since) * 1000.0 >= quiet_ms:
+                    return
+            else:
+                quiet_since = None
+        raise AssertionError(f"In-flight API requests failed to drain within {timeout_s}s: {len(inflight)} remaining")
+
+    page.on("request", _on_api_req)
+    page.on("requestfinished", _on_api_done)
+    page.on("requestfailed", _on_api_done)
     try:
         page.locator('[data-testid="open-dropin-region-btn"]').click()
         page.wait_for_selector('[data-testid="dropin-region-modal"]', timeout=5000)
@@ -465,6 +491,8 @@ def test_dropin_custom_json_upload_loads_4th_region_cleanly(killer_session: _Kil
             "() => document.querySelector('[data-map-surface=\"true\"]')?.getAttribute('data-region') === 'anabar_test_2026'",
             timeout=10000,
         )
+        # Drain all SPA fetches (including debounced /api/stress-test) for anabar_test_2026
+        _drain_api_requests(quiet_ms=450)
         assert page.locator('button[data-region="anabar_test_2026"]').is_visible()
 
         # Verify zero horizontal overflow at 1440x900
@@ -473,6 +501,15 @@ def test_dropin_custom_json_upload_loads_4th_region_cleanly(killer_session: _Kil
         )
         assert dims["scrollW"] <= dims["innerW"] + 1
 
+        # Switch UI back to built-in region and drain ALL in-flight API fetches BEFORE deleting dynamic regions
+        # so un-aborted SPA requests for anabar_test_2026 never race against DELETE -> 404.
+        page.locator('button[data-region="yakutia_2026"]').click()
+        page.wait_for_function(
+            "() => document.querySelector('[data-map-surface=\"true\"]')?.getAttribute('data-region') === 'yakutia_2026'",
+            timeout=10000,
+        )
+        _drain_api_requests(quiet_ms=450)
+
         # Clean up dynamic regions so server returns to pristine built-in state
         for rid in ("anabar_test_2026", "kolyma_2026"):
             del_resp = page.request.delete(f"{killer_session.url}/api/regions/drop-in/{rid}")
@@ -480,5 +517,8 @@ def test_dropin_custom_json_upload_loads_4th_region_cleanly(killer_session: _Kil
 
         killer_session.assert_clean()
     finally:
+        page.remove_listener("request", _on_api_req)
+        page.remove_listener("requestfinished", _on_api_done)
+        page.remove_listener("requestfailed", _on_api_done)
         if tmp_path.exists():
             tmp_path.unlink()

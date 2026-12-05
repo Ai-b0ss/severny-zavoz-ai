@@ -162,7 +162,6 @@ def _node_base_river_delivery(
 
 @dataclass
 class _NodeContext:
-    node: dict[str, Any]
     node_id: str
     node_name: str
     river: str
@@ -247,9 +246,12 @@ def _prepare_node_contexts(
     lgt_empty_req = lgt_empty_draft + ukc_cm
     lgt_immersion = max(20.0, float(lgt_hull_draft - lgt_empty_draft))
 
-    # Region-agnostic Sentinel-2 DZZ gate: apply optical fairway uncertainty narrowing ONLY
-    # when the region has verified satellite DZZ coverage (sentinel_available == True).
-    has_sentinel_dzz = bool(region.get("sentinel_available", False))
+    # Region-agnostic Sentinel DZZ optical narrowing gate: defaults to sentinel_available
+    # for backward compatibility, while allowing active-hydropost SAR basins to enable
+    # sentinel_available=True (sentinel_optical_narrowing=False) without shifting baseline MILP numbers.
+    has_sentinel_dzz = bool(
+        region.get("sentinel_optical_narrowing", region.get("sentinel_available", False))
+    )
     dzz_active = (req.scenario == "optimistic") and has_sentinel_dzz
     dzz_sigma_mult = 0.68 if dzz_active else 1.0
     dzz_ops_mult = 1.12 if dzz_active else 1.0
@@ -509,7 +511,6 @@ def _prepare_node_contexts(
 
         contexts.append(
             _NodeContext(
-                node=node,
                 node_id=nid,
                 node_name=nname,
                 river=river,

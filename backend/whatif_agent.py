@@ -402,7 +402,7 @@ def parse_whatif_query_offline(
             depth_shift = sign * mag
             matched_rules.append(f"depth_standalone:{depth_shift:+.0f}cm")
         else:
-            m_d_unsigned = re.search(rf"(?:на\s+)?(\d+(?:[.,]\d+)?)\s*(см|cm|сантиметр\w*)", norm)
+            m_d_unsigned = re.search(r"(?:на\s+)?(\d+(?:[.,]\d+)?)\s*(см|cm|сантиметр\w*)", norm)
             if m_d_unsigned:
                 mag = _to_float(m_d_unsigned.group(1))
                 ctx_start = max(0, m_d_unsigned.start() - 35)
@@ -545,7 +545,7 @@ def parse_whatif_query_offline(
             if m_a_pct and any(k in norm for k in ("авиа", "тариф", "ан-26", "ан26", "вертол", "рейс", "дорож", "дешев", "aviation", "airlift")):
                 mag = _to_float(m_a_pct.group(1))
                 ctx = norm[max(0, m_a_pct.start() - 35) : min(len(norm), m_a_pct.end() + 25)]
-                sign = -1.0 if _has_any(ctx, _AVIA_NEG_CUES) else 1.0
+                sign = -1.0 if (_has_any(ctx, _AVIA_NEG_CUES) and not _has_any(ctx, _AVIA_POS_CUES)) else 1.0
                 avia_pct = sign * mag
                 matched_rules.append(f"avia_context:{avia_pct:+.0f}%")
 
@@ -681,14 +681,13 @@ def build_suggested_queries(region: dict[str, Any]) -> list[str]:
     return [
         f"Что если {shoal_short} просядет на 30 см и авиа подорожает на 20%?",
         f"Ледостав на р. {river} наступит раньше на 10 дней и глубина упадёт на 20 см",
-        f"Уровень воды поднимется на 15 см, а навигация будет длиннее на 7 дней",
-        f"Идеальный шторм: глубина −40 см, ледостав раньше на 1 неделю, авиация +35%",
+        "Уровень воды поднимется на 15 см, а навигация будет длиннее на 7 дней",
+        "Идеальный шторм: глубина −40 см, ледостав раньше на 1 неделю, авиация +35%",
     ]
 
 
 def _format_executive_answer(
     region: dict[str, Any],
-    parsed: WhatIfParsedParams,
     res: StressTestResponse,
     mode: Literal["offline_deterministic", "llm_tool_calling"],
     unloaded_hint: str | None,
@@ -797,7 +796,6 @@ def run_whatif_agent(
     stress_result = run_stress_test(target_region, tool_args)
     answer_ru, recommended_action_ru = _format_executive_answer(
         region=target_region,
-        parsed=parsed,
         res=stress_result,
         mode=mode,
         unloaded_hint=unloaded_hint,

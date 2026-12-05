@@ -5,6 +5,7 @@
 ## Для жюри и защиты
 - [`for-jury.md`](for-jury.md) — краткий обзор решения, ключевые цифры и воспроизводимость за 60 секунд
 - [`TEAM_QA_CHEATSHEET.md`](TEAM_QA_CHEATSHEET.md) — ответы на острые технические, экономические и регуляторные вопросы Q&A
+- [`QA_BUSINESS_15.md`](QA_BUSINESS_15.md) — 15 бизнес- и регуляторных вопросов Т1 (on-prem 187-ФЗ КИИ, 2 кошелька, бенчмарки нейросимволического AI 2026, суверенный стек)
 - [`ACCEPTANCE_REPORT.md`](ACCEPTANCE_REPORT.md) — сводка приёмочных гейтов и проверок
 - [`REQUIREMENT_MATRIX.md`](REQUIREMENT_MATRIX.md) — матрица соответствия критериям кейса ГК Т1
 - [`organizer-clarifications.md`](organizer-clarifications.md) — фиксация официальных уточнений организаторов и куратора

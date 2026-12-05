@@ -989,22 +989,113 @@ export interface ProvenanceResponse {
   provenance_legend?: Record<string, string>;
 }
 
+/**
+ * Sentinel-1 SAR shoal properties. The real RTC GeoJSON (data/geo/*_shoals_sar.geojson) ships
+ * `corridor_name`, `estimated_shoal_area_km2`, `date_utc`, `concurrent_s2_cloud_pct`,
+ * `local_contrast_db`, `detector`; the legacy synthetic fields stay optional for older payloads.
+ * Always read through `normalizeSarProps()`.
+ */
 export interface SarShoalProperties {
   id?: string;
+  kind?: string;
   region_id?: string;
   node_id?: string;
-  shoal_name_ru: string;
-  river: string;
-  provenance: string;
-  sensor: string;
-  method: string;
-  area_km2: number;
-  orbit_date: string;
-  cloud_cover_bypassed_pct: number;
-  depth_risk_cm: number;
+  provenance?: string;
+  river?: string;
+  // Real Sentinel-1 SAR RTC fields
+  corridor_id?: string;
+  corridor_name?: string;
+  scene_id?: string;
+  date_utc?: string;
+  reference_scene_id?: string;
+  reference_date_utc?: string;
+  orbit_direction?: string;
+  relative_orbit?: number;
+  polarization?: string;
+  local_contrast_db?: number;
+  max_contrast_db?: number;
+  vv_mean_db?: number;
+  vh_mean_db?: number;
+  temporal_vv_delta_db?: number;
+  estimated_shoal_area_km2?: number;
+  centroid_lon?: number;
+  centroid_lat?: number;
+  concurrent_s2_cloud_pct?: number;
+  detector?: string;
+  // Legacy / synthetic fields
+  shoal_name_ru?: string;
+  sensor?: string;
+  method?: string;
+  area_km2?: number;
+  orbit_date?: string;
+  cloud_cover_bypassed_pct?: number;
+  depth_risk_cm?: number;
   vv_vh_contrast_db?: number;
   risk_level?: RiskLevel | string;
   summary_ru?: string;
+}
+
+export interface NormalizedSarShoal {
+  id: string;
+  name: string;
+  river: string;
+  areaKm2: number | null;
+  orbitDate: string;
+  cloudPct: number | null;
+  contrastDb: number | null;
+  depthRiskCm: number | null;
+  provenance: string;
+  sensor: string;
+  detector: string;
+  sceneId: string | null;
+  summary: string | null;
+}
+
+function finiteOrNull(v: unknown): number | null {
+  if (v === null || v === undefined || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+const SAR_DETECTOR_RU: Record<string, string> = {
+  lee_speckle_2stage_local_contrast_cpu: "Lee-фильтр + 2-этапный локальный контраст (CPU)",
+};
+
+/** Maps real and legacy Sentinel-1 SAR property names onto one shape (never empty "SAR  км²"). */
+export function normalizeSarProps(raw: Partial<SarShoalProperties> | Record<string, unknown> | undefined | null): NormalizedSarShoal {
+  const p = (raw ?? {}) as Record<string, unknown>;
+  const detectorRaw = String(p.detector || p.method || "Sentinel-1 SAR RTC");
+  return {
+    id: String(p.id ?? ""),
+    name: String(p.shoal_name_ru || p.corridor_name || p.id || "Отмель Sentinel-1 SAR"),
+    river: String(p.river ?? ""),
+    areaKm2: finiteOrNull(p.area_km2 ?? p.estimated_shoal_area_km2),
+    orbitDate: String(p.orbit_date || p.date_utc || "—"),
+    cloudPct: finiteOrNull(p.cloud_cover_bypassed_pct ?? p.concurrent_s2_cloud_pct),
+    contrastDb: finiteOrNull(p.local_contrast_db ?? p.vv_vh_contrast_db),
+    depthRiskCm: finiteOrNull(p.depth_risk_cm),
+    provenance: String(p.provenance || "FACT_SENTINEL1_SAR"),
+    sensor: String(p.sensor || (p.polarization ? `Sentinel-1 SAR RTC (${String(p.polarization)})` : "Sentinel-1 SAR RTC (VV/VH)")),
+    detector: SAR_DETECTOR_RU[detectorRaw] ?? detectorRaw,
+    sceneId: p.scene_id ? String(p.scene_id) : null,
+    summary: p.summary_ru ? String(p.summary_ru) : null,
+  };
+}
+
+/** Area with Russian decimal comma, e.g. "3,79 км²"; "—" when unknown. */
+export function fmtSarArea(km2: number | null): string {
+  if (km2 === null) return "—";
+  return `${km2.toLocaleString("ru-RU", { maximumFractionDigits: km2 < 10 ? 2 : 1 })} км²`;
+}
+
+/** Depth risk when known, otherwise the radar contrast. */
+export function fmtSarSignal(s: NormalizedSarShoal): string {
+  if (s.depthRiskCm !== null) return `Риск осадки: ${Math.round(s.depthRiskCm)} см`;
+  if (s.contrastDb !== null) {
+    const v = s.contrastDb.toLocaleString("ru-RU", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    return `ΔVV: ${s.contrastDb >= 0 ? "+" : "−"}${v.replace("-", "")} дБ`;
+  }
+  return "Сигнал: —";
 }
 
 export interface SarShoalFeature {

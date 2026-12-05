@@ -42,14 +42,14 @@ const PAD_B = 26;
 const SERIES_PALETTE = [
   "var(--accent-primary)",
   "var(--status-warning)",
-  "var(--status-violet)",
+  "var(--arctic-cyan)",
 ] as const;
 const EXPORT_CSS_VARS = [
   "--accent-primary",
   "--status-danger",
   "--status-warning",
   "--status-success",
-  "--status-violet",
+  "--arctic-cyan",
   "--text-primary",
   "--text-muted",
   "--border-subtle",
@@ -99,8 +99,7 @@ const GANTT_META_STYLE: React.CSSProperties = { fontSize: 11, color: "var(--text
 const DOT_SUCCESS_STYLE: React.CSSProperties = { background: "var(--status-success)" };
 const DOT_WARN_STYLE: React.CSSProperties = { background: "var(--status-warning)" };
 const DOT_DANGER_STYLE: React.CSSProperties = { background: "var(--status-danger)" };
-const DOT_VIOLET_STYLE: React.CSSProperties = { background: "var(--status-violet)" };
-const SOURCES_HEAD_STYLE: React.CSSProperties = { marginBottom: 6 };
+const DOT_VIOLET_STYLE: React.CSSProperties = { background: "var(--arctic-cyan)" };
 const SOURCES_LIST_STYLE: React.CSSProperties = {
   margin: 0,
   paddingLeft: 18,
@@ -687,6 +686,17 @@ export const ForecastPanel = memo(function ForecastPanel({
               ROC-AUC <strong>{validation.regAuc.toFixed(3)}</strong>
             </span>
           )}
+          {forecast.first_alert_date && (
+            <span className="val-item highlight">
+              Сигнал ML <strong>{fmtDayMonth(forecast.first_alert_date)}</strong>
+            </span>
+          )}
+        </div>
+
+        <details className="meta-disclosure">
+          <summary>Методика: Brier, NSE, покрытие интервалов, CUSUM, ERA5</summary>
+          <div className="meta-disclosure-body">
+        <div className="val-row">
           {validation.regBrier != null && (
             <span className="val-item">
               Brier <strong>{validation.regBrier.toFixed(3)}</strong>
@@ -815,6 +825,8 @@ export const ForecastPanel = memo(function ForecastPanel({
             </span>
           </div>
         )}
+          </div>
+        </details>
       </div>
 
       {/* Interactive Sentinel-2 Optical + Sentinel-1 SAR Evidence Card with Loading/Error States */}
@@ -1236,17 +1248,19 @@ export const ForecastPanel = memo(function ForecastPanel({
         </div>
       </div>
 
-      {/* Data sources */}
+      {/* Data sources — secondary, behind progressive disclosure */}
       <div className="card">
-        <div className="card-head" style={SOURCES_HEAD_STYLE}>
-          <h3 className="card-title">Источники наблюдений</h3>
-          <span className="badge badge-FACT_2026 mono tabular-nums">FACT_2026</span>
-        </div>
-        <ul style={SOURCES_LIST_STYLE}>
-          {forecast.metrics.data_sources.map((s) => (
-            <li key={s}>{s}</li>
-          ))}
-        </ul>
+        <details className="meta-disclosure meta-disclosure-flush">
+          <summary>
+            Источники наблюдений · {forecast.metrics.data_sources.length}{" "}
+            <span className="badge badge-FACT_2026 mono tabular-nums">FACT_2026</span>
+          </summary>
+          <ul style={SOURCES_LIST_STYLE}>
+            {forecast.metrics.data_sources.map((s) => (
+              <li key={s}>{s}</li>
+            ))}
+          </ul>
+        </details>
       </div>
     </>
   );

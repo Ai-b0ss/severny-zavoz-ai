@@ -403,48 +403,39 @@ export function DraftCrossSection({
           </text>
         </svg>
 
+        {/* One verdict line: loaded draft is the anchor; lighterage is the fallback status */}
         <div className="draft-verdict-row">
-          <span>
-            {loadedPasses ? (
-              <span className="badge badge-success">
-                <Check size={12} /> Судно в грузу проходит
-              </span>
-            ) : (
-              <span className="badge badge-danger">
-                <AlertTriangle size={12} /> Посадка на мель (−{deficitLoaded} см)
-              </span>
-            )}
-          </span>
-          <span>
-            {lighterPasses ? (
-              <span className="badge badge-warning">
-                <Check size={12} /> Лихтеровка проходит (+{clearanceLighter} см запас)
-              </span>
-            ) : (
-              <span className="badge badge-danger">
-                <AlertTriangle size={12} /> Лихтеровка заблокирована (−{Math.abs(clearanceLighter)} см)
-              </span>
-            )}
+          {loadedPasses ? (
+            <span className="badge badge-success">
+              <Check size={12} /> Судно в грузу проходит
+            </span>
+          ) : (
+            <span className="badge badge-danger">
+              <AlertTriangle size={12} /> Посадка на мель (−{deficitLoaded} см)
+            </span>
+          )}
+          <span className={`draft-verdict-sub ${lighterPasses ? "" : "is-danger"}`}>
+            {lighterPasses
+              ? `Лихтеровка проходит · запас +${clearanceLighter} см`
+              : `Лихтеровка заблокирована · −${Math.abs(clearanceLighter)} см`}
           </span>
         </div>
 
-        {/* Honest Physics Engineering Footer from MILP NodeRiskProfile */}
-        <div className="draft-physics-footer mono" data-testid="draft-physics-footer">
-          <span className="badge badge-quiet">
-            Гружёный ход: p50 (+ТПС) · Порожний возврат: p05 (conformal)
-          </span>
+        {/* Honest Physics Engineering Footer from MILP NodeRiskProfile — one quiet telemetry line */}
+        <div className="draft-physics-footer telemetry-line" data-testid="draft-physics-footer">
+          <span>Груж. ход p50 (+ТПС) · порожний возврат p05</span>
           {riskProfile && (
             <>
-              <span className={`badge ${returnPassed ? "badge-success" : "badge-danger"}`}>
-                {returnPassed ? <Check size={11} /> : <AlertTriangle size={11} />}
-                Возврат порожнём: {returnDepth} {returnPassed ? "≥" : "<"} {emptyReq} см{" "}
-                {returnPassed ? "✓" : "✕"}
+              <span className={returnPassed ? "" : "telemetry-danger"}>
+                Возврат: <strong>{returnDepth} {returnPassed ? "≥" : "<"} {emptyReq} см</strong> {returnPassed ? "✓" : "✕"}
               </span>
               {tpcPct != null && (
-                <span className="badge badge-quiet">Загрузка (TPC): {tpcPct}%</span>
+                <span>
+                  TPC <strong>{tpcPct}%</strong>
+                </span>
               )}
-              <span className="badge badge-quiet">
-                p05/p02: {riskProfile.effective_trough_p05_cm} / {riskProfile.effective_trough_p02_cm} см
+              <span>
+                p05/p02 <strong>{riskProfile.effective_trough_p05_cm} / {riskProfile.effective_trough_p02_cm} см</strong>
               </span>
             </>
           )}

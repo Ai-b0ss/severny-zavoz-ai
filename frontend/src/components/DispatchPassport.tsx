@@ -133,7 +133,7 @@ export function DispatchPassport({
           </div>
           <button
             type="button"
-            className="btn btn-primary btn-xs"
+            className="btn btn-xs"
             onClick={onPrint}
             disabled={!plan}
             title={!plan ? "Дождитесь завершения расчёта MILP" : "Открыть печатную форму А4"}

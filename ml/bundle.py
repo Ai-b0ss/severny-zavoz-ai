@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,7 @@ from threadpoolctl import threadpool_limits
 from ml.config import (ALL_QUANTILES, ARTIFACTS_DIR, CDF_MAX_PROBABILITY,
                        CDF_MIN_PROBABILITY, DECADE_WINDOWS,
                        DEPTH_CALIBRATION_HORIZON_BUCKETS,
+                       DEPTH_CALIBRATION_MIN_PAIRS,
                        DEPTH_CALIBRATION_START, H_DAYS)
 from ml.features import build_feature_matrix
 from ml.series import PointSeries, load_point_series
@@ -312,6 +314,111 @@ def apply_depth_calibration(bundle: dict[str, Any], depth_quantiles_cm: np.ndarr
             raise ValueError("В бандле нет калибровки глубины")
         result *= np.exp(np.asarray(calibration[layer][key]["correction_log"], dtype=float))
     return np.maximum(0.0, np.maximum.accumulate(result, axis=-1) - water_drop_cm)
+
+
+ONLINE_LOWER_QUANTILES: tuple[tuple[int, float], ...] = (
+    (0, 0.01),
+    (1, 0.02),
+    (2, 0.05),
+    (3, 0.10),
+)
+
+
+def hydrograph_phase_at_index(ps: PointSeries, as_of_idx: int) -> str:
+    """Причинная фаза гидрографа на дату as_of_idx по Q(t) и Q(t-3): rise / fall / low_water."""
+    if as_of_idx < 3 or as_of_idx >= len(ps.q):
+        return "low_water"
+    q_now = float(ps.q[as_of_idx])
+    q_prev = float(ps.q[as_of_idx - 3])
+    if not (math.isfinite(q_now) and math.isfinite(q_prev)) or q_now <= 0.0 or q_prev <= 0.0:
+        return "low_water"
+    if q_now > q_prev * 1.05:
+        return "rise"
+    if q_now < q_prev * 0.95:
+        return "fall"
+    return "low_water"
+
+
+def horizon_bucket_key(h: int) -> str:
+    """Возвращает ключ корзины горизонта 1-3 / 4-7 / 8-14."""
+    for start, end in DEPTH_CALIBRATION_HORIZON_BUCKETS:
+        if start <= h <= end:
+            return f"{start}-{end}"
+    return f"{h}"
+
+
+def compute_online_depth_shifts(
+    residuals_by_key: dict[tuple[str, ...], list[tuple[float, float, float, float]]],
+    segment_id: str,
+    river: str,
+    phase: str,
+    bucket: str,
+    anchor_kind: str = "bulletin",
+    min_pairs: int = DEPTH_CALIBRATION_MIN_PAIRS,
+) -> tuple[np.ndarray, str, int]:
+    """Причинные аддитивные поправки (<= 0 см) к нижним квантилям глубины по расширяющемуся окну.
+
+    Разделяет режимы якоря (anchor_kind: 'bulletin' vs 'synthetic'), чтобы ошибки
+    ранней синтетики не смещали прогнозы, заякоренные на реальный бюллетень.
+    Иерархия откатов: (anchor_kind, segment, phase, bucket) -> (anchor_kind, segment, bucket) ->
+    (anchor_kind, river, phase, bucket) -> (anchor_kind, river, bucket) -> без поправки.
+    Используется конечная конформная поправка floor((n+1)*tau)-1; сдвиг всегда <= 0
+    и монотонен по хвосту (shift[p01] <= shift[p02] <= shift[p05] <= shift[p10] <= 0).
+    """
+    candidates = (
+        (("seg_phase", anchor_kind, segment_id, phase, bucket), "segment_phase"),
+        (("seg", anchor_kind, segment_id, bucket), "segment"),
+        (("river_phase", anchor_kind, river, phase, bucket), "river_phase"),
+        (("river", anchor_kind, river, bucket), "river"),
+    )
+    chosen: list[tuple[float, float, float, float]] | None = None
+    level = "none"
+    for key, lvl in candidates:
+        rows = residuals_by_key.get(key)
+        if rows and len(rows) >= min_pairs:
+            chosen = rows
+            level = lvl
+            break
+    shifts = np.zeros(len(ALL_QUANTILES), dtype=float)
+    if not chosen:
+        return shifts, level, 0
+    n = len(chosen)
+    for col, (q_idx, tau) in enumerate(ONLINE_LOWER_QUANTILES):
+        errs = sorted(row[col] for row in chosen)
+        rank = max(0, min(n - 1, math.floor((n + 1) * tau) - 1))
+        shifts[q_idx] = min(0.0, float(errs[rank]))
+    # Монотонность сдвига вниз к экстремальному хвосту, чтобы p01 < p02 < p05 не схлопывались.
+    for col in range(len(ONLINE_LOWER_QUANTILES) - 2, -1, -1):
+        q_lo = ONLINE_LOWER_QUANTILES[col][0]
+        q_hi = ONLINE_LOWER_QUANTILES[col + 1][0]
+        shifts[q_lo] = min(shifts[q_lo], shifts[q_hi])
+    return shifts, level, n
+
+
+def apply_online_depth_calibration(
+    raw_depth_cm: np.ndarray,
+    shifts_cm: np.ndarray | None,
+    water_drop_cm: float = 0.0,
+) -> np.ndarray:
+    """Применяет причинный сдвиг нижних квантилей глубины (p01..p10), затем сгон и порядок квантилей."""
+    values = np.asarray(raw_depth_cm, dtype=float).copy()
+    if shifts_cm is not None:
+        s = np.asarray(shifts_cm, dtype=float)
+        # Только расширение вниз нижних квантилей (p01..p10); p50 и p90 не сдвигаются.
+        for q_idx, _ in ONLINE_LOWER_QUANTILES:
+            values[q_idx] += min(0.0, float(s[q_idx]))
+    values -= float(water_drop_cm)
+    values = np.maximum(0.0, values)
+    return np.maximum.accumulate(values, axis=-1)
+
+
+def cdf_below_depth_quantiles(depth_quantiles_cm: np.ndarray, draft_cm: float) -> float:
+    """Вероятность глубины ниже осадки, согласованная с откалиброванными квантилями глубины (в log-пространстве)."""
+    if draft_cm <= 0.0:
+        return float(CDF_MIN_PROBABILITY)
+    log_q = np.log(np.maximum(np.asarray(depth_quantiles_cm, dtype=float), 1.0))
+    log_thr = math.log(max(float(draft_cm), 1.0))
+    return cdf_below(log_q, log_thr)
 
 
 def predict_freeze_up(bundle: dict[str, Any], point_id: str, as_of_idx: int,

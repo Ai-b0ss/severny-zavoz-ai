@@ -104,3 +104,86 @@ def test_step_3_2_actual_depth_carries_bulletin_in_36_day_gap():
     depth, src = rolling._actual_depth(seg, date(2026, 7, 25), bulletin, 3)
     assert src == "FACT_2026_CARRIED"
     assert 50.0 < depth < 600.0
+
+
+def test_step_3_3_strict_causality_under_future_mutation(tmp_path, monkeypatch):
+    """Подмена всех бюллетеней (+111 см) и рядов расхода (×0.3 − 7) после t не должна менять прогноз на дату t."""
+    import csv
+    import json
+    from ml import config as ml_config
+    from ml import forecast_model as fm
+    from ml import series as ml_series
+
+    as_of = "2026-08-14"
+    region = REGIONS["yakutia_2026"]
+
+    fm.clear_forecast_caches()
+    baseline = build_region_forecast(region, water_drop_cm=0, as_of_date=as_of)
+
+    # Копируем и мутируем ряды расхода строго после as_of
+    mut_points = tmp_path / "points"
+    mut_points.mkdir()
+    for src in ml_config.POINTS_DIR.glob("*.csv"):
+        dst = mut_points / src.name
+        with src.open(encoding="utf-8", newline="") as fin, dst.open("w", encoding="utf-8", newline="") as fout:
+            reader = csv.DictReader(fin)
+            writer = csv.DictWriter(fout, fieldnames=reader.fieldnames)
+            writer.writeheader()
+            for row in reader:
+                if row["date"] > as_of and row.get("discharge_m3s"):
+                    try:
+                        val = float(row["discharge_m3s"])
+                        row["discharge_m3s"] = f"{max(0.1, val * 0.3 - 7.0):.4f}"
+                    except ValueError:
+                        pass
+                writer.writerow(row)
+
+    # Копируем и мутируем бюллетень строго после as_of
+    mut_bul = tmp_path / "bulletins"
+    mut_bul.mkdir()
+    src_bul = ml_config.BULLETIN_DIR / "depths_2026.csv"
+    dst_bul = mut_bul / "depths_2026.csv"
+    with src_bul.open(encoding="utf-8", newline="") as fin, dst_bul.open("w", encoding="utf-8", newline="") as fout:
+        reader = csv.DictReader(fin)
+        writer = csv.DictWriter(fout, fieldnames=reader.fieldnames)
+        writer.writeheader()
+        for row in reader:
+            if row["date"] > as_of and row.get("depth_cm"):
+                try:
+                    row["depth_cm"] = f"{float(row['depth_cm']) + 111.0:.1f}"
+                except ValueError:
+                    pass
+            writer.writerow(row)
+
+    monkeypatch.setattr(fm, "POINTS_DIR", mut_points)
+    monkeypatch.setattr(fm, "BULLETIN_DIR", mut_bul)
+    monkeypatch.setattr(ml_series, "POINTS_DIR", mut_points)
+    fm.clear_forecast_caches()
+    try:
+        mutated = build_region_forecast(region, water_drop_cm=0, as_of_date=as_of)
+    finally:
+        fm.clear_forecast_caches()
+
+    # issued_at — wall-clock timestamp; остальные поля обязаны совпасть побайтно.
+    baseline_cmp = {k: v for k, v in baseline.items() if k != "issued_at"}
+    mutated_cmp = {k: v for k, v in mutated.items() if k != "issued_at"}
+    assert json.dumps(baseline_cmp, sort_keys=True, ensure_ascii=False) == json.dumps(
+        mutated_cmp, sort_keys=True, ensure_ascii=False
+    )
+
+
+def test_step_3_3_online_calibration_p_below_consistent():
+    """Вероятности p_below_* согласованы с откалиброванными квантилями глубины."""
+    region = REGIONS["yakutia_2026"]
+    std_draft = next(f["draft_loaded_cm"] for f in region["fleet"] if f["type"] == "RIVER_STANDARD")
+    lgt_draft = next(f["draft_loaded_cm"] for f in region["fleet"] if f["type"] == "LIGHTERAGE_BARGE")
+    fc = build_region_forecast(region, water_drop_cm=0, as_of_date="2026-08-14")
+    for node in fc["nodes"]:
+        for seg in node["route"]:
+            for day in seg["days"]:
+                assert day["depth_p01_cm"] <= day["depth_p02_cm"] <= day["depth_p05_cm"] <= day["depth_p10_cm"] <= day["depth_p50_cm"]
+                if day["depth_p05_cm"] < std_draft - 1.0:
+                    assert day["p_below_std_draft"] >= 0.05
+                if day["depth_p05_cm"] < lgt_draft - 1.0:
+                    assert day["p_below_lgt_draft"] >= 0.05
+                assert day["p_below_lgt_draft"] <= day["p_below_std_draft"] + 1e-6

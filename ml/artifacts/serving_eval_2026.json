@@ -1,0 +1,823 @@
+{
+  "region_id": "yakutia_2026",
+  "start_date": "2026-06-01",
+  "end_date": "2026-10-10",
+  "overall": {
+    "n": 4967,
+    "coverage": {
+      "p01": 0.0993,
+      "p02": 0.1107,
+      "p05": 0.1353,
+      "p10": 0.1782,
+      "p50": 0.5297
+    },
+    "pinball_cm": {
+      "p01": 6.095,
+      "p02": 7.582,
+      "p05": 10.998,
+      "p10": 14.619,
+      "p50": 22.807
+    },
+    "mae_p50_cm": 45.61,
+    "bias_p50_cm": 7.96,
+    "mean_fact_minus_p05_cm": 65.26,
+    "dangerous_miss_290_count": 159,
+    "dangerous_miss_290_rate": 0.032,
+    "dangerous_miss_290_cond_rate": 0.0481,
+    "dangerous_miss_190_count": 130,
+    "dangerous_miss_190_rate": 0.0262,
+    "dangerous_miss_190_cond_rate": 0.1629
+  },
+  "aug_sep": {
+    "n": 4312,
+    "coverage": {
+      "p01": 0.0763,
+      "p02": 0.0867,
+      "p05": 0.1143,
+      "p10": 0.163,
+      "p50": 0.5206
+    },
+    "pinball_cm": {
+      "p01": 4.401,
+      "p02": 5.505,
+      "p05": 8.45,
+      "p10": 12.029,
+      "p50": 21.454
+    },
+    "mae_p50_cm": 42.91,
+    "bias_p50_cm": 2.42,
+    "mean_fact_minus_p05_cm": 70.18,
+    "dangerous_miss_290_count": 54,
+    "dangerous_miss_290_rate": 0.0125,
+    "dangerous_miss_290_cond_rate": 0.0189,
+    "dangerous_miss_190_count": 130,
+    "dangerous_miss_190_rate": 0.0301,
+    "dangerous_miss_190_cond_rate": 0.172
+  },
+  "by_segment": {
+    "indigirka_bar_cut": {
+      "n": 854,
+      "coverage": {
+        "p01": 0.1803,
+        "p02": 0.1862,
+        "p05": 0.233,
+        "p10": 0.2763,
+        "p50": 0.452
+      },
+      "pinball_cm": {
+        "p01": 12.632,
+        "p02": 13.912,
+        "p05": 17.229,
+        "p10": 20.831,
+        "p50": 30.624
+      },
+      "mae_p50_cm": 61.25,
+      "bias_p50_cm": -3.09,
+      "mean_fact_minus_p05_cm": 61.12,
+      "dangerous_miss_290_count": 4,
+      "dangerous_miss_290_rate": 0.0047,
+      "dangerous_miss_290_cond_rate": 0.0051,
+      "dangerous_miss_190_count": 109,
+      "dangerous_miss_190_rate": 0.1276,
+      "dangerous_miss_190_cond_rate": 0.458
+    },
+    "indigirka_belaya_gora_chokurdakh": {
+      "n": 476,
+      "coverage": {
+        "p01": 0.1197,
+        "p02": 0.1218,
+        "p05": 0.1765,
+        "p10": 0.2185,
+        "p50": 0.6765
+      },
+      "pinball_cm": {
+        "p01": 4.317,
+        "p02": 5.448,
+        "p05": 9.35,
+        "p10": 13.7,
+        "p50": 19.03
+      },
+      "mae_p50_cm": 38.06,
+      "bias_p50_cm": 20.26,
+      "mean_fact_minus_p05_cm": 51.98,
+      "dangerous_miss_290_count": 8,
+      "dangerous_miss_290_rate": 0.0168,
+      "dangerous_miss_290_cond_rate": 0.0229,
+      "dangerous_miss_190_count": 3,
+      "dangerous_miss_190_rate": 0.0063,
+      "dangerous_miss_190_cond_rate": 0.0179
+    },
+    "indigirka_chokurdakh_nemkov": {
+      "n": 350,
+      "coverage": {
+        "p01": 0.0,
+        "p02": 0.0,
+        "p05": 0.0029,
+        "p10": 0.0229,
+        "p50": 0.6343
+      },
+      "pinball_cm": {
+        "p01": 1.2,
+        "p02": 2.196,
+        "p05": 4.647,
+        "p10": 8.043,
+        "p50": 15.909
+      },
+      "mae_p50_cm": 31.82,
+      "bias_p50_cm": 3.28,
+      "mean_fact_minus_p05_cm": 92.85,
+      "dangerous_miss_290_count": 0,
+      "dangerous_miss_290_rate": 0.0,
+      "dangerous_miss_290_cond_rate": 0.0,
+      "dangerous_miss_190_count": 0,
+      "dangerous_miss_190_rate": 0.0,
+      "dangerous_miss_190_cond_rate": 0.0
+    },
+    "yana_bar_cut": {
+      "n": 994,
+      "coverage": {
+        "p01": 0.0855,
+        "p02": 0.1046,
+        "p05": 0.1197,
+        "p10": 0.1509,
+        "p50": 0.4376
+      },
+      "pinball_cm": {
+        "p01": 4.039,
+        "p02": 5.46,
+        "p05": 8.943,
+        "p10": 13.103,
+        "p50": 25.239
+      },
+      "mae_p50_cm": 50.48,
+      "bias_p50_cm": -3.8,
+      "mean_fact_minus_p05_cm": 82.02,
+      "dangerous_miss_290_count": 32,
+      "dangerous_miss_290_rate": 0.0322,
+      "dangerous_miss_290_cond_rate": 0.0476,
+      "dangerous_miss_190_count": 18,
+      "dangerous_miss_190_rate": 0.0181,
+      "dangerous_miss_190_cond_rate": 0.6429
+    },
+    "yana_nizhneyansk_uedey": {
+      "n": 602,
+      "coverage": {
+        "p01": 0.005,
+        "p02": 0.005,
+        "p05": 0.01,
+        "p10": 0.015,
+        "p50": 0.2409
+      },
+      "pinball_cm": {
+        "p01": 1.456,
+        "p02": 2.752,
+        "p05": 6.179,
+        "p10": 10.472,
+        "p50": 16.102
+      },
+      "mae_p50_cm": 32.2,
+      "bias_p50_cm": -25.24,
+      "mean_fact_minus_p05_cm": 121.42,
+      "dangerous_miss_290_count": 0,
+      "dangerous_miss_290_rate": 0.0,
+      "dangerous_miss_290_cond_rate": 0.0,
+      "dangerous_miss_190_count": 0,
+      "dangerous_miss_190_rate": 0.0,
+      "dangerous_miss_190_cond_rate": 0.0
+    },
+    "yana_severny_nizhneyansk": {
+      "n": 868,
+      "coverage": {
+        "p01": 0.0922,
+        "p02": 0.1152,
+        "p05": 0.1256,
+        "p10": 0.1797,
+        "p50": 0.6509
+      },
+      "pinball_cm": {
+        "p01": 5.747,
+        "p02": 7.451,
+        "p05": 10.447,
+        "p10": 12.735,
+        "p50": 17.998
+      },
+      "mae_p50_cm": 36.0,
+      "bias_p50_cm": 23.52,
+      "mean_fact_minus_p05_cm": 36.4,
+      "dangerous_miss_290_count": 34,
+      "dangerous_miss_290_rate": 0.0392,
+      "dangerous_miss_290_cond_rate": 0.0486,
+      "dangerous_miss_190_count": 0,
+      "dangerous_miss_190_rate": 0.0,
+      "dangerous_miss_190_cond_rate": 0.0
+    },
+    "yana_ust_kuyga_severny": {
+      "n": 823,
+      "coverage": {
+        "p01": 0.1385,
+        "p02": 0.1531,
+        "p05": 0.1871,
+        "p10": 0.2697,
+        "p50": 0.6756
+      },
+      "pinball_cm": {
+        "p01": 8.666,
+        "p02": 10.774,
+        "p05": 14.776,
+        "p10": 18.351,
+        "p50": 26.852
+      },
+      "mae_p50_cm": 53.7,
+      "bias_p50_cm": 36.4,
+      "mean_fact_minus_p05_cm": 34.59,
+      "dangerous_miss_290_count": 81,
+      "dangerous_miss_290_rate": 0.0984,
+      "dangerous_miss_290_cond_rate": 0.1414,
+      "dangerous_miss_190_count": 0,
+      "dangerous_miss_190_rate": 0.0,
+      "dangerous_miss_190_cond_rate": 0.0
+    }
+  },
+  "aug_sep_by_segment": {
+    "indigirka_bar_cut": {
+      "n": 854,
+      "coverage": {
+        "p01": 0.1803,
+        "p02": 0.1862,
+        "p05": 0.233,
+        "p10": 0.2763,
+        "p50": 0.452
+      },
+      "pinball_cm": {
+        "p01": 12.632,
+        "p02": 13.912,
+        "p05": 17.229,
+        "p10": 20.831,
+        "p50": 30.624
+      },
+      "mae_p50_cm": 61.25,
+      "bias_p50_cm": -3.09,
+      "mean_fact_minus_p05_cm": 61.12,
+      "dangerous_miss_290_count": 4,
+      "dangerous_miss_290_rate": 0.0047,
+      "dangerous_miss_290_cond_rate": 0.0051,
+      "dangerous_miss_190_count": 109,
+      "dangerous_miss_190_rate": 0.1276,
+      "dangerous_miss_190_cond_rate": 0.458
+    },
+    "indigirka_belaya_gora_chokurdakh": {
+      "n": 434,
+      "coverage": {
+        "p01": 0.1313,
+        "p02": 0.1336,
+        "p05": 0.1935,
+        "p10": 0.2396,
+        "p50": 0.6959
+      },
+      "pinball_cm": {
+        "p01": 4.646,
+        "p02": 5.804,
+        "p05": 9.867,
+        "p10": 14.325,
+        "p50": 20.54
+      },
+      "mae_p50_cm": 41.08,
+      "bias_p50_cm": 22.33,
+      "mean_fact_minus_p05_cm": 49.25,
+      "dangerous_miss_290_count": 8,
+      "dangerous_miss_290_rate": 0.0184,
+      "dangerous_miss_290_cond_rate": 0.026,
+      "dangerous_miss_190_count": 3,
+      "dangerous_miss_190_rate": 0.0069,
+      "dangerous_miss_190_cond_rate": 0.0238
+    },
+    "indigirka_chokurdakh_nemkov": {
+      "n": 308,
+      "coverage": {
+        "p01": 0.0,
+        "p02": 0.0,
+        "p05": 0.0032,
+        "p10": 0.026,
+        "p50": 0.6299
+      },
+      "pinball_cm": {
+        "p01": 1.267,
+        "p02": 2.308,
+        "p05": 4.884,
+        "p10": 8.484,
+        "p50": 17.227
+      },
+      "mae_p50_cm": 34.45,
+      "bias_p50_cm": 2.49,
+      "mean_fact_minus_p05_cm": 97.57,
+      "dangerous_miss_290_count": 0,
+      "dangerous_miss_290_rate": 0.0,
+      "dangerous_miss_290_cond_rate": 0.0,
+      "dangerous_miss_190_count": 0,
+      "dangerous_miss_190_rate": 0.0,
+      "dangerous_miss_190_cond_rate": 0.0
+    },
+    "yana_bar_cut": {
+      "n": 826,
+      "coverage": {
+        "p01": 0.0956,
+        "p02": 0.1186,
+        "p05": 0.1368,
+        "p10": 0.1731,
+        "p50": 0.3995
+      },
+      "pinball_cm": {
+        "p01": 3.888,
+        "p02": 5.345,
+        "p05": 8.872,
+        "p10": 13.043,
+        "p50": 24.944
+      },
+      "mae_p50_cm": 49.89,
+      "bias_p50_cm": -9.57,
+      "mean_fact_minus_p05_cm": 76.91,
+      "dangerous_miss_290_count": 26,
+      "dangerous_miss_290_rate": 0.0315,
+      "dangerous_miss_290_cond_rate": 0.0502,
+      "dangerous_miss_190_count": 18,
+      "dangerous_miss_190_rate": 0.0218,
+      "dangerous_miss_190_cond_rate": 0.6429
+    },
+    "yana_nizhneyansk_uedey": {
+      "n": 602,
+      "coverage": {
+        "p01": 0.005,
+        "p02": 0.005,
+        "p05": 0.01,
+        "p10": 0.015,
+        "p50": 0.2409
+      },
+      "pinball_cm": {
+        "p01": 1.456,
+        "p02": 2.752,
+        "p05": 6.179,
+        "p10": 10.472,
+        "p50": 16.102
+      },
+      "mae_p50_cm": 32.2,
+      "bias_p50_cm": -25.24,
+      "mean_fact_minus_p05_cm": 121.42,
+      "dangerous_miss_290_count": 0,
+      "dangerous_miss_290_rate": 0.0,
+      "dangerous_miss_290_cond_rate": 0.0,
+      "dangerous_miss_190_count": 0,
+      "dangerous_miss_190_rate": 0.0,
+      "dangerous_miss_190_cond_rate": 0.0
+    },
+    "yana_severny_nizhneyansk": {
+      "n": 658,
+      "coverage": {
+        "p01": 0.0106,
+        "p02": 0.0243,
+        "p05": 0.0365,
+        "p10": 0.1064,
+        "p50": 0.6641
+      },
+      "pinball_cm": {
+        "p01": 0.732,
+        "p02": 1.287,
+        "p05": 2.816,
+        "p10": 4.687,
+        "p50": 12.866
+      },
+      "mae_p50_cm": 25.73,
+      "bias_p50_cm": 14.1,
+      "mean_fact_minus_p05_cm": 46.99,
+      "dangerous_miss_290_count": 4,
+      "dangerous_miss_290_rate": 0.0061,
+      "dangerous_miss_290_cond_rate": 0.0066,
+      "dangerous_miss_190_count": 0,
+      "dangerous_miss_190_rate": 0.0,
+      "dangerous_miss_190_cond_rate": 0.0
+    },
+    "yana_ust_kuyga_severny": {
+      "n": 630,
+      "coverage": {
+        "p01": 0.046,
+        "p02": 0.0635,
+        "p05": 0.1048,
+        "p10": 0.2111,
+        "p50": 0.7159
+      },
+      "pinball_cm": {
+        "p01": 1.925,
+        "p02": 2.71,
+        "p05": 4.819,
+        "p10": 8.08,
+        "p50": 21.227
+      },
+      "mae_p50_cm": 42.45,
+      "bias_p50_cm": 26.11,
+      "mean_fact_minus_p05_cm": 49.96,
+      "dangerous_miss_290_count": 12,
+      "dangerous_miss_290_rate": 0.019,
+      "dangerous_miss_290_cond_rate": 0.026,
+      "dangerous_miss_190_count": 0,
+      "dangerous_miss_190_rate": 0.0,
+      "dangerous_miss_190_cond_rate": 0.0
+    }
+  },
+  "by_horizon_bucket": {
+    "1-3": {
+      "n": 1065,
+      "coverage": {
+        "p01": 0.0638,
+        "p02": 0.0685,
+        "p05": 0.0864,
+        "p10": 0.1315,
+        "p50": 0.5192
+      },
+      "pinball_cm": {
+        "p01": 3.92,
+        "p02": 4.629,
+        "p05": 6.235,
+        "p10": 8.629,
+        "p50": 13.942
+      },
+      "mae_p50_cm": 27.88,
+      "bias_p50_cm": 0.65,
+      "mean_fact_minus_p05_cm": 49.32,
+      "dangerous_miss_290_count": 10,
+      "dangerous_miss_290_rate": 0.0094,
+      "dangerous_miss_290_cond_rate": 0.0141,
+      "dangerous_miss_190_count": 8,
+      "dangerous_miss_190_rate": 0.0075,
+      "dangerous_miss_190_cond_rate": 0.0468
+    },
+    "4-7": {
+      "n": 1420,
+      "coverage": {
+        "p01": 0.0908,
+        "p02": 0.0993,
+        "p05": 0.1141,
+        "p10": 0.1556,
+        "p50": 0.4986
+      },
+      "pinball_cm": {
+        "p01": 6.494,
+        "p02": 7.575,
+        "p05": 10.256,
+        "p10": 13.35,
+        "p50": 22.092
+      },
+      "mae_p50_cm": 44.18,
+      "bias_p50_cm": 6.06,
+      "mean_fact_minus_p05_cm": 64.03,
+      "dangerous_miss_290_count": 42,
+      "dangerous_miss_290_rate": 0.0296,
+      "dangerous_miss_290_cond_rate": 0.0445,
+      "dangerous_miss_190_count": 33,
+      "dangerous_miss_190_rate": 0.0232,
+      "dangerous_miss_190_cond_rate": 0.1447
+    },
+    "8-14": {
+      "n": 2482,
+      "coverage": {
+        "p01": 0.1193,
+        "p02": 0.1354,
+        "p05": 0.1684,
+        "p10": 0.2111,
+        "p50": 0.552
+      },
+      "pinball_cm": {
+        "p01": 6.8,
+        "p02": 8.854,
+        "p05": 13.467,
+        "p10": 17.915,
+        "p50": 27.02
+      },
+      "mae_p50_cm": 54.04,
+      "bias_p50_cm": 12.19,
+      "mean_fact_minus_p05_cm": 72.8,
+      "dangerous_miss_290_count": 107,
+      "dangerous_miss_290_rate": 0.0431,
+      "dangerous_miss_290_cond_rate": 0.0648,
+      "dangerous_miss_190_count": 89,
+      "dangerous_miss_190_rate": 0.0359,
+      "dangerous_miss_190_cond_rate": 0.2231
+    }
+  },
+  "aug_sep_by_horizon_bucket": {
+    "1-3": {
+      "n": 924,
+      "coverage": {
+        "p01": 0.0465,
+        "p02": 0.0509,
+        "p05": 0.0714,
+        "p10": 0.1212,
+        "p50": 0.5368
+      },
+      "pinball_cm": {
+        "p01": 2.254,
+        "p02": 2.968,
+        "p05": 4.601,
+        "p10": 7.205,
+        "p50": 13.603
+      },
+      "mae_p50_cm": 27.21,
+      "bias_p50_cm": -0.43,
+      "mean_fact_minus_p05_cm": 54.04,
+      "dangerous_miss_290_count": 1,
+      "dangerous_miss_290_rate": 0.0011,
+      "dangerous_miss_290_cond_rate": 0.0016,
+      "dangerous_miss_190_count": 8,
+      "dangerous_miss_190_rate": 0.0087,
+      "dangerous_miss_190_cond_rate": 0.0494
+    },
+    "4-7": {
+      "n": 1232,
+      "coverage": {
+        "p01": 0.069,
+        "p02": 0.0779,
+        "p05": 0.0942,
+        "p10": 0.1412,
+        "p50": 0.5008
+      },
+      "pinball_cm": {
+        "p01": 4.131,
+        "p02": 5.112,
+        "p05": 7.731,
+        "p10": 10.89,
+        "p50": 20.553
+      },
+      "mae_p50_cm": 41.11,
+      "bias_p50_cm": 1.16,
+      "mean_fact_minus_p05_cm": 70.42,
+      "dangerous_miss_290_count": 15,
+      "dangerous_miss_290_rate": 0.0122,
+      "dangerous_miss_290_cond_rate": 0.0184,
+      "dangerous_miss_190_count": 33,
+      "dangerous_miss_190_rate": 0.0268,
+      "dangerous_miss_190_cond_rate": 0.1528
+    },
+    "8-14": {
+      "n": 2156,
+      "coverage": {
+        "p01": 0.0932,
+        "p02": 0.1071,
+        "p05": 0.1442,
+        "p10": 0.1934,
+        "p50": 0.525
+      },
+      "pinball_cm": {
+        "p01": 5.475,
+        "p02": 6.817,
+        "p05": 10.511,
+        "p10": 14.748,
+        "p50": 25.334
+      },
+      "mae_p50_cm": 50.67,
+      "bias_p50_cm": 4.36,
+      "mean_fact_minus_p05_cm": 76.97,
+      "dangerous_miss_290_count": 38,
+      "dangerous_miss_290_rate": 0.0176,
+      "dangerous_miss_290_cond_rate": 0.0266,
+      "dangerous_miss_190_count": 89,
+      "dangerous_miss_190_rate": 0.0413,
+      "dangerous_miss_190_cond_rate": 0.2354
+    }
+  },
+  "by_month": {
+    "2026-06": {
+      "n": 221,
+      "coverage": {
+        "p01": 0.7149,
+        "p02": 0.7692,
+        "p05": 0.7828,
+        "p10": 0.7919,
+        "p50": 0.8462
+      },
+      "pinball_cm": {
+        "p01": 46.524,
+        "p02": 56.582,
+        "p05": 71.153,
+        "p10": 76.729,
+        "p50": 64.875
+      },
+      "mae_p50_cm": 129.75,
+      "bias_p50_cm": 121.99,
+      "mean_fact_minus_p05_cm": -66.19,
+      "dangerous_miss_290_count": 99,
+      "dangerous_miss_290_rate": 0.448,
+      "dangerous_miss_290_cond_rate": 0.7122,
+      "dangerous_miss_190_count": 0,
+      "dangerous_miss_190_rate": 0.0,
+      "dangerous_miss_190_cond_rate": 0.0
+    },
+    "2026-07": {
+      "n": 350,
+      "coverage": {
+        "p01": 0.0171,
+        "p02": 0.0171,
+        "p05": 0.0171,
+        "p10": 0.02,
+        "p50": 0.4314
+      },
+      "pinball_cm": {
+        "p01": 2.71,
+        "p02": 3.681,
+        "p05": 6.217,
+        "p10": 9.362,
+        "p50": 17.229
+      },
+      "mae_p50_cm": 34.46,
+      "bias_p50_cm": 5.2,
+      "mean_fact_minus_p05_cm": 86.56,
+      "dangerous_miss_290_count": 6,
+      "dangerous_miss_290_rate": 0.0171,
+      "dangerous_miss_290_cond_rate": 0.0268,
+      "dangerous_miss_190_count": 0,
+      "dangerous_miss_190_rate": 0.0,
+      "dangerous_miss_190_cond_rate": 0.0
+    },
+    "2026-08": {
+      "n": 1596,
+      "coverage": {
+        "p01": 0.1316,
+        "p02": 0.151,
+        "p05": 0.1711,
+        "p10": 0.2124,
+        "p50": 0.4148
+      },
+      "pinball_cm": {
+        "p01": 7.9,
+        "p02": 9.088,
+        "p05": 12.047,
+        "p10": 15.802,
+        "p50": 24.957
+      },
+      "mae_p50_cm": 49.91,
+      "bias_p50_cm": -7.94,
+      "mean_fact_minus_p05_cm": 67.02,
+      "dangerous_miss_290_count": 43,
+      "dangerous_miss_290_rate": 0.0269,
+      "dangerous_miss_290_cond_rate": 0.048,
+      "dangerous_miss_190_count": 91,
+      "dangerous_miss_190_rate": 0.057,
+      "dangerous_miss_190_cond_rate": 0.5417
+    },
+    "2026-09": {
+      "n": 2716,
+      "coverage": {
+        "p01": 0.0438,
+        "p02": 0.049,
+        "p05": 0.081,
+        "p10": 0.134,
+        "p50": 0.5828
+      },
+      "pinball_cm": {
+        "p01": 2.344,
+        "p02": 3.399,
+        "p05": 6.337,
+        "p10": 9.812,
+        "p50": 19.395
+      },
+      "mae_p50_cm": 38.79,
+      "bias_p50_cm": 8.51,
+      "mean_fact_minus_p05_cm": 72.04,
+      "dangerous_miss_290_count": 11,
+      "dangerous_miss_290_rate": 0.0041,
+      "dangerous_miss_290_cond_rate": 0.0056,
+      "dangerous_miss_190_count": 39,
+      "dangerous_miss_190_rate": 0.0144,
+      "dangerous_miss_190_cond_rate": 0.0663
+    },
+    "2026-10": {
+      "n": 84,
+      "coverage": {
+        "p01": 0.0,
+        "p02": 0.0,
+        "p05": 0.0,
+        "p10": 0.0,
+        "p50": 0.5714
+      },
+      "pinball_cm": {
+        "p01": 0.813,
+        "p02": 1.569,
+        "p05": 3.463,
+        "p10": 6.028,
+        "p50": 4.836
+      },
+      "mae_p50_cm": 9.67,
+      "bias_p50_cm": 3.97,
+      "mean_fact_minus_p05_cm": 69.26,
+      "dangerous_miss_290_count": 0,
+      "dangerous_miss_290_rate": 0.0,
+      "dangerous_miss_290_cond_rate": 0.0,
+      "dangerous_miss_190_count": 0,
+      "dangerous_miss_190_rate": 0.0,
+      "dangerous_miss_190_cond_rate": 0.0
+    }
+  },
+  "by_anchor_method": {
+    "bulletin": {
+      "n": 3974,
+      "coverage": {
+        "p01": 0.0526,
+        "p02": 0.0604,
+        "p05": 0.083,
+        "p10": 0.1268,
+        "p50": 0.5045
+      },
+      "pinball_cm": {
+        "p01": 2.34,
+        "p02": 3.339,
+        "p05": 6.024,
+        "p10": 9.305,
+        "p50": 19.336
+      },
+      "mae_p50_cm": 38.67,
+      "bias_p50_cm": -0.75,
+      "mean_fact_minus_p05_cm": 69.39,
+      "dangerous_miss_290_count": 33,
+      "dangerous_miss_290_rate": 0.0083,
+      "dangerous_miss_290_cond_rate": 0.0117,
+      "dangerous_miss_190_count": 44,
+      "dangerous_miss_190_rate": 0.0111,
+      "dangerous_miss_190_cond_rate": 0.0618
+    },
+    "bulletin_carried": {
+      "n": 407,
+      "coverage": {
+        "p01": 0.0663,
+        "p02": 0.1057,
+        "p05": 0.1744,
+        "p10": 0.2703,
+        "p50": 0.6118
+      },
+      "pinball_cm": {
+        "p01": 2.515,
+        "p02": 3.395,
+        "p05": 6.604,
+        "p10": 9.895,
+        "p50": 16.951
+      },
+      "mae_p50_cm": 33.9,
+      "bias_p50_cm": 16.55,
+      "mean_fact_minus_p05_cm": 40.98,
+      "dangerous_miss_290_count": 20,
+      "dangerous_miss_290_rate": 0.0491,
+      "dangerous_miss_290_cond_rate": 0.1227,
+      "dangerous_miss_190_count": 0,
+      "dangerous_miss_190_rate": 0.0,
+      "dangerous_miss_190_cond_rate": 0.0
+    },
+    "synthetic_rating": {
+      "n": 163,
+      "coverage": {
+        "p01": 0.9264,
+        "p02": 0.9877,
+        "p05": 1.0,
+        "p10": 1.0,
+        "p50": 1.0
+      },
+      "pinball_cm": {
+        "p01": 62.348,
+        "p02": 75.815,
+        "p05": 95.069,
+        "p10": 102.037,
+        "p50": 83.945
+      },
+      "mae_p50_cm": 167.89,
+      "bias_p50_cm": 167.89,
+      "mean_fact_minus_p05_cm": -100.07,
+      "dangerous_miss_290_count": 99,
+      "dangerous_miss_290_rate": 0.6074,
+      "dangerous_miss_290_cond_rate": 1.0,
+      "dangerous_miss_190_count": 0,
+      "dangerous_miss_190_rate": 0.0,
+      "dangerous_miss_190_cond_rate": 0.0
+    },
+    "synthetic_rating_bias_corrected": {
+      "n": 423,
+      "coverage": {
+        "p01": 0.2506,
+        "p02": 0.2506,
+        "p05": 0.2553,
+        "p10": 0.2553,
+        "p50": 0.5059
+      },
+      "pinball_cm": {
+        "p01": 23.14,
+        "p02": 25.183,
+        "p05": 29.566,
+        "p10": 35.401,
+        "p50": 37.491
+      },
+      "mae_p50_cm": 74.98,
+      "bias_p50_cm": 19.94,
+      "mean_fact_minus_p05_cm": 113.48,
+      "dangerous_miss_290_count": 7,
+      "dangerous_miss_290_rate": 0.0165,
+      "dangerous_miss_290_cond_rate": 0.0323,
+      "dangerous_miss_190_count": 86,
+      "dangerous_miss_190_rate": 0.2033,
+      "dangerous_miss_190_cond_rate": 1.0
+    }
+  }
+}

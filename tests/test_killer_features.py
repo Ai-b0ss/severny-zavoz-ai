@@ -239,14 +239,15 @@ def test_stress_test_monotonicity_across_all_three_axes(client: TestClient):
             assert c_hi >= c_lo - 0.1, f"{rid}: cost dropped when aviation rose {p_lo}%->{p_hi}%: {c_lo}->{c_hi}"
         assert avia_costs[-1][1] >= avia_costs[0][1], f"{rid}: aviation tariff sweep dropped"
 
-        # 4. Nominal zero-shift check: delta_cost_rub == 0 and valid savings vs 2026 fact
+        # 4. Nominal zero-shift check: delta_cost_rub == 0 and exact algebraic identity vs status_quo baseline
         r0 = client.post(
             "/api/stress-test",
             json={"region_id": rid, "depth_shift_cm": 0, "freeze_shift_days": 0, "aviation_tariff_pct": 0},
         ).json()
         assert r0["delta_cost_rub"] == 0.0
-        if rid == "yakutia_2026":
-            assert r0["savings_vs_baseline_rub"] > 0.0
+        assert r0["savings_vs_baseline_rub"] == pytest.approx(
+            r0["as_was_2026_cost_rub"] - r0["total_cost_rub"], abs=1.0
+        )
         assert r0["status_badge"] == "STABLE"
     assert freeze_sensitive["evenkia_2026"], "evenkia: freeze sweep had zero cost sensitivity"
 

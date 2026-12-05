@@ -30,7 +30,12 @@ import numpy as np
 
 from ml.bundle import (
     apply_depth_calibration,
+    apply_online_depth_calibration,
     apply_persistence_band,
+    cdf_below_depth_quantiles,
+    compute_online_depth_shifts,
+    horizon_bucket_key,
+    hydrograph_phase_at_index,
     load_bundle,
     predict_below_probability_from_quantiles,
     predict_daily_quantiles,
@@ -269,6 +274,179 @@ def clear_forecast_caches() -> None:
     _load_bulletin_depths_cached.cache_clear()
     _open_water_q_median.cache_clear()
     _predict_point_cached.cache_clear()
+    _ONLINE_RAW_DEPTH_CACHE.clear()
+
+
+_ONLINE_RAW_DEPTH_CACHE: dict[
+    tuple[str, str, tuple[str, int, int], tuple[str, int, int] | None, tuple[str, int, int]],
+    tuple[str, str, np.ndarray],
+] = {}
+
+
+def _online_calibration_residuals(
+    raw_nodes: list[dict[str, Any]],
+    as_of_dt: date,
+    bundle: dict[str, Any],
+    bundle_sig: tuple[str, int, int],
+    bulletin: dict[tuple[str, str], tuple[tuple[date, float], ...]],
+    point_series_map: dict[str, PointSeries],
+    point_sig_map: dict[str, tuple[str, int, int]],
+    max_bul_age: int,
+) -> dict[tuple[str, ...], list[tuple[float, float, float, float]]]:
+    """Строго причинный сбор остатков (fact - raw_q) по расширяющемуся окну текущего года.
+
+    Включает только пары (issue_date=u, target_date=u+h), где u < target_date <= as_of_dt
+    и все входы прогноза на дату u (расход, якорь, кривая, смещение синтетики) берутся строго <= u.
+    """
+    residuals: dict[tuple[str, ...], list[tuple[float, float, float, float]]] = defaultdict(list)
+    if not bulletin:
+        return residuals
+
+    bul_sig = _file_sig(BULLETIN_DIR / "depths_2026.csv")
+    season_start = date(as_of_dt.year, 5, 1)
+
+    seen_segs: set[str] = set()
+    unique_segs: list[dict[str, Any]] = []
+    for node in raw_nodes:
+        for seg in node.get("route", []):
+            sid = str(seg["segment_id"])
+            if sid in seen_segs:
+                continue
+            seen_segs.add(sid)
+            if seg.get("bulletin_river") and seg.get("bulletin_section"):
+                unique_segs.append(seg)
+
+    if not unique_segs:
+        return residuals
+
+    synth_bias_by_day: dict[date, float] = {}
+
+    for seg in unique_segs:
+        seg_id = str(seg["segment_id"])
+        b_river = str(seg["bulletin_river"])
+        b_section = str(seg["bulletin_section"])
+        sec_series = bulletin.get((b_river, b_section))
+        if not sec_series:
+            continue
+        facts_up_to_t = [
+            (d, val) for d, val in sec_series
+            if d.year == as_of_dt.year and season_start <= d <= as_of_dt
+        ]
+        if not facts_up_to_t:
+            continue
+
+        pid = str(seg["point_id"])
+        ps = point_series_map.get(pid)
+        ps_sig = point_sig_map.get(pid)
+        if ps is None or ps_sig is None:
+            continue
+        raw_rating_entry = (bundle.get("ratings") or {}).get(seg_id)
+
+        for target_dt, fact_cm in facts_up_to_t:
+            for h in range(1, H_DAYS + 1):
+                u_dt = target_dt - timedelta(days=h)
+                if u_dt < season_start or u_dt >= as_of_dt:
+                    continue
+                u_iso = u_dt.isoformat()
+                cache_key = (seg_id, u_iso, ps_sig, bul_sig, bundle_sig)
+                cached = _ONLINE_RAW_DEPTH_CACHE.get(cache_key)
+                if cached is None:
+                    try:
+                        u_idx = ps.index_for(u_iso)
+                    except ValueError:
+                        continue
+                    q_u = float(ps.q[u_idx])
+                    if not np.isfinite(q_u) or q_u <= 0.0:
+                        continue
+                    phase_u = hydrograph_phase_at_index(ps, u_idx)
+                    daily_q_u, _ = _predict_point_cached(
+                        pid, u_iso, ps_sig, bundle_sig, ps.river, ps.role
+                    )
+                    if raw_rating_entry is not None:
+                        rt_u = rating_for_date(bundle, seg_id, u_iso)
+                        prior_u = raw_rating_entry["prior"]
+                        is_cal_u = rt_u is not prior_u and raw_rating_entry.get("available_from") is not None
+                    else:
+                        rt_u = {"b": RATING_B_PRIOR, "h_ref_cm": float(seg["normal_depth_cm"]), "q_ref_m3s": q_u}
+                        prior_u = rt_u
+                        is_cal_u = False
+                    b_u = float(rt_u["b"])
+
+                    bul_hit_u = _latest_bulletin_anchor(
+                        bulletin,
+                        b_river,
+                        b_section,
+                        u_dt,
+                        max_age_days=max(max_bul_age, ANCHOR_CARRY_MAX_AGE_DAYS),
+                    )
+                    if bul_hit_u is not None and bul_hit_u[0].year != u_dt.year:
+                        bul_hit_u = None
+                    if bul_hit_u is not None:
+                        anchor_kind_u = "bulletin"
+                        anchor_u = float(bul_hit_u[1])
+                        age_u = (u_dt - bul_hit_u[0]).days
+                        if age_u > 0 and b_u > 1e-9:
+                            try:
+                                q_fact_u = float(ps.q[ps.index_for(bul_hit_u[0].isoformat())])
+                            except ValueError:
+                                q_fact_u = float("nan")
+                            if np.isfinite(q_fact_u) and q_fact_u > 0.0:
+                                anchor_u *= (q_u / q_fact_u) ** b_u
+                    else:
+                        anchor_kind_u = "synthetic"
+                        if is_cal_u:
+                            anchor_u = float(rt_u["h_ref_cm"]) * (
+                                max(q_u, 1e-6) / max(float(rt_u["q_ref_m3s"]), 1e-6)
+                            ) ** b_u
+                        else:
+                            if u_dt.year >= TEST_YEAR and raw_rating_entry is not None and prior_u.get("q_ref_window"):
+                                q_ow_u = float(prior_u["q_ref_m3s"])
+                            else:
+                                q_ow_u = _open_water_q_median(pid, ps_sig, ps.river, ps.role, min(TEST_YEAR, u_dt.year))
+                            sb_u = synth_bias_by_day.get(u_dt)
+                            if sb_u is None:
+                                sb_u, _ = _synthetic_bias_ratio(bundle, raw_nodes, bulletin, point_series_map, u_dt)
+                                synth_bias_by_day[u_dt] = sb_u
+                            anchor_u = float(prior_u["h_ref_cm"]) * (
+                                (q_u / max(1e-6, q_ow_u)) ** RATING_B_PRIOR
+                            ) * sb_u
+
+                    raw_mat = np.empty((H_DAYS, 4), dtype=float)
+                    for hh_idx in range(H_DAYS):
+                        hh = hh_idx + 1
+                        lq_u = daily_q_u[hh_idx]
+                        if b_u <= 1e-9:
+                            band_u = apply_persistence_band(
+                                bundle, seg_id, anchor_u, hh, u_iso, water_drop_cm=0.0
+                            )
+                            rd_u = band_u if band_u is not None else anchor_u * np.exp(b_u * lq_u)
+                        else:
+                            rd_u = anchor_u * np.exp(b_u * lq_u)
+                        rd_u = np.maximum(0.0, np.maximum.accumulate(np.asarray(rd_u, dtype=float)))
+                        raw_mat[hh_idx, 0] = rd_u[_IDX_P01]
+                        raw_mat[hh_idx, 1] = rd_u[_IDX_P02]
+                        raw_mat[hh_idx, 2] = rd_u[_IDX_P05]
+                        raw_mat[hh_idx, 3] = rd_u[_IDX_P10]
+                    if len(_ONLINE_RAW_DEPTH_CACHE) >= 8192:
+                        _ONLINE_RAW_DEPTH_CACHE.clear()
+                    _ONLINE_RAW_DEPTH_CACHE[cache_key] = (phase_u, anchor_kind_u, raw_mat)
+                    cached = (phase_u, anchor_kind_u, raw_mat)
+
+                phase_u, anchor_kind_u, raw_mat = cached
+                row = raw_mat[h - 1]
+                err = (
+                    float(fact_cm - row[0]),
+                    float(fact_cm - row[1]),
+                    float(fact_cm - row[2]),
+                    float(fact_cm - row[3]),
+                )
+                bkt = horizon_bucket_key(h)
+                residuals[("seg_phase", anchor_kind_u, seg_id, phase_u, bkt)].append(err)
+                residuals[("seg", anchor_kind_u, seg_id, bkt)].append(err)
+                residuals[("river_phase", anchor_kind_u, ps.river, phase_u, bkt)].append(err)
+                residuals[("river", anchor_kind_u, ps.river, bkt)].append(err)
+
+    return residuals
 
 
 def _risk_level(prob: float) -> str:
@@ -1237,6 +1415,9 @@ def build_region_forecast(
     )
 
     synth_bias, synth_bias_pairs = _synthetic_bias_ratio(bundle, raw_nodes, bulletin, point_series_map, as_of_dt)
+    online_residuals = _online_calibration_residuals(
+        raw_nodes, as_of_dt, bundle, bundle_sig, bulletin, point_series_map, point_sig_map, max_bul_age
+    )
 
     nodes_out: list[dict[str, Any]] = []
     w_risk_num = 0.0
@@ -1337,6 +1518,8 @@ def build_region_forecast(
                 "provenance": str(rt.get("provenance", "ASSUMPTION")),
             }
 
+            phase_today = hydrograph_phase_at_index(ps, idx)
+            anchor_kind_today = "bulletin" if anchor_source == "FACT_2026" else "synthetic"
             seg_days: list[dict[str, Any]] = []
             for h_idx in range(H_DAYS):
                 h = h_idx + 1
@@ -1354,35 +1537,18 @@ def build_region_forecast(
                     raw_d = band_d if band_d is not None else anchor_depth * np.exp(b_val * lq)
                 else:
                     raw_d = anchor_depth * np.exp(b_val * lq)
-                cal_d = apply_depth_calibration(
-                    bundle, raw_d, h, as_of_str, region_kind, water_drop_cm=float(wd)
+                bkt = horizon_bucket_key(h)
+                online_shifts, _, _ = compute_online_depth_shifts(
+                    online_residuals, seg_id, ps.river, phase_today, bkt, anchor_kind=anchor_kind_today
                 )
+                cal_d = apply_depth_calibration(
+                    bundle, raw_d, h, as_of_str, region_kind, water_drop_cm=0.0
+                )
+                cal_d = apply_online_depth_calibration(cal_d, online_shifts, water_drop_cm=float(wd))
                 cal_d = _enforce_quantile_order(cal_d)
 
-                p_std = predict_below_probability_from_quantiles(
-                    bundle=bundle,
-                    quantiles=lq,
-                    b=b_val,
-                    anchor_depth_cm=anchor_depth,
-                    draft_cm=float(std_draft),
-                    horizon_or_window=h,
-                    as_of_date=as_of_str,
-                    region_kind=region_kind,
-                    water_drop_cm=float(wd),
-                    segment_id=seg_id,
-                )
-                p_lgt = predict_below_probability_from_quantiles(
-                    bundle=bundle,
-                    quantiles=lq,
-                    b=b_val,
-                    anchor_depth_cm=anchor_depth,
-                    draft_cm=float(lgt_draft),
-                    horizon_or_window=h,
-                    as_of_date=as_of_str,
-                    region_kind=region_kind,
-                    water_drop_cm=float(wd),
-                    segment_id=seg_id,
-                )
+                p_std = cdf_below_depth_quantiles(cal_d, float(std_draft))
+                p_lgt = cdf_below_depth_quantiles(cal_d, float(lgt_draft))
                 if std_draft >= lgt_draft:
                     p_lgt = min(p_lgt, p_std)
 

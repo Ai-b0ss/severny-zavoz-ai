@@ -155,11 +155,7 @@ export const ComparePanel = memo(function ComparePanel({
     const hasDzz =
       sentinelAvailable ??
       compare.sentinel_available ??
-      Boolean(
-        compare.optimistic_scenario.scenario_label_ru?.includes("ДЗЗ") ||
-          compare.scenario_labels_ru?.optimistic?.includes("ДЗЗ") ||
-          compare.optimistic_scenario_label_ru?.includes("ДЗЗ")
-      );
+      false;
 
     return {
       hasDzz,
@@ -170,28 +166,24 @@ export const ComparePanel = memo(function ComparePanel({
           compare.scenario_labels_ru?.baseline ??
           compare.baseline_scenario_label_ru
       ),
-      baseLabelFull: scenarioLabelForRegion(
-        "optimistic",
-        hasDzz,
-        compare.optimistic_scenario.scenario_label_ru ??
-          compare.scenario_labels_ru?.optimistic ??
-          compare.optimistic_scenario_label_ru
-      ),
+      stressLabelFull: "Стресс (−20% эффекта)",
     };
   }, [compare, sentinelAvailable]);
 
   const f = compare.as_was_2026;
   const b = compare.baseline_scenario.summary;
-  const o = compare.optimistic_scenario.summary;
   const d = compare.deltas;
 
-  // Memoized waterfall chart bars & axis scale
+  const stressSavingMln = Number((d.baseline_cost_saving_mln_rub * 0.8).toFixed(1));
+  const stressCostMln = Number((f.estimated_total_cost_mln_rub - stressSavingMln).toFixed(1));
+
+  // Memoized waterfall chart bars & axis scale (<= 14d baseline + -20% stress)
   const waterfall = useMemo(() => {
     const factCost = f.estimated_total_cost_mln_rub;
     const baseCost = b.total_cost_mln_rub;
-    const optCost = o.total_cost_mln_rub;
+    const stressCost = stressCostMln;
     const baseDelta = Number((factCost - baseCost).toFixed(1));
-    const stepOptDelta = Number((baseCost - optCost).toFixed(1));
+    const stressBuffer = Number((stressCost - baseCost).toFixed(1));
 
     const cols = [
       {
@@ -219,25 +211,25 @@ export const ComparePanel = memo(function ComparePanel({
         delta: false,
       },
       {
-        label: scenarioMeta.hasDzz ? "+ДЗЗ 21с" : "+21с",
-        base: Math.min(baseCost, optCost),
-        val: Math.abs(stepOptDelta),
-        signedDelta: -stepOptDelta,
-        color: stepOptDelta >= 0 ? "var(--arctic-cyan)" : "var(--status-danger)",
+        label: "Стресс −20%",
+        base: Math.min(baseCost, stressCost),
+        val: Math.abs(stressBuffer),
+        signedDelta: stressBuffer,
+        color: stressBuffer >= 0 ? "var(--status-warning, #f59e0b)" : "var(--status-success)",
         delta: true,
       },
       {
-        label: "Базовый",
+        label: "Стресс итог",
         base: 0,
-        val: optCost,
+        val: stressCost,
         signedDelta: 0,
-        color: "var(--accent-primary)",
+        color: "var(--arctic-cyan)",
         delta: false,
       },
     ];
 
     const { top: maxVal, ticks: yTicks } = niceScale(
-      Math.max(factCost, baseCost, optCost, 1) * 1.08,
+      Math.max(factCost, baseCost, stressCost, 1) * 1.08,
       4
     );
     const yFor = (v: number) => WF_PAD_T + ((maxVal - v) / maxVal) * (WF_H - WF_PAD_T - WF_PAD_B);
@@ -265,12 +257,12 @@ export const ComparePanel = memo(function ComparePanel({
     return {
       factCost,
       baseCost,
-      optCost,
+      stressCost,
       bars,
       tickPositions,
-      ariaLabel: `Водопад затрат 2026: факт ${fmt(factCost)} млн ₽, осторожный ${fmt(baseCost)} млн ₽, базовый ${fmt(optCost)} млн ₽`,
+      ariaLabel: `Водопад затрат 2026: факт ${fmt(factCost)} млн ₽, осторожный (14 сут) ${fmt(baseCost)} млн ₽, стресс −20% ${fmt(stressCost)} млн ₽`,
     };
-  }, [f.estimated_total_cost_mln_rub, b.total_cost_mln_rub, o.total_cost_mln_rub, scenarioMeta.hasDzz]);
+  }, [f.estimated_total_cost_mln_rub, b.total_cost_mln_rub, stressCostMln]);
 
   // Memoized comparison table rows & provenance
   const compareTable = useMemo(() => {
@@ -281,12 +273,7 @@ export const ComparePanel = memo(function ComparePanel({
     const idleSaving = d.demurrage_saving_baseline_mln_rub ?? 0;
 
     const cat1TimelyCons = b.cat1_timely_pre_freeze_pct ?? d.cat1_timely_baseline_pct ?? null;
-    const cat1TimelyBase = o.cat1_timely_pre_freeze_pct ?? d.cat1_timely_optimistic_pct ?? null;
-
-    const flightsText =
-      d.baseline_avia_flights_avoided === d.optimistic_avia_flights_avoided
-        ? `${d.baseline_avia_flights_avoided}`
-        : `${d.baseline_avia_flights_avoided}–${d.optimistic_avia_flights_avoided}`;
+    const flightsText = `${d.baseline_avia_flights_avoided}`;
 
     const allRows = [
       {
@@ -295,14 +282,27 @@ export const ComparePanel = memo(function ComparePanel({
         factSub: undefined as string | undefined,
         base: `${fmt(waterfall.baseCost)} млн ₽`,
         baseSub: undefined as string | undefined,
-        opt: `${fmt(waterfall.optCost)} млн ₽`,
-        optSub: undefined as string | undefined,
+        stress: `${fmt(waterfall.stressCost)} млн ₽`,
+        stressSub: "−20% эффекта" as string | undefined,
         prov: provOf("estimated_total_cost_mln_rub", "MODEL"),
         provLabel: undefined as string | undefined,
-        differs: waterfall.factCost !== waterfall.baseCost || waterfall.baseCost !== waterfall.optCost,
-        bestCol: waterfall.optCost <= waterfall.baseCost ? "opt" : "base",
+        differs: waterfall.factCost !== waterfall.baseCost || waterfall.baseCost !== waterfall.stressCost,
+        bestCol: waterfall.baseCost <= waterfall.stressCost ? "base" : "stress",
       },
-      ...(cat1TimelyCons != null && cat1TimelyBase != null
+      {
+        metric: "Экономия vs факт 2026",
+        fact: "0,0 млн ₽",
+        factSub: "база факта" as string | undefined,
+        base: `${fmtSigned(d.baseline_cost_saving_mln_rub)} млн ₽`,
+        baseSub: "14 сут" as string | undefined,
+        stress: `${fmtSigned(stressSavingMln)} млн ₽`,
+        stressSub: "−20% эффекта" as string | undefined,
+        prov: d.provenance,
+        provLabel: undefined as string | undefined,
+        differs: true,
+        bestCol: d.baseline_cost_saving_mln_rub >= stressSavingMln ? "base" : "stress",
+      },
+      ...(cat1TimelyCons != null
         ? [
             {
               metric: "1-я кат. до ледостава (411-ФЗ)",
@@ -310,12 +310,12 @@ export const ComparePanel = memo(function ComparePanel({
               factSub: "река",
               base: `${fmt(cat1TimelyCons)}%`,
               baseSub: undefined as string | undefined,
-              opt: `${fmt(cat1TimelyBase)}%`,
-              optSub: undefined as string | undefined,
+              stress: `${fmt(cat1TimelyCons)}%`,
+              stressSub: "жёсткий 411-ФЗ" as string | undefined,
               prov: "MODEL" as Provenance,
               provLabel: undefined as string | undefined,
               differs: true,
-              bestCol: cat1TimelyBase >= cat1TimelyCons ? "opt" : "base",
+              bestCol: "base",
             },
           ]
         : []),
@@ -325,12 +325,12 @@ export const ComparePanel = memo(function ComparePanel({
         factSub: "река",
         base: `${fmt(b.cat1_completion_pct)}%`,
         baseSub: undefined as string | undefined,
-        opt: `${fmt(o.cat1_completion_pct)}%`,
-        optSub: undefined as string | undefined,
+        stress: `${fmt(b.cat1_completion_pct)}%`,
+        stressSub: "жёсткий 411-ФЗ" as string | undefined,
         prov: provOf("river_completion_pct", f.provenance),
         provLabel: undefined as string | undefined,
         differs: true,
-        bestCol: "opt",
+        bestCol: "base",
       },
       {
         metric: "Экстренный авиамост",
@@ -338,14 +338,12 @@ export const ComparePanel = memo(function ComparePanel({
         factSub: `${f.emergency_aviation_flights} р.`,
         base: `${fmt(b.aviation_tons)} т`,
         baseSub: `${b.aviation_flights_count} р.`,
-        opt: `${fmt(o.aviation_tons)} т`,
-        optSub: `${o.aviation_flights_count} р.`,
+        stress: `${fmt(b.aviation_tons)} т`,
+        stressSub: `${b.aviation_flights_count} р. · тариф +20%`,
         prov: aviaFactProv,
         provLabel: `${aviaFactProv} / MODEL`,
-        differs:
-          f.emergency_aviation_flights !== b.aviation_flights_count ||
-          b.aviation_flights_count !== o.aviation_flights_count,
-        bestCol: o.aviation_flights_count <= b.aviation_flights_count ? "opt" : "base",
+        differs: f.emergency_aviation_flights !== b.aviation_flights_count,
+        bestCol: "base",
       },
       {
         metric: "Лихтеровка (паузка)",
@@ -353,12 +351,12 @@ export const ComparePanel = memo(function ComparePanel({
         factSub: undefined as string | undefined,
         base: `${fmt(b.lighterage_tons)} т`,
         baseSub: undefined as string | undefined,
-        opt: `${fmt(o.lighterage_tons)} т`,
-        optSub: undefined as string | undefined,
+        stress: `${fmt(b.lighterage_tons)} т`,
+        stressSub: undefined as string | undefined,
         prov: b.provenance ?? ("MODEL" as const),
         provLabel: undefined as string | undefined,
-        differs: b.lighterage_tons > 0 || o.lighterage_tons > 0,
-        bestCol: "opt",
+        differs: b.lighterage_tons > 0,
+        bestCol: "base",
       },
       {
         metric: "План завоза (регион)",
@@ -366,8 +364,8 @@ export const ComparePanel = memo(function ComparePanel({
         factSub: undefined as string | undefined,
         base: `${fmt(b.total_planned_tons)} т`,
         baseSub: undefined as string | undefined,
-        opt: `${fmt(o.total_planned_tons)} т`,
-        optSub: undefined as string | undefined,
+        stress: `${fmt(b.total_planned_tons)} т`,
+        stressSub: undefined as string | undefined,
         prov: provOf("planned_tons", f.provenance),
         provLabel: undefined as string | undefined,
         differs: false,
@@ -376,38 +374,36 @@ export const ComparePanel = memo(function ComparePanel({
     ];
 
     return { aviaFactProv, fleetProv, idleSaving, flightsText, allRows };
-  }, [compare, f, b, o, d, waterfall.factCost, waterfall.baseCost, waterfall.optCost]);
+  }, [compare, f, b, d, waterfall.factCost, waterfall.baseCost, waterfall.stressCost, stressSavingMln]);
 
   const visibleCompareRows = useMemo(
     () => (onlyDiff ? compareTable.allRows.filter((r) => r.differs) : compareTable.allRows),
     [compareTable.allRows, onlyDiff]
   );
 
-  // Memoized MILP robustness metrics
+  // Memoized MILP robustness metrics (strictly baseline <= 14d)
   const robustness = useMemo(() => {
     const robCons = compare.baseline_scenario.robustness ?? null;
-    const robBase = compare.optimistic_scenario.robustness ?? null;
-    const bothRobust =
-      robCons?.status === "ROBUST" && (robBase == null || robBase.status === "ROBUST");
-    const bothInvariant =
-      Boolean(robCons?.allocation_invariant) && (robBase == null || robBase.allocation_invariant);
-    const changedAll = [
-      ...(robCons?.changed_scenarios ?? []),
-      ...(robBase?.changed_scenarios ?? []),
-    ];
+    const isRobust = robCons?.status === "ROBUST";
+    const isInvariant = Boolean(robCons?.allocation_invariant);
+    const changedAll = [...(robCons?.changed_scenarios ?? [])];
     const uniqueChanged = Array.from(new Set(changedAll));
-    return { robCons, robBase, bothRobust, bothInvariant, changedCount: changedAll.length, uniqueChanged };
-  }, [compare.baseline_scenario.robustness, compare.optimistic_scenario.robustness]);
+    return { robCons, isRobust, isInvariant, changedCount: changedAll.length, uniqueChanged };
+  }, [compare.baseline_scenario.robustness]);
 
-  // Memoized 4x5 sensitivity lookup Map & intensity bounds
+  // Memoized sensitivity lookup Map & intensity bounds (strictly <= 14 days lead time)
   const sensMeta = useMemo(() => {
     if (!sensitivity) return null;
+    const visibleLeadDays = sensitivity.lead_days_values.filter((ld) => ld <= 14);
     const lookup = new Map<string, SensitivityGridCell>();
     let minCost = Infinity;
     let maxCost = -Infinity;
     let allZeroGroundings = true;
+    let visibleCellCount = 0;
     for (const cell of sensitivity.grid) {
+      if (cell.early_warning_days > 14) continue;
       lookup.set(`${cell.water_drop_cm}::${cell.early_warning_days}`, cell);
+      visibleCellCount += 1;
       if (cell.total_cost_mln_rub < minCost) minCost = cell.total_cost_mln_rub;
       if (cell.total_cost_mln_rub > maxCost) maxCost = cell.total_cost_mln_rub;
       if ((cell.groundings ?? 0) !== 0) allZeroGroundings = false;
@@ -415,6 +411,8 @@ export const ComparePanel = memo(function ComparePanel({
     const safeMin = Number.isFinite(minCost) ? minCost : 0;
     const safeMax = Number.isFinite(maxCost) ? maxCost : 1;
     return {
+      visibleLeadDays,
+      visibleCellCount,
       lookup,
       minCost: safeMin,
       span: Math.max(0.1, safeMax - safeMin),
@@ -447,22 +445,22 @@ export const ComparePanel = memo(function ComparePanel({
           </div>
         </div>
         <div className="kpi-card">
-          <div className="kpi-label">Экономия: {scenarioMeta.baseLabelFull}</div>
+          <div className="kpi-label">Экономия: {scenarioMeta.stressLabelFull}</div>
           <div
             className={`kpi-value tabular-nums ${
-              d.optimistic_cost_saving_mln_rub >= 0 ? "ok" : "danger"
+              stressSavingMln >= 0 ? "ok" : "danger"
             }`}
           >
-            {fmtSigned(d.optimistic_cost_saving_mln_rub)} млн ₽
+            {fmtSigned(stressSavingMln)} млн ₽
           </div>
           <div className="kpi-sub tabular-nums">
             {scenarioMeta.hasDzz ? (
               <>
-                <span className="badge badge-dzz">ДЗЗ</span> опережение 21 сут
+                <span className="badge badge-dzz">ДЗЗ</span> ≤14 сут · стресс −20%
               </>
             ) : (
               <>
-                <span className="badge badge-MODEL">MODEL</span> опережение 21 сут
+                <span className="badge badge-MODEL">MODEL</span> ≤14 сут · стресс −20%
               </>
             )}
           </div>
@@ -620,12 +618,10 @@ export const ComparePanel = memo(function ComparePanel({
                   scope="col"
                   className="num-col"
                   style={COMPACT_CELL_PAD}
-                  title={scenarioMeta.baseLabelFull}
+                  title={scenarioMeta.stressLabelFull}
                 >
-                  Базовый
-                  <span style={TH_SUB_STYLE}>
-                    {scenarioMeta.hasDzz ? "21с+ДЗЗ" : "21 сут"}
-                  </span>
+                  Стресс
+                  <span style={TH_SUB_STYLE}>−20%</span>
                 </th>
               </tr>
             </thead>
@@ -662,12 +658,12 @@ export const ComparePanel = memo(function ComparePanel({
                     </td>
                     <td
                       className={`mono tabular-nums num-col ${
-                        row.bestCol === "opt" ? "best-cell" : ""
+                        row.bestCol === "stress" ? "best-cell" : ""
                       }`}
                       style={COMPACT_CELL_PAD}
                     >
-                      <div>{row.opt}</div>
-                      {row.optSub && <span style={CELL_SUB_STYLE}>{row.optSub}</span>}
+                      <div>{row.stress}</div>
+                      {row.stressSub && <span style={CELL_SUB_STYLE}>{row.stressSub}</span>}
                     </td>
                   </tr>
                 ))
@@ -694,12 +690,12 @@ export const ComparePanel = memo(function ComparePanel({
           {robustness.robCons && (
             <span
               className={`badge ${
-                robustness.bothRobust ? "badge-success" : "badge-warning"
+                robustness.isRobust ? "badge-success" : "badge-warning"
               } mono tabular-nums`}
             >
               <Check size={12} aria-hidden="true" />{" "}
-              {robustness.bothRobust ? "ROBUST" : "SENSITIVE"}
-              {robustness.bothInvariant
+              {robustness.isRobust ? "ROBUST" : "SENSITIVE"}
+              {robustness.isInvariant
                 ? " · структура инвариантна"
                 : ` · сдвигов: ${robustness.changedCount}`}
             </span>
@@ -731,12 +727,10 @@ export const ComparePanel = memo(function ComparePanel({
                   scope="col"
                   className="num-col"
                   style={COMPACT_CELL_PAD}
-                  title={scenarioMeta.baseLabelFull}
+                  title="Отклонение от базовых тарифов (0%)"
                 >
-                  Базовый
-                  <span style={TH_SUB_STYLE}>
-                    {scenarioMeta.hasDzz ? "21с+ДЗЗ" : "21 сут"}
-                  </span>
+                  Δ к базе
+                  <span style={TH_SUB_STYLE}>0% тариф</span>
                 </th>
                 <th scope="col" style={COMPACT_CELL_PAD}>
                   Метка
@@ -744,7 +738,7 @@ export const ComparePanel = memo(function ComparePanel({
               </tr>
             </thead>
             <tbody>
-              {robustness.robCons && robustness.robBase ? (
+              {robustness.robCons ? (
                 <>
                   <tr>
                     <td className="tabular-nums" style={COMPACT_CELL_PAD}>
@@ -754,7 +748,11 @@ export const ComparePanel = memo(function ComparePanel({
                       {fmt(robustness.robCons.cost_minus_shift_mln_rub)} млн ₽
                     </td>
                     <td className="mono tabular-nums num-col" style={COMPACT_CELL_PAD}>
-                      {fmt(robustness.robBase.cost_minus_shift_mln_rub)} млн ₽
+                      {fmtSigned(
+                        robustness.robCons.cost_minus_shift_mln_rub -
+                          robustness.robCons.cost_base_mln_rub
+                      )}{" "}
+                      млн ₽
                     </td>
                     <td style={COMPACT_CELL_PAD}>
                       <span className="badge badge-MODEL">MODEL</span>
@@ -768,7 +766,7 @@ export const ComparePanel = memo(function ComparePanel({
                       {fmt(robustness.robCons.cost_base_mln_rub)} млн ₽
                     </td>
                     <td className="mono tabular-nums num-col best-cell" style={COMPACT_CELL_PAD}>
-                      {fmt(robustness.robBase.cost_base_mln_rub)} млн ₽
+                      0,0 млн ₽
                     </td>
                     <td style={COMPACT_CELL_PAD}>
                       <span className="badge badge-MODEL">MODEL</span>
@@ -782,7 +780,11 @@ export const ComparePanel = memo(function ComparePanel({
                       {fmt(robustness.robCons.cost_plus_shift_mln_rub)} млн ₽
                     </td>
                     <td className="mono tabular-nums num-col" style={COMPACT_CELL_PAD}>
-                      {fmt(robustness.robBase.cost_plus_shift_mln_rub)} млн ₽
+                      {fmtSigned(
+                        robustness.robCons.cost_plus_shift_mln_rub -
+                          robustness.robCons.cost_base_mln_rub
+                      )}{" "}
+                      млн ₽
                     </td>
                     <td style={COMPACT_CELL_PAD}>
                       <span className="badge badge-MODEL">MODEL</span>
@@ -798,7 +800,7 @@ export const ComparePanel = memo(function ComparePanel({
                     {fmt(waterfall.baseCost)} млн ₽
                   </td>
                   <td className="mono tabular-nums num-col best-cell" style={COMPACT_CELL_PAD}>
-                    {fmt(waterfall.optCost)} млн ₽
+                    {fmt(waterfall.stressCost)} млн ₽
                   </td>
                   <td style={COMPACT_CELL_PAD}>
                     <span className="badge badge-MODEL">MODEL</span>
@@ -843,7 +845,7 @@ export const ComparePanel = memo(function ComparePanel({
               )}
               {sensMeta.allZeroGroundings && (
                 <span className="badge badge-success mono tabular-nums" style={BADGE_SM_STYLE}>
-                  0 посадок ({sensitivity.grid.length} расч.)
+                  0 посадок ({sensMeta.visibleCellCount} расч.)
                 </span>
               )}
             </div>
@@ -859,7 +861,7 @@ export const ComparePanel = memo(function ComparePanel({
               <thead>
                 <tr>
                   <th scope="col">Спад \ Срок</th>
-                  {sensitivity.lead_days_values.map((ld) => (
+                  {sensMeta.visibleLeadDays.map((ld) => (
                     <th key={ld} scope="col" className="num-col mono tabular-nums">
                       {ld} сут
                     </th>
@@ -872,7 +874,7 @@ export const ComparePanel = memo(function ComparePanel({
                     <td className="mono tabular-nums" style={ROW_WD_STYLE}>
                       {fmtWaterDrop(wd)}
                     </td>
-                    {sensitivity.lead_days_values.map((ld) => {
+                    {sensMeta.visibleLeadDays.map((ld) => {
                       const cell = sensMeta.lookup.get(`${wd}::${ld}`);
                       if (!cell) {
                         return (

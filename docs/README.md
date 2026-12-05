@@ -11,7 +11,7 @@
 - [`organizer-clarifications.md`](organizer-clarifications.md) — фиксация официальных уточнений организаторов и куратора
 
 ## Экономика и бизнес-ценность
-- [`ECONOMICS_2_SCENARIOS.md`](ECONOMICS_2_SCENARIOS.md) — два сценария упреждения (14 и 21 сут) и два кошелька (К1 перевозчик + К2 бюджет)
+- [`ECONOMICS_2_SCENARIOS.md`](ECONOMICS_2_SCENARIOS.md) — два сценария в горизонте ≤ 14 сут (Осторожный 14 сут + Стресс −20% / TCO 12,0 млн ₽) и два кошелька (К1 перевозчик + К2 бюджет)
 - [`CORPORATE_ECONOMICS_LORP_ERP.md`](CORPORATE_ECONOMICS_LORP_ERP.md) — корпоративный контур ПАО «ЛОРП» и АО «ЕРП»
 - [`roi-calculator.html`](roi-calculator.html) — интерактивный калькулятор окупаемости
 

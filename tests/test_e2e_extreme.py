@@ -802,45 +802,68 @@ def test_all_seasonal_filters_and_timeline_scrubber(
 # ---------------------------------------------------------------------------
 
 
-def _exercise_scenario_toggle(page: Page, rid: str, *, expected_opt_label: str, forbid_dzz: bool) -> None:
+def _exercise_scenario_toggle(page: Page, rid: str, *, forbid_dzz: bool) -> None:
     scen_btn = page.locator(".sim-toggles button.toggle-chip", has_text="Сценарий:").first
     lead_slider = page.locator('.sim-field input[aria-label*="Заблаговременность"]')
+    wd_slider = page.locator('.sim-field input[aria-label*="падение воды"]')
+
     assert "Осторожный (14 сут)" in scen_btn.inner_text()
+    assert "21 сут" not in scen_btn.inner_text()
+    assert lead_slider.get_attribute("min") == "5"
+    assert lead_slider.get_attribute("max") == "14"
     assert lead_slider.input_value() == "14"
+    assert wd_slider.input_value() == "0"
+    if forbid_dzz:
+        assert "+ ДЗЗ" not in scen_btn.inner_text(), f"{rid} must NOT display '+ ДЗЗ' in scenario label"
 
     with page.expect_response(
-        lambda r, r_id=rid: _is_reroute_post(r, r_id, scenario="optimistic"),
+        lambda r, r_id=rid: _is_reroute_post(r, r_id, scenario="baseline", water_drop_cm=20, early_warning_days=14),
         timeout=10000,
     ) as resp_info:
         scen_btn.click()
 
-    opt_body = resp_info.value.json()
-    assert opt_body["scenario"] == "optimistic"
+    stress_body = resp_info.value.json()
+    assert stress_body["scenario"] == "baseline"
 
     page.wait_for_function(
-        """(exp) => {
+        """() => {
             if (document.querySelector('.panel-skeleton')) return false;
             const btns = Array.from(document.querySelectorAll('.sim-toggles button.toggle-chip'));
             const target = btns.find((b) => (b.textContent || '').includes('Сценарий:'));
-            return Boolean(target && (target.textContent || '').includes(exp));
+            return Boolean(target && (target.textContent || '').includes('Стресс (−20%)'));
         }""",
-        arg=expected_opt_label,
         timeout=10000,
     )
-    assert lead_slider.input_value() == "21"
+    assert lead_slider.input_value() == "14"
+    assert wd_slider.input_value() == "20"
+    assert "21 сут" not in scen_btn.inner_text()
     if forbid_dzz:
         assert "+ ДЗЗ" not in scen_btn.inner_text(), f"{rid} must NOT display '+ ДЗЗ' in scenario label"
     assert "on" in (scen_btn.get_attribute("class") or "")
 
-    cost_str = f"{opt_body['summary']['total_cost_mln_rub']:.1f}".rstrip("0").rstrip(".")
+    cost_str = f"{stress_body['summary']['total_cost_mln_rub']:.1f}".rstrip("0").rstrip(".")
     cost_comma = cost_str.replace(".", ",")
     kpi_text = page.locator(".dock-scroll .kpi-grid").first.inner_text().replace("\u00a0", " ").replace(" ", "")
     assert cost_str in kpi_text or cost_comma in kpi_text
 
-    # Toggle back to Осторожный (14 сут)
+    # Exercise 5..14d lead-time slider bounds inside Stress mode and restore to 14d
+    with page.expect_response(
+        lambda r, r_id=rid: _is_reroute_post(r, r_id, scenario="baseline", water_drop_cm=20, early_warning_days=10),
+        timeout=10000,
+    ):
+        lead_slider.fill("10")
+    assert lead_slider.input_value() == "10"
+
+    # Restore 14d (may be served from React Query cache) and verify state
+    lead_slider.fill("14")
+    _wait_no_skeleton(page)
+    assert lead_slider.input_value() == "14"
+
+    # Toggle back to Осторожный (14 сут) (may be served from React Query cache)
     scen_btn.click()
     page.wait_for_function(
         """() => {
+            if (document.querySelector('.panel-skeleton')) return false;
             const btns = Array.from(document.querySelectorAll('.sim-toggles button.toggle-chip'));
             const target = btns.find((b) => (b.textContent || '').includes('Сценарий:'));
             return Boolean(target && (target.textContent || '').includes('Осторожный (14 сут)'));
@@ -848,6 +871,8 @@ def _exercise_scenario_toggle(page: Page, rid: str, *, expected_opt_label: str, 
         timeout=10000,
     )
     assert lead_slider.input_value() == "14"
+    assert wd_slider.input_value() == "0"
+    assert "on" not in (scen_btn.get_attribute("class") or "").split()
 
 
 def test_sentinel_slider_view_modes_and_scenario_toggle(extreme_session: _ExtremeSession) -> None:
@@ -857,15 +882,15 @@ def test_sentinel_slider_view_modes_and_scenario_toggle(extreme_session: _Extrem
     page.set_viewport_size({"width": 1920, "height": 1080})
     _ensure_dock_open(page)
 
-    # --- Part A: Scenario Toggle on Yakutia (already active from Test 2; SAR active, optical narrowing off) ---
+    # --- Part A: Scenario Toggle on Yakutia (<= 14d Осторожный <-> Стресс −20%, SAR active, optical narrowing off) ---
     _select_region(page, "yakutia_2026")
     _select_tab(page, "reroute")
-    _exercise_scenario_toggle(page, "yakutia_2026", expected_opt_label="Базовый (21 сут)", forbid_dzz=True)
+    _exercise_scenario_toggle(page, "yakutia_2026", forbid_dzz=True)
 
     # --- Part B: Switch to Evenkia for Scenario Toggle + Sentinel-2B Curtain Slider ---
     _select_region(page, "evenkia_2026")
     _select_tab(page, "reroute")
-    _exercise_scenario_toggle(page, "evenkia_2026", expected_opt_label="Базовый (21 сут + ДЗЗ)", forbid_dzz=False)
+    _exercise_scenario_toggle(page, "evenkia_2026", forbid_dzz=False)
 
     _select_tab(page, "forecast")
     card = page.locator('[data-testid="sentinel-evenkia-card"]')

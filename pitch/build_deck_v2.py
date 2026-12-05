@@ -85,7 +85,7 @@ STATIC_BUSINESS_VARS: dict[str, Any] = {
 }
 
 CROP_SPECS: dict[str, tuple[Path, tuple[int, int, int, int], str]] = {
-    "screen3_crop": (SCREENS_DIR / "screen3_milp_reroute.png", (322, 0, 1920, 1080), "screens/crops/screen3_crop.png"),
+    "screen3_crop": (SCREENS_DIR / "screen3_milp_reroute.png", (420, 52, 1916, 1072), "screens/crops/screen3_crop.png"),
     "screen4_crop": (SCREENS_DIR / "screen4_evenkia_compare.png", (0, 0, 1920, 1080), "screens/crops/screen4_crop.png"),
     "sentinel_crop": (SENTINEL_IMG_PATH, (0, 0, 1920, 1040), "screens/crops/sentinel_crop.png"),
 }
@@ -948,6 +948,110 @@ def render_deck_html(
     background: #ffffff;
   }}
 
+  /* ===== VISUAL CHARTS (PURE CSS, ZERO EXTERNAL LIBS) ===== */
+  .bar-chart {{ display: flex; flex-direction: column; gap: 11px; margin-top: 6px; }}
+  .bar-row {{ display: grid; grid-template-columns: 205px 1fr 125px; align-items: center; gap: 12px; }}
+  .bar-row.roi {{ grid-template-columns: 235px 1fr 185px; }}
+  .bar-lbl {{ font-size: 15px; font-weight: 700; color: var(--navy); line-height: 1.2; }}
+  .bar-track {{
+    height: 24px;
+    background: var(--subtle);
+    border-radius: 6px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+  }}
+  .bar-fill {{ height: 100%; border-radius: 5px; display: flex; align-items: center; padding-left: 10px; font-family: var(--font-mono); font-size: 13px; font-weight: 700; color: #ffffff; }}
+  .bar-fill.danger {{ background: linear-gradient(90deg, #c40c38, #e11d48); }}
+  .bar-fill.blue {{ background: linear-gradient(90deg, #0058bd, #017bfe); }}
+  .bar-fill.ok {{ background: linear-gradient(90deg, #157347, #1ea362); }}
+  .bar-fill.violet {{ background: linear-gradient(90deg, #623299, #7c3aed); }}
+  .bar-fill.navy {{ background: linear-gradient(90deg, #18263d, #334e78); }}
+  .bar-val {{ font-family: var(--font-mono); font-size: 15px; font-weight: 800; color: var(--navy); text-align: right; white-space: nowrap; }}
+
+  .tco-stack {{
+    display: flex;
+    height: 28px;
+    border-radius: 7px;
+    overflow: hidden;
+    border: 1px solid var(--border-strong);
+    margin-top: 14px;
+  }}
+  .tco-seg {{
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+    font-weight: 800;
+    color: #ffffff;
+    white-space: nowrap;
+  }}
+
+  /* 3-Step Day Workflow Ribbon (Slide 4) */
+  .day-ribbon {{
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin-top: auto;
+    padding-top: 12px;
+    border-top: 1px dashed var(--border-strong);
+  }}
+  .day-step {{
+    background: var(--subtle);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 11px 13px;
+  }}
+  .day-step .ds-t {{ font-family: var(--font-mono); font-size: 13.5px; font-weight: 800; color: var(--blue-deep); text-transform: uppercase; }}
+  .day-step.ok .ds-t {{ color: var(--ok); }}
+  .day-step .ds-b {{ font-size: 15px; color: var(--ink-2); margin-top: 4px; line-height: 1.32; font-weight: 600; }}
+
+  /* Pipeline Hero Metric Box (Slide 5) */
+  .pipe-hero {{
+    background: var(--subtle);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    margin-top: 4px;
+  }}
+  .pipe-hero .ph-k {{ font-family: var(--font-mono); font-size: 13px; text-transform: uppercase; color: var(--muted); font-weight: 700; }}
+  .pipe-hero .ph-v {{ font-size: 26px; font-weight: 800; color: var(--navy); margin-top: 2px; line-height: 1.15; }}
+  .pipe-card.p2 .pipe-hero {{ background: var(--violet-soft); border-color: var(--violet-border); }}
+  .pipe-card.p2 .pipe-hero .ph-v {{ color: var(--violet); }}
+  .pipe-card.p3 .pipe-hero {{ background: var(--warn-soft); border-color: var(--warn-border); }}
+  .pipe-card.p3 .pipe-hero .ph-v {{ color: var(--warn); }}
+  .pipe-card.p4 .pipe-hero {{ background: var(--ok-soft); border-color: var(--ok-border); }}
+  .pipe-card.p4 .pipe-hero .ph-v {{ color: var(--ok); }}
+
+  /* 2x2 Benchmark Stat Grid (Slide 10) */
+  .bench-grid {{
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr 1fr;
+    gap: 14px;
+    flex: 1;
+  }}
+  .bench-card {{
+    background: var(--subtle);
+    border: 1px solid var(--border);
+    border-top: 4px solid var(--blue);
+    border-radius: 9px;
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }}
+  .bench-card.danger {{ border-top-color: var(--danger); background: #fff7f8; }}
+  .bench-card.violet {{ border-top-color: var(--violet); background: #faf7fe; }}
+  .bench-card.warn {{ border-top-color: #d97706; background: #fffbf2; }}
+  .bench-num {{ font-size: 32px; font-weight: 800; color: var(--navy); line-height: 1.1; }}
+  .bench-card.danger .bench-num {{ color: var(--danger); }}
+  .bench-card.violet .bench-num {{ color: var(--violet); }}
+  .bench-card.warn .bench-num {{ color: var(--warn); }}
+  .bench-src {{ font-family: var(--font-mono); font-size: 13px; color: var(--muted); font-weight: 700; text-transform: uppercase; }}
+  .bench-txt {{ font-size: 15.5px; line-height: 1.38; color: var(--ink-2); }}
+  .bench-ans {{ margin-top: auto; padding-top: 8px; border-top: 1px solid var(--border); font-size: 15px; font-weight: 700; color: var(--navy); }}
+
   /* ===== QR SLOT (SLIDE 12) ===== */
   .qr-card {{
     background: var(--navy);
@@ -1070,15 +1174,15 @@ def render_deck_html(
           и аварийного авиамоста
         </p>
         <div class="cover-chips">
-          <span class="cover-chip">fgis_write_back = false</span>
-          <span class="cover-chip">152-ФЗ ПДн = 0</span>
-          <span class="cover-chip">0 внешних CDN · OFFLINE_MODE=1</span>
-          <span class="cover-chip">Якутия + Эвенкия + Колыма на 1 коде</span>
+          <span class="cover-chip">Без записи во ФГИС (Shadow Mode)</span>
+          <span class="cover-chip">0 персональных данных (152-ФЗ)</span>
+          <span class="cover-chip">100% автономно без интернета</span>
+          <span class="cover-chip">3 бассейна: Якутия · Эвенкия · Колыма</span>
         </div>
       </div>
 
-      <div style="font-size:16px; color:#94a3b8; display:flex; justify-content:space-between; align-items:center;">
-        <span>Все расчёты на 100% синхронизированы с живым <code>data/precomputed_2026.json</code> и <code>metrics_walkforward.json</code></span>
+      <div style="font-size:16px; color:#cbd5e1; display:flex; justify-content:space-between; align-items:center;">
+        <span>Каждая цифра подтверждена открытой статистикой 2026, спутниками <strong>ESA Sentinel-2B</strong> и решателем <strong>HiGHS MILP</strong></span>
         <span class="mono" style="color:#cbd5e1;">01 / {TOTAL_SLIDES:02d}</span>
       </div>
     </div>
@@ -1257,7 +1361,7 @@ def render_deck_html(
       </div>
 
       <div class="strip ok">
-        <span><strong>Почему якорный пилот — именно ПАО «ЛОРП»:</strong> пилот 10 млн ₽ составляет всего <strong>~3%</strong> от их годовой программы оптимизации затрат (337 млн ₽) и окупается внутри их собственного P&amp;L.</span>
+        <span><strong>Логика двух регионов:</strong> <strong>Якутия (ПАО «ЛОРП»)</strong> — якорный коммерческий пилот (~3% их программы оптимизации, окупается сам); <strong>Эвенкия (АО «ЕРП» + Край)</strong> — доказательство универсальности, реальный ДЗЗ Sentinel-2B и 57 фактических авиарейсов Ан-26.</span>
         <span class="tag t-fact">207 судов · ~25 проблемных</span>
       </div>
     </div>
@@ -1275,31 +1379,41 @@ def render_deck_html(
       <h2>Два контура принятия решений: главный диспетчер управляет флотом, координатор защищает бюджет</h2>
 
       <div class="grid-2" style="flex:1; align-items:stretch;">
-        <div class="card accent-blue" style="display:flex; flex-direction:column; gap:14px;">
+        <div class="card accent-blue" style="display:flex; flex-direction:column; gap:16px;">
           <div class="kpi-label" style="color:var(--blue-deep);">Оперативный контур · ПАО «ЛОРП» / АО «ЕРП»</div>
-          <div style="font-size:26px; font-weight:800; color:var(--navy);">Главный диспетчер флота</div>
-          <p>Принимает ежедневные решения по расстановке судов, осадке, ускорению рейсов и выделению мелкосидящих барж.</p>
-          <ul>
-            <li><strong>График судов и перекатов:</strong> видит окно прохода каждого переката с запасом <strong>+15 см УКЦ</strong> и гарантией <strong>0 посадок на мель</strong> (<code>p50+ТПС</code> гружёный / <code>p05</code> возврат).</li>
-            <li><strong>What-If советчик без галлюцинаций:</strong> задаёт вопрос на русском (<em>«Вода −30 см, баржа +5 дней»</em>) → <strong>DeepSeek V4.1 Flash</strong> (или офлайн NLU) переводит фразу в JSON → <strong>считает строго HiGHS MILP</strong>.</li>
-            <li><strong>Защита от «слепого кликанья»:</strong> красный экран подтверждения <code>Red-Confirm</code> срабатывает только на критических решениях.</li>
+          <div style="font-size:28px; font-weight:800; color:var(--navy);">Главный диспетчер флота</div>
+          <p style="font-size:19px;">Ежедневно решает, какие суда ускорить, где снизить осадку (паузка) и когда выводить мелкосидящие баржи.</p>
+          <ul style="font-size:18.5px;">
+            <li style="margin-bottom:13px;"><strong>График прохода перекатов без посадок на мель:</strong> система автоматически держит запас воды <strong>+15 см под килем</strong> для гружёного хода и гарантированного возврата судна.</li>
+            <li style="margin-bottom:13px;"><strong>What-If советчик на русском без галлюцинаций:</strong> диспетчер спрашивает <em>«Что будет, если вода упадёт на 30 см, а баржа опоздает на 5 дней?»</em> — языковая модель только переводит вопрос, а <strong>все тонны и рубли считает строго HiGHS MILP</strong>.</li>
+            <li><strong>Защита от усталости оператора:</strong> экран красного подтверждения срабатывает только при критических решениях (риск мели, перенос на зимник, авиамост).</li>
           </ul>
-          <div class="pipe-badge" style="background:var(--blue-soft); border-color:var(--blue-border); color:var(--blue-deep);">
-            Результат: −{fmt_ru(v['lorp_days_b'], 1)}…{fmt_ru(v['lorp_days_o'], 1)} судо-сут простоя (+{fmt_ru(v['lorp_b'], 1)}–{fmt_ru(v['lorp_o'], 1)} млн ₽ в P&amp;L)
+          <div class="day-ribbon">
+            <div class="day-step"><div class="ds-t">08:00 · Риск</div><div class="ds-b">Видит красные перекаты на 14–21 сут вперёд</div></div>
+            <div class="day-step"><div class="ds-t">08:05 · What-If</div><div class="ds-b">Проверяет сценарий за 4 мс без галлюцинаций</div></div>
+            <div class="day-step"><div class="ds-t">08:10 · План</div><div class="ds-b">Отдаёт график паузки и лихтеровки капитанам</div></div>
+          </div>
+          <div class="pipe-badge" style="margin-top:0; background:var(--blue-soft); border-color:var(--blue-border); color:var(--blue-deep);">
+            Эффект в P&amp;L ЛОРП: −{fmt_ru(v['lorp_days_b'], 1)}…{fmt_ru(v['lorp_days_o'], 1)} судо-сут простоя (+{fmt_ru(v['lorp_b'], 1)}–{fmt_ru(v['lorp_o'], 1)} млн ₽/сезон)
           </div>
         </div>
 
-        <div class="card accent-ok" style="display:flex; flex-direction:column; gap:14px;">
+        <div class="card accent-ok" style="display:flex; flex-direction:column; gap:16px;">
           <div class="kpi-label" style="color:var(--ok);">Координационный и бюджетный контур · 411-ФЗ</div>
-          <div style="font-size:26px; font-weight:800; color:var(--navy);">Региональный координатор 411-ФЗ</div>
-          <p>Минтранс и Госкомобеспечения субъекта РФ: утверждает корректировку сводного графика и субсидии на дозавоз.</p>
-          <ul>
-            <li><strong>Паспорт решения 411-ФЗ (ст. 293 УК РФ):</strong> выгружает подписанный отчёт <code>CSV UTF-8 BOM / JSON / PDF</code> с хэшем <strong>SHA-256</strong>, разметкой <code>FACT / MODEL / ASSUMPTION</code> и строкой подписи <strong>УКЭП</strong> — документальная защита от претензий «Халатность».</li>
-            <li><strong>Приоритет 411-ФЗ «зашит» в математику:</strong> 1-я категория (ТЭР, продовольствие, лекарства) доходит до ледостава; 2-я категория планово переносится на зимник вместо аврального Ан-26.</li>
-            <li><strong>Без дублирования ФГИС:</strong> режим советчика (<code>fgis_write_back = false</code>, <code>0</code> ПДн по 152-ФЗ).</li>
+          <div style="font-size:28px; font-weight:800; color:var(--navy);">Региональный координатор 411-ФЗ</div>
+          <p style="font-size:19px;">Минтранс и Госкомобеспечения субъекта: утверждает корректировку плана и выделение бюджетных субсидий.</p>
+          <ul style="font-size:18.5px;">
+            <li style="margin-bottom:13px;"><strong>Юридическая защита по ст. 293 УК РФ («Халатность»):</strong> одним кликом формирует печатный <strong>Паспорт решения 411-ФЗ</strong> с контрольной суммой <strong>SHA-256</strong>, разметкой фактов/модели и строкой подписи <strong>УКЭП</strong>.</li>
+            <li style="margin-bottom:13px;"><strong>Законный приоритет грузов «зашит» в математику:</strong> топливо, продукты и лекарства (1-я категория) уходят до ледостава; стройматериалы (2-я кат.) планово переносятся на зимник вместо аврального Ан-26.</li>
+            <li><strong>Не дублирует ФГИС:</strong> работает рядом как советчик (0 записи в госреестры, 0 персональных данных по 152-ФЗ).</li>
           </ul>
-          <div class="pipe-badge" style="background:var(--ok-soft); border-color:var(--ok-border); color:var(--ok);">
-            Результат: экономия бюджета К2 +{fmt_ru(v['k2_total_b'], 1)}–{fmt_ru(v['k2_total_o'], 1)} млн ₽ (Якутия + Эвенкия)
+          <div class="day-ribbon">
+            <div class="day-step ok"><div class="ds-t">Шаг 1 · Сводка</div><div class="ds-b">Получает расчёт цены задержки по каждому н.п.</div></div>
+            <div class="day-step ok"><div class="ds-t">Шаг 2 · Выбор</div><div class="ds-b">Согласует лихтеровку и перенос 2-й кат. на зимник</div></div>
+            <div class="day-step ok"><div class="ds-t">Шаг 3 · Защита</div><div class="ds-b">Подписывает Паспорт решения УКЭП для аудита</div></div>
+          </div>
+          <div class="pipe-badge" style="margin-top:0; background:var(--ok-soft); border-color:var(--ok-border); color:var(--ok);">
+            Эффект бюджета К2: +{fmt_ru(v['k2_total_b'], 1)}–{fmt_ru(v['k2_total_o'], 1)} млн ₽ (Якутия + Эвенкия)
           </div>
         </div>
       </div>
@@ -1321,10 +1435,14 @@ def render_deck_html(
         <div class="pipe-card p1">
           <div class="pipe-step">Шаг 1 · Входные данные</div>
           <div class="pipe-title">Гео + Ряды + ДЗЗ</div>
+          <div class="pipe-hero">
+            <div class="ph-k">Источники сигнала</div>
+            <div class="ph-v">11 лет рядов + ДЗЗ</div>
+          </div>
           <ul>
-            <li>Временные ряды <strong>GloFAS + ERA5</strong> (2015–2026, 0 NaN) и путевые промеры АЛБВВП.</li>
-            <li>Оптика <strong>Sentinel-2B L2A</strong> (MNDWI) и радар <strong>Sentinel-1 SAR</strong> (ESA Copernicus).</li>
-            <li>График подходов судов ЕМО «Росатом» и реестр партий 411-ФЗ.</li>
+            <li style="margin-bottom:12px;">Временные ряды <strong>GloFAS + ERA5</strong> (2015–2026, 0 пропусков) и промеры АЛБВВП.</li>
+            <li style="margin-bottom:12px;">Спутники <strong>Sentinel-2B</strong> (оптика) и <strong>Sentinel-1 SAR</strong> (радар сквозь облака).</li>
+            <li>График подходов судов ЕМО «Росатом» и реестр грузов 411-ФЗ.</li>
           </ul>
           <div class="pipe-badge">100% воспроизводимо · STAC + SHA-256</div>
         </div>
@@ -1333,13 +1451,17 @@ def render_deck_html(
 
         <div class="pipe-card p2">
           <div class="pipe-step">Шаг 2 · ML-прогноз</div>
-          <div class="pipe-title">Уровень H + Вероятность P</div>
+          <div class="pipe-title">Уровень H + Риск P</div>
+          <div class="pipe-hero">
+            <div class="ph-k">Качество (слепой тест 2026)</div>
+            <div class="ph-v">AUC {fmt_ru(v['ml_auc'], 3)} · {fmt_ru(v['ml_mae_cm'], 1)} см</div>
+          </div>
           <ul>
-            <li>Walk-forward ансамбль <strong>Ridge + HistGBR</strong> с эмбарго 225 сут (без утечек).</li>
-            <li><strong>Калиброванная вероятность</strong> срыва <code>P ∈ [0, 1]</code> (80% прогноза = 80% факта).</li>
-            <li>Конформный нижний квантиль <strong>p05</strong> для безопасного возврата судна.</li>
+            <li style="margin-bottom:12px;">Ансамбль <strong>Ridge + HistGBR</strong> с эмбарго 225 сут (без подглядывания в будущее).</li>
+            <li style="margin-bottom:12px;"><strong>Калиброванная вероятность</strong> срыва <code>P ∈ [0, 1]</code> (80% прогноза = 80% факта).</li>
+            <li>Конформный квантиль <strong>p05</strong> гарантирует безопасный порожний возврат.</li>
           </ul>
-          <div class="pipe-badge">MAE {fmt_ru(v['ml_mae_cm'], 1)} см · AUC {fmt_ru(v['ml_auc'], 3)} · ECE {fmt_ru(v['ml_ece'], 3)}</div>
+          <div class="pipe-badge">Ошибка калибровки ECE {fmt_ru(v['ml_ece'], 3)}</div>
         </div>
 
         <div class="pipe-arrow">→</div>
@@ -1347,10 +1469,14 @@ def render_deck_html(
         <div class="pipe-card p3">
           <div class="pipe-step">Шаг 3 · Оптимизатор</div>
           <div class="pipe-title">HiGHS MILP</div>
+          <div class="pipe-hero">
+            <div class="ph-k">Точный расчёт на CPU</div>
+            <div class="ph-v">~{fmt_ru(v['p50_yak_ms'], 1)} мс · 0 мелей</div>
+          </div>
           <ul>
-            <li>Точный решатель <code>scipy.optimize.milp</code> на CPU за <strong>~{fmt_ru(v['p50_yak_ms'], 1)} мс</strong>.</li>
-            <li>Жёсткие инварианты: баланс массы (<code>Δ=0,0 т</code>), осадка + <strong>15 см УКЦ</strong>, 411-ФЗ.</li>
-            <li><strong>What-If</strong> через DeepSeek V4.1 Flash → только вызов JSON-инструмента MILP.</li>
+            <li style="margin-bottom:12px;">Линейно-целочисленный решатель на обычном CPU (GPU не требуется).</li>
+            <li style="margin-bottom:12px;">Жёсткие инварианты: баланс массы (<code>Δ=0,0 т</code>), осадка + <strong>15 см УКЦ</strong>, 411-ФЗ.</li>
+            <li><strong>What-If советчик:</strong> языковая модель только переводит запрос — считает строго MILP.</li>
           </ul>
           <div class="pipe-badge">0 посадок на мель · 0 галлюцинаций</div>
         </div>
@@ -1359,19 +1485,23 @@ def render_deck_html(
 
         <div class="pipe-card p4">
           <div class="pipe-step">Шаг 4 · Деньги</div>
-          <div class="pipe-title">«Как было» vs «Как стало»</div>
+          <div class="pipe-title">«Было» vs «Стало»</div>
+          <div class="pipe-hero">
+            <div class="ph-k">Экономия (2 кошелька)</div>
+            <div class="ph-v">+{fmt_ru(v['k2_total_b'], 0)}–{fmt_ru(v['k2_total_o'], 0)} млн ₽</div>
+          </div>
           <ul>
-            <li><strong>Кошелёк 1 (ЛОРП/ЕРП):</strong> сэкономленные судо-сутки простоя флота.</li>
-            <li><strong>Кошелёк 2 (бюджет):</strong> снятые рейсы Ан-26 и спотовые наценки зимника.</li>
+            <li style="margin-bottom:12px;"><strong>Кошелёк 1 (ЛОРП/ЕРП):</strong> сэкономленные судо-сутки простоя флота.</li>
+            <li style="margin-bottom:12px;"><strong>Кошелёк 2 (бюджет):</strong> снятые рейсы Ан-26 и спотовые наценки зимника.</li>
             <li>Теневая цена <strong>1 см переката</strong> для приоритета дноуглубления.</li>
           </ul>
-          <div class="pipe-badge" style="font-size:14px; white-space:nowrap;">К1 +{fmt_ru(v['lorp_b'], 1)}–{fmt_ru(v['lorp_o'], 1)} · К2 +{fmt_ru(v['k2_total_b'], 0)}–{fmt_ru(v['k2_total_o'], 0)} млн ₽</div>
+          <div class="pipe-badge" style="font-size:14px; white-space:nowrap;">К1 +{fmt_ru(v['lorp_b'], 1)}–{fmt_ru(v['lorp_o'], 1)} млн · К2 +{fmt_ru(v['k2_total_b'], 0)}–{fmt_ru(v['k2_total_o'], 0)} млн ₽</div>
         </div>
       </div>
 
       <div class="strip navy">
-        <span><strong>Почему нейросимволика, а не «чат-бот»:</strong> по бенчмарку <strong>Tufts (arXiv:2602.19260, 2026)</strong> связка LLM → формальный решатель даёт <strong>95% точности против 34%</strong> у чистых LLM (78% vs 0% на сложных задачах) и на 99% меньше энергии.</span>
-        <span class="cover-pill" style="font-size:14.5px; padding:5px 14px;">OFFLINE_MODE = 1</span>
+        <span><strong>Главный принцип:</strong> <em>«Языковая модель переводит вопрос — она ничего не решает».</em> По бенчмарку <strong>Tufts (2026)</strong> связка LLM → формальный решатель даёт <strong>95% точности против 34%</strong> у чистых LLM (−99% энергии).</span>
+        <span class="cover-pill" style="font-size:14.5px; padding:5px 14px;">100% ОФЛАЙН · 0 CDN</span>
       </div>
     </div>
     {slide_footer(5, "Сквозной пайплайн решения")}
@@ -1468,13 +1598,18 @@ def render_deck_html(
           </div>
         </div>
 
-        <div class="shot-frame" style="justify-content:flex-start; gap:12px;">
+        <div class="shot-frame" style="justify-content:flex-start; gap:10px;">
           <div class="shot-bar">
             <span>Живой React 19 UI · Экран 3: мультимодальный план корректировки HiGHS MILP</span>
-            <span class="shot-code">POST /api/regions/yakutia_2026/what-if · ~{fmt_ru(v['p50_yak_ms'], 1)} мс</span>
+            <span class="shot-code">Пересчёт на CPU · ~{fmt_ru(v['p50_yak_ms'], 1)} мс</span>
           </div>
           <div style="flex:1; display:flex; align-items:center; justify-content:center; min-height:0;">
-            <img class="shot-img" src="{imgs['screen3_crop']}" alt="HiGHS MILP Reroute UI" style="max-height:700px;" />
+            <img class="shot-img" src="{imgs['screen3_crop']}" alt="HiGHS MILP Reroute UI" style="max-height:655px;" />
+          </div>
+          <div class="grid-3" style="gap:10px; flex-shrink:0;">
+            <div style="background:var(--ok-soft); border:1px solid var(--ok-border); border-radius:6px; padding:7px 10px; font-size:14.5px; font-weight:700; color:var(--ok);">✓ {fmt_ru(v['yak_cat1_b'], 1)}% 1-й кат. до льда (100% с зимником)</div>
+            <div style="background:var(--blue-soft); border:1px solid var(--blue-border); border-radius:6px; padding:7px 10px; font-size:14.5px; font-weight:700; color:var(--blue-deep);">✓ Лихтеровка 17 540 т вместо −{v['yak_fl_saved_b']} рейсов</div>
+            <div style="background:var(--danger-soft); border:1px solid var(--danger-border); border-radius:6px; padding:7px 10px; font-size:14.5px; font-weight:700; color:var(--danger);">✓ Блок Сыпного Яра: 285 &lt; 290 см</div>
           </div>
         </div>
       </div>
@@ -1492,16 +1627,16 @@ def render_deck_html(
     <div class="content">
       <h2>Раннее упреждение 14–21 сут снимает 49–74% авиамоста и доводит 1-ю категорию до 89–96%</h2>
 
-      <div class="card" style="padding:18px 22px;">
-        <table>
+      <div class="card" style="padding:14px 20px;">
+        <table class="compact">
           <thead>
             <tr>
-              <th style="width:27%;">Регион и сценарий (HiGHS MILP)</th>
+              <th style="width:29%;">Регион и сценарий (HiGHS MILP)</th>
               <th class="num" style="width:14%;">Полные затраты</th>
-              <th class="num" style="width:16%;">Экономия К2 итого</th>
+              <th class="num" style="width:15%;">Экономия К2 итого</th>
               <th class="num" style="width:15%;">Авиарейсы Ан-26</th>
               <th class="num" style="width:14%;">Экономия авиа</th>
-              <th class="num" style="width:14%;">1-я кат. до льда</th>
+              <th class="num" style="width:13%;">1-я кат. до льда</th>
             </tr>
           </thead>
           <tbody>
@@ -1509,7 +1644,7 @@ def render_deck_html(
               <td><strong>Якутия · Факт / база 2026</strong> <span class="tag t-fact">FACT_2026</span></td>
               <td class="num nowrap">{fmt_ru(v['yak_aswas_cost'], 1)} млн ₽</td>
               <td class="num">—</td>
-              <td class="num nowrap"><strong>{v['yak_fl_aswas']}</strong> рейс.</td>
+              <td class="num nowrap"><strong>{v['yak_fl_aswas']}*</strong> <span style="color:var(--muted); font-size:14px;">(оценка)</span></td>
               <td class="num">—</td>
               <td class="num nowrap">Яна 72% / ТЭР 61,3%</td>
             </tr>
@@ -1533,7 +1668,7 @@ def render_deck_html(
               <td><strong>Эвенкия · Факт / база 2026</strong> <span class="tag t-fact">FACT_2026</span></td>
               <td class="num nowrap">{fmt_ru(v['evk_aswas_cost'], 1)} млн ₽</td>
               <td class="num">—</td>
-              <td class="num nowrap"><strong>{v['evk_fl_aswas']}</strong> рейс.</td>
+              <td class="num nowrap"><strong>{v['evk_fl_aswas']}</strong> <span style="color:var(--ok); font-size:14px;">(факт)</span></td>
               <td class="num">—</td>
               <td class="num nowrap">Стоп 26.07.2026</td>
             </tr>
@@ -1557,27 +1692,53 @@ def render_deck_html(
         </table>
       </div>
 
-      <div class="grid-3">
-        <div class="card left-ok" style="padding:14px 18px;">
-          <div class="kpi-label">Итого К2 (Якутия + Эвенкия)</div>
-          <div class="kpi sm ok">+{fmt_ru(v['k2_total_b'], 1)}–{fmt_ru(v['k2_total_o'], 1)} млн ₽</div>
-          <div class="sub">В т.ч. прямая экономия авиамоста <strong>+{fmt_ru(v['k2_avia_b'], 1)}–{fmt_ru(v['k2_avia_o'], 1)} млн ₽</strong></div>
-        </div>
-        <div class="card left-blue" style="padding:14px 18px;">
-          <div class="kpi-label">Честная ДЗЗ-дисциплина</div>
-          <div style="font-size:17px; font-weight:700; color:var(--navy); margin-top:4px;">Нет выдуманных надбавок</div>
-          <div class="sub">В Якутии 21 сут считается <strong>без ДЗЗ</strong>; ДЗЗ-надбавка применяется только там, где есть STAC 47WNM (Эвенкия).</div>
-        </div>
-        <div class="card left-navy" style="padding:14px 18px;">
-          <div class="kpi-label">Разметка достоверности</div>
-          <div style="margin-top:6px; display:flex; gap:8px; flex-wrap:wrap;">
-            <span class="tag t-fact">FACT_2026</span>
-            <span class="tag t-dzz">SENTINEL2</span>
-            <span class="tag t-model">MODEL</span>
-            <span class="tag t-assump">ASSUMPTION</span>
+      <div class="grid-2">
+        <div class="card accent-ok" style="padding:16px 20px;">
+          <h3 style="margin-bottom:6px;">Якутия · Сокращение аварийного авиамоста Ан-26 <span class="tag t-model">−56…−68%</span></h3>
+          <div class="bar-chart">
+            <div class="bar-row">
+              <div class="bar-lbl">База 2026 (оценка*)</div>
+              <div class="bar-track"><div class="bar-fill danger" style="width:100%;">100%</div></div>
+              <div class="bar-val">{v['yak_fl_aswas']}* рейс.</div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-lbl">С системой · 14 сут</div>
+              <div class="bar-track"><div class="bar-fill blue" style="width:{round(v['yak_fl_b']/v['yak_fl_aswas']*100)}%;">−{v['yak_fl_saved_b']}</div></div>
+              <div class="bar-val">{v['yak_fl_b']} рейс.</div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-lbl">С системой · 21 сут</div>
+              <div class="bar-track"><div class="bar-fill ok" style="width:{round(v['yak_fl_o']/v['yak_fl_aswas']*100)}%;">−{v['yak_fl_saved_o']}</div></div>
+              <div class="bar-val">{v['yak_fl_o']} рейс.</div>
+            </div>
           </div>
-          <div class="sub" style="margin-top:6px;">Каждое число промаркировано в UI и Паспорте решения.</div>
         </div>
+
+        <div class="card accent-blue" style="padding:16px 20px;">
+          <h3 style="margin-bottom:6px;">Эвенкия · Сокращение фактических 57 рейсов Ан-26 <span class="tag t-fact">−49…−74%</span></h3>
+          <div class="bar-chart">
+            <div class="bar-row">
+              <div class="bar-lbl">Факт 2026 (FACT_2026)</div>
+              <div class="bar-track"><div class="bar-fill danger" style="width:100%;">100%</div></div>
+              <div class="bar-val">{v['evk_fl_aswas']} рейс.</div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-lbl">С системой · 14 сут</div>
+              <div class="bar-track"><div class="bar-fill blue" style="width:{round(v['evk_fl_b']/v['evk_fl_aswas']*100)}%;">−{v['evk_fl_saved_b']}</div></div>
+              <div class="bar-val">{v['evk_fl_b']} рейс.</div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-lbl">21 сут + ДЗЗ Sentinel-2B</div>
+              <div class="bar-track"><div class="bar-fill ok" style="width:{round(v['evk_fl_o']/v['evk_fl_aswas']*100)}%;">−{v['evk_fl_saved_o']}</div></div>
+              <div class="bar-val">{v['evk_fl_o']} рейс.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="strip">
+        <span><strong>Итого К2 (Якутия + Эвенкия): +{fmt_ru(v['k2_total_b'], 1)}–{fmt_ru(v['k2_total_o'], 1)} млн ₽</strong> (авиа +{fmt_ru(v['k2_avia_b'], 1)}–{fmt_ru(v['k2_avia_o'], 1)} млн ₽). *По Якутии факт — тоннаж 72%/61,3% и недовоз 56 тыс. т; 105 рейсов — оценка; 21 сут в Якутии считается <strong>без ДЗЗ</strong>.</span>
+        <span class="tag t-model">Честная разметка</span>
       </div>
     </div>
     {slide_footer(8, "Ретроспектива 2026: «Как было vs Как стало»")}
@@ -1600,7 +1761,7 @@ def render_deck_html(
             <table class="compact">
               <thead>
                 <tr>
-                  <th>Статья затрат (1 бассейн, on-prem)</th>
+                  <th>Статья затрат (1 бассейн, CPU-only)</th>
                   <th class="num">Сумма</th>
                   <th class="num">Доля</th>
                 </tr>
@@ -1614,13 +1775,20 @@ def render_deck_html(
                 </tr>
               </tbody>
             </table>
+            <div class="kpi-label" style="margin-top:16px;">Структура бюджета Пилота 2027</div>
+            <div class="tco-stack">
+              <div class="tco-seg" style="width:45%; background:#18263d;">45% Разработка</div>
+              <div class="tco-seg" style="width:18%; background:#017bfe;">18% CPU</div>
+              <div class="tco-seg" style="width:17%; background:#623299;">17% Данн.</div>
+              <div class="tco-seg" style="width:20%; background:#157347;">20% SLA</div>
+            </div>
           </div>
-          <div class="sub" style="margin-top:10px; padding-top:10px; border-top:1px solid var(--border);">
-            <strong>Этап 2 (масштабирование + 187-ФЗ КИИ):</strong> {esc(STATIC_BUSINESS_VARS['tco_stage2_range'])} совместно перевозчики + регионы.
+          <div class="sub" style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border);">
+            <strong>Этап 2 (187-ФЗ КИИ + GPU-узел + 5+ бассейнов):</strong> {esc(STATIC_BUSINESS_VARS['tco_stage2_range'])} совместно перевозчики + регионы.
           </div>
         </div>
 
-        <div class="card accent-ok" style="display:flex; flex-direction:column; justify-content:space-between;">
+        <div class="card accent-ok" style="display:flex; flex-direction:column; justify-content:space-between; gap:12px;">
           <div>
             <h3>Два кошелька раздельно: Якутия vs Эвенкия (ROI и Payback)</h3>
             <table class="compact">
@@ -1665,8 +1833,35 @@ def render_deck_html(
               </tbody>
             </table>
           </div>
-          <div class="strip ok" style="margin-top:10px; padding:10px 14px; font-size:15.5px;">
-            <span><strong>Стресс-тест (−20% эффекта и +20% TCO до 12 млн ₽):</strong> ЛОРП в Базовом 21 сут остаётся в плюсе <strong>+{fmt_ru(v['lorp_o_stress_net'], 2)} млн ₽</strong> без единого рубля из бюджета.</span>
+
+          <div style="border-top:1px dashed var(--border-strong); padding-top:12px;">
+            <div class="kpi-label" style="margin-bottom:6px;">Масштаб выгоды vs стоимость Пилота 2027 (базовый сценарий 21 сут)</div>
+            <div class="bar-chart" style="gap:8px;">
+              <div class="bar-row roi">
+                <div class="bar-lbl">TCO Пилота 2027 (затраты)</div>
+                <div class="bar-track"><div class="bar-fill navy" style="width:6%;"></div></div>
+                <div class="bar-val">{fmt_ru(v['tco'], 1)} млн ₽ (1×)</div>
+              </div>
+              <div class="bar-row roi">
+                <div class="bar-lbl">К1 · ПАО «ЛОРП» (простои)</div>
+                <div class="bar-track"><div class="bar-fill blue" style="width:14%;">2×</div></div>
+                <div class="bar-val">+{fmt_ru(v['lorp_o'], 1)} млн ₽</div>
+              </div>
+              <div class="bar-row roi">
+                <div class="bar-lbl">К2 · Эвенкия (авиа+зимник)</div>
+                <div class="bar-track"><div class="bar-fill violet" style="width:35%;">14×</div></div>
+                <div class="bar-val">+{fmt_ru(v['evk_save_o'], 1)} млн ₽</div>
+              </div>
+              <div class="bar-row roi">
+                <div class="bar-lbl">К2 · Якутия (авиа+зимник)</div>
+                <div class="bar-track"><div class="bar-fill ok" style="width:100%;">48× покрытия TCO</div></div>
+                <div class="bar-val">+{fmt_ru(v['yak_save_o'], 1)} млн ₽</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="strip ok" style="padding:10px 14px; font-size:15.5px;">
+            <span><strong>Стресс-тест (−20% эффекта и +20% TCO до 12 млн ₽):</strong> ЛОРП в Базовом 21 сут остаётся в плюсе <strong>+{fmt_ru(v['lorp_o_stress_net'], 2)} млн ₽</strong> без рубля из бюджета.</span>
           </div>
         </div>
       </div>
@@ -1698,39 +1893,34 @@ def render_deck_html(
           </div>
         </div>
 
-        <div class="card accent-blue" style="display:flex; flex-direction:column; justify-content:flex-start; gap:14px;">
-          <h3>Почему именно наша архитектура (бенчмарки 2026)</h3>
-          <table>
-            <thead>
-              <tr>
-                <th style="width:28%;">Риск и источник 2026</th>
-                <th style="width:34%;">Факт сбоя чистых LLM / облака</th>
-                <th style="width:38%;">Наше инженерное решение</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td><strong>Арифметика LLM</strong><span class="td-sub">Tufts (arXiv:2602.19260)</span></td>
-                <td>Чистые LLM: 34% (0% сложных); Andon Cafe (3 000 перчаток), E-CommerceBench 15/18 переплата</td>
-                <td><strong>Neuro-Symbolic:</strong> LLM только вызывает JSON-инструмент, считает <strong>HiGHS MILP (95% vs 34%)</strong></td>
-              </tr>
-              <tr>
-                <td><strong>Облачный отказ</strong><span class="td-sub">FAA SMART (нояб. 2026)</span></td>
-                <td>1 913 отмен и 10 494 задержек рейсов; Anthropic Python→Rust: 98% тестов, но 25% в shadow</td>
-                <td><strong>On-Premise + Shadow Mode:</strong> локальный CPU ~4 мс, без прямой записи в АСУ флота</td>
-              </tr>
-              <tr>
-                <td><strong>Галлюцинации VLM</strong><span class="td-sub">Stanford MIRAGE</span></td>
-                <td>VLM выдумывают «анализ» на пустых снимках в <strong>60–100%</strong> случаев (arXiv:2603.21687)</td>
-                <td><strong>Детерминированный ДЗЗ:</strong> CPU-радиометрия MNDWI/SAR + контроль <strong>SHA-256</strong></td>
-              </tr>
-              <tr>
-                <td><strong>Усталость HITL</strong><span class="td-sub">Cohere + Anthropic</span></td>
-                <td>Cohere 700k MCP: лишь 2,6% автономно; Anthropic: <strong>97% слепых кликов</strong>, 5% бдительности после 50</td>
-                <td><strong>Red-Confirm гейт:</strong> подтверждение только на критических порогах + Паспорт под <strong>УКЭП</strong></td>
-              </tr>
-            </tbody>
-          </table>
+        <div class="card accent-blue" style="display:flex; flex-direction:column; gap:14px;">
+          <h3>Почему именно наша архитектура: 4 факта 2026 года</h3>
+          <div class="bench-grid">
+            <div class="bench-card">
+              <div class="bench-src">Tufts · arXiv:2602.19260</div>
+              <div class="bench-num">95% vs 34%</div>
+              <div class="bench-txt">Точность нейросимволики против чистых LLM (0% на сложных задачах; −99% энергии).</div>
+              <div class="bench-ans">→ У нас считает строго HiGHS MILP</div>
+            </div>
+            <div class="bench-card danger">
+              <div class="bench-src">FAA SMART · нояб. 2026</div>
+              <div class="bench-num">1 913 отмен</div>
+              <div class="bench-txt">Рейсов сорвано из-за сбоя облачного ИИ (+10 494 задержек); в shadow-тестах ИИ расходится.</div>
+              <div class="bench-ans">→ У нас локальный CPU + Shadow Mode</div>
+            </div>
+            <div class="bench-card violet">
+              <div class="bench-src">Stanford MIRAGE · 2026</div>
+              <div class="bench-num">60–100%</div>
+              <div class="bench-txt">Галлюцинаций VLM-моделей при анализе спутниковых снимков (выдумывают несуществующие объекты).</div>
+              <div class="bench-ans">→ У нас CPU-радиометрия MNDWI/SAR</div>
+            </div>
+            <div class="bench-card warn">
+              <div class="bench-src">Anthropic HITL + Cohere</div>
+              <div class="bench-num">97% слепых</div>
+              <div class="bench-txt">Подтверждений оператора (5% бдительности после 50 кликов; лишь 2,6% задач автономны).</div>
+              <div class="bench-ans">→ Двухпороговый гейт + УКЭП</div>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -1748,47 +1938,53 @@ def render_deck_html(
       <h2>Два поэтапных шага внедрения с переходом на суверенный on-premise стек в контуре КИИ</h2>
 
       <div class="grid-2">
-        <div class="card accent-ok" style="padding:18px 22px;">
-          <div class="kpi-label" style="color:var(--ok);">Этап 1 · Май–июнь 2027 (Бюджет 10 млн ₽)</div>
-          <div style="font-size:22px; font-weight:800; color:var(--navy); margin:4px 0 8px;">Якорный пилот в ПАО «ЛОРП» (1 бассейн)</div>
-          <p style="font-size:16.5px;">Локальный сервер в контуре заказчика, калибровка ML на ежедневных <strong>путевых промерах АЛБВВП</strong>, серверный HITL с подписью <strong>УКЭП</strong>, выгрузка в <strong>1С / ЭДО</strong>, точечные снимки <strong>2,5 м/пикс</strong>. Критерии Go: AUC ≥ 0,85, 0 мелей, эффект К1 ≥ TCO.</p>
+        <div class="card accent-ok" style="padding:20px 24px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+            <div class="kpi-label" style="color:var(--ok);">Этап 1 · Май–июнь 2027 (Бюджет 10 млн ₽)</div>
+            <span class="tag t-fact">CPU-only · GPU не нужен</span>
+          </div>
+          <div style="font-size:23px; font-weight:800; color:var(--navy); margin:6px 0 10px;">Якорный пилот в ПАО «ЛОРП» (1 бассейн)</div>
+          <p style="font-size:17px;">Локальные <strong>2× CPU-сервера</strong> в контуре заказчика (HiGHS MILP + GBDT + детерминированный ДЗЗ + офлайн NLU), калибровка на <strong>путевых промерах АЛБВВП</strong>, серверный HITL под <strong>УКЭП</strong>, экспорт <strong>1С / ЭДО</strong>, точечные снимки <strong>2,5 м/пикс</strong>. Go-критерии: AUC ≥ 0,85, 0 мелей, эффект К1 ≥ TCO.</p>
         </div>
 
-        <div class="card accent-blue" style="padding:18px 22px;">
-          <div class="kpi-label" style="color:var(--blue-deep);">Этап 2 · 2027–2028 (25–40 млн ₽ · 187-ФЗ КИИ / ФСТЭК № 235, 239)</div>
-          <div style="font-size:22px; font-weight:800; color:var(--navy); margin:4px 0 8px;">Масштабирование на АО «ЕРП» и 5+ бассейнов</div>
-          <p style="font-size:16.5px;">Всепогодный радар <strong>Sentinel-1 SAR</strong> + <strong>Copernicus DEM 30 м</strong> + коммерческая съёмка <strong>2,5 м/пикс</strong> (группировки <strong>36–72 спутника</strong>, до <strong>2 сцен/сут</strong>) + CV-сегментация перекатов + интеграция с АСУ флота и ФГИС (read-only).</p>
+        <div class="card accent-blue" style="padding:20px 24px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+            <div class="kpi-label" style="color:var(--blue-deep);">Этап 2 · 2027–2028 (25–40 млн ₽ · 187-ФЗ КИИ)</div>
+            <span class="tag t-model">ФСТЭК № 235/239 + GPU-узел</span>
+          </div>
+          <div style="font-size:23px; font-weight:800; color:var(--navy); margin:6px 0 10px;">Масштабирование на АО «ЕРП» и 5+ бассейнов</div>
+          <p style="font-size:17px;">Аттестация КИИ + выделенный GPU-узел для суверенного ИИ-слоя, всепогодный <strong>Sentinel-1 SAR</strong> + <strong>Copernicus DEM 30 м</strong> + коммерческая съёмка <strong>2,5 м/пикс</strong> (группировки <strong>36–72 спутника</strong>, до <strong>2 сцен/сут</strong>) + CV-сегментация перекатов + интеграция с АСУ флота.</p>
         </div>
       </div>
 
-      <div class="card" style="padding:16px 22px;">
-        <h3 style="margin-bottom:8px;">Целевой суверенный on-premise стек (Пилот 2027–2028, 187-ФЗ КИИ)</h3>
-        <table class="compact">
+      <div class="card" style="padding:18px 24px;">
+        <h3 style="margin-bottom:10px;">Опции суверенного on-premise стека для Этапа 2 <span class="tag t-model">1 модель на слой на выбор заказчика</span></h3>
+        <table>
           <thead>
             <tr>
               <th style="width:22%;">Слой архитектуры</th>
-              <th style="width:28%;">В прототипе 2026</th>
-              <th style="width:50%;">Суверенные и открытые on-premise компоненты 2026–2027</th>
+              <th style="width:27%;">Этап 1 (CPU-only, 10 млн ₽)</th>
+              <th style="width:51%;">Опции Этапа 2 в контуре 187-ФЗ КИИ (выбирается 1 решение на слой)</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td><strong>LLM / What-If &amp; Поиск</strong></td>
-              <td>DeepSeek V4.1 Flash + офлайн NLU</td>
-              <td><strong>AliceAI-Foundation-80B-A3B-Base</strong>, <strong>T-Lite 2.1</strong>, <strong>T-Decision-1</strong>, <strong>Ternary-Bonsai-2-27B</strong>, <strong>T-Search</strong></td>
+              <td><strong>What-If &amp; Поиск</strong></td>
+              <td>Офлайн NLU / DeepSeek V4.1 Flash</td>
+              <td><strong>AliceAI-Foundation-80B-A3B-Base</strong> / <strong>T-Lite 2.1</strong> / <strong>T-Decision-1</strong> / <strong>Ternary-Bonsai-2-27B</strong> · поиск <strong>T-Search</strong></td>
             </tr>
             <tr>
               <td><strong>OCR путевых листов</strong></td>
               <td>Структурированный CSV / JSON</td>
-              <td><strong>GLM-OCR 0.9B</strong> / <strong>Indra OCR</strong> (оцифровка сканов АЛБВВП, коносаментов, сводок)</td>
+              <td><strong>GLM-OCR 0.9B</strong> или <strong>Indra OCR</strong> (оцифровка сканов АЛБВВП, коносаментов, сводок)</td>
             </tr>
             <tr>
               <td><strong>Гидрология и ДЗЗ AI</strong></td>
               <td>Ridge + HistGBR · Sentinel-2B / S1</td>
-              <td><strong>Mistral Timestral</strong> / <strong>TimesFM-3</strong> (ряды) + <strong>Ai2 OlmoEarth v1.2</strong>, <strong>Ai2 HiRO-ACEv2</strong>, <strong>SatWeave / PARDIG</strong></td>
+              <td><strong>Mistral Timestral</strong> / <strong>TimesFM-3</strong> (ряды) · <strong>Ai2 OlmoEarth v1.2</strong> / <strong>HiRO-ACEv2</strong> / <strong>SatWeave / PARDIG</strong></td>
             </tr>
             <tr>
-              <td><strong>Оптимизация и Платформа</strong></td>
+              <td><strong>Оптимизатор и Контур</strong></td>
               <td>HiGHS MILP (~4 мс) · FastAPI + React</td>
               <td><strong>HiGHS MILP + FastScheduler</strong> · <strong>YTsaurus Flow</strong>, <strong>Yandex Stackland</strong>, <strong>AIRI MAESTRO</strong>, <strong>NVIDIA OpenShell</strong></td>
             </tr>

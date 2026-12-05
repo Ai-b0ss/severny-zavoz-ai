@@ -341,7 +341,7 @@ def test_r4_9_counterfactuals_honest_sign_no_negative_saving_phrase():
 
 
 def test_zone_a_1_depth_measurement_floor_uses_p50_not_p25():
-    """Zone A #1 [CRITICAL]: apply_depth_measurement_floor отсчитывает зазор от p50 (индекс 5), а не p25 (индекс 4)."""
+    """Zone A #1 [CRITICAL]: apply_depth_measurement_floor отсчитывает шаг от p50 (индекс 5), а не p25 (индекс 4)."""
     import numpy as np
     from ml.bundle import apply_depth_measurement_floor
     from ml.config import ALL_QUANTILES
@@ -350,9 +350,10 @@ def test_zone_a_1_depth_measurement_floor_uses_p50_not_p25():
     arr = np.array([295.0, 295.0, 295.0, 295.0, 200.0, 300.0, 320.0, 340.0])
     out = apply_depth_measurement_floor(arr, h=1)
     assert out[ALL_QUANTILES.index(0.50)] == 300.0
-    # От p50=300: p10 <= 295, p05 <= 290, p02 <= 287, p01 <= 285 (а не от p25=200 -> 190!).
-    assert out[ALL_QUANTILES.index(0.05)] == 290.0
-    assert out[ALL_QUANTILES.index(0.01)] == 285.0
+    # Фиксированный зазор от p50 снят (ширину задаёт калибровка по участку); остаётся минимальный шаг
+    # хвоста, отсчитанный от p50, а не от p25=200: нижние квантили разведены и не падают к 190.
+    p10, p05, p01 = (out[ALL_QUANTILES.index(q)] for q in (0.10, 0.05, 0.01))
+    assert 290.0 <= p01 < p05 < p10 < 300.0
 
 
 def test_zone_a_oof_calibration_uses_only_prior_years() -> None:

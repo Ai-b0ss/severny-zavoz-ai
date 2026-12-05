@@ -7,6 +7,8 @@
 from __future__ import annotations
 
 import argparse
+import math
+import random
 import json
 from collections import defaultdict
 from datetime import date, timedelta
@@ -14,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from ml.config import ARTIFACTS_DIR, DATA_DIR
-from ml.forecast_model import _get_bulletin_depths, build_region_forecast
+from ml.forecast_model import _get_bulletin_censored, _get_bulletin_depths, build_region_forecast
 
 REGIONS_PATH = DATA_DIR / "regions_2026.json"
 
@@ -48,16 +50,47 @@ def _pinball(y: float, q: float, tau: float) -> float:
     return tau * diff if diff >= 0.0 else (tau - 1.0) * diff
 
 
-def _summarize(records: list[dict[str, Any]]) -> dict[str, Any]:
+def _block_interval(records: list[dict[str, Any]], name: str, reps: int = 2000) -> tuple[float, float, int]:
+    """90%-интервал доли фактов ниже квантиля: бутстрап по неделям даты замера.
+
+    Прогнозы на 1–14 сут с одного дня и промахи соседних дней связаны, поэтому независимыми считаются недели.
+    """
+    by_week: dict[tuple[int, int], list[int]] = defaultdict(list)
+    for r in records:
+        iso = date.fromisoformat(r["target_date"]).isocalendar()
+        by_week[(iso[0], iso[1])].append(1 if r["fact_cm"] < r[name] else 0)
+    weeks = list(by_week.values())
+    rnd = random.Random(0)
+    stats = []
+    for _ in range(reps):
+        sample = [weeks[rnd.randrange(len(weeks))] for _ in weeks]
+        stats.append(sum(map(sum, sample)) / sum(map(len, sample)))
+    stats.sort()
+    return stats[int(0.05 * reps)], stats[int(0.95 * reps)], len(weeks)
+
+
+def _summarize(all_records: list[dict[str, Any]]) -> dict[str, Any]:
+    # Замеры «глубже N см» не входят в долю промахов: в такие дни промах при квантиле ниже N невозможен,
+    # а при квантиле выше N неизвестен — оценка по ним смещена к нулю. Они показаны отдельно.
+    records = [r for r in all_records if not r.get("censored")]
     n = len(records)
     if n == 0:
-        return {"n": 0}
+        return {"n": 0, "n_censored": len(all_records)}
 
     coverage: dict[str, float] = {}
+    coverage_check: dict[str, dict[str, Any]] = {}
     pinball: dict[str, float] = {}
     for name, tau in QUANTILES:
         below = sum(1 for r in records if r["fact_cm"] < r[name])
         coverage[name] = round(below / n, 4)
+        lo, hi, n_weeks = _block_interval(records, name)
+        coverage_check[name] = {
+            "ci90_low": round(lo, 4),
+            "ci90_high": round(hi, 4),
+            "n_weeks": n_weeks,
+            "consistent": lo <= tau <= hi,
+            "overstated": lo > tau,
+        }
         pinball[name] = round(sum(_pinball(r["fact_cm"], r[name], tau) for r in records) / n, 3)
 
     mae_p50 = round(sum(abs(r["fact_cm"] - r["p50"]) for r in records) / n, 2)
@@ -71,7 +104,9 @@ def _summarize(records: list[dict[str, Any]]) -> dict[str, Any]:
 
     return {
         "n": n,
+        "n_censored": len(all_records) - n,
         "coverage": coverage,
+        "coverage_check": coverage_check,
         "pinball_cm": pinball,
         "mae_p50_cm": mae_p50,
         "bias_p50_cm": bias_p50,
@@ -109,6 +144,9 @@ def evaluate_serving(
         region = regions[region_id]
 
     bulletins = _get_bulletin_depths()
+    censored_lookup: dict[tuple[str, str], dict[date, float]] = {
+        key: {d: val for d, val in series} for key, series in _get_bulletin_censored().items()
+    }
     # Map (river, section) -> {date: depth_cm}
     bulletin_lookup: dict[tuple[str, str], dict[date, float]] = {
         key: {d: val for d, val in series}
@@ -146,8 +184,9 @@ def evaluate_serving(
                 if meta is None:
                     continue
                 b_river, b_section, river_name = meta
-                sec_map = bulletin_lookup.get((b_river, b_section))
-                if not sec_map:
+                sec_map = bulletin_lookup.get((b_river, b_section)) or {}
+                cen_map = censored_lookup.get((b_river, b_section)) or {}
+                if not sec_map and not cen_map:
                     continue
 
                 anchor = seg.get("anchor") or {}
@@ -158,6 +197,10 @@ def evaluate_serving(
                         continue
                     target = cur + timedelta(days=h)
                     fact = sec_map.get(target)
+                    censored = False
+                    if fact is None:
+                        fact = cen_map.get(target)
+                        censored = fact is not None
                     if fact is None:
                         continue
                     records.append(
@@ -172,6 +215,8 @@ def evaluate_serving(
                             "bucket": _horizon_bucket(h),
                             "anchor_method": anchor_method,
                             "fact_cm": float(fact),
+                            "censored": censored,
+                            "calibration": str(day.get("quantile_calibration", "none")),
                             "p01": float(day["depth_p01_cm"]),
                             "p02": float(day["depth_p02_cm"]),
                             "p05": float(day["depth_p05_cm"]),
@@ -202,6 +247,9 @@ def evaluate_serving(
         "aug_sep_by_horizon_bucket": _group(aug_sep, "bucket"),
         "by_month": _group(records, "month"),
         "by_anchor_method": _group(records, "anchor_method"),
+        "by_calibration": _group(records, "calibration"),
+        "calibrated_aug_sep": _summarize([r for r in aug_sep if r["calibration"] != "none"]),
+        "calibrated_by_segment": _group([r for r in records if r["calibration"] != "none"], "segment_id"),
     }
 
 
@@ -221,8 +269,12 @@ def _print_summary(report: dict[str, Any]) -> None:
     print("\n--- AUG-SEP by segment ---")
     for seg, blk in report["aug_sep_by_segment"].items():
         cov = blk["coverage"]
+        chk = blk["coverage_check"]
+        flag = "ok" if chk["p05"]["consistent"] and chk["p10"]["consistent"] else "OUT"
         print(
-            f"  {seg:34s} n={blk['n']:4d} p05={cov['p05']:.3f} p10={cov['p10']:.3f} "
+            f"  {seg:34s} n={blk['n']:4d} weeks={chk['p10']['n_weeks']:2d} {flag:3s} p05={cov['p05']:.3f} "
+            f"[{chk['p05']['ci90_low']:.3f};{chk['p05']['ci90_high']:.3f}] p10={cov['p10']:.3f} "
+            f"[{chk['p10']['ci90_low']:.3f};{chk['p10']['ci90_high']:.3f}] "
             f"MAE={blk['mae_p50_cm']:5.1f} miss290={blk['dangerous_miss_290_count']:3d} "
             f"miss190={blk['dangerous_miss_190_count']:2d} pin05={blk['pinball_cm']['p05']:5.2f}"
         )

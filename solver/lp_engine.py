@@ -25,6 +25,14 @@ DEFAULT_LOADING_DAYS = 2
 DAILY_HORIZON_DAYS = 14
 # ASSUMPTION: отложенная до следующего прогноза тонна дороже такой же отправленной сейчас на эту долю тарифа.
 DEFER_PREMIUM_SHARE = 0.02
+# Квантиль, по которому проход внутри горизонта проверяется жёстко. p10 после калибровки по участкам
+# (ml.bundle.compute_online_depth_shifts) действительно оставляет ниже себя около 10 % фактов;
+# оставшийся риск входит в цену рейса. Переопределяется navigation_constraints.passage_gate_quantile.
+PASSAGE_GATE_QUANTILE = "p10"
+# ASSUMPTION: цена срыва гружёного рейса в плане = простой судна на цикл рейса, как в ретроспективе.
+# Фактическую цену срыва (топливо, частичный фрахт) нужно получить у перевозчика.
+FAILED_TRIP_COST_BASIS = "idle"
+GATE_KEYS = {"p05": "depth_p05_cm", "p10": "depth_p10_cm"}
 # ASSUMPTION: откладывать нечего, если по состоянию на 14-е сутки рейс скорее не пройдёт, чем пройдёт.
 DEFER_MAX_RISK = 0.5
 # ASSUMPTION: если порожний возврат за горизонтом не пройдёт, судно ждёт воды около одного транзита.
@@ -151,6 +159,7 @@ def _passage(
     ukc_cm: int,
     permit_partial: bool,
     minimum_load_fraction: float = F_MIN,
+    gate_quantile: str = PASSAGE_GATE_QUANTILE,
 ) -> tuple[float, tuple[dict[str, Any], ...], float]:
     """Check outbound loaded passage on every route segment at departure + transit_offset_days."""
     fraction, checks, _, risk, _, _, _, _ = _passage_with_return(
@@ -163,6 +172,7 @@ def _passage(
         transit_days=None,
         loading_days=int(vessel.get("loading_days") or DEFAULT_LOADING_DAYS),
         minimum_load_fraction=minimum_load_fraction,
+        gate_quantile=gate_quantile,
     )
     return fraction, checks, risk
 
@@ -177,8 +187,12 @@ def _passage_with_return(
     transit_days: int | None,
     loading_days: int,
     minimum_load_fraction: float = F_MIN,
+    gate_quantile: str = PASSAGE_GATE_QUANTILE,
 ) -> tuple[float, tuple[dict[str, Any], ...], tuple[dict[str, Any], ...], float, str | None, float, float, float]:
-    """Check outbound loaded passage (p05 + partial load) AND empty return passage (p05 >= empty + UKC).
+    """Check outbound loaded passage (gate quantile + partial load) AND empty return passage (gate >= empty + UKC).
+
+    The gate quantile (``p10`` by default) is checked hard inside the horizon; the probability of missing the
+    draft (inside and beyond the horizon) is returned for pricing.
 
     Return date for segment s: departure + transit_days + loading_days + (transit_days - offset_s).
     Checks inside the 14-day horizon are hard (``binding: True``). Later passages have no forecast of their
@@ -193,13 +207,16 @@ def _passage_with_return(
     if span <= 0:
         raise ValueError(f"Неверная осадка судна {vessel['type']}: draft_hull_cm <= draft_empty_cm")
 
+    gate_key = GATE_KEYS[gate_quantile]
     checks: list[dict[str, Any]] = []
     advisory_rows: list[dict[str, Any]] = []
+    all_rows: list[dict[str, Any]] = []
     min_out_depth = float("inf")
     for seg, days_map in prepared_route:
         passage_date = departure + timedelta(days=int(seg["transit_offset_days"]))
         row, binding = _forecast_row(seg, days_map, passage_date, issued)
-        depth = float(row["depth_p05_cm"])
+        all_rows.append(row)
+        depth = float(row.get(gate_key, row["depth_p05_cm"]))
         if binding:
             min_out_depth = min(min_out_depth, depth)
             margin = min(margin, (math.floor(depth) - empty_req) / span)
@@ -210,13 +227,15 @@ def _passage_with_return(
             {
                 "segment_id": seg["segment_id"],
                 "date": passage_date.isoformat(),
-                "depth_p05_cm": depth,
+                "depth_cm": depth,
+                "gate_quantile": gate_quantile,
+                "depth_p05_cm": float(row["depth_p05_cm"]),
                 "required_cm": 0.0,
                 "binding": binding,
             }
         )
     if min_out_depth == float("inf"):
-        min_out_depth = min(float(c["depth_p05_cm"]) for c in checks)
+        min_out_depth = min(float(c["depth_cm"]) for c in checks)
 
     fraction = min(1.0, max(0.0, margin))
     if not permit_partial and fraction < 1.0 - 1e-8:
@@ -229,7 +248,8 @@ def _passage_with_return(
     required = required_depth_cm(vessel, fraction, ukc_cm)
     for check in checks:
         check["required_cm"] = round(required, 4)
-    loaded_risk = max((_below_probability(row, required) for row in advisory_rows), default=0.0)
+    # Риск непрохода гружёным: внутри горизонта он остаётся ниже квантиля проверки, за горизонтом — по 14-м суткам.
+    loaded_risk = max((_below_probability(row, required) for row in all_rows), default=0.0)
 
     # Empty return passage check on p05 at d + transit + loading + (transit - offset)
     return_checks: list[dict[str, Any]] = []
@@ -241,18 +261,19 @@ def _passage_with_return(
             return_offset = transit_days + loading_days + max(0, transit_days - offset)
             return_date = departure + timedelta(days=return_offset)
             row, binding = _forecast_row(seg, days_map, return_date, issued)
-            ret_depth = float(row["depth_p05_cm"])
+            ret_depth = float(row.get(gate_key, row["depth_p05_cm"]))
             if binding:
                 min_ret_depth = min(min_ret_depth, ret_depth)
                 if math.floor(ret_depth) + 1e-8 < empty_req:
                     return 0.0, (), (), 0.0, "EMPTY_RETURN_DRAFT_BLOCKED", min_out_depth, min_ret_depth, 0.0
-            else:
-                return_risk = max(return_risk, _below_probability(row, empty_req))
+            return_risk = max(return_risk, _below_probability(row, empty_req))
             return_checks.append(
                 {
                     "segment_id": seg["segment_id"],
                     "date": return_date.isoformat(),
-                    "depth_p05_cm": ret_depth,
+                    "depth_cm": ret_depth,
+                    "gate_quantile": gate_quantile,
+                    "depth_p05_cm": float(row["depth_p05_cm"]),
                     "required_cm": round(empty_req, 4),
                     "binding": binding,
                 }
@@ -329,8 +350,12 @@ def optimize(
     lighterage_cap_override: float | None = None,
     excluded_actions: list[str] | None = None,
     node_caps: dict[str, dict[str, float]] | None = None,
+    allow_defer: bool = True,
 ) -> LPResult:
     """Solve the multi-day LP.
+
+    ``allow_defer`` — разрешить меру DEFERRED (груз ждёт следующего прогноза). Нужна разовому плану;
+    ежедневная симуляция сезона пересчитывает план каждый день, и там мера только задерживает рейсы.
 
     ``lighterage_cap_override`` — remaining seasonal barge capacity (the daily retrospective passes
     ``max_seasonal_capacity_tons`` minus tonnage already dispatched, so the seasonal limit is not
@@ -373,6 +398,12 @@ def optimize(
     cat2_penalty = float(constraints.get("unmet_cat2_penalty_rub_per_ton", 120_000.0))
     cat1_penalty = float(constraints.get("unmet_cat1_penalty_rub_per_ton", CAT1_UNMET_PENALTY_RUB_PER_TON))
     minimum_load_fraction = float(constraints.get("minimum_load_fraction", F_MIN))
+    gate_quantile = str(constraints.get("passage_gate_quantile", PASSAGE_GATE_QUANTILE))
+    if gate_quantile not in GATE_KEYS:
+        raise ValueError(f"navigation_constraints.passage_gate_quantile должен быть одним из {sorted(GATE_KEYS)}")
+    failure_cost_basis = str(constraints.get("failed_trip_cost_basis", FAILED_TRIP_COST_BASIS))
+    if failure_cost_basis not in ("idle", "fallback"):
+        raise ValueError("navigation_constraints.failed_trip_cost_basis должен быть 'idle' или 'fallback'")
     if not 0 < minimum_load_fraction <= 1:
         raise ValueError("navigation_constraints.minimum_load_fraction должен быть в (0, 1]")
     perishable_share = float(constraints.get("cat1_perishable_aviation_share", 0.025))
@@ -450,7 +481,7 @@ def optimize(
                 later_fraction, later_risk, later_return_risk = _later_outlook(
                     prepared_route, vessel, ukc_cm, permit_partial, minimum_load_fraction
                 )
-            if later_days > 0 and later_risk <= DEFER_MAX_RISK:
+            if allow_defer and later_days > 0 and later_risk <= DEFER_MAX_RISK:
                 later_by_mode[mode] = {
                     "days": later_days,
                     "fraction": later_fraction,
@@ -469,6 +500,7 @@ def optimize(
                     transit_days=transit,
                     loading_days=loading,
                     minimum_load_fraction=minimum_load_fraction,
+                    gate_quantile=gate_quantile,
                 )
                 best_out_depth = max(best_out_depth, min_out)
                 if min_ret > 0:
@@ -568,6 +600,15 @@ def optimize(
                 else:
                     fallback = min(avia_tariff, cat2_penalty)
                 empty_req = required_empty_depth_cm(vessel, ukc_cm)
+
+                def failure_cost(effective_tariff: float, frac: float) -> float:
+                    """Цена срыва гружёного рейса на тонну — та же, что считает ретроспектива (solver.rolling):
+                    простой судна на цикл рейса, груз возвращается в остаток. 'fallback' — прежняя оценка
+                    через запасной вид перевозки."""
+                    if failure_cost_basis == "fallback":
+                        return max(0.0, fallback - effective_tariff)
+                    return cycle_days * demurrage_rate / (capacity * frac)
+
                 # ASSUMPTION: приоритет 411-ФЗ — грузы 1-й категории отгружаются раньше 2-й при равной цене.
                 priority_tie = (10.0 if category == 1 else 1.0) * EARLY_DISPATCH_TIE_BREAK_RUB_PER_TON_DAY
                 for p in feasible:
@@ -585,7 +626,7 @@ def optimize(
                     effective_tariff = tariff / fraction
                     cost = (
                         effective_tariff
-                        + p["risk"] * max(0.0, fallback - effective_tariff)
+                        + p["risk"] * failure_cost(effective_tariff, fraction)
                         + return_risk_cost
                         + (current - decision_date).days * priority_tie
                     )
@@ -611,7 +652,7 @@ def optimize(
                     effective_tariff = tariff / later["fraction"]
                     expected = (
                         effective_tariff
-                        + later["risk"] * max(0.0, fallback - effective_tariff)
+                        + later["risk"] * failure_cost(effective_tariff, later["fraction"])
                         + later["return_risk"] * EMPTY_RETURN_WAIT_TRANSITS * transit * demurrage_rate
                         / (capacity * later["fraction"])
                     )

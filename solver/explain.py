@@ -102,7 +102,7 @@ def _find_bottleneck_segment(fc_base: dict[str, Any]) -> tuple[str | None, str |
         route = nd.get("route") or []
         if route:
             for seg in route:
-                depths = [float(r["depth_p05_cm"]) for r in seg.get("days", [])]
+                depths = [float(r.get("depth_p10_cm", r["depth_p05_cm"])) for r in seg.get("days", [])]
                 seg_min = min(depths) if depths else float("inf")
                 if seg_min < best_depth:
                     best_depth = seg_min

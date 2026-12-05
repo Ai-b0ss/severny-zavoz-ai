@@ -206,7 +206,7 @@ def _action(region: dict[str, Any], shipment: Shipment, decision: date) -> Rerou
         measure = mode
 
     depth = min(
-        (float(item["depth_p05_cm"]) for item in shipment.passage_checks if item.get("binding") is not False),
+        (float(item.get("depth_cm", item["depth_p05_cm"])) for item in shipment.passage_checks if item.get("binding") is not False),
         default=0.0,
     )
     required = max((float(item["required_cm"]) for item in shipment.passage_checks), default=0.0)
@@ -257,22 +257,23 @@ def _action(region: dict[str, Any], shipment: Shipment, decision: date) -> Rerou
         pen = cat1_pen if shipment.category == 1 else cat2_pen
         cost_mln = round((shipment.tons * pen) / 1e6, 4)
 
+    gate = str(next((c.get("gate_quantile") for c in shipment.passage_checks), "p05") or "p05")
     if shipment.passage_checks:
         advisory = [c for c in shipment.return_passage_checks if c.get("binding") is False]
         later_loaded = sum(1 for c in shipment.passage_checks if c.get("binding") is False)
         if advisory:
-            adv_min = min(float(c["depth_p05_cm"]) for c in advisory)
+            adv_min = min(float(c.get("depth_cm", c["depth_p05_cm"])) for c in advisory)
             return_note = (
-                f"возврат порожнём {advisory[0]['date']} за 14-сут горизонтом: по состоянию на 14-е сутки p05 "
+                f"возврат порожнём {advisory[0]['date']} за 14-сут горизонтом: по состоянию на 14-е сутки {gate} "
                 f"{adv_min:.1f} см при нужных {req_empty:.1f} см — риск оценён простоем и проверяется "
                 f"ежедневно; маршрут подтверждён на {ret_depth:.1f} см (УКЦ {ukc} см)"
             )
         else:
-            return_note = f"возврат порожнём p05 {ret_depth:.1f} ≥ {req_empty:.1f} см (УКЦ {ukc} см)"
+            return_note = f"возврат порожнём {gate} {ret_depth:.1f} ≥ {req_empty:.1f} см (УКЦ {ukc} см)"
         explanation = (
             f"Отправление {departure}, прибытие {arrival}: {_fmt_num(shipment.tons, 1)} т "
             f"({voyages} рейс., загрузка {shipment.load_fraction * 100:.0f}%), "
-            f"гружёный p05 {depth:.1f} ≥ {required:.1f} см, {return_note}, стоимость {cost_mln:.2f} млн ₽. "
+            f"гружёный {gate} {depth:.1f} ≥ {required:.1f} см, {return_note}, стоимость {cost_mln:.2f} млн ₽. "
             f"Проверено участков: {len(shipment.passage_checks)}, из них за горизонтом {later_loaded}."
         )
     elif mode == "AVIATION_AN26":
@@ -627,7 +628,7 @@ def _build_diagnostics(
                 act.required_draft_cm > 0
                 and act.physical_depth_cm >= act.required_draft_cm
                 and all(
-                    float(c["depth_p05_cm"]) + 1e-6 >= float(c["required_cm"])
+                    float(c.get("depth_cm", c["depth_p05_cm"])) + 1e-6 >= float(c["required_cm"])
                     for c in act.passage_checks
                     if c.get("binding") is not False
                 )
@@ -636,7 +637,7 @@ def _build_diagnostics(
                 act.required_empty_draft_cm > 0
                 and act.return_depth_cm >= act.required_empty_draft_cm
                 and all(
-                    float(c["depth_p05_cm"]) + 1e-6 >= float(c["required_cm"])
+                    float(c.get("depth_cm", c["depth_p05_cm"])) + 1e-6 >= float(c["required_cm"])
                     for c in act.return_passage_checks
                     if c.get("binding") is not False
                 )

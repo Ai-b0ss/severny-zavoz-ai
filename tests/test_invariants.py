@@ -217,7 +217,8 @@ def test_invariant_lighterage_activates_in_shallow_water_non_vacuous():
     min_operating_depth = 97
     for segment in fc_block["nodes"][0]["route"]:
         for row in segment["days"]:
-            row["depth_p05_cm"] = min_operating_depth
+            for key in ("depth_p01_cm", "depth_p02_cm", "depth_p05_cm", "depth_p10_cm"):
+                row[key] = min_operating_depth
     plan_block = solve_reroute(
         base_region,
         RerouteRequest(water_drop_cm=0, allow_lighterage=True, as_of_date=nav_start),
@@ -242,13 +243,14 @@ def test_invariant_forecast_to_solver_coupling_real():
     for node in fc_navigable["nodes"]:
         for segment in node["route"]:
             for row in segment["days"]:
-                row["depth_p05_cm"] = lgt_draft + 15
+                row["depth_p05_cm"] = row["depth_p10_cm"] = lgt_draft + 15
 
     fc_blocked = copy.deepcopy(fc_navigable)
     for node in fc_blocked["nodes"]:
         for segment in node["route"]:
             for row in segment["days"]:
-                row["depth_p05_cm"] = 70
+                for key in ("depth_p01_cm", "depth_p02_cm", "depth_p05_cm", "depth_p10_cm"):
+                    row[key] = 70
 
     p_nav = solve_reroute(region, req, forecast=fc_navigable, with_counterfactuals=False)
     p_blk = solve_reroute(region, req, forecast=fc_blocked, with_counterfactuals=False)

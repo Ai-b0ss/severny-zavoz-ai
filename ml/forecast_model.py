@@ -34,6 +34,7 @@ from ml.bundle import (
     apply_online_depth_calibration,
     apply_persistence_band,
     cdf_below_depth_quantiles,
+    anchor_kind_for_method,
     compute_online_depth_shifts,
     horizon_bucket_key,
     hydrograph_phase_at_index,
@@ -319,28 +320,47 @@ def _online_calibration_residuals(
     point_series_map: dict[str, PointSeries],
     point_sig_map: dict[str, tuple[str, int, int]],
     max_bul_age: int,
-) -> dict[tuple[str, ...], list[tuple[float, float, float, float]]]:
-    """Строго причинный сбор остатков (fact - raw_q) по расширяющемуся окну текущего года.
+    region: dict[str, Any] | None = None,
+) -> dict[tuple[str, ...], list[tuple[date, tuple[float, float, float, float]]]]:
+    """Строго причинный сбор остатков (факт − квантиль) по расширяющемуся окну текущего года.
 
     Включает только пары (issue_date=u, target_date=u+h), где u < target_date <= as_of_dt
     и все входы прогноза на дату u (расход, якорь, кривая, смещение синтетики) берутся строго <= u.
+    Факт — точный замер бюллетеня. Для участков без бюллетеня (``region`` задан) фактом служит та же
+    расчётная глубина по GloFAS, по которой ретроспектива проверяет проход (ASSUMPTION).
     """
-    residuals: dict[tuple[str, ...], list[tuple[float, float, float, float]]] = defaultdict(list)
-    if not bulletin:
-        return residuals
+    residuals: dict[tuple[str, ...], list[tuple[date, tuple[float, float, float, float]]]] = defaultdict(list)
+    region_id = str((region or {}).get("region_id", ""))
+    synthetic_truth = None
+    if region is not None:
+        from solver import rolling as _rolling  # ленивый импорт: solver зависит от ml
+
+        _ctx_specs = _rolling._region_segment_specs(region, as_of_dt.year)
+        _ctx_bulletin = _rolling._bulletin_depths()
+        _ctx_routes = {
+            str(n["id"]): {s["segment_id"]: s for s in _rolling.synthesize_default_route(n)} for n in region["nodes"]
+        }
+        _ctx_age = int((region.get("navigation_constraints") or {}).get("max_bulletin_age_days", max_bul_age))
+
+        def synthetic_truth(node_id: str, seg_id: str, day: date) -> float:
+            return float(_rolling._resolve_actual_depth(
+                _ctx_routes[node_id][seg_id], day, _ctx_bulletin, _ctx_age, _ctx_specs
+            )[0])
 
     bul_sig = _file_sig(BULLETIN_DIR / "depths_2026.csv")
     season_start = date(as_of_dt.year, 5, 1)
 
     seen_segs: set[str] = set()
     unique_segs: list[dict[str, Any]] = []
+    seg_node: dict[str, str] = {}
     for node in raw_nodes:
         for seg in node.get("route", []):
             sid = str(seg["segment_id"])
             if sid in seen_segs:
                 continue
             seen_segs.add(sid)
-            if seg.get("bulletin_river") and seg.get("bulletin_section"):
+            seg_node[sid] = str(node["id"])
+            if (seg.get("bulletin_river") and seg.get("bulletin_section")) or synthetic_truth is not None:
                 unique_segs.append(seg)
 
     if not unique_segs:
@@ -350,7 +370,7 @@ def _online_calibration_residuals(
     region_key = (
         tuple(sorted(point_sig_map.items())),
         tuple(
-            (seg["segment_id"], seg["point_id"], seg["bulletin_river"], seg["bulletin_section"], seg["normal_depth_cm"])
+            (seg["segment_id"], seg["point_id"], seg.get("bulletin_river"), seg.get("bulletin_section"), seg["normal_depth_cm"])
             for seg in unique_segs
         ),
         max_bul_age,
@@ -361,17 +381,25 @@ def _online_calibration_residuals(
 
     for seg in unique_segs:
         seg_id = str(seg["segment_id"])
-        b_river = str(seg["bulletin_river"])
-        b_section = str(seg["bulletin_section"])
-        sec_series = bulletin.get((b_river, b_section))
-        if not sec_series:
-            continue
-        facts_up_to_t = [
-            (d, val) for d, val in sec_series
-            if d.year == as_of_dt.year and season_start <= d <= as_of_dt
-        ]
+        has_bulletin = bool(seg.get("bulletin_river") and seg.get("bulletin_section"))
+        b_river = str(seg.get("bulletin_river") or "")
+        b_section = str(seg.get("bulletin_section") or "")
+        if has_bulletin:
+            sec_series = bulletin.get((b_river, b_section)) or ()
+            facts_up_to_t = [
+                (d, val) for d, val in sec_series
+                if d.year == as_of_dt.year and season_start <= d <= as_of_dt
+            ]
+        else:
+            assert synthetic_truth is not None
+            facts_up_to_t = []
+            day = date(as_of_dt.year, 6, 1)
+            while day <= as_of_dt:
+                facts_up_to_t.append((day, synthetic_truth(seg_node[seg_id], seg_id, day)))
+                day += timedelta(days=1)
         if not facts_up_to_t:
             continue
+        seg_kind = str(seg.get("kind", "shoal"))
 
         pid = str(seg["point_id"])
         ps = point_series_map.get(pid)
@@ -416,13 +444,13 @@ def _online_calibration_residuals(
                         b_section,
                         u_dt,
                         max_age_days=max(max_bul_age, ANCHOR_CARRY_MAX_AGE_DAYS),
-                    )
+                    ) if has_bulletin else None
                     if bul_hit_u is not None and bul_hit_u[0].year != u_dt.year:
                         bul_hit_u = None
                     if bul_hit_u is not None:
-                        anchor_kind_u = "bulletin"
                         anchor_u = float(bul_hit_u[1])
                         age_u = (u_dt - bul_hit_u[0]).days
+                        anchor_kind_u = "fresh" if age_u <= max_bul_age else "carried"
                         if age_u > 0 and b_u > 1e-9:
                             try:
                                 q_fact_u = float(ps.q[ps.index_for(bul_hit_u[0].isoformat())])
@@ -451,10 +479,10 @@ def _online_calibration_residuals(
 
                     lower_bound = _latest_censored_bound(
                         bulletin_censored, seg, u_dt, max_bul_age, bul_hit_u
-                    )
+                    ) if has_bulletin else None
                     if lower_bound is not None:
                         anchor_u = max(anchor_u, lower_bound[1])
-                        anchor_kind_u = "bulletin"
+                        anchor_kind_u = "fresh"
 
                     raw_mat = np.empty((H_DAYS, 4), dtype=float)
                     for hh_idx in range(H_DAYS):
@@ -486,10 +514,13 @@ def _online_calibration_residuals(
                     float(fact_cm - row[3]),
                 )
                 bkt = horizon_bucket_key(h)
-                residuals[("seg_phase", anchor_kind_u, seg_id, phase_u, bkt)].append(err)
-                residuals[("seg", anchor_kind_u, seg_id, bkt)].append(err)
-                residuals[("river_phase", anchor_kind_u, ps.river, phase_u, bkt)].append(err)
-                residuals[("river", anchor_kind_u, ps.river, bkt)].append(err)
+                item = (target_dt, err)
+                residuals[("seg", anchor_kind_u, seg_id, bkt)].append(item)
+                residuals[("seg_phase", anchor_kind_u, seg_id, phase_u, bkt)].append(item)
+                residuals[("kind", seg_kind, bkt)].append(item)
+                residuals[("river", anchor_kind_u, ps.river, bkt)].append(item)
+                residuals[("region", anchor_kind_u, region_id, bkt)].append(item)
+                residuals[("region_all", region_id, bkt)].append(item)
 
     return residuals
 
@@ -1374,7 +1405,7 @@ def build_region_forecast(
     online_residuals = (
         _online_calibration_residuals(
             raw_nodes, as_of_dt, bundle, bundle_sig, bulletin, bulletin_censored,
-            point_series_map, point_sig_map, max_bul_age,
+            point_series_map, point_sig_map, max_bul_age, region=region,
         )
         if apply_online_calibration else {}
     )
@@ -1488,8 +1519,8 @@ def build_region_forecast(
                 "provenance": str(rt.get("provenance", "ASSUMPTION")) if used_fitted else "ASSUMPTION",
             }
 
+            anchor_kind_today = anchor_kind_for_method(anchor_method)
             phase_today = hydrograph_phase_at_index(ps, idx)
-            anchor_kind_today = "bulletin" if anchor_source == "FACT_2026" else "synthetic"
             seg_days: list[dict[str, Any]] = []
             for h_idx in range(H_DAYS):
                 h = h_idx + 1
@@ -1508,8 +1539,9 @@ def build_region_forecast(
                 else:
                     raw_d = anchor_depth * np.exp(b_val * lq)
                 bkt = horizon_bucket_key(h)
-                online_shifts, _, _ = compute_online_depth_shifts(
-                    online_residuals, seg_id, ps.river, phase_today, bkt, anchor_kind=anchor_kind_today
+                online_shifts, calibration_level, _ = compute_online_depth_shifts(
+                    online_residuals, seg_id, str(seg.get("kind", "shoal")), ps.river, str(region["region_id"]),
+                    bkt, anchor_kind_today, as_of_dt, phase=phase_today,
                 )
                 cal_d = apply_depth_calibration(
                     bundle, raw_d, h, as_of_str, region_kind, water_drop_cm=0.0
@@ -1535,6 +1567,8 @@ def build_region_forecast(
                         "depth_p01_cm": round(float(cal_d[_IDX_P01]), 1),
                         "p_below_std_draft": round(float(p_std), 4),
                         "p_below_lgt_draft": round(float(p_lgt), 4),
+                        # segment — своя история участка; cold_start_pool — похожие участки; none — без калибровки.
+                        "quantile_calibration": calibration_level if apply_online_calibration else "none",
                     }
                 )
 

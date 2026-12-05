@@ -132,13 +132,13 @@ class RerouteAction(BaseModel):
             for check in self.passage_checks:
                 if check.get("binding") is False:
                     continue
-                if float(check["depth_p05_cm"]) + 1e-6 < float(check["required_cm"]):
+                if float(check.get("depth_cm", check["depth_p05_cm"])) + 1e-6 < float(check["required_cm"]):
                     raise ValueError(f"Недостаточная глубина участка {check['segment_id']} на {check['date']}")
             for check in self.return_passage_checks:
                 # Beyond the 14-day horizon a passage is advisory (priced risk, re-checked daily).
                 if check.get("binding") is False:
                     continue
-                if float(check["depth_p05_cm"]) + 1e-6 < float(check["required_cm"]):
+                if float(check.get("depth_cm", check["depth_p05_cm"])) + 1e-6 < float(check["required_cm"]):
                     raise ValueError(
                         f"Недостаточная глубина порожнего возврата на участке {check['segment_id']} на {check['date']}"
                     )

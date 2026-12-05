@@ -281,6 +281,9 @@ export interface PassageCheck {
   segment_id: string;
   date: string;
   depth_p05_cm: number;
+  // глубина по квантилю проверки (gate_quantile, по умолчанию p10)
+  depth_cm?: number;
+  gate_quantile?: string;
   required_cm: number;
   // false: empty return beyond the 14-day daily horizon — advisory, risk priced, re-checked daily
   binding?: boolean;

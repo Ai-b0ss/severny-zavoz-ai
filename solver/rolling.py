@@ -559,6 +559,7 @@ def _dispatch_day(
         current,
         demand_override=state.demand,
         lighterage_cap_override=remaining_lgt,
+        allow_defer=False,
     )
     for shipment in result.shipments:
         if shipment.mode not in ("RIVER_STANDARD", "LIGHTERAGE_BARGE"):
@@ -632,7 +633,7 @@ def _finish_season(ctx: _SeasonContext, state: _SeasonState, switch_date: date |
     working_region = dict(region)
     working_region["historical_2026"] = working_hist
     final_forecast = _rolling_forecast(working_region, ctx.freeze.isoformat())
-    final_result = optimize(working_region, final_forecast, ctx.freeze, demand_override=demand)
+    final_result = optimize(working_region, final_forecast, ctx.freeze, demand_override=demand, allow_defer=False)
 
     air_dispatch_date = ctx.freeze + timedelta(days=1)
     air_daily_remaining = daily_air_tons

@@ -108,8 +108,9 @@ def test_solver_consumes_conformal_p05_and_p02_from_forecast():
     for n in fc_low["nodes"]:
         for seg in n["route"]:
             for row in seg["days"]:
-                row["depth_p05_cm"] = p05_low
+                row["depth_p10_cm"] = row["depth_p05_cm"] = p05_low
                 row["depth_p02_cm"] = max(10, p05_low - 10)
+                row["depth_p01_cm"] = max(5, p05_low - 15)
 
     p_high = solve_reroute(region, req, forecast=fc_high, with_counterfactuals=False)
     p_low = solve_reroute(region, req, forecast=fc_low, with_counterfactuals=False)

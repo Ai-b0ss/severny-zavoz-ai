@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -355,52 +356,95 @@ def horizon_bucket_key(h: int) -> str:
     return f"{h}"
 
 
-def compute_online_depth_shifts(
-    residuals_by_key: dict[tuple[str, ...], list[tuple[float, float, float, float]]],
-    segment_id: str,
-    river: str,
-    phase: str,
-    bucket: str,
-    anchor_kind: str = "bulletin",
-    min_pairs: int = DEPTH_CALIBRATION_MIN_PAIRS,
-) -> tuple[np.ndarray, str, int]:
-    """Причинные аддитивные поправки (<= 0 см) к нижним квантилям глубины по расширяющемуся окну.
+# ASSUMPTION: вес пары «прогноз — факт» убывает вдвое за 30 сут — режим реки меняется внутри сезона.
+# Выбрано на бюллетенях 2026 по бутстрапу недель (30 сут: 8/10 участков в 90%-интервале за август–сентябрь,
+# 9/10 за сезон; 21 и 45 сут — 7/10 за август–сентябрь).
+ONLINE_CALIBRATION_HALF_LIFE_DAYS = 30.0
+# ASSUMPTION: собственная калибровка участка — не раньше 15 разных дней с замерами; прогнозы на 1–14 сут
+# с одного дня ошибаются совместно, поэтому число пар не отражает объём независимых данных.
+ONLINE_CALIBRATION_MIN_DAYS = 15
+ONLINE_CALIBRATION_MIN_EFFECTIVE_PAIRS = 12.0
+# Холодный старт: "first" — ближайший уровень иерархии (тип участка, река, регион). "min" — самый осторожный
+# сдвиг из всех уровней: на бюллетенях 2026 он делал прогноз систематически осторожнее заявленного.
+ONLINE_COLD_START_MODE = "first"
+USE_PHASE = True
 
-    Разделяет режимы якоря (anchor_kind: 'bulletin' vs 'synthetic'), чтобы ошибки
-    ранней синтетики не смещали прогнозы, заякоренные на реальный бюллетень.
-    Иерархия откатов: (anchor_kind, segment, phase, bucket) -> (anchor_kind, segment, bucket) ->
-    (anchor_kind, river, phase, bucket) -> (anchor_kind, river, bucket) -> без поправки.
-    Используется конечная конформная поправка floor((n+1)*tau)-1; сдвиг всегда <= 0
-    и монотонен по хвосту (shift[p01] <= shift[p02] <= shift[p05] <= shift[p10] <= 0).
+
+def anchor_kind_for_method(method: str | None) -> str:
+    """Класс стартовой глубины для калибровки: свежий замер, перенесённый замер или расчёт по кривой."""
+    if method in ("bulletin", "bulletin_censored"):
+        return "fresh"
+    if method == "bulletin_carried":
+        return "carried"
+    return "synthetic"
+
+
+def _weighted_lower_quantile(values_weights: list[tuple[float, float]], tau: float) -> float:
+    ordered = sorted(values_weights)
+    total = sum(w for _, w in ordered)
+    acc = 0.0
+    for value, weight in ordered:
+        acc += weight
+        if acc >= tau * total:
+            return value
+    return ordered[-1][0]
+
+
+def compute_online_depth_shifts(
+    residuals_by_key: dict[tuple[str, ...], list[tuple[date, tuple[float, float, float, float]]]],
+    segment_id: str,
+    segment_kind: str,
+    river: str,
+    region_id: str,
+    bucket: str,
+    anchor_kind: str,
+    as_of: date,
+    phase: str | None = None,
+) -> tuple[np.ndarray, str, int]:
+    """Причинная калибровка нижних квантилей глубины (p01..p10) по участку.
+
+    Сдвиг — взвешенный по давности τ-квантиль остатков «факт − квантиль» прошлых прогнозов того же участка,
+    класса стартовой глубины и корзины горизонта. Сдвиг двусторонний: перестраховку прогноз тоже убирает.
+    Пока у участка меньше ONLINE_CALIBRATION_MIN_DAYS дней с замерами, берётся сдвиг ближайшего уровня:
+    участки того же типа, затем река, затем регион.
     """
-    candidates = (
-        (("seg_phase", anchor_kind, segment_id, phase, bucket), "segment_phase"),
-        (("seg", anchor_kind, segment_id, bucket), "segment"),
-        (("river_phase", anchor_kind, river, phase, bucket), "river_phase"),
-        (("river", anchor_kind, river, bucket), "river"),
+    own_key = ("seg", anchor_kind, segment_id, bucket)
+    pool_keys = (
+        ("kind", segment_kind, bucket),
+        ("river", anchor_kind, river, bucket),
+        ("region", anchor_kind, region_id, bucket),
+        ("region_all", region_id, bucket),
     )
-    chosen: list[tuple[float, float, float, float]] | None = None
-    level = "none"
-    for key, lvl in candidates:
+    decay = math.log(2.0) / ONLINE_CALIBRATION_HALF_LIFE_DAYS
+
+    def _shifts(key: tuple[str, ...]) -> np.ndarray | None:
         rows = residuals_by_key.get(key)
-        if rows and len(rows) >= min_pairs:
-            chosen = rows
-            level = lvl
-            break
-    shifts = np.zeros(len(ALL_QUANTILES), dtype=float)
-    if not chosen:
-        return shifts, level, 0
-    n = len(chosen)
-    for col, (q_idx, tau) in enumerate(ONLINE_LOWER_QUANTILES):
-        errs = sorted(row[col] for row in chosen)
-        rank = max(0, min(n - 1, math.floor((n + 1) * tau) - 1))
-        shifts[q_idx] = min(0.0, float(errs[rank]))
-    # Монотонность сдвига вниз к экстремальному хвосту, чтобы p01 < p02 < p05 не схлопывались.
-    for col in range(len(ONLINE_LOWER_QUANTILES) - 2, -1, -1):
-        q_lo = ONLINE_LOWER_QUANTILES[col][0]
-        q_hi = ONLINE_LOWER_QUANTILES[col + 1][0]
-        shifts[q_lo] = min(shifts[q_lo], shifts[q_hi])
-    return shifts, level, n
+        if not rows or len({d for d, _ in rows}) < ONLINE_CALIBRATION_MIN_DAYS:
+            return None
+        weights = [math.exp(-decay * max(0, (as_of - d).days)) for d, _ in rows]
+        if sum(weights) ** 2 / sum(w * w for w in weights) < ONLINE_CALIBRATION_MIN_EFFECTIVE_PAIRS:
+            return None
+        out = np.zeros(len(ALL_QUANTILES), dtype=float)
+        for col, (q_idx, tau) in enumerate(ONLINE_LOWER_QUANTILES):
+            out[q_idx] = _weighted_lower_quantile([(err[col], w) for (_, err), w in zip(rows, weights)], tau)
+        return out
+
+    # Ошибки на перекатах-шлейфах зависят от фазы гидрографа (половодье, спад, межень); на барах глубину
+    # гоняет ветер, и разбиение по фазе лишь дробит и без того короткую историю.
+    if phase is not None and USE_PHASE and segment_kind != "bar":
+        own_phase_key = ("seg_phase", anchor_kind, segment_id, phase, bucket)
+        own_phase = _shifts(own_phase_key)
+        if own_phase is not None:
+            return own_phase, "segment", len(residuals_by_key[own_phase_key])
+    own = _shifts(own_key)
+    if own is not None:
+        return own, "segment", len(residuals_by_key[own_key])
+    candidates = [s for s in (_shifts(k) for k in pool_keys) if s is not None]
+    if not candidates:
+        return np.zeros(len(ALL_QUANTILES), dtype=float), "none", 0
+    if ONLINE_COLD_START_MODE == "first":
+        return candidates[0], "cold_start_pool", 1
+    return np.minimum.reduce(candidates), "cold_start_conservative", len(candidates)
 
 
 def apply_online_depth_calibration(
@@ -408,13 +452,18 @@ def apply_online_depth_calibration(
     shifts_cm: np.ndarray | None,
     water_drop_cm: float = 0.0,
 ) -> np.ndarray:
-    """Применяет причинный сдвиг нижних квантилей глубины (p01..p10), затем сгон и порядок квантилей."""
+    """Применяет причинный сдвиг нижних квантилей глубины (p01..p10), затем сгон и порядок квантилей.
+
+    Сдвиг двусторонний, но нижний квантиль не поднимается выше p50.
+    """
     values = np.asarray(raw_depth_cm, dtype=float).copy()
     if shifts_cm is not None:
         s = np.asarray(shifts_cm, dtype=float)
-        # Только расширение вниз нижних квантилей (p01..p10); p50 и p90 не сдвигаются.
+        p50 = float(values[ALL_QUANTILES.index(0.5)])
         for q_idx, _ in ONLINE_LOWER_QUANTILES:
-            values[q_idx] += min(0.0, float(s[q_idx]))
+            values[q_idx] = min(p50, values[q_idx] + float(s[q_idx]))
+        for (q_lo, _), (q_hi, _) in zip(ONLINE_LOWER_QUANTILES[::-1][1:], ONLINE_LOWER_QUANTILES[::-1]):
+            values[q_lo] = min(values[q_lo], values[q_hi])
     values -= float(water_drop_cm)
     values = np.maximum(0.0, values)
     return np.maximum.accumulate(values, axis=-1)
@@ -437,14 +486,12 @@ DEPTH_MEASUREMENT_FLOOR_H1_CM: tuple[tuple[int, float], ...] = (
 
 
 def apply_depth_measurement_floor(depth_quantiles_cm: np.ndarray, h: int) -> np.ndarray:
-    """Гарантирует минимальный физический зазор нижних квантилей относительно p50 на горизонте h (ML #12)."""
+    """Разводит нижние квантили минимальным шагом, чтобы они не схлопывались (ML #12).
+
+    Фиксированный зазор относительно p50 (DEPTH_MEASUREMENT_FLOOR_H1_CM) больше не применяется: ширину
+    полосы задаёт калибровка по участку, а зазор делал прогноз осторожнее заявленного (бюллетени 2026).
+    """
     values = np.asarray(depth_quantiles_cm, dtype=float).copy()
-    p50 = float(values[_Q_IDX_P50])
-    scale = min(2.0, math.sqrt(max(1, int(h))))
-    for q_idx, base_offset in DEPTH_MEASUREMENT_FLOOR_H1_CM:
-        ceiling = max(0.0, p50 + base_offset * scale)
-        if values[q_idx] > ceiling:
-            values[q_idx] = ceiling
     # Минимальный шаг хвоста вниз, чтобы после округления p01 < p02 < p05 < p10 не схлопывались.
     min_steps = (
         (_Q_IDX_P10, _Q_IDX_P50, 2.0),

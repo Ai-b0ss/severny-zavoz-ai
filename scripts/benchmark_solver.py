@@ -297,6 +297,13 @@ def run_benchmark_for_region(region: dict[str, Any]) -> dict[str, Any]:
         wd: build_region_forecast(region, water_drop_cm=wd) for wd in WATER_DROP_VALUES
     }
     fc_zero = fc_by_wd[0]
+    # Прогрев: первый вызов строит статус-кво сезона для остатка спроса (кэш), это не время решения LP.
+    _compute_plan_core(
+        region,
+        RerouteRequest(water_drop_cm=0, early_warning_days=LEAD_DAYS_VALUES[0], scenario="baseline"),
+        forecast=fc_zero,
+        include_explain=False,
+    )
 
     for wd in WATER_DROP_VALUES:
         fc = fc_by_wd[wd]

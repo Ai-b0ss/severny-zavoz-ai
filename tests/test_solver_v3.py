@@ -58,7 +58,9 @@ def test_gate_uses_passage_date_and_every_segment() -> None:
     departure = issued + timedelta(days=1)
     second = route[1]
     passage_date = departure + timedelta(days=second["transit_offset_days"])
-    next(row for row in second["days"] if row["date"] == passage_date.isoformat())["depth_p05_cm"] = 120
+    row_shallow = next(row for row in second["days"] if row["date"] == passage_date.isoformat())
+    for key in ("depth_p01_cm", "depth_p02_cm", "depth_p05_cm", "depth_p10_cm"):
+        row_shallow[key] = 120
     fraction, checks, _ = _passage(route, vessel, departure, issued, 15, True)
     assert fraction == 0
     assert len(checks) == 0

@@ -244,6 +244,10 @@ def extreme_session(extreme_browser: Browser, extreme_server_url: str) -> _Extre
 
     page.goto(extreme_server_url, wait_until="domcontentloaded", timeout=25000)
     page.wait_for_selector(".panel-dock", timeout=15000)
+    # The tactical HUD starts with the inspector collapsed to its KPI pill on the "Окна" tab;
+    # the analytical suites start from the open inspector on the forecast tab.
+    page.locator(".dock-launcher").click()
+    page.locator('button[data-tab="forecast"]').click()
     page.wait_for_selector(".kpi-grid", timeout=15000)
     page.wait_for_selector('[data-map-surface="true"]', timeout=15000)
     _wait_no_skeleton(page)
@@ -548,8 +552,9 @@ def test_all_screens_and_tabs_on_both_regions(
     _ensure_dock_open(page)
 
     tab_buttons = page.locator(".dock-tabs button[role='tab']")
-    assert tab_buttons.count() == 5
-    assert [tab_buttons.nth(i).inner_text().strip() for i in range(5)] == [
+    assert tab_buttons.count() == 6
+    assert [tab_buttons.nth(i).inner_text().strip() for i in range(6)] == [
+        "Окна",
         "Прогноз",
         "411-ФЗ",
         "Стресс-тест",
@@ -579,7 +584,7 @@ def test_all_screens_and_tabs_on_both_regions(
         # --- Tab 1: Прогноз (+ ДЗЗ Sentinel-2 on Evenkia) — Jury Screen 1 (Yakutia plan) & Screen 2 (Evenkia fact) ---
         _select_tab(page, "forecast")
         if rid == "yakutia_2026":
-            _select_map_mode(page, "План 411-ФЗ", "plan")
+            _select_map_mode(page, "План Штурмана", "plan")
         else:
             _select_map_mode(page, "Факт 2026", "fact")
 
@@ -951,11 +956,14 @@ def test_sentinel_slider_view_modes_and_scenario_toggle(extreme_session: _Extrem
     card.locator('[role="tablist"] button[role="tab"]', has_text="Шторка").click()
     slider.wait_for(state="visible", timeout=5000)
 
-    # --- Part C: Map View Modes (Факт 2026 / План 411-ФЗ / Сравнение) + Map Controls ---
+    # --- Part C: Plan toggle (Факт 2026 ↔ План Штурмана) + legend popover + map controls ---
+    # The legend is hidden by default and opens as a popover from the "?" control
+    assert page.locator(".legend-card").count() == 0
+    page.locator('[data-testid="map-legend-btn"]').click()
+    page.locator(".legend-card").wait_for(state="visible", timeout=5000)
     for mode_label, mode_key, legend_expect in (
         ("Факт 2026", "fact", "Целевые речные русла"),
-        ("План 411-ФЗ", "plan", "Спасённый речной ход"),
-        ("Сравнение", "diff", "Целевые речные русла"),
+        ("План Штурмана", "plan", "Спасённый речной ход"),
     ):
         _select_map_mode(page, mode_label, mode_key)
         assert page.locator('div[aria-label="Режим карты"] button.active').inner_text().strip() == mode_label
@@ -969,7 +977,6 @@ def test_sentinel_slider_view_modes_and_scenario_toggle(extreme_session: _Extrem
     page.locator('button[title="Приблизить"]').click()
     page.locator('button[title="Отдалить"]').click()
     page.locator('button[title="Наклон камеры 2D/3D"]').click()
-    page.locator('button[title="Сбросить вид"]').click()
 
     page.locator('button[title="Свернуть панель"]').click()
     page.locator(".dock-launcher").wait_for(state="visible", timeout=5000)
@@ -1385,7 +1392,9 @@ def test_multi_viewport_integrity(
                     _assert_no_horizontal_overflow(
                         page, f"{label}:{rid}:{tab_id}", check_dock=True, check_cards=True
                     )
-                    assert page.locator(".season-scrubber").is_hidden()
+                    # Phones keep the season + horizon row in the bottom dock, inside the viewport
+                    box = page.locator(".season-scrubber").bounding_box()
+                    assert box is not None and box["x"] >= -1 and box["x"] + box["width"] <= width + 1
 
                 if rid == "evenkia_2026" and tab_id == "forecast":
                     card = page.locator('[data-testid="sentinel-evenkia-card"]')

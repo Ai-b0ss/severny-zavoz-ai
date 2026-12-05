@@ -241,6 +241,10 @@ def cp2_session(cp2_browser: Browser, cp2_server_url: str) -> _Cp2Session:
 
     page.goto(cp2_server_url, wait_until="domcontentloaded", timeout=25000)
     page.wait_for_selector(".panel-dock", timeout=15000)
+    # The tactical HUD starts with the inspector collapsed to its KPI pill on the "Окна" tab;
+    # the analytical suites start from the open inspector on the forecast tab.
+    page.locator(".dock-launcher").click()
+    page.locator('button[data-tab="forecast"]').click()
     page.wait_for_selector(".kpi-grid", timeout=15000)
     page.wait_for_selector('[data-map-surface="true"]', timeout=15000)
 
@@ -271,6 +275,10 @@ def _select_region(page: Page, region_id: str) -> None:
 
 
 def _read_map_flow_attrs(page: Page) -> dict[str, str]:
+    # Flow rows live in the legend popover, opened from the "?" map control
+    if page.locator(".legend-items").count() == 0:
+        page.locator('[data-testid="map-legend-btn"]').click()
+        page.locator(".legend-items").wait_for(state="visible", timeout=5000)
     return page.evaluate(
         """() => {
             const el = document.querySelector('[data-map-surface="true"]');

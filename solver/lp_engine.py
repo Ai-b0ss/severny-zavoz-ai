@@ -128,20 +128,6 @@ def _depth_at_fast(
     raise ValueError(f"Нет сезонной глубины для участка {segment['segment_id']} на {passage_date}")
 
 
-def _depth_at(
-    segment: dict[str, Any],
-    passage_date: date,
-    issued: date,
-    mode: str,
-    default_season_risk: float,
-) -> tuple[float, float]:
-    seg, days_map, decades_list, season_map, fallback_tail = _segment_lookup_maps([segment])[0]
-    return _depth_at_fast(
-        seg, days_map, decades_list, season_map, fallback_tail,
-        passage_date, issued, mode, default_season_risk,
-    )
-
-
 def _passage(
     route: list[dict[str, Any]],
     vessel: dict[str, Any],

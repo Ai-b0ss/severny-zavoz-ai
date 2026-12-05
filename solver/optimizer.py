@@ -29,9 +29,8 @@ from solver.explain import (
     compute_robustness,
     compute_shadow_prices,
 )
-from solver.forecast_stub import build_stub_forecast, synthesize_default_route
+from solver.forecast_stub import build_stub_forecast
 from solver.lp_engine import (
-    F_MIN,
     LPResult,
     Shipment,
     optimize,

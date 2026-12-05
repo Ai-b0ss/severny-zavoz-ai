@@ -95,28 +95,6 @@ PHYSICAL_RANGES = {
     "swe_mm": (0.0, 5_000.0),
 }
 
-# Legacy training still imports these station definitions and its old CSV validator.
-STATIONS: dict[str, dict[str, Any]] = {
-    "yana_nizhneyansk": {
-        "weather_coords": (71.4406, 136.1469),
-        "river_coords": (71.2906, 135.9469),
-        "node_aliases": ["yana_bar"],
-        "min_peak_discharge": 1000.0,
-    },
-    "indigirka_belaya_gora": {
-        "weather_coords": (68.5375, 146.1933),
-        "river_coords": (68.5375, 146.0933),
-        "node_aliases": ["indigirka_sypnoy"],
-        "min_peak_discharge": 1500.0,
-    },
-    "evenkia_tura": {
-        "weather_coords": (64.2833, 100.2167),
-        "river_coords": (64.2833, 100.2167),
-        "node_aliases": ["evenkia_tura"],
-        "min_peak_discharge": 500.0,
-    },
-}
-
 class DailyQuotaExceeded(RuntimeError):
     """Open-Meteo daily request limit is exhausted; waiting minutes will not help."""
 
@@ -774,42 +752,6 @@ def main(points: str | None = None, force: bool = False, jobs: int = 2) -> int:
     if errors:
         raise RuntimeError("Some points failed:\n" + "\n".join(errors))
     return 0
-
-
-def validate_station_csv(
-    csv_path: Path,
-    min_peak_discharge: float = 500.0,
-) -> dict[str, Any]:
-    """Legacy validator for old ``*_2015_2026.csv`` files used by train_forecast."""
-    required = ("river_discharge", "temperature_2m_mean", "precipitation_sum", "wind_speed_10m_max")
-    with csv_path.open("r", encoding="utf-8", newline="") as handle:
-        rows = list(csv.DictReader(handle))
-    if not rows or any(column not in rows[0] for column in required):
-        raise ValueError(f"{csv_path.name}: missing legacy columns or empty dataset")
-    discharge = [_finite_or_none(row.get("river_discharge")) for row in rows]
-    valid_discharge = [value for value in discharge if value is not None]
-    if not valid_discharge or max(valid_discharge) < min_peak_discharge:
-        raise ValueError(f"{csv_path.name}: GloFAS river-snapping sanity gate failed")
-    for row in rows:
-        for column in required:
-            if _finite_or_none(row.get(column)) is None:
-                raise ValueError(f"{csv_path.name}: missing/non-finite {column}")
-    summer = [
-        value
-        for row, value in zip(rows, discharge)
-        if value is not None and 6 <= date.fromisoformat(row["date"]).month <= 9
-    ]
-    return {
-        "file": csv_path.name,
-        "rows": len(rows),
-        "min_date": rows[0]["date"],
-        "max_date": rows[-1]["date"],
-        "null_count": 0,
-        "max_discharge_m3s": round(max(valid_discharge), 2),
-        "summer_median_discharge_m3s": round(float(statistics.median(summer)), 2) if summer else 0.0,
-        "wind_unit": "ms",
-        "glofas_snapping_ok": True,
-    }
 
 
 if __name__ == "__main__":

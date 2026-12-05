@@ -274,8 +274,8 @@ def test_dockerignore_keeps_data_raw_cache():
     """P1-DOCKER regression: .dockerignore must NOT exclude data/raw_cache required by Dockerfile precompute & ML."""
     dockerignore = ROOT / ".dockerignore"
     assert dockerignore.is_file(), ".dockerignore missing"
-    raw_cache_csvs = list((ROOT / "data" / "raw_cache").glob("*.csv"))
-    assert len(raw_cache_csvs) >= 3, "Expected >= 3 tracked CSVs in data/raw_cache"
+    raw_cache_csvs = list((ROOT / "data" / "raw_cache" / "points").glob("*.csv"))
+    assert len(raw_cache_csvs) >= 3, "Expected >= 3 tracked CSVs in data/raw_cache/points"
 
     rules = [
         ln.strip().rstrip("/")
@@ -468,33 +468,3 @@ def test_simulate_region_malformed_storm_date_list_returns_422():
         assert resp_dem.status_code == 422, (
             f"Expected HTTP 422 for demand_cat1_tons=10**400, got {resp_dem.status_code}: {resp_dem.text}"
         )
-
-
-def test_stefan_ice_calendar_handles_missing_freeze_up_date_without_typeerror():
-    """P2-REG-1 regression: _compute_region_ice_calendars must not raise TypeError when freeze_up_date is None."""
-    from ml.train_forecast import _compute_region_ice_calendars
-
-    regions = [
-        {
-            "region_id": "synthetic_no_freeze_fact",
-            "historical_2026": {
-                "navigation_start_date": "2026-06-01",
-                "freeze_up_date": None,
-                "winter_road_open_date": "2027-02-15",  # >= 14d delta vs Stefan predicted ~mid-Dec
-            },
-        }
-    ]
-    region_groups = {"synthetic_no_freeze_fact": ["st_1"]}
-    clims = {
-        "st_1": {
-            "breakup_doy_median": 152,
-            "freeze_up_doy_median": 280,
-            "winter_road_open_offset_median": 350,
-        }
-    }
-    res = _compute_region_ice_calendars(regions, region_groups, clims, target_year=2026)
-    entry = res["synthetic_no_freeze_fact"]
-    assert entry["freeze_up_error_days"] is None
-    assert entry["winter_road_error_days"] is not None
-    assert isinstance(entry["ice_calendar_note_ru"], str) and len(entry["ice_calendar_note_ru"]) > 20
-

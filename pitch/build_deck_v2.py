@@ -2533,6 +2533,13 @@ def verify_outputs(html_paths: list[Path], pdf_path: Path) -> None:
 def main() -> None:
     _prepare_crops()
     pre = json.loads(PRECOMPUTED_PATH.read_text(encoding="utf-8"))
+    if not ML_METRICS_PATH.exists():
+        raise SystemExit(
+            "Генератор устарел: метрики прогноза v2 (metrics_walkforward.json) удалены. "
+            "deck_v2.html и deck_v2_selfcontained.html обновлены вручную под прогноз v3 "
+            "(ml/artifacts/metrics_report.json). Перед запуском перенесите блок метрик на v3, "
+            "иначе генератор перезапишет актуальные слайды старыми числами."
+        )
     ml = json.loads(ML_METRICS_PATH.read_text(encoding="utf-8"))
     sent = json.loads(SENTINEL_JSON_PATH.read_text(encoding="utf-8"))
     sens = json.loads(SENSITIVITY_JSON_PATH.read_text(encoding="utf-8"))

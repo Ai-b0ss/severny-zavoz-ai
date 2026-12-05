@@ -1025,8 +1025,8 @@ def render_deck_html(
       <div>
         <h1 style="font-size:92px;">Северный<br/>завоз <span style="color:var(--t1-cyan);">AI</span></h1>
         <p class="lead" style="margin-top:24px; max-width:860px;">
-          Предупреждаем о мелководье за <strong>14–21 день</strong> по гидрологии и спутникам <strong>Sentinel-2</strong> —
-          и за <strong>4 мс</strong> перестраиваем план флота без посадок на мель и аварийных Ан-26.
+          Предупреждаем о мелководье за <strong>14 суток</strong> по гидрологии и спутникам <strong>Sentinel-1/2</strong> —
+          и сразу перестраиваем план флота без посадок на мель и аварийных рейсов Ан-26.
         </p>
       </div>
 
@@ -1065,12 +1065,12 @@ def render_deck_html(
     {top_bar(2, "Проблема 2026 и география 4 рек")}
 
     <div class="body">
-      <h2>За средними 93% по РФ скрываются срывы на реках до 61–72% и авиамост дороже реки в 19–29×</h2>
+      <h2>Среднее выполнение плана завоза — 93%, но мелководье рек снижает его на 20–30% (до 61–72%)</h2>
 
       <div class="grid-3">
         <div class="panel">
           <div class="stat-label">Якутия · Факт 2026</div>
-          <div class="stat-num md danger">Яна 72% · ТЭР 61%</div>
+          <div class="stat-num md danger" style="font-size:28px;">Река Яна 72% · Топливо (ТЭР) 61%</div>
           <div class="stat-sub">Шторм на баре 28–29.08, Диринг-Аян 160 см, недовоз <strong>56&nbsp;тыс.&nbsp;т</strong>.</div>
         </div>
         <div class="panel">
@@ -1086,6 +1086,7 @@ def render_deck_html(
       </div>
 
       <div>
+        <div class="stat-label" style="margin-bottom:8px;">Сравнительная характеристика целевых рек для спутникового мониторинга (10 м/пикс.)</div>
         <table>
           <thead>
             <tr>
@@ -1255,7 +1256,7 @@ def render_deck_html(
           </div>
           <div style="background:#FFFFFF; border-radius:12px; padding:16px 20px; border:1px solid var(--line); display:grid; grid-template-columns:1fr 1fr; gap:16px;">
             <div><div class="mono" style="font-size:12.5px; color:var(--danger); font-weight:700;">БЫЛО ВРУЧНУЮ</div><div style="font-size:16px; margin-top:4px; color:var(--ink-2);">Таблицы Excel раз в неделю, реакция уже после посадки на мель</div></div>
-            <div><div class="mono" style="font-size:12.5px; color:var(--t1-cyan-deep); font-weight:700;">СТАЛО С СИСТЕМОЙ</div><div style="font-size:16px; margin-top:4px; color:var(--ink); font-weight:600;">Предупреждение за 14–21 сут и пересчёт плана за 4 мс</div></div>
+            <div><div class="mono" style="font-size:12.5px; color:var(--t1-cyan-deep); font-weight:700;">СТАЛО С СИСТЕМОЙ</div><div style="font-size:16px; margin-top:4px; color:var(--ink); font-weight:600;">Предупреждение за 14 суток и оперативный пересчёт плана</div></div>
           </div>
           <ul style="gap:16px;">
             <li style="font-size:19px;"><strong>График перекатов без посадок на мель:</strong> автоматический запас воды <strong>+15 см под килем</strong> для гружёного хода и гарантированного возврата.</li>
@@ -1264,8 +1265,8 @@ def render_deck_html(
           </ul>
           <div style="padding-top:18px; border-top:1px solid var(--line); display:flex; flex-direction:column; gap:14px;">
             <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:16px;">
-              <div><div class="mono" style="font-size:13px; color:var(--t1-cyan-deep); font-weight:700;">08:00 · РИСК</div><div style="font-size:15.5px; margin-top:4px;">Видит красные перекаты на 14–21 сут</div></div>
-              <div><div class="mono" style="font-size:13px; color:var(--t1-cyan-deep); font-weight:700;">08:05 · WHAT-IF</div><div style="font-size:15.5px; margin-top:4px;">Проверяет сценарий за 4 мс</div></div>
+              <div><div class="mono" style="font-size:13px; color:var(--t1-cyan-deep); font-weight:700;">08:00 · РИСК</div><div style="font-size:15.5px; margin-top:4px;">Видит красные перекаты на 14 суток вперёд</div></div>
+              <div><div class="mono" style="font-size:13px; color:var(--t1-cyan-deep); font-weight:700;">08:05 · WHAT-IF</div><div style="font-size:15.5px; margin-top:4px;">Проверяет сценарий в реальном времени</div></div>
               <div><div class="mono" style="font-size:13px; color:var(--t1-cyan-deep); font-weight:700;">08:10 · ПЛАН</div><div style="font-size:15.5px; margin-top:4px;">Отдаёт график капитанам</div></div>
             </div>
             <div style="font-size:19px; font-weight:800; color:var(--t1-cyan-deep);">
@@ -1309,7 +1310,7 @@ def render_deck_html(
     {top_bar(5, "Сквозной пайплайн решения", dark=True)}
 
     <div class="body">
-      <h2>От спутника и гидропоста до плана в рублях — за 4 миллисекунды на CPU</h2>
+      <h2>От спутника и гидропоста до плана завоза в рублях (горизонт 14 суток)</h2>
 
       <div class="pipe-4" style="flex:1;">
         <div class="pipe-col">
@@ -1333,7 +1334,7 @@ def render_deck_html(
           <ul style="gap:16px;">
             <li>Ансамбль Ridge + HistGBR с эмбарго 225 сут (без утечек).</li>
             <li>Калиброванная вероятность: 80% прогноза = 80% реальных срывов.</li>
-            <li>Нижний квантиль p05 гарантирует безопасный порожний возврат.</li>
+            <li>Нижний квантиль p05 защищает порожний возврат; контур обратной связи корректирует модель по факту каждые 2–4 недели.</li>
           </ul>
           <div class="pipe-foot">MAE {fmt_ru(v['ml_mae_cm'], 1)} см · ECE {fmt_ru(v['ml_ece'], 3)}</div>
         </div>
@@ -1523,7 +1524,7 @@ def render_deck_html(
               <div class="bar-val">{v['yak_fl_b']} рейс.</div>
             </div>
             <div class="bar-row">
-              <div class="bar-lbl">С системой · 21 сут</div>
+              <div class="bar-lbl">С системой · 14 сут (с резервом)</div>
               <div class="bar-track"><div class="bar-fill" style="width:{round(v['yak_fl_o']/v['yak_fl_aswas']*100)}%; background:#059669;">−{v['yak_fl_saved_o']}</div></div>
               <div class="bar-val">{v['yak_fl_o']} рейс.</div>
             </div>
@@ -1547,7 +1548,7 @@ def render_deck_html(
               <div class="bar-val">{v['evk_fl_b']} рейс.</div>
             </div>
             <div class="bar-row">
-              <div class="bar-lbl">21 сут + ДЗЗ Sentinel-2</div>
+              <div class="bar-lbl">14 сут + ДЗЗ Sentinel-1/2</div>
               <div class="bar-track"><div class="bar-fill" style="width:{round(v['evk_fl_o']/v['evk_fl_aswas']*100)}%; background:#059669;">−{v['evk_fl_saved_o']}</div></div>
               <div class="bar-val">{v['evk_fl_o']} рейс.</div>
             </div>
@@ -1575,7 +1576,7 @@ def render_deck_html(
               <td class="num nowrap">72% / 61,3%</td>
             </tr>
             <tr class="row-hl">
-              <td><strong>Якутия · 14 / 21 сут (без ДЗЗ)</strong> <span class="badge b-cyan">MODEL</span></td>
+              <td><strong>Якутия · 14 сут (база / с резервом)</strong> <span class="badge b-cyan">MODEL</span></td>
               <td class="num nowrap"><strong>{fmt_ru(v['yak_b_cost'], 1)} / {fmt_ru(v['yak_o_cost'], 1)}</strong></td>
               <td class="num nowrap"><strong style="color:var(--ok);">+{fmt_ru(v['yak_save_b'], 1)} / +{fmt_ru(v['yak_save_o'], 1)} млн ₽</strong></td>
               <td class="num nowrap">+{fmt_ru(v['yak_avia_b'], 1)} / +{fmt_ru(v['yak_avia_o'], 1)}</td>
@@ -1589,7 +1590,7 @@ def render_deck_html(
               <td class="num nowrap">Стоп 26.07</td>
             </tr>
             <tr class="row-hl">
-              <td><strong>Эвенкия · 14 сут / 21 сут + ДЗЗ</strong> <span class="badge b-warn">MODEL/ASSUMP</span></td>
+              <td><strong>Эвенкия · 14 сут (база / + ДЗЗ)</strong> <span class="badge b-warn">MODEL/ASSUMP</span></td>
               <td class="num nowrap"><strong>{fmt_ru(v['evk_b_cost'], 1)} / {fmt_ru(v['evk_o_cost'], 1)}</strong></td>
               <td class="num nowrap"><strong style="color:var(--t1-cyan-deep);">+{fmt_ru(v['evk_save_b'], 1)} / +{fmt_ru(v['evk_save_o'], 1)} млн ₽</strong></td>
               <td class="num nowrap">+{fmt_ru(v['evk_avia_b'], 1)} / +{fmt_ru(v['evk_avia_o'], 1)}</td>
@@ -1663,7 +1664,7 @@ def render_deck_html(
                 <tr>
                   <th>Регион и кошелёк</th>
                   <th class="num">14 сут</th>
-                  <th class="num">21 сут</th>
+                  <th class="num">14 сут + ДЗЗ</th>
                   <th class="num" style="padding-right:18px;">ROI 1-го сез.</th>
                   <th style="padding-left:8px;">Payback</th>
                 </tr>
@@ -1702,7 +1703,7 @@ def render_deck_html(
           </div>
 
           <div class="panel" style="padding:20px 24px;">
-            <div class="stat-label" style="margin-bottom:12px;">Масштаб выгоды против стоимости пилота (сценарий 21 сут)</div>
+            <div class="stat-label" style="margin-bottom:12px;">Масштаб выгоды против стоимости пилота (14 сут + ДЗЗ)</div>
             <div class="bar-list" style="gap:10px;">
               <div class="bar-row roi">
                 <div class="bar-lbl">TCO Пилота 2027</div>
@@ -1787,9 +1788,9 @@ def render_deck_html(
 
           <div class="panel" style="background:#FFFBEB; display:flex; flex-direction:column; justify-content:space-between;">
             <div>
-              <div class="stat-label" style="color:var(--amber);">Anthropic HITL + Cohere</div>
-              <div class="stat-num md" style="color:var(--amber);">97% слепых</div>
-              <p style="font-size:16.5px; margin-top:10px;">Подтверждений оператора (5% бдительности после 50 кликов; лишь 2,6% задач автономны).</p>
+              <div class="stat-label" style="color:var(--amber);">Контроль человека (HITL)</div>
+              <div class="stat-num md" style="color:var(--amber); font-size:28px;">Ручное подтверждение</div>
+              <p style="font-size:16.5px; margin-top:10px;">ИИ не отправляет суда сам: диспетчер видит физическое обоснование и подтверждает критические меры вручную.</p>
             </div>
             <div style="font-size:15.5px; font-weight:700; color:var(--ink); padding-top:12px; border-top:1px solid rgba(217,119,6,0.20);">→ Двухпороговый гейт + УКЭП</div>
           </div>
@@ -1867,7 +1868,7 @@ def render_deck_html(
             </tr>
             <tr>
               <td><strong>Оптимизация и Платформа</strong></td>
-              <td>HiGHS MILP (~4 мс) · FastAPI + React</td>
+              <td>HiGHS MILP (CPU) · FastAPI + React</td>
               <td><strong>HiGHS MILP + FastScheduler</strong> · <strong>YTsaurus Flow</strong>, <strong>Yandex Stackland</strong>, <strong>AIRI MAESTRO</strong>, <strong>NVIDIA OpenShell</strong></td>
             </tr>
           </tbody>

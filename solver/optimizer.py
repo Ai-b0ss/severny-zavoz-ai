@@ -16,7 +16,13 @@ Key guarantees:
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
+import re
+import threading
+import time
+import warnings
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
@@ -30,17 +36,22 @@ from solver.explain import (
     compute_counterfactuals as _compute_counterfactuals_impl,
     compute_robustness,
     compute_shadow_prices,
+    explain_pareto_strategy,
+    extract_lp_dual_items,
 )
 from solver.models import (
     WATER_VESSEL_MEASURES,
     CorporateFleetMetrics,
     CounterfactualReport,
+    HitlRiskTier,
     NodeRiskProfile,
+    ParetoStrategy,
     RejectedMeasure,
     RerouteAction,
     ReroutePlan,
     RerouteRequest,
     RerouteSummary,
+    Slo411fzStatus,
     SolverDiagnostics,
     to_dict,
 )
@@ -63,6 +74,9 @@ _V_V_STD = 13
 _V_V_REALLOC = 14
 _VARS_PER_NODE_MILP = 15
 _VARS_PER_NODE_LP = 10
+
+# Serialize SciPy HiGHS C++ calls to prevent Windows threadpool deadlocks under concurrent FastAPI requests
+_HIGHS_LOCK = threading.Lock()
 
 
 def _fmt_num(val: float, decimals: int = 0) -> str:
@@ -199,6 +213,110 @@ class _NodeContext:
     lgt_eff_cap_tons: float
     theta_1: float
     theta_2: float
+
+
+@dataclass(frozen=True)
+class _MilpPolicyOverrides:
+    """Internal policy modifiers for QD-Rec epsilon-constraint Pareto runs (None for baseline)."""
+
+    win1_penalty_mult: float = 1.0
+    avia_weight_mult: float = 1.0
+    avia_flight_penalty_krub: float = 0.001
+    max_total_avia_tons: float | None = None
+    cat1_lgt_priority: bool = False
+    theta1_scale: float = 1.0
+    lgt_seasonal_cap_scale: float = 1.0
+    lgt_cat2_cap_scale: float = 1.0
+
+
+def _parse_excluded_actions(
+    excluded_actions: list[str] | None,
+) -> list[tuple[str, str | None, int | None]]:
+    """Parse opt-in excluded action keys into (node_id, measure_type | None, cargo_category | None)."""
+    if not excluded_actions:
+        return []
+    parsed: list[tuple[str, str | None, int | None]] = []
+    for raw in excluded_actions:
+        cleaned = str(raw).strip()
+        if not cleaned:
+            continue
+        parts = [p.strip() for p in re.split(r":{1,2}", cleaned) if p.strip()]
+        if not parts:
+            continue
+        node_id = parts[0]
+        measure = parts[1].upper() if len(parts) >= 2 else None
+        cat: int | None = None
+        if len(parts) >= 3:
+            raw_cat = parts[2].lower().removeprefix("cat")
+            if raw_cat in ("1", "2", "3"):
+                cat = int(raw_cat)
+        parsed.append((node_id, measure, cat))
+    return parsed
+
+
+def _is_measure_excluded(
+    node_id: str,
+    measure_type: str,
+    cargo_category: int,
+    excluded_specs: list[tuple[str, str | None, int | None]],
+) -> bool:
+    for ex_node, ex_measure, ex_cat in excluded_specs:
+        if ex_node != node_id:
+            continue
+        if ex_measure is None:
+            return True
+        if ex_measure != measure_type:
+            continue
+        if ex_cat is None or ex_cat == cargo_category:
+            return True
+    return False
+
+
+def _parse_node_caps(
+    node_caps: dict[str, dict[str, float]] | None,
+) -> dict[str, dict[tuple[str, int | None], float]]:
+    """Normalize per-node tonnage caps into {node_id: {(measure_type, cat | None): cap_tons}}."""
+    if not node_caps:
+        return {}
+    out: dict[str, dict[tuple[str, int | None], float]] = {}
+    for node_id, measures in node_caps.items():
+        if not isinstance(measures, dict):
+            continue
+        nid = str(node_id).strip()
+        if not nid:
+            continue
+        bucket: dict[tuple[str, int | None], float] = {}
+        for mkey, cap_val in measures.items():
+            parts = [p.strip() for p in re.split(r":{1,2}", str(mkey).strip()) if p.strip()]
+            if not parts:
+                continue
+            measure = parts[0].upper()
+            cat: int | None = None
+            if len(parts) >= 2:
+                raw_cat = parts[1].lower().removeprefix("cat")
+                if raw_cat in ("1", "2", "3"):
+                    cat = int(raw_cat)
+            cap_f = max(0.0, float(cap_val))
+            key = (measure, cat)
+            bucket[key] = min(bucket[key], cap_f) if key in bucket else cap_f
+        if bucket:
+            out[nid] = bucket
+    return out
+
+
+def _cap_for_measure(
+    node_cap_map: dict[tuple[str, int | None], float] | None,
+    measure_type: str,
+    cargo_category: int | None = None,
+) -> float | None:
+    if not node_cap_map:
+        return None
+    caps: list[float] = []
+    if (measure_type, None) in node_cap_map:
+        caps.append(node_cap_map[(measure_type, None)])
+    if cargo_category is not None and (measure_type, cargo_category) in node_cap_map:
+        caps.append(node_cap_map[(measure_type, cargo_category)])
+    return min(caps) if caps else None
 
 
 def _scenario_label_ru(scenario: str, early_warning_days: int, has_sentinel_dzz: bool) -> str:
@@ -581,6 +699,7 @@ def _solve_milp_and_duals(
     fleet: dict[str, dict[str, Any]],
     params: dict[str, Any],
     extract_duals: bool,
+    policy_overrides: _MilpPolicyOverrides | None = None,
 ) -> tuple[
     list[dict[str, float]],
     dict[str, Any],
@@ -608,9 +727,14 @@ def _solve_milp_and_duals(
     unmet_c2_pen = params["unmet_cat2_penalty"]
     accel_share_cap = params["accel_share_cap"]
     lgt_seasonal_cap = params["lgt_seasonal_cap"]
+    if policy_overrides is not None and policy_overrides.lgt_seasonal_cap_scale != 1.0:
+        lgt_seasonal_cap = round(lgt_seasonal_cap * policy_overrides.lgt_seasonal_cap_scale, 4)
     avia_cap = params["avia_cap"]
     std_cap = params["std_cap"]
     lgt_cap = params["lgt_cap"]
+
+    excluded_specs = _parse_excluded_actions(req.excluded_actions)
+    node_caps_map = _parse_node_caps(req.node_caps)
 
     # Costs in thousand RUB per ton (clean numerical scaling for HiGHS)
     c_acc_std = float(river_std["tariff_rub_per_ton"]) * (1.0 + accel_premium) / 1000.0
@@ -621,6 +745,10 @@ def _solve_milp_and_duals(
     c_avia = float(aviation["tariff_rub_per_ton"]) / 1000.0
     c_unmet_1 = c_avia * 50.0
     c_unmet_2 = unmet_c2_pen / 1000.0
+
+    c_win_1 = c_win * (policy_overrides.win1_penalty_mult if policy_overrides is not None else 1.0)
+    c_avia_eff = c_avia * (policy_overrides.avia_weight_mult if policy_overrides is not None else 1.0)
+    c_f_av = policy_overrides.avia_flight_penalty_krub if policy_overrides is not None else 0.001
 
     # Carrier standard fleet vessel-days ceiling
     carrier_cfg = region.get("carrier", {})
@@ -658,12 +786,12 @@ def _solve_milp_and_duals(
         c_vec[b + _V_REALLOC] = c_realloc
         c_vec[b + _V_LGT_1] = c_lgt
         c_vec[b + _V_LGT_2] = c_lgt
-        c_vec[b + _V_WIN_1] = c_win
+        c_vec[b + _V_WIN_1] = c_win_1
         c_vec[b + _V_WIN_2] = c_win
-        c_vec[b + _V_AV_1] = c_avia
+        c_vec[b + _V_AV_1] = c_avia_eff
         c_vec[b + _V_UNMET_1] = c_unmet_1
         c_vec[b + _V_UNMET_2] = c_unmet_2
-        c_vec[b + _V_F_AV] = 0.001
+        c_vec[b + _V_F_AV] = c_f_av
         c_vec[b + _V_V_LGT] = 0.001
         c_vec[b + _V_V_ACC] = 0.001
         c_vec[b + _V_V_STD] = 0.001
@@ -679,6 +807,11 @@ def _solve_milp_and_duals(
         # Variable upper bounds encoding hard physical draft & policy switches.
         # Note: expedite window cap is enforced strictly via the explicit row
         # (x_acc_std + x_acc_sh <= acc_cap_tons) to avoid simplex dual degeneracy.
+        theta_2_eff = (
+            round(ctx.theta_2 * policy_overrides.lgt_cat2_cap_scale, 4)
+            if (policy_overrides is not None and policy_overrides.lgt_cat2_cap_scale != 1.0)
+            else ctx.theta_2
+        )
         ub[b + _V_ACC_STD] = s1 if (ctx.std_accel_ok and acc_cap_tons > 0) else 0.0
         ub[b + _V_ACC_SH] = (
             min(s1, lgt_seasonal_cap * 0.50)
@@ -687,31 +820,77 @@ def _solve_milp_and_duals(
         )
         ub[b + _V_REALLOC] = s1 if ctx.realloc_ok else 0.0
         ub[b + _V_LGT_1] = s1 if ctx.lgt_ok else 0.0
-        ub[b + _V_LGT_2] = round(s2 * ctx.theta_2, 4) if ctx.lgt_ok else 0.0
+        ub[b + _V_LGT_2] = round(s2 * theta_2_eff, 4) if ctx.lgt_ok else 0.0
         ub[b + _V_WIN_1] = s1 if req.allow_winter_road else 0.0
         ub[b + _V_WIN_2] = s2 if req.allow_winter_road else 0.0
         ub[b + _V_AV_1] = s1
         ub[b + _V_UNMET_1] = s1
         ub[b + _V_UNMET_2] = s2
-        ub[b + _V_F_AV] = float(math.ceil(s1 / avia_cap) + 1) if s1 > 0 else 0.0
+
+        # Opt-in HITL excluded_actions (zeroes matching variable upper bounds)
+        if excluded_specs:
+            if _is_measure_excluded(ctx.node_id, "ACCELERATE_RIVER", 1, excluded_specs):
+                ub[b + _V_ACC_STD] = 0.0
+                ub[b + _V_ACC_SH] = 0.0
+            if _is_measure_excluded(ctx.node_id, "REALLOCATE_VESSEL", 1, excluded_specs):
+                ub[b + _V_REALLOC] = 0.0
+            if _is_measure_excluded(ctx.node_id, "LIGHTERAGE", 1, excluded_specs):
+                ub[b + _V_LGT_1] = 0.0
+            if _is_measure_excluded(ctx.node_id, "LIGHTERAGE", 2, excluded_specs):
+                ub[b + _V_LGT_2] = 0.0
+            if _is_measure_excluded(ctx.node_id, "WINTER_ROAD", 1, excluded_specs):
+                ub[b + _V_WIN_1] = 0.0
+            if _is_measure_excluded(ctx.node_id, "WINTER_ROAD", 2, excluded_specs):
+                ub[b + _V_WIN_2] = 0.0
+            if _is_measure_excluded(ctx.node_id, "AVIATION_LAST_RESORT", 1, excluded_specs):
+                ub[b + _V_AV_1] = 0.0
+
+        # Opt-in HITL per-node tonnage caps
+        ncap = node_caps_map.get(ctx.node_id)
+        if ncap:
+            acc_cap_override = _cap_for_measure(ncap, "ACCELERATE_RIVER", 1)
+            if acc_cap_override is not None:
+                acc_cap_tons = min(acc_cap_tons, acc_cap_override)
+                ub[b + _V_ACC_STD] = min(ub[b + _V_ACC_STD], acc_cap_override)
+                ub[b + _V_ACC_SH] = min(ub[b + _V_ACC_SH], acc_cap_override)
+            re_cap = _cap_for_measure(ncap, "REALLOCATE_VESSEL", 1)
+            if re_cap is not None:
+                ub[b + _V_REALLOC] = min(ub[b + _V_REALLOC], re_cap)
+            lgt1_cap = _cap_for_measure(ncap, "LIGHTERAGE", 1)
+            if lgt1_cap is not None:
+                ub[b + _V_LGT_1] = min(ub[b + _V_LGT_1], lgt1_cap)
+            lgt2_cap = _cap_for_measure(ncap, "LIGHTERAGE", 2)
+            if lgt2_cap is not None:
+                ub[b + _V_LGT_2] = min(ub[b + _V_LGT_2], lgt2_cap)
+            win1_cap = _cap_for_measure(ncap, "WINTER_ROAD", 1)
+            if win1_cap is not None:
+                ub[b + _V_WIN_1] = min(ub[b + _V_WIN_1], win1_cap)
+            win2_cap = _cap_for_measure(ncap, "WINTER_ROAD", 2)
+            if win2_cap is not None:
+                ub[b + _V_WIN_2] = min(ub[b + _V_WIN_2], win2_cap)
+            av_cap = _cap_for_measure(ncap, "AVIATION_LAST_RESORT", 1)
+            if av_cap is not None:
+                ub[b + _V_AV_1] = min(ub[b + _V_AV_1], av_cap)
+
+        ub[b + _V_F_AV] = float(math.ceil(ub[b + _V_AV_1] / avia_cap) + 1) if ub[b + _V_AV_1] > 0 else 0.0
         ub[b + _V_V_LGT] = (
             float(math.ceil((s1 + s2) / max(1.0, ctx.lgt_eff_cap_tons)) + 1)
-            if (ctx.lgt_ok and (s1 + s2) > 0)
+            if (ctx.lgt_ok and (ub[b + _V_LGT_1] + ub[b + _V_LGT_2]) > 0)
             else 0.0
         )
         ub[b + _V_V_ACC] = (
             float(math.ceil(acc_cap_tons / max(1.0, lgt_cap)) + 1)
-            if (ctx.sh_accel_ok and acc_cap_tons > 0)
+            if (ctx.sh_accel_ok and acc_cap_tons > 0 and ub[b + _V_ACC_SH] > 0)
             else 0.0
         )
         ub[b + _V_V_STD] = (
             float(math.ceil(acc_cap_tons / max(1.0, std_cap)) + 1)
-            if (ctx.std_accel_ok and acc_cap_tons > 0)
+            if (ctx.std_accel_ok and acc_cap_tons > 0 and ub[b + _V_ACC_STD] > 0)
             else 0.0
         )
         ub[b + _V_V_REALLOC] = (
-            float(math.ceil(s1 / max(1.0, std_cap)) + 1)
-            if (ctx.realloc_ok and s1 > 0)
+            float(math.ceil(ub[b + _V_REALLOC] / max(1.0, std_cap)) + 1)
+            if (ctx.realloc_ok and ub[b + _V_REALLOC] > 0)
             else 0.0
         )
 
@@ -759,17 +938,29 @@ def _solve_milp_and_duals(
         )
         # 5. Low-water Cat 1 lighterage throughput cap on residual shortfall:
         #    lgt_1 + theta_1 * (acc_std + acc_sh + realloc) <= theta_1 * s1
-        if ctx.lgt_ok and ctx.theta_1 > 0.0:
+        cat1_lgt_priority = bool(policy_overrides and policy_overrides.cat1_lgt_priority)
+        theta_1_eff = (
+            min(1.0, round(ctx.theta_1 * policy_overrides.theta1_scale, 4))
+            if (policy_overrides is not None and policy_overrides.theta1_scale != 1.0)
+            else ctx.theta_1
+        )
+        if ctx.lgt_ok and not cat1_lgt_priority and theta_1_eff > 0.0:
             _add_row(
                 {
                     b + _V_LGT_1: 1.0,
-                    b + _V_ACC_STD: ctx.theta_1,
-                    b + _V_ACC_SH: ctx.theta_1,
-                    b + _V_REALLOC: ctx.theta_1,
+                    b + _V_ACC_STD: theta_1_eff,
+                    b + _V_ACC_SH: theta_1_eff,
+                    b + _V_REALLOC: theta_1_eff,
                 },
                 -np.inf,
-                ctx.theta_1 * s1,
+                theta_1_eff * s1,
             )
+        # 5b. Combined node-level measure caps (only added when node_caps specifies uncategorized measure)
+        if ncap:
+            if ("LIGHTERAGE", None) in ncap:
+                _add_row({b + _V_LGT_1: 1.0, b + _V_LGT_2: 1.0}, -np.inf, ncap[("LIGHTERAGE", None)])
+            if ("WINTER_ROAD", None) in ncap:
+                _add_row({b + _V_WIN_1: 1.0, b + _V_WIN_2: 1.0}, -np.inf, ncap[("WINTER_ROAD", None)])
         # 6. Integer aviation flight linking: av_1 - C_avia * f_av <= 0
         _add_row({b + _V_AV_1: 1.0, b + _V_F_AV: -avia_cap}, -np.inf, 0.0)
         # 7. Integer lighterage voyage linking: lgt_1 + lgt_2 - C_lgt_eff * v_lgt <= 0
@@ -818,14 +1009,22 @@ def _solve_milp_and_duals(
     if std_global:
         _add_row(std_global, -np.inf, max_std_vessel_days)
 
+    # 11. Optional QD-Rec epsilon-constraint cap on regional aviation tonnage (timely airlift window)
+    if policy_overrides is not None and policy_overrides.max_total_avia_tons is not None:
+        avia_global = {i * _VARS_PER_NODE_MILP + _V_AV_1: 1.0 for i in range(n_nodes)}
+        _add_row(avia_global, -np.inf, max(0.0, float(policy_overrides.max_total_avia_tons)))
+
     A_mat = np.vstack(rows_a)
-    res = milp(
-        c=c_vec,
-        integrality=integrality,
-        bounds=Bounds(lb, ub),
-        constraints=LinearConstraint(A_mat, np.asarray(rows_lb), np.asarray(rows_ub)),
-        options={"presolve": True, "mip_rel_gap": 1e-6},
-    )
+    with _HIGHS_LOCK:
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", category=RuntimeWarning)
+            res = milp(
+                c=c_vec,
+                integrality=integrality,
+                bounds=Bounds(lb, ub),
+                constraints=LinearConstraint(A_mat, np.asarray(rows_lb), np.asarray(rows_ub)),
+                options={"presolve": True, "mip_rel_gap": 1e-6, "threads": 1},
+            )
 
     if res.success and res.x is not None:
         sol_x = np.maximum(0.0, res.x)
@@ -883,6 +1082,7 @@ def _solve_milp_and_duals(
             params=params,
             costs=(c_acc_std, c_acc_sh, c_realloc, c_lgt, c_win, c_avia, c_unmet_1, c_unmet_2),
             max_std_vessel_days=max_std_vessel_days,
+            policy_overrides=policy_overrides,
         )
 
     return allocations, meta, lp_duals
@@ -894,13 +1094,22 @@ def _extract_lp_shadow_prices(
     params: dict[str, Any],
     costs: tuple[float, float, float, float, float, float, float, float],
     max_std_vessel_days: float,
+    policy_overrides: _MilpPolicyOverrides | None = None,
 ) -> dict[str, Any] | None:
     """Solve continuous LP relaxation via HiGHS simplex to extract exact marginal duals."""
     c_acc_std, c_acc_sh, c_realloc, c_lgt, c_win, c_avia, c_unmet_1, c_unmet_2 = costs
     alpha = params["cat1_avia_share"]
     accel_share_cap = params["accel_share_cap"]
     lgt_seasonal_cap = params["lgt_seasonal_cap"]
+    if policy_overrides is not None and policy_overrides.lgt_seasonal_cap_scale != 1.0:
+        lgt_seasonal_cap = round(lgt_seasonal_cap * policy_overrides.lgt_seasonal_cap_scale, 4)
     std_cap = params["std_cap"]
+
+    excluded_specs = _parse_excluded_actions(req.excluded_actions)
+    node_caps_map = _parse_node_caps(req.node_caps)
+
+    c_win_1 = c_win * (policy_overrides.win1_penalty_mult if policy_overrides is not None else 1.0)
+    c_avia_eff = c_avia * (policy_overrides.avia_weight_mult if policy_overrides is not None else 1.0)
 
     n_nodes = len(contexts)
     n_vars = n_nodes * _VARS_PER_NODE_LP
@@ -926,23 +1135,77 @@ def _extract_lp_shadow_prices(
         c_lp[b + _V_REALLOC] = c_realloc
         c_lp[b + _V_LGT_1] = c_lgt
         c_lp[b + _V_LGT_2] = c_lgt
-        c_lp[b + _V_WIN_1] = c_win
+        c_lp[b + _V_WIN_1] = c_win_1
         c_lp[b + _V_WIN_2] = c_win
-        c_lp[b + _V_AV_1] = c_avia
+        c_lp[b + _V_AV_1] = c_avia_eff
         c_lp[b + _V_UNMET_1] = c_unmet_1
         c_lp[b + _V_UNMET_2] = c_unmet_2
 
-        bounds_lp[b + _V_ACC_STD] = (0.0, s1 if (ctx.std_accel_ok and acc_cap_tons > 0) else 0.0)
-        bounds_lp[b + _V_ACC_SH] = (
-            0.0,
-            min(s1, lgt_seasonal_cap * 0.50) if (ctx.sh_accel_ok and acc_cap_tons > 0) else 0.0,
+        theta_2_eff = (
+            round(ctx.theta_2 * policy_overrides.lgt_cat2_cap_scale, 4)
+            if (policy_overrides is not None and policy_overrides.lgt_cat2_cap_scale != 1.0)
+            else ctx.theta_2
         )
-        bounds_lp[b + _V_REALLOC] = (0.0, s1 if ctx.realloc_ok else 0.0)
-        bounds_lp[b + _V_LGT_1] = (0.0, s1 if ctx.lgt_ok else 0.0)
-        bounds_lp[b + _V_LGT_2] = (0.0, round(s2 * ctx.theta_2, 4) if ctx.lgt_ok else 0.0)
-        bounds_lp[b + _V_WIN_1] = (0.0, s1 if req.allow_winter_road else 0.0)
-        bounds_lp[b + _V_WIN_2] = (0.0, s2 if req.allow_winter_road else 0.0)
-        bounds_lp[b + _V_AV_1] = (0.0, s1)
+        u_acc_std = s1 if (ctx.std_accel_ok and acc_cap_tons > 0) else 0.0
+        u_acc_sh = min(s1, lgt_seasonal_cap * 0.50) if (ctx.sh_accel_ok and acc_cap_tons > 0) else 0.0
+        u_realloc = s1 if ctx.realloc_ok else 0.0
+        u_lgt_1 = s1 if ctx.lgt_ok else 0.0
+        u_lgt_2 = round(s2 * theta_2_eff, 4) if ctx.lgt_ok else 0.0
+        u_win_1 = s1 if req.allow_winter_road else 0.0
+        u_win_2 = s2 if req.allow_winter_road else 0.0
+        u_av_1 = s1
+
+        if excluded_specs:
+            if _is_measure_excluded(ctx.node_id, "ACCELERATE_RIVER", 1, excluded_specs):
+                u_acc_std = 0.0
+                u_acc_sh = 0.0
+            if _is_measure_excluded(ctx.node_id, "REALLOCATE_VESSEL", 1, excluded_specs):
+                u_realloc = 0.0
+            if _is_measure_excluded(ctx.node_id, "LIGHTERAGE", 1, excluded_specs):
+                u_lgt_1 = 0.0
+            if _is_measure_excluded(ctx.node_id, "LIGHTERAGE", 2, excluded_specs):
+                u_lgt_2 = 0.0
+            if _is_measure_excluded(ctx.node_id, "WINTER_ROAD", 1, excluded_specs):
+                u_win_1 = 0.0
+            if _is_measure_excluded(ctx.node_id, "WINTER_ROAD", 2, excluded_specs):
+                u_win_2 = 0.0
+            if _is_measure_excluded(ctx.node_id, "AVIATION_LAST_RESORT", 1, excluded_specs):
+                u_av_1 = 0.0
+
+        ncap = node_caps_map.get(ctx.node_id)
+        if ncap:
+            acc_cap_override = _cap_for_measure(ncap, "ACCELERATE_RIVER", 1)
+            if acc_cap_override is not None:
+                acc_cap_tons = min(acc_cap_tons, acc_cap_override)
+                u_acc_std = min(u_acc_std, acc_cap_override)
+                u_acc_sh = min(u_acc_sh, acc_cap_override)
+            re_cap = _cap_for_measure(ncap, "REALLOCATE_VESSEL", 1)
+            if re_cap is not None:
+                u_realloc = min(u_realloc, re_cap)
+            lgt1_cap = _cap_for_measure(ncap, "LIGHTERAGE", 1)
+            if lgt1_cap is not None:
+                u_lgt_1 = min(u_lgt_1, lgt1_cap)
+            lgt2_cap = _cap_for_measure(ncap, "LIGHTERAGE", 2)
+            if lgt2_cap is not None:
+                u_lgt_2 = min(u_lgt_2, lgt2_cap)
+            win1_cap = _cap_for_measure(ncap, "WINTER_ROAD", 1)
+            if win1_cap is not None:
+                u_win_1 = min(u_win_1, win1_cap)
+            win2_cap = _cap_for_measure(ncap, "WINTER_ROAD", 2)
+            if win2_cap is not None:
+                u_win_2 = min(u_win_2, win2_cap)
+            av_cap = _cap_for_measure(ncap, "AVIATION_LAST_RESORT", 1)
+            if av_cap is not None:
+                u_av_1 = min(u_av_1, av_cap)
+
+        bounds_lp[b + _V_ACC_STD] = (0.0, u_acc_std)
+        bounds_lp[b + _V_ACC_SH] = (0.0, u_acc_sh)
+        bounds_lp[b + _V_REALLOC] = (0.0, u_realloc)
+        bounds_lp[b + _V_LGT_1] = (0.0, u_lgt_1)
+        bounds_lp[b + _V_LGT_2] = (0.0, u_lgt_2)
+        bounds_lp[b + _V_WIN_1] = (0.0, u_win_1)
+        bounds_lp[b + _V_WIN_2] = (0.0, u_win_2)
+        bounds_lp[b + _V_AV_1] = (0.0, u_av_1)
         bounds_lp[b + _V_UNMET_1] = (0.0, s1)
         bounds_lp[b + _V_UNMET_2] = (0.0, s2)
 
@@ -974,15 +1237,37 @@ def _extract_lp_shadow_prices(
         ub_rhs.append(acc_cap_tons)
         ub_meta.append(("expedite_cap", i))
 
-        if ctx.lgt_ok and ctx.theta_1 > 0.0:
+        cat1_lgt_priority = bool(policy_overrides and policy_overrides.cat1_lgt_priority)
+        theta_1_eff = (
+            min(1.0, round(ctx.theta_1 * policy_overrides.theta1_scale, 4))
+            if (policy_overrides is not None and policy_overrides.theta1_scale != 1.0)
+            else ctx.theta_1
+        )
+        if ctx.lgt_ok and not cat1_lgt_priority and theta_1_eff > 0.0:
             r_lgt1 = np.zeros(n_vars, dtype=np.float64)
             r_lgt1[b + _V_LGT_1] = 1.0
-            r_lgt1[b + _V_ACC_STD] = ctx.theta_1
-            r_lgt1[b + _V_ACC_SH] = ctx.theta_1
-            r_lgt1[b + _V_REALLOC] = ctx.theta_1
+            r_lgt1[b + _V_ACC_STD] = theta_1_eff
+            r_lgt1[b + _V_ACC_SH] = theta_1_eff
+            r_lgt1[b + _V_REALLOC] = theta_1_eff
             ub_rows.append(r_lgt1)
-            ub_rhs.append(ctx.theta_1 * s1)
+            ub_rhs.append(theta_1_eff * s1)
             ub_meta.append(("lgt1_cap", i))
+
+        if ncap:
+            if ("LIGHTERAGE", None) in ncap:
+                r_nc = np.zeros(n_vars, dtype=np.float64)
+                r_nc[b + _V_LGT_1] = 1.0
+                r_nc[b + _V_LGT_2] = 1.0
+                ub_rows.append(r_nc)
+                ub_rhs.append(ncap[("LIGHTERAGE", None)])
+                ub_meta.append(("node_lgt_cap", i))
+            if ("WINTER_ROAD", None) in ncap:
+                r_nw = np.zeros(n_vars, dtype=np.float64)
+                r_nw[b + _V_WIN_1] = 1.0
+                r_nw[b + _V_WIN_2] = 1.0
+                ub_rows.append(r_nw)
+                ub_rhs.append(ncap[("WINTER_ROAD", None)])
+                ub_meta.append(("node_win_cap", i))
 
     r_lgt_g = np.zeros(n_vars, dtype=np.float64)
     for i in range(n_nodes):
@@ -1004,15 +1289,24 @@ def _extract_lp_shadow_prices(
     ub_rhs.append(max_std_vessel_days)
     ub_meta.append(("std_global", None))
 
-    res_lp = linprog(
-        c=c_lp,
-        A_ub=np.vstack(ub_rows),
-        b_ub=np.asarray(ub_rhs, dtype=np.float64),
-        A_eq=np.vstack(eq_rows),
-        b_eq=np.asarray(eq_rhs, dtype=np.float64),
-        bounds=bounds_lp,
-        method="highs",
-    )
+    if policy_overrides is not None and policy_overrides.max_total_avia_tons is not None:
+        r_av_g = np.zeros(n_vars, dtype=np.float64)
+        for i in range(n_nodes):
+            r_av_g[i * _VARS_PER_NODE_LP + _V_AV_1] = 1.0
+        ub_rows.append(r_av_g)
+        ub_rhs.append(max(0.0, float(policy_overrides.max_total_avia_tons)))
+        ub_meta.append(("avia_global", None))
+
+    with _HIGHS_LOCK:
+        res_lp = linprog(
+            c=c_lp,
+            A_ub=np.vstack(ub_rows),
+            b_ub=np.asarray(ub_rhs, dtype=np.float64),
+            A_eq=np.vstack(eq_rows),
+            b_eq=np.asarray(eq_rhs, dtype=np.float64),
+            bounds=bounds_lp,
+            method="highs",
+        )
     if not res_lp.success:
         return None
 
@@ -1224,6 +1518,9 @@ def _compute_plan_core(
     req: RerouteRequest,
     forecast: dict[str, Any] | None = None,
     include_explain: bool = True,
+    *,
+    policy_overrides: _MilpPolicyOverrides | None = None,
+    extract_lp_duals_only: bool = False,
 ) -> ReroutePlan:
     """Solve region rerouting via HiGHS MILP and package full explainable ReroutePlan."""
     fc = (
@@ -1238,14 +1535,52 @@ def _compute_plan_core(
     aviation = fleet["AVIATION_AN26"]
 
     contexts, rejected_measures, params = _prepare_node_contexts(region, req, fc, fleet)
-    raw_allocs, milp_meta, lp_duals = _solve_milp_and_duals(
-        region=region,
-        req=req,
-        contexts=contexts,
-        fleet=fleet,
-        params=params,
-        extract_duals=include_explain,
-    )
+    excluded_specs = _parse_excluded_actions(req.excluded_actions)
+    node_caps_map = _parse_node_caps(req.node_caps)
+
+    if excluded_specs:
+        seen_rej = {(r.node_id, r.measure_type, r.reason_code) for r in rejected_measures}
+        for ctx in contexts:
+            if ctx.c1_sf + ctx.c2_sf <= 0.0:
+                continue
+            for mtype, avail_d, req_d in (
+                ("ACCELERATE_RIVER", ctx.normal_depth, params["std_draft"]),
+                ("REALLOCATE_VESSEL", ctx.eff_depth, params["std_draft"]),
+                ("LIGHTERAGE", ctx.eff_depth, params["lgt_draft"]),
+                ("WINTER_ROAD", ctx.eff_depth, 0),
+                ("AVIATION_LAST_RESORT", ctx.eff_depth, 0),
+            ):
+                if (
+                    _is_measure_excluded(ctx.node_id, mtype, 1, excluded_specs)
+                    or _is_measure_excluded(ctx.node_id, mtype, 2, excluded_specs)
+                ) and (ctx.node_id, mtype, "DISABLED_BY_REQUEST") not in seen_rej:
+                    seen_rej.add((ctx.node_id, mtype, "DISABLED_BY_REQUEST"))
+                    rejected_measures.append(
+                        RejectedMeasure(
+                            node_id=ctx.node_id,
+                            node_name=ctx.node_name,
+                            measure_type=mtype,  # type: ignore[arg-type]
+                            reason_code="DISABLED_BY_REQUEST",
+                            available_depth_cm=avail_d,
+                            required_depth_cm=req_d,
+                            reason_ru=(
+                                f"Мера {mtype} на узле «{ctx.node_name}» исключена диспетчером "
+                                "(opt-in HITL excluded_actions)."
+                            ),
+                        )
+                    )
+
+    solve_kwargs: dict[str, Any] = {
+        "region": region,
+        "req": req,
+        "contexts": contexts,
+        "fleet": fleet,
+        "params": params,
+        "extract_duals": include_explain or extract_lp_duals_only,
+    }
+    if policy_overrides is not None:
+        solve_kwargs["policy_overrides"] = policy_overrides
+    raw_allocs, milp_meta, lp_duals = _solve_milp_and_duals(**solve_kwargs)
 
     ukc_cm = params["ukc_cm"]
     accel_premium = params["accel_premium"]
@@ -1294,10 +1629,16 @@ def _compute_plan_core(
         acc_std, acc_sh, realloc_v, lt_c1, wt_c1, av_c1, unmet_c1 = c1_rounded
 
         # Preserve exact post-rounding 411-FZ dead-gap ratio on Cat 1
-        if wt_c1 > 0.0 and (wt_c1 + av_c1) > 0.0:
+        av_excluded = bool(
+            excluded_specs and _is_measure_excluded(ctx.node_id, "AVIATION_LAST_RESORT", 1, excluded_specs)
+        )
+        av_cap_node = _cap_for_measure(node_caps_map.get(ctx.node_id), "AVIATION_LAST_RESORT", 1)
+        if wt_c1 > 0.0 and (wt_c1 + av_c1) > 0.0 and not av_excluded:
             min_av_needed = round((wt_c1 + av_c1) * alpha, 1)
             if av_c1 + 1e-6 < min_av_needed:
                 shift = min(wt_c1, round(min_av_needed - av_c1, 1))
+                if av_cap_node is not None:
+                    shift = min(shift, max(0.0, round(av_cap_node - av_c1, 1)))
                 wt_c1 = round(wt_c1 - shift, 1)
                 av_c1 = round(av_c1 + shift, 1)
 
@@ -1906,8 +2247,399 @@ def _compute_plan_core(
                 "robustness": robustness,
             }
         )
+    elif extract_lp_duals_only and lp_duals is not None:
+        plan = plan.model_copy(update={"shadow_prices": extract_lp_dual_items(lp_duals)})
 
     return plan
+
+
+def compute_plan_sha256(plan: ReroutePlan) -> str:
+    """Compute canonical deterministic SHA-256 over region, scenario, sorted actions, and summary KPIs."""
+    sorted_actions = sorted(
+        (
+            {
+                "node_id": str(a.node_id),
+                "measure_type": str(a.measure_type),
+                "cargo_category_411fz": int(a.cargo_category),
+                "tons": round(float(a.tons), 3),
+                "cost_mln_rub": round(float(a.cost_mln_rub), 3),
+            }
+            for a in plan.actions
+        ),
+        key=lambda item: (
+            item["node_id"],
+            item["measure_type"],
+            item["cargo_category_411fz"],
+            item["tons"],
+            item["cost_mln_rub"],
+        ),
+    )
+    s = plan.summary
+    canonical_payload = {
+        "region_id": str(plan.region_id),
+        "scenario": str(plan.scenario),
+        "actions": sorted_actions,
+        "summary": {
+            "total_planned_tons": round(float(s.total_planned_tons), 3),
+            "delivered_tons": round(float(s.delivered_tons), 3),
+            "unmet_tons": round(float(s.unmet_tons), 3),
+            "cat1_completion_pct": round(float(s.cat1_completion_pct), 3),
+            "cat1_timely_pre_freeze_pct": round(float(s.cat1_timely_pre_freeze_pct), 3),
+            "total_cost_mln_rub": round(float(s.total_cost_mln_rub), 3),
+            "accelerated_river_tons": round(float(s.accelerated_river_tons), 3),
+            "reallocated_vessel_tons": round(float(s.reallocated_vessel_tons), 3),
+            "lighterage_tons": round(float(s.lighterage_tons), 3),
+            "winter_road_tons": round(float(s.winter_road_tons), 3),
+            "aviation_tons": round(float(s.aviation_tons), 3),
+            "aviation_flights_count": int(s.aviation_flights_count),
+            "groundings_count": int(s.groundings_count),
+        },
+    }
+    raw = json.dumps(
+        canonical_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def evaluate_slo_411fz(plan: ReroutePlan, *, delta_cost_pct: float = 0.0) -> Slo411fzStatus:
+    """Evaluate 411-FZ business SLO status: PASS | WARN | BREACH."""
+    s = plan.summary
+    diag = plan.solver_diagnostics
+    dead_gap_ok = True if diag is None else bool(diag.dead_gap_cat1_protected)
+    if s.unmet_tons > 0.0 or s.groundings_count > 0 or s.cat1_completion_pct < 95.0 or not dead_gap_ok:
+        return "BREACH"
+    if s.cat1_timely_pre_freeze_pct >= 99.5 and s.cat1_completion_pct >= 99.5 and delta_cost_pct < 10.0:
+        return "PASS"
+    if s.cat1_completion_pct >= 95.0:
+        return "WARN"
+    return "BREACH"
+
+
+def compute_hitl_quote(
+    region: dict[str, Any],
+    baseline_plan: ReroutePlan,
+    *,
+    excluded_actions: list[str] | None = None,
+    node_caps: dict[str, dict[str, float]] | None = None,
+    scenario: str = "baseline",
+    forecast: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Run live HiGHS (<10 ms) for dispatcher overrides and compute LATCH price-of-override quote."""
+    t0 = time.perf_counter()
+    base_req = baseline_plan.request
+    eff_scenario = "optimistic" if scenario == "optimistic" else "baseline"
+    override_req = RerouteRequest(
+        water_drop_cm=base_req.water_drop_cm,
+        early_warning_days=base_req.early_warning_days,
+        storm_disruption=base_req.storm_disruption,
+        allow_lighterage=base_req.allow_lighterage,
+        allow_winter_road=base_req.allow_winter_road,
+        scenario=eff_scenario,
+        excluded_actions=list(excluded_actions or []),
+        node_caps={k: dict(v) for k, v in (node_caps or {}).items()},
+        pareto_mode=False,
+    )
+    fc = (
+        forecast
+        if forecast is not None
+        else build_region_forecast(region, water_drop_cm=override_req.water_drop_cm)
+    )
+    quoted_plan = _compute_plan_core(region, override_req, forecast=fc, include_explain=False)
+    plan_sha256 = compute_plan_sha256(quoted_plan)
+    baseline_sha256 = compute_plan_sha256(baseline_plan)
+    quoted_plan = quoted_plan.model_copy(update={"plan_sha256": plan_sha256})
+    compute_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+
+    bs = baseline_plan.summary
+    qs = quoted_plan.summary
+    delta_cost_mln_rub = round(qs.total_cost_mln_rub - bs.total_cost_mln_rub, 1)
+    delta_cost_pct = (
+        round((delta_cost_mln_rub / bs.total_cost_mln_rub) * 100.0, 2)
+        if bs.total_cost_mln_rub > 0.0
+        else 0.0
+    )
+    delta_aviation_flights = int(qs.aviation_flights_count - bs.aviation_flights_count)
+    delta_cat1_pre = round(qs.cat1_timely_pre_freeze_pct - bs.cat1_timely_pre_freeze_pct, 1)
+    delta_unmet_tons = round(qs.unmet_tons - bs.unmet_tons, 1)
+
+    is_green = (
+        delta_cost_pct < 5.0
+        and delta_cat1_pre >= 0.0
+        and delta_unmet_tons <= 0.0
+    )
+    risk_tier: HitlRiskTier = "green" if is_green else "red"
+    critical_budget_impact = delta_cost_pct >= 10.0
+    requires_reason_confirmation = not is_green
+    slo_411fz_status = evaluate_slo_411fz(quoted_plan, delta_cost_pct=delta_cost_pct)
+
+    risk_reasons_ru: list[str] = []
+    if critical_budget_impact:
+        risk_reasons_ru.append(
+            f"Критический бюджетный удар: +{delta_cost_mln_rub:.1f} млн ₽ (+{delta_cost_pct:.2f}% ≥ 10%)."
+        )
+    elif delta_cost_pct >= 5.0:
+        risk_reasons_ru.append(
+            f"Рост затрат превышает порог 5%: +{delta_cost_mln_rub:.1f} млн ₽ (+{delta_cost_pct:.2f}%)."
+        )
+    if delta_cat1_pre < 0.0:
+        risk_reasons_ru.append(
+            f"Снижение своевременного завоза 1-й кат. до ледостава: {delta_cat1_pre:.1f} п.п. "
+            f"({qs.cat1_timely_pre_freeze_pct:.1f}% против {bs.cat1_timely_pre_freeze_pct:.1f}%)."
+        )
+    if delta_unmet_tons > 0.0:
+        risk_reasons_ru.append(
+            f"Возникает дополнительный недовоз: +{_fmt_num(delta_unmet_tons, 1)} т."
+        )
+    if not risk_reasons_ru:
+        risk_reasons_ru.append(
+            f"Правка в зелёной зоне: Δ бюджета {delta_cost_pct:+.2f}% (<5%), "
+            f"без потерь Cat-1 до ледостава и без роста недовоза — допускается коммит в 1 клик."
+        )
+
+    sign_cost = "+" if delta_cost_mln_rub > 0 else ("−" if delta_cost_mln_rub < 0 else "")
+    sign_fl = "+" if delta_aviation_flights > 0 else ("−" if delta_aviation_flights < 0 else "")
+    sign_c1 = "+" if delta_cat1_pre > 0 else ("−" if delta_cat1_pre < 0 else "")
+    price_of_override_ru = (
+        f"Цена ручного вмешательства: {sign_cost}{_fmt_num(abs(delta_cost_mln_rub), 1)} млн ₽ "
+        f"({delta_cost_pct:+.2f}%), {sign_fl}{abs(delta_aviation_flights)} авиарейс., "
+        f"Cat-1 до ледостава {sign_c1}{abs(delta_cat1_pre):.1f} п.п."
+    )
+
+    return {
+        "region_id": str(region["region_id"]),
+        "scenario": eff_scenario,
+        "excluded_actions": list(override_req.excluded_actions),
+        "node_caps": {k: dict(v) for k, v in override_req.node_caps.items()},
+        "delta_cost_mln_rub": delta_cost_mln_rub,
+        "delta_cost_pct": delta_cost_pct,
+        "delta_aviation_flights": delta_aviation_flights,
+        "delta_cat1_timely_pre_freeze_pct": delta_cat1_pre,
+        "delta_unmet_tons": delta_unmet_tons,
+        "plan_sha256": plan_sha256,
+        "baseline_sha256": baseline_sha256,
+        "compute_ms": compute_ms,
+        "risk_tier": risk_tier,
+        "critical_budget_impact": critical_budget_impact,
+        "requires_reason_confirmation": requires_reason_confirmation,
+        "slo_411fz_status": slo_411fz_status,
+        "risk_reasons_ru": risk_reasons_ru,
+        "price_of_override_ru": price_of_override_ru,
+        "baseline_summary": to_dict(bs),
+        "quoted_summary": to_dict(qs),
+        "quoted_plan": quoted_plan,
+        "fgis_write_back": False,
+        "provenance": "MODEL",
+    }
+
+
+def _region_with_lgt_tariff_mult(region: dict[str, Any], mult: float) -> dict[str, Any]:
+    if abs(mult - 1.0) < 1e-9:
+        return region
+    reg_copy = dict(region)
+    new_fleet: list[dict[str, Any]] = []
+    for f in region.get("fleet", []):
+        fc = dict(f)
+        if fc.get("type") == "LIGHTERAGE_BARGE" and "tariff_rub_per_ton" in fc:
+            fc["tariff_rub_per_ton"] = round(float(fc["tariff_rub_per_ton"]) * mult, 2)
+        new_fleet.append(fc)
+    reg_copy["fleet"] = new_fleet
+    return reg_copy
+
+
+def compute_pareto_portfolio(
+    region: dict[str, Any],
+    base_request: RerouteRequest,
+    *,
+    forecast: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Compute QD-Rec 4-strategy non-dominated Pareto portfolio via epsilon-constraint HiGHS (<50 ms)."""
+    fc = (
+        forecast
+        if forecast is not None
+        else build_region_forecast(region, water_drop_cm=base_request.water_drop_cm)
+    )
+    fleet = _fleet_map(region)
+    lgt_tariff = max(1.0, float(fleet["LIGHTERAGE_BARGE"]["tariff_rub_per_ton"]))
+    winter_tariff = float(fleet["WINTER_ROAD"]["tariff_rub_per_ton"])
+    avia_tariff = float(fleet["AVIATION_AN26"]["tariff_rub_per_ton"])
+    avia_cap = max(0.1, float(fleet["AVIATION_AN26"]["capacity_tons"]))
+    avia_daily_cap = max(1, int(fleet["AVIATION_AN26"].get("max_daily_flights", 3)))
+    alpha = float(
+        region.get("navigation_constraints", {}).get("cat1_perishable_aviation_share", 0.05)
+    )
+    blended_cat1_fallback = (1.0 - alpha) * winter_tariff + alpha * avia_tariff
+
+    min_cutoff_days = min(
+        (int(n.get("logistics_cutoff_gap_days", n.get("dead_gap_days", 60))) for n in region.get("nodes", [])),
+        default=60,
+    )
+    timely_airlift_cap_tons = float(max(0, min_cutoff_days * avia_daily_cap)) * avia_cap
+
+    clean_req = base_request.model_copy(
+        update={"excluded_actions": [], "node_caps": {}, "pareto_mode": False}
+    )
+
+    # 1. min_budget: standard cost-minimizing HiGHS optimum + fast LP dual extraction
+    plan_min_budget = _compute_plan_core(
+        region,
+        clean_req,
+        forecast=fc,
+        include_explain=False,
+        extract_lp_duals_only=True,
+    )
+    base_shadow_prices = list(plan_min_budget.shadow_prices)
+
+    # Region-agnostic charter mobilization tariffs strictly above break-even fallback so min_budget
+    # remains genuinely Pareto-optimal on total budget while charter strategies optimize Cat-1 / aviation.
+    def _avia_weight_for_charter(charter_tariff: float, margin: float = 1.35) -> float:
+        denom = max(1.0, alpha * avia_tariff)
+        req_w = (charter_tariff * margin - (1.0 - alpha) * winter_tariff) / denom
+        return max(3.5, min(30.0, round(req_w, 3)))
+
+    # 2. max_cat1_pre_freeze: strict pre-freeze Cat-1 priority within timely airlift window
+    charter_cat1 = max(lgt_tariff * 1.18, blended_cat1_fallback * 1.04)
+    win1_mult_pre = max(
+        1.25,
+        (max(avia_tariff, charter_cat1) / max(1.0, winter_tariff)) * 1.15,
+    )
+    region_charter = _region_with_lgt_tariff_mult(region, charter_cat1 / lgt_tariff)
+    plan_max_cat1 = _compute_plan_core(
+        region_charter,
+        clean_req,
+        forecast=fc,
+        include_explain=False,
+        policy_overrides=_MilpPolicyOverrides(
+            win1_penalty_mult=win1_mult_pre,
+            max_total_avia_tons=timely_airlift_cap_tons,
+            cat1_lgt_priority=True,
+        ),
+    )
+
+    # 3. min_aviation: tight aviation minimization reallocating shallow-draft capacity to Cat-1
+    plan_min_avia = _compute_plan_core(
+        region_charter,
+        clean_req,
+        forecast=fc,
+        include_explain=False,
+        policy_overrides=_MilpPolicyOverrides(
+            avia_weight_mult=_avia_weight_for_charter(charter_cat1, margin=1.40),
+            avia_flight_penalty_krub=0.001,
+            cat1_lgt_priority=True,
+        ),
+    )
+
+    # 4. dispatcher_override (if opt-in overrides present) OR balanced_resilient (20% barge reserve)
+    has_override = bool(base_request.excluded_actions or base_request.node_caps)
+    if has_override:
+        override_req = base_request.model_copy(update={"pareto_mode": False})
+        plan_fourth = _compute_plan_core(
+            region,
+            override_req,
+            forecast=fc,
+            include_explain=False,
+        )
+        fourth_id = "dispatcher_override"
+        fourth_label = "План с правками диспетчера"
+    else:
+        charter_bal = max(lgt_tariff * 1.10, blended_cat1_fallback * 1.02)
+        region_bal = _region_with_lgt_tariff_mult(region, charter_bal / lgt_tariff)
+        plan_fourth = _compute_plan_core(
+            region_bal,
+            clean_req,
+            forecast=fc,
+            include_explain=False,
+            policy_overrides=_MilpPolicyOverrides(
+                theta1_scale=1.28,
+                lgt_seasonal_cap_scale=0.80,
+                lgt_cat2_cap_scale=0.35,
+                avia_weight_mult=_avia_weight_for_charter(charter_bal, margin=1.25),
+                avia_flight_penalty_krub=0.001,
+            ),
+        )
+        fourth_id = "balanced_resilient"
+        fourth_label = "Сбалансированный резерв"
+
+    candidates: list[tuple[str, str, ReroutePlan]] = [
+        ("min_budget", "Мин. бюджет", plan_min_budget),
+        ("max_cat1_pre_freeze", "Макс. Cat-1 до ледостава", plan_max_cat1),
+        ("min_aviation", "Мин. авиарейсов", plan_min_avia),
+        (fourth_id, fourth_label, plan_fourth),
+    ]
+
+    bs = plan_min_budget.summary
+    raw_items: list[ParetoStrategy] = []
+    for sid, label_ru, pl in candidates:
+        s = pl.summary
+        delta_cost = round(s.total_cost_mln_rub - bs.total_cost_mln_rub, 1)
+        delta_cost_pct = (
+            round((delta_cost / bs.total_cost_mln_rub) * 100.0, 2)
+            if bs.total_cost_mln_rub > 0.0
+            else 0.0
+        )
+        delta_fl = int(s.aviation_flights_count - bs.aviation_flights_count)
+        delta_c1_pre = round(s.cat1_timely_pre_freeze_pct - bs.cat1_timely_pre_freeze_pct, 1)
+        delta_unmet = round(s.unmet_tons - bs.unmet_tons, 1)
+        hyp_ru, trade_ru, highlights = explain_pareto_strategy(
+            strategy_id=sid,
+            label_ru=label_ru,
+            plan=pl,
+            base_plan=plan_min_budget,
+            shadow_prices=base_shadow_prices,
+            excluded_actions=base_request.excluded_actions if sid == "dispatcher_override" else None,
+            node_caps=base_request.node_caps if sid == "dispatcher_override" else None,
+        )
+        raw_items.append(
+            ParetoStrategy(
+                strategy_id=sid,
+                label_ru=label_ru,
+                hypothesis_ru=hyp_ru,
+                tradeoff_ru=trade_ru,
+                is_dominated=False,
+                is_recommended_default=(sid == "min_budget"),
+                slo_411fz_status=evaluate_slo_411fz(pl, delta_cost_pct=delta_cost_pct),
+                plan_sha256=compute_plan_sha256(pl),
+                delta_cost_mln_rub=delta_cost,
+                delta_cost_pct=delta_cost_pct,
+                delta_aviation_flights=delta_fl,
+                delta_cat1_timely_pre_freeze_pct=delta_c1_pre,
+                delta_unmet_tons=delta_unmet,
+                summary=s,
+                actions=list(pl.actions),
+                shadow_price_highlights=highlights,
+                provenance="MODEL",
+            )
+        )
+
+    # Mark exact objective dominance over (cost ↓, -cat1_pre ↑, flights ↓, unmet ↓)
+    for i, cand in enumerate(raw_items):
+        if cand.strategy_id in ("dispatcher_override", "balanced_resilient"):
+            # Dispatcher override / 20%-reserve policy carries explicit structural dimension
+            continue
+        ci = (
+            cand.summary.total_cost_mln_rub,
+            -cand.summary.cat1_timely_pre_freeze_pct,
+            float(cand.summary.aviation_flights_count),
+            cand.summary.unmet_tons,
+        )
+        dominated = False
+        for j, other in enumerate(raw_items):
+            if i == j:
+                continue
+            cj = (
+                other.summary.total_cost_mln_rub,
+                -other.summary.cat1_timely_pre_freeze_pct,
+                float(other.summary.aviation_flights_count),
+                other.summary.unmet_tons,
+            )
+            if all(a <= b + 1e-6 for a, b in zip(cj, ci)) and any(
+                a < b - 1e-6 for a, b in zip(cj, ci)
+            ):
+                dominated = True
+                break
+        if dominated:
+            raw_items[i] = cand.model_copy(update={"is_dominated": True})
+
+    return [to_dict(item) for item in raw_items]
 
 
 def compute_counterfactuals(
@@ -1938,11 +2670,21 @@ def solve_reroute(
         else build_region_forecast(region, water_drop_cm=req.water_drop_cm)
     )
     plan = _compute_plan_core(region, req, forecast=fc, include_explain=True)
+    updates: dict[str, Any] = {}
     if with_counterfactuals:
         cf_report = compute_counterfactuals(
             region, req, forecast=fc, base_plan=plan
         )
-        plan = plan.model_copy(update={"counterfactuals": cf_report.levers})
+        updates["counterfactuals"] = cf_report.levers
+    if req.has_opt_in_overrides:
+        updates["plan_sha256"] = compute_plan_sha256(plan)
+        if req.pareto_mode:
+            portfolio = compute_pareto_portfolio(region, req, forecast=fc)
+            updates["pareto_portfolio"] = [
+                ParetoStrategy.model_validate(item) for item in portfolio
+            ]
+    if updates:
+        plan = plan.model_copy(update=updates)
     return plan
 
 
@@ -2045,6 +2787,10 @@ def compare_2026_retrospective(region: dict[str, Any]) -> dict[str, Any]:
 __all__ = [
     "compare_2026_retrospective",
     "compute_counterfactuals",
+    "compute_hitl_quote",
+    "compute_pareto_portfolio",
+    "compute_plan_sha256",
     "compute_shadow_prices",
+    "evaluate_slo_411fz",
     "solve_reroute",
 ]

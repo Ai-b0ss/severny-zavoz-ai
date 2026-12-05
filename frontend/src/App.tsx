@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Check, Command, Flame, RefreshCw, X } from "lucide-react";
 import {
@@ -9,7 +9,11 @@ import {
   type RerouteRequest,
   type SeasonFilter,
 } from "./api/client";
-import { ArcticMap, type MapCompareMode } from "./components/ArcticMap";
+import {
+  ArcticMap,
+  type MapCompareMode,
+  type MapFlowSnapshot,
+} from "./components/ArcticMap";
 import { ComparePanel } from "./components/ComparePanel";
 import { ContractPanel } from "./components/ContractPanel";
 import { DropInRegionModal } from "./components/DropInRegionModal";
@@ -87,6 +91,8 @@ export function App() {
   const [seasonFilter, setSeasonFilter] = useState<SeasonFilter>("all");
   const [seasonIndex, setSeasonIndex] = useState<number>(5);
   const [request, setRequest] = useState<RerouteRequest>(DEFAULT_REQUEST);
+  const [activeStressFlow, setActiveStressFlow] = useState<MapFlowSnapshot | null>(null);
+  const [stressResetNonce, setStressResetNonce] = useState<number>(0);
   const [dockOpen, setDockOpen] = useState<boolean>(true);
   const [quickJumpOpen, setQuickJumpOpen] = useState<boolean>(false);
   const [dropInOpen, setDropInOpen] = useState<boolean>(false);
@@ -218,9 +224,62 @@ export function App() {
     queryFn: () => api.exportContract(currentRegion, request),
   });
 
+  const provenanceQuery = useQuery({
+    queryKey: ["provenance"],
+    queryFn: () => api.getProvenance(),
+    staleTime: 300_000,
+    retry: false,
+  });
+
+  const baselineFlowSnapshot = useMemo<MapFlowSnapshot | null>(() => {
+    const plan = rerouteQuery.data;
+    if (!plan) return null;
+    const s = plan.summary;
+    const byNode: NonNullable<MapFlowSnapshot["byNode"]> = {};
+    for (const a of plan.actions) {
+      if (!byNode[a.node_id]) {
+        byNode[a.node_id] = { riverTons: 0, lighterageTons: 0, winterRoadTons: 0, aviationTons: 0 };
+      }
+      if (a.measure_type === "LIGHTERAGE") byNode[a.node_id].lighterageTons += a.tons;
+      else if (a.measure_type === "WINTER_ROAD") byNode[a.node_id].winterRoadTons += a.tons;
+      else if (a.measure_type === "AVIATION_LAST_RESORT") byNode[a.node_id].aviationTons += a.tons;
+      else if (a.measure_type === "ACCELERATE_RIVER" || a.measure_type === "REALLOCATE_VESSEL") {
+        byNode[a.node_id].riverTons += a.tons;
+      }
+    }
+    const standardRiver = Math.max(
+      0,
+      s.delivered_tons - s.lighterage_tons - s.winter_road_tons - s.aviation_tons
+    );
+    return {
+      source: "baseline",
+      regionId: plan.region_id,
+      labelRu: "Штатный план MILP",
+      isLiveOverride: false,
+      riverTons: standardRiver,
+      lighterageTons: s.lighterage_tons,
+      winterRoadTons: s.winter_road_tons,
+      aviationTons: s.aviation_tons,
+      aviationFlights: s.aviation_flights_count,
+      deficitTons: s.unmet_tons ?? 0,
+      byNode,
+    };
+  }, [rerouteQuery.data]);
+
+  const effectiveFlowSnapshot =
+    activeStressFlow && activeStressFlow.regionId === currentRegion
+      ? activeStressFlow
+      : baselineFlowSnapshot;
+
   const handleSelectRegion = useCallback((rid: string) => {
     setCurrentRegion(rid);
     setSelectedNodeId(null);
+    setActiveStressFlow((prev) => (prev && prev.regionId === rid ? prev : null));
+  }, []);
+
+  const handleResetFlowOverride = useCallback(() => {
+    setActiveStressFlow(null);
+    setStressResetNonce((n) => n + 1);
   }, []);
 
   const handleSelectNode = useCallback(
@@ -358,6 +417,8 @@ export function App() {
         allowLighterage={request.allow_lighterage}
         allowWinterRoad={request.allow_winter_road}
         onOpenDropIn={() => setDropInOpen(true)}
+        flowSnapshot={effectiveFlowSnapshot}
+        onResetFlowOverride={handleResetFlowOverride}
       />
 
       {dropInToast && (
@@ -516,6 +577,10 @@ export function App() {
                 seasonFilter={seasonFilter}
                 sentinelAvailable={activeSentinelAvailable}
                 isFetching={rerouteQuery.isFetching || cfQuery.isFetching}
+                provenance={provenanceQuery.data ?? null}
+                forecast={forecastQuery.data ?? null}
+                onApplyFlowOverride={setActiveStressFlow}
+                onResetFlowOverride={handleResetFlowOverride}
                 onRefresh={() => {
                   void forecastQuery.refetch();
                   void rerouteQuery.refetch();
@@ -540,6 +605,8 @@ export function App() {
               }
               onSwitchRegion={handleSelectRegion}
               selectedNodeId={selectedNodeId}
+              onFlowChange={setActiveStressFlow}
+              externalResetNonce={stressResetNonce}
             />
           )}
 
@@ -576,6 +643,7 @@ export function App() {
                 plan={rerouteQuery.data ?? null}
                 compare={compareQuery.data ?? null}
                 forecast={forecastQuery.data ?? null}
+                provenance={provenanceQuery.data ?? null}
               />
             ) : (
               <PanelSkeleton label="Загрузка контракта данных" />

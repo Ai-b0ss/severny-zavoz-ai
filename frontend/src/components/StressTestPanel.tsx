@@ -5,9 +5,11 @@ import {
   Check,
   Cpu,
   Flame,
+  MapPin,
   RefreshCw,
   RotateCcw,
   Send,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   Terminal,
@@ -18,6 +20,8 @@ import {
   fmt,
   fmtInt,
   fmtSigned,
+  type A2UIApplyAction,
+  type A2UIWidget,
   type ForecastNode,
   type NodeRiskProfile,
   type StressDraftCrossSectionItem,
@@ -25,6 +29,7 @@ import {
   type StressTestResponse,
   type WhatIfAgentResponse,
 } from "../api/client";
+import type { MapFlowSnapshot } from "./ArcticMap";
 import { DraftCrossSection } from "./DraftCrossSection";
 
 interface StressTestPanelProps {
@@ -34,6 +39,82 @@ interface StressTestPanelProps {
   onChangeScenario: (next: "baseline" | "optimistic") => void;
   onSwitchRegion: (rid: string) => void;
   selectedNodeId: string | null;
+  onFlowChange?: (flow: MapFlowSnapshot | null) => void;
+  externalResetNonce?: number;
+}
+
+interface WebMcpToolSpec {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  annotations?: Record<string, unknown>;
+  execute: (args: Record<string, unknown>) => Promise<unknown>;
+}
+
+interface WebMcpModelContext {
+  registerTool?: (tool: WebMcpToolSpec) => (() => void) | void;
+  unregisterTool?: (name: string) => void;
+}
+
+function getBrowserModelContext(): WebMcpModelContext | null {
+  if (typeof navigator !== "undefined" && "modelContext" in navigator) {
+    const ctx = (navigator as Navigator & { modelContext?: WebMcpModelContext }).modelContext;
+    if (ctx && typeof ctx.registerTool === "function") return ctx;
+  }
+  if (typeof document !== "undefined" && "modelContext" in document) {
+    const ctx = (document as Document & { modelContext?: WebMcpModelContext }).modelContext;
+    if (ctx && typeof ctx.registerTool === "function") return ctx;
+  }
+  return null;
+}
+
+function buildFlowSnapshotFromStress(
+  res: StressTestResponse,
+  source: "stress" | "a2ui",
+  forceOverride = false,
+  customLabel?: string
+): MapFlowSnapshot {
+  const byNode: NonNullable<MapFlowSnapshot["byNode"]> = {};
+  for (const v of res.voyages ?? []) {
+    if (!byNode[v.node_id]) {
+      byNode[v.node_id] = { riverTons: 0, lighterageTons: 0, winterRoadTons: 0, aviationTons: 0 };
+    }
+    if (v.measure_type === "LIGHTERAGE") byNode[v.node_id].lighterageTons += v.tons;
+    else if (v.measure_type === "WINTER_ROAD") byNode[v.node_id].winterRoadTons += v.tons;
+    else if (v.measure_type === "AVIATION_LAST_RESORT") byNode[v.node_id].aviationTons += v.tons;
+    else if (v.measure_type === "ACCELERATE_RIVER" || v.measure_type === "REALLOCATE_VESSEL") {
+      byNode[v.node_id].riverTons += v.tons;
+    }
+  }
+  const d = res.inputs.depth_shift_cm;
+  const f = res.inputs.freeze_shift_days;
+  const a = res.inputs.aviation_tariff_pct;
+  const isPerturbed = d !== 0 || f !== 0 || a !== 0;
+  const parts: string[] = [];
+  if (d !== 0) parts.push(`глуб. ${d > 0 ? `+${d}` : `−${Math.abs(d)}`} см`);
+  if (f !== 0) parts.push(`лёд ${f > 0 ? `+${f}` : `−${Math.abs(f)}`} сут`);
+  if (a !== 0) parts.push(`авиа ${a > 0 ? `+${a}` : `−${Math.abs(a)}`}%`);
+  const labelRu =
+    customLabel ??
+    (parts.length > 0
+      ? `${source === "a2ui" ? "A2UI" : "Стресс"}: ${parts.join(" · ")}`
+      : "Штатный план MILP");
+  return {
+    source,
+    regionId: res.region_id,
+    labelRu,
+    isLiveOverride: forceOverride || isPerturbed,
+    depthShiftCm: d,
+    freezeShiftDays: f,
+    aviationTariffPct: a,
+    riverTons: Math.max(0, res.river_tons - res.lighterage_tons),
+    lighterageTons: res.lighterage_tons,
+    winterRoadTons: res.winter_road_tons,
+    aviationTons: res.aviation_tons,
+    aviationFlights: res.aviation_flights,
+    deficitTons: res.deficit_tons,
+    byNode,
+  };
 }
 
 interface StressPreset {
@@ -54,25 +135,25 @@ const STRESS_PRESETS: StressPreset[] = [
 function defaultPromptsForRegion(regionId: string): string[] {
   if (regionId === "evenkia_2026") {
     return [
+      "На какой отметке падения уровня воды в Эвенкии лихтеровка исчерпается и авиация превысит 40 рейсов?",
       "Что если Подкаменная и Нижняя Тунгуска просядут на 25 см?",
-      "Ледостав раньше на 10 дней и авиация подорожает на 25%",
-      "Глубина -35 см, навигация короче на 7 суток",
-      "Уровень поднимется на 15 см и авиа дешевле на 10%",
+      "Сравни базовый и оптимистичный сценарии при падении воды -20 см",
+      "Отправь приказ во ФГИС и оцени порт Мурманск",
     ];
   }
   if (regionId === "kolyma_2026") {
     return [
+      "На какой глубине на Колыме авиация превысит 25 рейсов?",
       "Что если Колыма у Зырянки просядет на 30 см?",
-      "Ранний ледостав на 10 дней и авиа +20%",
       "Идеальный шторм на Колыме: глубина -40 см, лёд -7 сут, авиа +30%",
-      "Глубина +15 см и ледостав позже на 5 дней",
+      "Отправь приказ во ФГИС на Колыму",
     ];
   }
   return [
+    "На какой отметке падения уровня воды в Якутии лихтеровка исчерпается и авиация превысит 40 рейсов?",
     "Что если Бар Яны просядет на 30 см и авиа подорожает на 20%?",
-    "Ледостав раньше на 10 суток при мелководье -20 см",
-    "Что будет на Индигирке при падении воды на 40 см?",
-    "Что если навигация продлится на 7 дней дольше и уровень +15 см?",
+    "Объясни, почему выбран этот план и какие меры заблокированы",
+    "Отправь приказ во ФГИС и оцени порт Мурманск",
   ];
 }
 
@@ -170,6 +251,8 @@ export function StressTestPanel({
   onChangeScenario,
   onSwitchRegion,
   selectedNodeId,
+  onFlowChange,
+  externalResetNonce = 0,
 }: StressTestPanelProps) {
   const [depthShiftCm, setDepthShiftCm] = useState<number>(0);
   const [freezeShiftDays, setFreezeShiftDays] = useState<number>(0);
@@ -184,10 +267,88 @@ export function StressTestPanel({
   const [agentResponse, setAgentResponse] = useState<WhatIfAgentResponse | null>(null);
   const [agentLoading, setAgentLoading] = useState<boolean>(false);
   const [agentError, setAgentError] = useState<string | null>(null);
+  const [appliedMapToast, setAppliedMapToast] = useState<string | null>(null);
 
   const seqRef = useRef<number>(0);
   const skipFetchKeyRef = useRef<string | null>(null);
   const prevRegionRef = useRef<string>(regionId);
+  const prevResetNonceRef = useRef<number>(externalResetNonce);
+
+  // Sync external map reset chip back to sliders
+  useEffect(() => {
+    if (externalResetNonce !== prevResetNonceRef.current) {
+      prevResetNonceRef.current = externalResetNonce;
+      setDepthShiftCm(0);
+      setFreezeShiftDays(0);
+      setAviationTariffPct(0);
+      setAppliedMapToast(null);
+    }
+  }, [externalResetNonce]);
+
+  // Feature-detect WebMCP (navigator.modelContext / document.modelContext) for read-only browser tools
+  useEffect(() => {
+    const ctx = getBrowserModelContext();
+    if (!ctx?.registerTool) return;
+    const cleanups: Array<() => void> = [];
+    const tools: WebMcpToolSpec[] = [
+      {
+        name: "run_stress_test",
+        description: "Read-only HiGHS MILP stress test for Arctic navigation basin (fgis_write_back=false).",
+        inputSchema: {
+          type: "object",
+          properties: {
+            region_id: { type: "string" },
+            depth_shift_cm: { type: "number", minimum: -80, maximum: 40 },
+            freeze_shift_days: { type: "number", minimum: -21, maximum: 21 },
+            aviation_tariff_pct: { type: "number", minimum: -40, maximum: 100 },
+          },
+        },
+        annotations: { readOnlyHint: true, destructiveHint: false, fgis_write_back: false },
+        execute: async (args) =>
+          api.stressTest({
+            region_id: typeof args.region_id === "string" ? args.region_id : regionId,
+            depth_shift_cm: Number(args.depth_shift_cm ?? 0),
+            freeze_shift_days: Number(args.freeze_shift_days ?? 0),
+            aviation_tariff_pct: Number(args.aviation_tariff_pct ?? 0),
+            scenario,
+          }),
+      },
+      {
+        name: "whatif_dispatcher_query",
+        description: "Read-only Russian/English What-If dispatcher advisor backed by HiGHS MILP.",
+        inputSchema: {
+          type: "object",
+          properties: { query: { type: "string" }, region_id: { type: "string" } },
+          required: ["query"],
+        },
+        annotations: { readOnlyHint: true, destructiveHint: false, fgis_write_back: false },
+        execute: async (args) =>
+          api.whatIfAgent({
+            region_id: typeof args.region_id === "string" ? args.region_id : regionId,
+            query: String(args.query ?? ""),
+            scenario,
+          }),
+      },
+    ];
+    for (const tool of tools) {
+      try {
+        const dispose = ctx.registerTool(tool);
+        if (typeof dispose === "function") cleanups.push(dispose);
+        else if (typeof ctx.unregisterTool === "function") cleanups.push(() => ctx.unregisterTool?.(tool.name));
+      } catch {
+        /* ignore unsupported WebMCP implementation */
+      }
+    }
+    return () => {
+      cleanups.forEach((fn) => {
+        try {
+          fn();
+        } catch {
+          /* ignore */
+        }
+      });
+    };
+  }, [regionId, scenario]);
 
   // Sync selected node from map clicks
   useEffect(() => {
@@ -233,6 +394,9 @@ export function StressTestPanel({
         );
         if (callSeq === seqRef.current) {
           setStressResult(res);
+          const perturbedNow =
+            depthShiftCm !== 0 || freezeShiftDays !== 0 || aviationTariffPct !== 0;
+          onFlowChange?.(perturbedNow ? buildFlowSnapshotFromStress(res, "stress") : null);
         }
       } catch (err) {
         if (controller.signal.aborted) return;
@@ -252,11 +416,106 @@ export function StressTestPanel({
     };
   }, [regionId, depthShiftCm, freezeShiftDays, aviationTariffPct, scenario]);
 
-  const applyPreset = useCallback((p: StressPreset) => {
-    setDepthShiftCm(p.depthShiftCm);
-    setFreezeShiftDays(p.freezeShiftDays);
-    setAviationTariffPct(p.aviationTariffPct);
-  }, []);
+  const applyPreset = useCallback(
+    (p: StressPreset) => {
+      setDepthShiftCm(p.depthShiftCm);
+      setFreezeShiftDays(p.freezeShiftDays);
+      setAviationTariffPct(p.aviationTariffPct);
+      if (p.depthShiftCm === 0 && p.freezeShiftDays === 0 && p.aviationTariffPct === 0) {
+        onFlowChange?.(null);
+      }
+    },
+    [onFlowChange]
+  );
+
+  const handleApplyA2UIAction = useCallback(
+    async (action: A2UIApplyAction) => {
+      if (action.action_id === "reset_baseline") {
+        setDepthShiftCm(0);
+        setFreezeShiftDays(0);
+        setAviationTariffPct(0);
+        onFlowChange?.(null);
+        setAppliedMapToast("Карта возвращена к базовому плану");
+        return;
+      }
+      const p = action.payload ?? {};
+      const targetRegion = p.region_id || agentResponse?.parsed_params?.region_id || regionId;
+      const targetDepth = typeof p.depth_shift_cm === "number" ? p.depth_shift_cm : depthShiftCm;
+      const targetFreeze = typeof p.freeze_shift_days === "number" ? p.freeze_shift_days : freezeShiftDays;
+      const targetAvia = typeof p.aviation_tariff_pct === "number" ? p.aviation_tariff_pct : aviationTariffPct;
+      const targetScenario: "baseline" | "optimistic" =
+        p.scenario === "optimistic" || p.scenario === "baseline" ? p.scenario : scenario;
+
+      if (targetScenario !== scenario) {
+        onChangeScenario(targetScenario);
+      }
+      if (targetRegion !== regionId) {
+        prevRegionRef.current = targetRegion;
+        onSwitchRegion(targetRegion);
+      }
+
+      const existing = agentResponse?.stress_result;
+      const existingMatches =
+        existing &&
+        existing.region_id === targetRegion &&
+        existing.inputs.depth_shift_cm === targetDepth &&
+        existing.inputs.freeze_shift_days === targetFreeze &&
+        existing.inputs.aviation_tariff_pct === targetAvia;
+
+      if (existingMatches && existing) {
+        skipFetchKeyRef.current = makeParamKey(
+          targetRegion,
+          targetDepth,
+          targetFreeze,
+          targetAvia,
+          targetScenario
+        );
+        setDepthShiftCm(targetDepth);
+        setFreezeShiftDays(targetFreeze);
+        setAviationTariffPct(targetAvia);
+        setStressResult(existing);
+        onFlowChange?.(buildFlowSnapshotFromStress(existing, "a2ui", true));
+        setAppliedMapToast(`Потоки применены на карте (${formatCmSigned(targetDepth)})`);
+        return;
+      }
+
+      setDepthShiftCm(targetDepth);
+      setFreezeShiftDays(targetFreeze);
+      setAviationTariffPct(targetAvia);
+      try {
+        const liveRes = await api.stressTest({
+          region_id: targetRegion,
+          depth_shift_cm: targetDepth,
+          freeze_shift_days: targetFreeze,
+          aviation_tariff_pct: targetAvia,
+          scenario: targetScenario,
+        });
+        skipFetchKeyRef.current = makeParamKey(
+          targetRegion,
+          targetDepth,
+          targetFreeze,
+          targetAvia,
+          targetScenario
+        );
+        setStressResult(liveRes);
+        onFlowChange?.(buildFlowSnapshotFromStress(liveRes, "a2ui", true));
+        setAppliedMapToast(`Потоки применены на карте (${formatCmSigned(targetDepth)})`);
+      } catch (err) {
+        setAgentError(err instanceof Error ? err.message : "Не удалось применить сценарий на карте");
+      }
+    },
+    [
+      agentResponse,
+      aviationTariffPct,
+      depthShiftCm,
+      freezeShiftDays,
+      onChangeScenario,
+      onFlowChange,
+      onSwitchRegion,
+      regionId,
+      scenario,
+    ]
+  );
 
   const runWhatIfQuery = useCallback(
     async (rawQuery: string) => {
@@ -265,6 +524,7 @@ export function StressTestPanel({
       setQueryText(trimmed);
       setAgentLoading(true);
       setAgentError(null);
+      setAppliedMapToast(null);
       try {
         const res = await api.whatIfAgent({
           region_id: regionId,
@@ -273,24 +533,37 @@ export function StressTestPanel({
         });
         setAgentResponse(res);
 
-        // Synchronize sliders, active region, and live MILP visuals directly with tool result
+        // On fail-closed refuse/unsure (e.g. report_data_gap), keep current plan untouched
+        const sr = res.stress_result;
+        if (res.status === "refuse" || res.status === "unsure" || !sr) {
+          return;
+        }
+
+        // Synchronize sliders, active region, live MILP visuals & ArcticMap Shared State
         const p = res.parsed_params;
-        const targetRegion = p.region_id || regionId;
+        const targetRegion = p.region_id || sr.region_id || regionId;
         const targetScenario =
           p.scenario === "optimistic" || p.scenario === "baseline" ? p.scenario : scenario;
+        const targetDepth = sr.inputs?.depth_shift_cm ?? p.depth_shift_cm;
+        const targetFreeze = sr.inputs?.freeze_shift_days ?? p.freeze_shift_days;
+        const targetAvia = sr.inputs?.aviation_tariff_pct ?? p.aviation_tariff_pct;
 
         skipFetchKeyRef.current = makeParamKey(
           targetRegion,
-          p.depth_shift_cm,
-          p.freeze_shift_days,
-          p.aviation_tariff_pct,
+          targetDepth,
+          targetFreeze,
+          targetAvia,
           targetScenario
         );
-        setStressResult(res.stress_result);
+        setStressResult(sr);
         setStressError(null);
-        setDepthShiftCm(p.depth_shift_cm);
-        setFreezeShiftDays(p.freeze_shift_days);
-        setAviationTariffPct(p.aviation_tariff_pct);
+        setDepthShiftCm(targetDepth);
+        setFreezeShiftDays(targetFreeze);
+        setAviationTariffPct(targetAvia);
+        const perturbed = targetDepth !== 0 || targetFreeze !== 0 || targetAvia !== 0;
+        if (perturbed) {
+          onFlowChange?.(buildFlowSnapshotFromStress(sr, "a2ui", true));
+        }
         if (targetScenario !== scenario) {
           onChangeScenario(targetScenario);
         }
@@ -304,7 +577,7 @@ export function StressTestPanel({
         setAgentLoading(false);
       }
     },
-    [regionId, scenario, onChangeScenario, onSwitchRegion]
+    [regionId, scenario, onChangeScenario, onSwitchRegion, onFlowChange]
   );
 
   const handleAgentSubmit = (e: React.FormEvent) => {
@@ -681,7 +954,7 @@ export function StressTestPanel({
         )}
 
         {agentResponse && (
-          <div className="whatif-answer-box" data-testid="whatif-response">
+          <div className="whatif-answer-box" data-testid="whatif-response" data-agent-status={agentResponse.status ?? "ok"}>
             <div className="whatif-tool-row">
               <span className="whatif-tool-pill mono" data-testid="whatif-tool-call">
                 <Terminal size={11} />
@@ -691,10 +964,220 @@ export function StressTestPanel({
                 freeze={formatDaysSigned(agentResponse.parsed_params.freeze_shift_days)},{" "}
                 aviation={formatPctSigned(agentResponse.parsed_params.aviation_tariff_pct)})
               </span>
-              <span className="badge badge-success mono" style={{ fontSize: 10.5 }}>
-                <Check size={11} /> Слайдеры синхронизированы · {fmt(agentResponse.stress_result.solve_time_ms)} мс
-              </span>
+              <div className="whatif-meta-badges">
+                {agentResponse.actual_engine && (
+                  <span className="badge badge-quiet mono" style={{ fontSize: 10 }}>
+                    {agentResponse.actual_engine}
+                  </span>
+                )}
+                {agentResponse.coe_verified !== undefined && (
+                  <span
+                    className={`badge ${agentResponse.coe_verified ? "badge-success" : "badge-warning"} mono`}
+                    data-testid="whatif-coe-badge"
+                    style={{ fontSize: 10 }}
+                    title="Детерминированная проверка числовых утверждений (Chain-of-Evidence)"
+                  >
+                    {agentResponse.coe_verified ? <Check size={10} /> : <AlertTriangle size={10} />}
+                    CoE {agentResponse.coe_verified ? "OK" : "check"}
+                  </span>
+                )}
+                {agentResponse.status === "refuse" || agentResponse.status === "unsure" ? (
+                  <span className="badge badge-danger mono" style={{ fontSize: 10.5 }}>
+                    <ShieldAlert size={11} /> {agentResponse.status.toUpperCase()} · fgis_write_back=false
+                  </span>
+                ) : agentResponse.stress_result ? (
+                  <span className="badge badge-success mono" style={{ fontSize: 10.5 }}>
+                    <Check size={11} /> Слайдеры синхронизированы · {fmt(agentResponse.stress_result.solve_time_ms)} мс
+                  </span>
+                ) : null}
+              </div>
             </div>
+
+            {/* Strictly typed A2UI Declarative Widgets */}
+            {Array.isArray(agentResponse.a2ui_widgets) && agentResponse.a2ui_widgets.length > 0 && (
+              <div className="a2ui-widgets-stack" data-testid="a2ui-widgets-stack">
+                {agentResponse.a2ui_widgets.map((widget: A2UIWidget, wIdx: number) => {
+                  if (widget.type === "refusal_card") {
+                    return (
+                      <div
+                        key={`a2ui-refusal-${wIdx}`}
+                        className="a2ui-card a2ui-refusal-card"
+                        data-testid="a2ui-refusal-card"
+                        role="alert"
+                      >
+                        <div className="row-between" style={{ gap: 6, flexWrap: "wrap" }}>
+                          <strong className="a2ui-refusal-title">
+                            <ShieldAlert size={14} />
+                            Отказ без домыслов ({String(widget.status || "refuse").toUpperCase()})
+                          </strong>
+                          <span
+                            className="badge badge-danger mono"
+                            data-testid="a2ui-fgis-guard-badge"
+                            style={{ fontSize: 10.5 }}
+                          >
+                            fgis_write_back = {String(widget.fgis_write_back === true)}
+                          </span>
+                        </div>
+                        <div className="a2ui-refusal-body">{widget.reason_ru}</div>
+                        {widget.missing_data_ru && (
+                          <div className="meta-line" style={{ marginTop: 4 }}>
+                            <strong>Недостающие данные / граница:</strong> {widget.missing_data_ru}
+                          </div>
+                        )}
+                        {widget.reason_code && (
+                          <div className="meta-line mono" style={{ marginTop: 4, fontSize: 10.5 }}>
+                            код: {widget.reason_code}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  }
+
+                  if (widget.type === "breaking_point_card") {
+                    return (
+                      <div
+                        key={`a2ui-bp-${wIdx}`}
+                        className="a2ui-card a2ui-breaking-card"
+                        data-testid="a2ui-breaking-point-card"
+                      >
+                        <div className="row-between" style={{ gap: 6, flexWrap: "wrap" }}>
+                          <strong style={{ fontSize: 12.5 }}>{widget.title_ru}</strong>
+                          <span className={`badge badge-${widget.provenance || "MODEL"} mono`} style={{ fontSize: 10 }}>
+                            {widget.provenance || "MODEL"}
+                          </span>
+                        </div>
+                        <div className="a2ui-bp-metrics">
+                          <div className="a2ui-bp-stat">
+                            <span className="a2ui-bp-kicker">Критический порог</span>
+                            <strong className="a2ui-bp-val mono">
+                              {widget.threshold_cm != null ? `${widget.threshold_cm > 0 ? `+${widget.threshold_cm}` : widget.threshold_cm} см` : "Не достигнут"}
+                            </strong>
+                          </div>
+                          {widget.target_limit != null && (
+                            <div className="a2ui-bp-stat">
+                              <span className="a2ui-bp-kicker">Целевой предел</span>
+                              <strong className="mono">{String(widget.target_limit)}</strong>
+                            </div>
+                          )}
+                          {widget.threshold_value != null && (
+                            <div className="a2ui-bp-stat">
+                              <span className="a2ui-bp-kicker">Значение в точке</span>
+                              <strong className="mono">{String(widget.threshold_value)}</strong>
+                            </div>
+                          )}
+                        </div>
+                        {widget.summary_ru && (
+                          <div className="meta-line" style={{ marginTop: 4 }}>{widget.summary_ru}</div>
+                        )}
+                      </div>
+                    );
+                  }
+
+                  if (widget.type === "delta_kpis" && Array.isArray(widget.items) && widget.items.length > 0) {
+                    return (
+                      <div
+                        key={`a2ui-kpis-${wIdx}`}
+                        className="a2ui-card a2ui-delta-kpis"
+                        data-testid="a2ui-delta-kpis"
+                      >
+                        <div className="row-between" style={{ marginBottom: 6, gap: 6 }}>
+                          <strong style={{ fontSize: 12 }}>{widget.title_ru}</strong>
+                          {agentResponse.coe_verified !== false && (
+                            <span className="badge badge-success mono" style={{ fontSize: 10 }}>
+                              <ShieldCheck size={10} /> CoE Verified
+                            </span>
+                          )}
+                        </div>
+                        <div className="a2ui-kpi-strip">
+                          {widget.items.map((item, iIdx) => (
+                            <div key={`kpi-${iIdx}`} className={`a2ui-kpi-cell tone-${item.tone || "neutral"}`}>
+                              <div className="a2ui-kpi-lbl">{item.label_ru}</div>
+                              <div className="a2ui-kpi-val mono">
+                                {item.value}
+                                {item.unit ? ` ${item.unit}` : ""}
+                              </div>
+                              <div className="a2ui-kpi-foot mono">
+                                {item.delta_str && <span>{item.delta_str}</span>}
+                                {item.provenance && (
+                                  <span className={`badge badge-${item.provenance}`} style={{ fontSize: 9.5 }}>
+                                    {item.provenance}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  if (widget.type === "counterfactual_table" && Array.isArray(widget.columns)) {
+                    return (
+                      <div
+                        key={`a2ui-cf-${wIdx}`}
+                        className="a2ui-card a2ui-cf-table-card"
+                        data-testid="a2ui-counterfactual-table"
+                      >
+                        <strong style={{ fontSize: 12, display: "block", marginBottom: 6 }}>{widget.title_ru}</strong>
+                        <div className="table-wrap">
+                          <table className="data-table">
+                            <thead>
+                              <tr>
+                                {widget.columns.map((col, cIdx) => (
+                                  <th key={`col-${cIdx}`}>{col}</th>
+                                ))}
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {(widget.rows ?? []).map((row, rIdx) => {
+                                const cells = Array.isArray(row)
+                                  ? row
+                                  : widget.columns.map((col) => {
+                                      const rec = row as Record<string, unknown>;
+                                      return String(rec[col] ?? Object.values(rec)[0] ?? "—");
+                                    });
+                                return (
+                                  <tr key={`row-${rIdx}`}>
+                                    {cells.map((cell, cellIdx) => (
+                                      <td key={`cell-${cellIdx}`} className={cellIdx > 0 ? "mono" : undefined}>
+                                        {String(cell)}
+                                      </td>
+                                    ))}
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  if (widget.type === "apply_action") {
+                    return (
+                      <div key={`a2ui-act-${wIdx}`} className="a2ui-action-row">
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-xs"
+                          data-testid="a2ui-apply-action-btn"
+                          onClick={() => void handleApplyA2UIAction(widget)}
+                        >
+                          <MapPin size={12} />
+                          {widget.label_ru || "Показать на карте"}
+                        </button>
+                        {appliedMapToast && (
+                          <span className="badge badge-success mono" style={{ fontSize: 10.5 }}>
+                            <Check size={11} /> {appliedMapToast}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  }
+
+                  return null;
+                })}
+              </div>
+            )}
 
             <div className="whatif-answer-text" data-testid="whatif-answer-text">
               {agentResponse.answer_ru}
@@ -703,6 +1186,16 @@ export function StressTestPanel({
             {agentResponse.recommended_action_ru && (
               <div className="whatif-action-callout">
                 <strong>Рекомендация штабу:</strong> {agentResponse.recommended_action_ru}
+              </div>
+            )}
+
+            {Array.isArray(agentResponse.provenance_claims) && agentResponse.provenance_claims.length > 0 && (
+              <div className="a2ui-claims-bar mono" data-testid="whatif-provenance-claims">
+                {agentResponse.provenance_claims.slice(0, 5).map((cl, idx) => (
+                  <span key={`claim-${idx}`} className="a2ui-claim-chip" title={`source_key: ${cl.source_key}`}>
+                    {cl.verified ? "✓" : "!"} {cl.claim}: <strong>{String(cl.value ?? "—")}</strong> [{cl.provenance}]
+                  </span>
+                ))}
               </div>
             )}
           </div>

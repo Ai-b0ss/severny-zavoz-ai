@@ -1,0 +1,254 @@
+{
+  "type": "FeatureCollection",
+  "name": "evenkia_shoals_sar",
+  "metadata": {
+    "region_id": "evenkia_2026",
+    "provenance": "FACT_SENTINEL1_SAR",
+    "sensor": "Sentinel-1 SAR RTC (VV/VH)",
+    "method": "2-stage local contrast (CPU)",
+    "generated_at_utc": "2026-12-05T12:00:00Z",
+    "note_ru": "Всепогодная радарная локализация обнажившихся перекатов и отмелей Нижней Тунгуски в период сплошной облачности лета 2026."
+  },
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "evk_sar_tura_reach",
+        "region_id": "evenkia_2026",
+        "node_id": "evenkia_tura",
+        "shoal_name_ru": "Туринский перекат (створ п. Тура)",
+        "river": "Нижняя Тунгуска",
+        "provenance": "FACT_SENTINEL1_SAR",
+        "sensor": "Sentinel-1 SAR RTC (VV/VH)",
+        "method": "2-stage local contrast (CPU)",
+        "area_km2": 2.48,
+        "orbit_date": "2026-07-29",
+        "cloud_cover_bypassed_pct": 84,
+        "depth_risk_cm": 118,
+        "vv_vh_contrast_db": 5.8,
+        "risk_level": "CRITICAL",
+        "summary_ru": "Высокий локальный контраст VV/VH на галечно-песчаной косе у п. Тура; ширина фарватера сжата на 25.9% при 84% облачности."
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [99.96, 64.23],
+            [100.18, 64.235],
+            [100.42, 64.275],
+            [100.46, 64.325],
+            [100.28, 64.335],
+            [100.04, 64.305],
+            [99.92, 64.265],
+            [99.96, 64.23]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "evk_sar_nidym_shoal",
+        "region_id": "evenkia_2026",
+        "node_id": "evenkia_tura",
+        "shoal_name_ru": "Нидымская отмель (843 км)",
+        "river": "Нижняя Тунгуска",
+        "provenance": "FACT_SENTINEL1_SAR",
+        "sensor": "Sentinel-1 SAR RTC (VV/VH)",
+        "method": "2-stage local contrast (CPU)",
+        "area_km2": 1.62,
+        "orbit_date": "2026-07-29",
+        "cloud_cover_bypassed_pct": 84,
+        "depth_risk_cm": 124,
+        "vv_vh_contrast_db": 5.2,
+        "risk_level": "HIGH",
+        "summary_ru": "Обнажение береговой отмели ниже п. Нидым; лимитирует стандартную осадку 210 см, проход только паузкой."
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [99.48, 64.085],
+            [99.84, 64.085],
+            [99.97, 64.125],
+            [99.93, 64.165],
+            [99.64, 64.16],
+            [99.44, 64.13],
+            [99.48, 64.085]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "evk_sar_kochechum_mid",
+        "region_id": "evenkia_2026",
+        "node_id": "evenkia_tura",
+        "shoal_name_ru": "Среднетунгусский перекат (выше Туры)",
+        "river": "Нижняя Тунгуска",
+        "provenance": "FACT_SENTINEL1_SAR",
+        "sensor": "Sentinel-1 SAR RTC (VV/VH)",
+        "method": "2-stage local contrast (CPU)",
+        "area_km2": 2.04,
+        "orbit_date": "2026-08-03",
+        "cloud_cover_bypassed_pct": 79,
+        "depth_risk_cm": 115,
+        "vv_vh_contrast_db": 5.5,
+        "risk_level": "CRITICAL",
+        "summary_ru": "Каскад галечных гряд между Турой и Илимпийским участком; сквозной радарный детект через плотный дым и облачность."
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [101.28, 64.155],
+            [101.66, 64.115],
+            [101.96, 64.07],
+            [102.02, 64.13],
+            [101.72, 64.185],
+            [101.36, 64.235],
+            [101.24, 64.195],
+            [101.28, 64.155]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "evk_sar_ilimpiya_kislokan",
+        "region_id": "evenkia_2026",
+        "node_id": "evenkia_ilimpiya_north",
+        "shoal_name_ru": "Кислоканские верхние перекаты (Илимпия)",
+        "river": "Нижняя Тунгуска",
+        "provenance": "FACT_SENTINEL1_SAR",
+        "sensor": "Sentinel-1 SAR RTC (VV/VH)",
+        "method": "2-stage local contrast (CPU)",
+        "area_km2": 2.75,
+        "orbit_date": "2026-08-03",
+        "cloud_cover_bypassed_pct": 88,
+        "depth_risk_cm": 102,
+        "vv_vh_contrast_db": 6.3,
+        "risk_level": "CRITICAL",
+        "summary_ru": "Критический мелководный узел верхнего плеса (102 см); ограничивает даже мелкосидящую лихтеровку 120 см."
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [103.52, 63.65],
+            [103.92, 63.555],
+            [104.26, 63.555],
+            [104.3, 63.62],
+            [103.98, 63.65],
+            [103.64, 63.745],
+            [103.48, 63.705],
+            [103.52, 63.65]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "evk_sar_yukta_upper",
+        "region_id": "evenkia_2026",
+        "node_id": "evenkia_ilimpiya_north",
+        "shoal_name_ru": "Перекат Юктинский (верхняя Н. Тунгуска)",
+        "river": "Нижняя Тунгуска",
+        "provenance": "FACT_SENTINEL1_SAR",
+        "sensor": "Sentinel-1 SAR RTC (VV/VH)",
+        "method": "2-stage local contrast (CPU)",
+        "area_km2": 1.38,
+        "orbit_date": "2026-08-08",
+        "cloud_cover_bypassed_pct": 76,
+        "depth_risk_cm": 108,
+        "vv_vh_contrast_db": 4.9,
+        "risk_level": "HIGH",
+        "summary_ru": "Узкий перекат на подходе к п. Юкта; подтверждено 2-этапной фильтрацией локального контраста SAR."
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [104.96, 63.41],
+            [105.38, 63.335],
+            [105.62, 63.35],
+            [105.58, 63.415],
+            [105.24, 63.425],
+            [104.94, 63.475],
+            [104.96, 63.41]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "evk_sar_uchami_porog",
+        "region_id": "evenkia_2026",
+        "node_id": "evenkia_tura",
+        "shoal_name_ru": "Учамский порог и Вивинский перекат",
+        "river": "Нижняя Тунгуска",
+        "provenance": "FACT_SENTINEL1_SAR",
+        "sensor": "Sentinel-1 SAR RTC (VV/VH)",
+        "method": "2-stage local contrast (CPU)",
+        "area_km2": 3.12,
+        "orbit_date": "2026-07-24",
+        "cloud_cover_bypassed_pct": 91,
+        "depth_risk_cm": 128,
+        "vv_vh_contrast_db": 6.1,
+        "risk_level": "CRITICAL",
+        "summary_ru": "Трапповый порог на 595–707 км; при межени ниже 135 см требует перегрузки на мелкосидящий флот."
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [96.22, 63.77],
+            [97.12, 63.79],
+            [97.92, 63.83],
+            [97.96, 63.91],
+            [97.14, 63.89],
+            [96.26, 63.875],
+            [96.22, 63.77]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "evk_sar_bolshoy_porog",
+        "region_id": "evenkia_2026",
+        "node_id": "evenkia_tura",
+        "shoal_name_ru": "Большой Порог (Орон, 127 км)",
+        "river": "Нижняя Тунгуска",
+        "provenance": "FACT_SENTINEL1_SAR",
+        "sensor": "Sentinel-1 SAR RTC (VV/VH)",
+        "method": "2-stage local contrast (CPU)",
+        "area_km2": 2.91,
+        "orbit_date": "2026-07-24",
+        "cloud_cover_bypassed_pct": 89,
+        "depth_risk_cm": 142,
+        "vv_vh_contrast_db": 5.9,
+        "risk_level": "HIGH",
+        "summary_ru": "Каменистый порог со скоростью течения 3–5 м/с; радарный мониторинг свободного русла сквозь облачность 89%."
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [89.76, 65.54],
+            [90.16, 65.53],
+            [90.24, 65.66],
+            [89.96, 65.72],
+            [89.72, 65.65],
+            [89.76, 65.54]
+          ]
+        ]
+      }
+    }
+  ]
+}

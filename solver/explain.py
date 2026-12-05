@@ -45,6 +45,143 @@ def _fleet_map_minimal(region: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return fleet
 
 
+def extract_lp_dual_items(lp_duals: dict[str, Any] | None) -> list[ShadowPriceItem]:
+    """Convert raw HiGHS LP relaxation duals into structured Russian ShadowPriceItem entries."""
+    items: list[ShadowPriceItem] = []
+    if not lp_duals:
+        return items
+
+    # 1. Regional shallow-draft lighterage seasonal capacity dual
+    lgt_cap = lp_duals.get("lighterage_fleet_capacity")
+    if lgt_cap is not None:
+        sp = round(max(0.0, float(lgt_cap["shadow_price_rub"])), 1)
+        slack = round(max(0.0, float(lgt_cap["slack"])), 1)
+        binding = bool(lgt_cap["is_binding"])
+        if binding and sp > 0.0:
+            expl = (
+                f"Региональная мощность мелкосидящих барж полностью загружена (остаток 0 т): "
+                f"каждая дополнительная тонна лихтеровки снижает стоимость плана на {_fmt_num(sp)} ₽/т."
+            )
+        else:
+            expl = (
+                f"Региональный лимит мелкосидящих барж не исчерпан (резерв {_fmt_num(slack)} т); "
+                f"предельная теневая цена мощности равна 0 ₽/т."
+            )
+        items.append(
+            ShadowPriceItem(
+                constraint_id="lighterage_fleet_capacity",
+                category="fleet_capacity",
+                node_id=None,
+                label_ru="Мощность флота лихтеровки (паузки)",
+                shadow_price_rub_per_unit=sp,
+                unit="₽/т",
+                is_binding=binding,
+                slack_value=slack,
+                explanation_ru=expl,
+            )
+        )
+
+    # 2. Regional standard vessel-days dual (report if active/binding)
+    std_cap = lp_duals.get("standard_fleet_vessel_days")
+    if std_cap is not None and bool(std_cap.get("is_binding")):
+        sp = round(max(0.0, float(std_cap["shadow_price_rub"])), 1)
+        slack = round(max(0.0, float(std_cap["slack"])), 1)
+        items.append(
+            ShadowPriceItem(
+                constraint_id="standard_fleet_vessel_days",
+                category="fleet_capacity",
+                node_id=None,
+                label_ru="Лимит судо-суток стандартного флота",
+                shadow_price_rub_per_unit=sp,
+                unit="₽/судо-сут",
+                is_binding=True,
+                slack_value=slack,
+                explanation_ru=(
+                    f"Стандартная речная группировка ограничена по судо-суткам: "
+                    f"+1 судо-сутка экономит {_fmt_num(sp)} ₽."
+                ),
+            )
+        )
+
+    # 3. Early-warning expedite window caps (per node, sorted by highest marginal value)
+    exp_duals = sorted(
+        lp_duals.get("expedite_window_caps", []),
+        key=lambda d: (-float(d["shadow_price_rub"]), str(d["node_id"])),
+    )
+    for entry in exp_duals:
+        sp = round(max(0.0, float(entry["shadow_price_rub"])), 1)
+        slack = round(max(0.0, float(entry["slack"])), 1)
+        binding = bool(entry["is_binding"])
+        if not binding and sp <= 0.0:
+            continue
+        items.append(
+            ShadowPriceItem(
+                constraint_id=f"expedite_window_{entry['node_id']}",
+                category="expedite_window",
+                node_id=str(entry["node_id"]),
+                label_ru=f"Окно ускоренного вывоза: {entry['node_name']}",
+                shadow_price_rub_per_unit=sp,
+                unit="₽/т",
+                is_binding=binding,
+                slack_value=slack,
+                explanation_ru=(
+                    f"Ограничение окна ранней отгрузки до спада воды активно на узле «{entry['node_name']}»: "
+                    f"+1 т ускоренного вывоза снижает суммарные затраты на {_fmt_num(sp)} ₽/т."
+                ),
+            )
+        )
+
+    # 4. Dead-gap 411-FZ Cat 1 protection constraint duals
+    dg_duals = sorted(
+        lp_duals.get("dead_gap_411fz", []),
+        key=lambda d: (-float(d["shadow_price_rub"]), str(d["node_id"])),
+    )
+    if dg_duals:
+        top_dg = dg_duals[0]
+        sp = round(max(0.0, float(top_dg["shadow_price_rub"])), 1)
+        binding = bool(top_dg["is_binding"])
+        items.append(
+            ShadowPriceItem(
+                constraint_id=f"dead_gap_411fz_{top_dg['node_id']}",
+                category="dead_gap_411fz",
+                node_id=str(top_dg["node_id"]),
+                label_ru=f"Защита «мёртвого зазора» 411-ФЗ (Кат. 1): {top_dg['node_name']}",
+                shadow_price_rub_per_unit=sp,
+                unit="₽/т",
+                is_binding=binding,
+                slack_value=round(max(0.0, float(top_dg["slack"])), 1),
+                explanation_ru=(
+                    f"Обязательная защита скоропорта/медикаментов 1-й категории в «мёртвый зазор» "
+                    f"имеет предельную цену {_fmt_num(sp)} ₽/т (разница между авиамостом и зимником)."
+                    if binding
+                    else "Ограничение «мёртвого зазора» не активно: вся 1-я категория закрыта водным транспортом."
+                ),
+            )
+        )
+
+    # 5. Per-node marginal fulfillment cost of +1 ton of Cat 1 demand
+    for entry in lp_duals.get("node_cat1_marginals", []):
+        mc = round(max(0.0, float(entry["shadow_price_rub"])), 1)
+        items.append(
+            ShadowPriceItem(
+                constraint_id=f"node_cat1_marginal_{entry['node_id']}",
+                category="node_cat1_marginal",
+                node_id=str(entry["node_id"]),
+                label_ru=f"Предельная стоимость +1 т Кат. 1: {entry['node_name']}",
+                shadow_price_rub_per_unit=mc,
+                unit="₽/т",
+                is_binding=True,
+                slack_value=0.0,
+                explanation_ru=(
+                    f"Доставка дополнительной тонны груза 1-й категории в узел «{entry['node_name']}» "
+                    f"обходится системе в {_fmt_num(mc)} ₽/т по предельному маршруту MILP."
+                ),
+            )
+        )
+
+    return items
+
+
 def build_shadow_prices(
     region: dict[str, Any],
     req: RerouteRequest,
@@ -55,136 +192,7 @@ def build_shadow_prices(
 ) -> list[ShadowPriceItem]:
     """Assemble exact HiGHS LP dual shadow prices + MILP shoal-depth marginal sensitivity."""
     solver_fn = _resolve_plan_solver(solve_core_fn)
-    items: list[ShadowPriceItem] = []
-
-    if lp_duals:
-        # 1. Regional shallow-draft lighterage seasonal capacity dual
-        lgt_cap = lp_duals.get("lighterage_fleet_capacity")
-        if lgt_cap is not None:
-            sp = round(max(0.0, float(lgt_cap["shadow_price_rub"])), 1)
-            slack = round(max(0.0, float(lgt_cap["slack"])), 1)
-            binding = bool(lgt_cap["is_binding"])
-            if binding and sp > 0.0:
-                expl = (
-                    f"Региональная мощность мелкосидящих барж полностью загружена (остаток 0 т): "
-                    f"каждая дополнительная тонна лихтеровки снижает стоимость плана на {_fmt_num(sp)} ₽/т."
-                )
-            else:
-                expl = (
-                    f"Региональный лимит мелкосидящих барж не исчерпан (резерв {_fmt_num(slack)} т); "
-                    f"предельная теневая цена мощности равна 0 ₽/т."
-                )
-            items.append(
-                ShadowPriceItem(
-                    constraint_id="lighterage_fleet_capacity",
-                    category="fleet_capacity",
-                    node_id=None,
-                    label_ru="Мощность флота лихтеровки (паузки)",
-                    shadow_price_rub_per_unit=sp,
-                    unit="₽/т",
-                    is_binding=binding,
-                    slack_value=slack,
-                    explanation_ru=expl,
-                )
-            )
-
-        # 2. Regional standard vessel-days dual (report if active/binding)
-        std_cap = lp_duals.get("standard_fleet_vessel_days")
-        if std_cap is not None and bool(std_cap.get("is_binding")):
-            sp = round(max(0.0, float(std_cap["shadow_price_rub"])), 1)
-            slack = round(max(0.0, float(std_cap["slack"])), 1)
-            items.append(
-                ShadowPriceItem(
-                    constraint_id="standard_fleet_vessel_days",
-                    category="fleet_capacity",
-                    node_id=None,
-                    label_ru="Лимит судо-суток стандартного флота",
-                    shadow_price_rub_per_unit=sp,
-                    unit="₽/судо-сут",
-                    is_binding=True,
-                    slack_value=slack,
-                    explanation_ru=(
-                        f"Стандартная речная группировка ограничена по судо-суткам: "
-                        f"+1 судо-сутка экономит {_fmt_num(sp)} ₽."
-                    ),
-                )
-            )
-
-        # 3. Early-warning expedite window caps (per node, sorted by highest marginal value)
-        exp_duals = sorted(
-            lp_duals.get("expedite_window_caps", []),
-            key=lambda d: (-float(d["shadow_price_rub"]), str(d["node_id"])),
-        )
-        for entry in exp_duals:
-            sp = round(max(0.0, float(entry["shadow_price_rub"])), 1)
-            slack = round(max(0.0, float(entry["slack"])), 1)
-            binding = bool(entry["is_binding"])
-            if not binding and sp <= 0.0:
-                continue
-            items.append(
-                ShadowPriceItem(
-                    constraint_id=f"expedite_window_{entry['node_id']}",
-                    category="expedite_window",
-                    node_id=str(entry["node_id"]),
-                    label_ru=f"Окно ускоренного вывоза: {entry['node_name']}",
-                    shadow_price_rub_per_unit=sp,
-                    unit="₽/т",
-                    is_binding=binding,
-                    slack_value=slack,
-                    explanation_ru=(
-                        f"Ограничение окна ранней отгрузки до спада воды активно на узле «{entry['node_name']}»: "
-                        f"+1 т ускоренного вывоза снижает суммарные затраты на {_fmt_num(sp)} ₽/т."
-                    ),
-                )
-            )
-
-        # 4. Dead-gap 411-FZ Cat 1 protection constraint duals
-        dg_duals = sorted(
-            lp_duals.get("dead_gap_411fz", []),
-            key=lambda d: (-float(d["shadow_price_rub"]), str(d["node_id"])),
-        )
-        if dg_duals:
-            top_dg = dg_duals[0]
-            sp = round(max(0.0, float(top_dg["shadow_price_rub"])), 1)
-            binding = bool(top_dg["is_binding"])
-            items.append(
-                ShadowPriceItem(
-                    constraint_id=f"dead_gap_411fz_{top_dg['node_id']}",
-                    category="dead_gap_411fz",
-                    node_id=str(top_dg["node_id"]),
-                    label_ru=f"Защита «мёртвого зазора» 411-ФЗ (Кат. 1): {top_dg['node_name']}",
-                    shadow_price_rub_per_unit=sp,
-                    unit="₽/т",
-                    is_binding=binding,
-                    slack_value=round(max(0.0, float(top_dg["slack"])), 1),
-                    explanation_ru=(
-                        f"Обязательная защита скоропорта/медикаментов 1-й категории в «мёртвый зазор» "
-                        f"имеет предельную цену {_fmt_num(sp)} ₽/т (разница между авиамостом и зимником)."
-                        if binding
-                        else "Ограничение «мёртвого зазора» не активно: вся 1-я категория закрыта водным транспортом."
-                    ),
-                )
-            )
-
-        # 5. Per-node marginal fulfillment cost of +1 ton of Cat 1 demand
-        for entry in lp_duals.get("node_cat1_marginals", []):
-            mc = round(max(0.0, float(entry["shadow_price_rub"])), 1)
-            items.append(
-                ShadowPriceItem(
-                    constraint_id=f"node_cat1_marginal_{entry['node_id']}",
-                    category="node_cat1_marginal",
-                    node_id=str(entry["node_id"]),
-                    label_ru=f"Предельная стоимость +1 т Кат. 1: {entry['node_name']}",
-                    shadow_price_rub_per_unit=mc,
-                    unit="₽/т",
-                    is_binding=True,
-                    slack_value=0.0,
-                    explanation_ru=(
-                        f"Доставка дополнительной тонны груза 1-й категории в узел «{entry['node_name']}» "
-                        f"обходится системе в {_fmt_num(mc)} ₽/т по предельному маршруту MILP."
-                    ),
-                )
-            )
+    items: list[ShadowPriceItem] = extract_lp_dual_items(lp_duals)
 
     # 6. Limiting shoal depth bottleneck marginal sensitivity (MILP finite difference +/-10 cm)
     def _shift_forecast_depths(fc_src: dict[str, Any], delta_drop_cm: int) -> dict[str, Any]:
@@ -665,3 +673,117 @@ def compute_shadow_prices(
     )
     plan = solver_fn(region, req, fc, True)
     return list(plan.shadow_prices)
+
+
+def _fmt_signed(val: float, decimals: int = 1) -> str:
+    sign = "+" if val > 0 else ("−" if val < 0 else "")
+    return f"{sign}{_fmt_num(abs(val), decimals)}"
+
+
+def explain_pareto_strategy(
+    strategy_id: str,
+    label_ru: str,
+    plan: ReroutePlan,
+    base_plan: ReroutePlan,
+    shadow_prices: list[ShadowPriceItem],
+    *,
+    excluded_actions: list[str] | None = None,
+    node_caps: dict[str, dict[str, float]] | None = None,
+) -> tuple[str, str, list[ShadowPriceItem]]:
+    """Generate automated Russian hypothesis_ru & tradeoff_ru grounded in LP dual shadow prices."""
+    s = plan.summary
+    bs = base_plan.summary
+
+    delta_cost = round(s.total_cost_mln_rub - bs.total_cost_mln_rub, 1)
+    delta_cost_pct = (
+        round((delta_cost / bs.total_cost_mln_rub) * 100.0, 2)
+        if bs.total_cost_mln_rub > 0.0
+        else 0.0
+    )
+    delta_fl = int(s.aviation_flights_count - bs.aviation_flights_count)
+    delta_c1_pre = round(s.cat1_timely_pre_freeze_pct - bs.cat1_timely_pre_freeze_pct, 1)
+    delta_lgt = round(s.lighterage_tons - bs.lighterage_tons, 1)
+    delta_unmet = round(s.unmet_tons - bs.unmet_tons, 1)
+
+    # Pick up to 3 most informative binding LP duals for grounding
+    binding_duals = [sp for sp in shadow_prices if sp.is_binding and sp.shadow_price_rub_per_unit > 0.0]
+    highlights = sorted(
+        binding_duals,
+        key=lambda sp: (
+            0 if sp.category == "dead_gap_411fz" else (1 if sp.category == "fleet_capacity" else 2),
+            -sp.shadow_price_rub_per_unit,
+            sp.constraint_id,
+        ),
+    )[:3]
+    if not highlights:
+        highlights = list(shadow_prices[:2])
+
+    dual_anchor = ""
+    if highlights:
+        top = highlights[0]
+        dual_anchor = (
+            f" Опорная теневая цена LP: «{top.label_ru}» = "
+            f"{_fmt_num(top.shadow_price_rub_per_unit)} {top.unit}."
+        )
+
+    if strategy_id == "min_budget":
+        hypothesis_ru = (
+            f"Базовый оптимум HiGHS MILP минимизирует совокупный бюджет "
+            f"({_fmt_num(s.total_cost_mln_rub, 1)} млн ₽) при 0 посадок на мель и "
+            f"100% закрытии 1-й кат. 411-ФЗ (до ледостава {s.cat1_timely_pre_freeze_pct:.1f}%)."
+            f"{dual_anchor}"
+        )
+        tradeoff_ru = (
+            f"Эталон минимальной стоимости: лихтеровка {_fmt_num(s.lighterage_tons)} т, "
+            f"зимник {_fmt_num(s.winter_road_tons)} т, авиамост {s.aviation_flights_count} рейс."
+        )
+    elif strategy_id == "max_cat1_pre_freeze":
+        hypothesis_ru = (
+            f"Приоритетный фрахт паузки и опережающая доставка 1-й категории до ледостава "
+            f"поднимают долю своевременного завоза до {s.cat1_timely_pre_freeze_pct:.1f}% "
+            f"(+{_fmt_num(max(0.0, delta_c1_pre), 1)} п.п. к мин. бюджету) без нарушения осадок.{dual_anchor}"
+        )
+        tradeoff_ru = (
+            f"Компромисс к «Мин. бюджет»: {_fmt_signed(delta_cost, 1)} млн ₽ "
+            f"({_fmt_signed(delta_cost_pct, 1)}%), авиарейсы {_fmt_signed(delta_fl, 0)}, "
+            f"Cat-1 до ледостава {_fmt_signed(delta_c1_pre, 1)} п.п., лихтеровка {_fmt_signed(delta_lgt, 0)} т."
+        )
+    elif strategy_id == "min_aviation":
+        hypothesis_ru = (
+            f"ε-ограничение на авиамост и перераспределение мелкосидящего флота под 1-ю категорию "
+            f"сокращают вылеты Ан-26/Ми-8 до {s.aviation_flights_count} рейс. "
+            f"(минимум, допустимый физикой осадок и защитой «мёртвого зазора» 411-ФЗ).{dual_anchor}"
+        )
+        tradeoff_ru = (
+            f"Компромисс к «Мин. бюджет»: авиарейсы {_fmt_signed(delta_fl, 0)} "
+            f"({s.aviation_flights_count} против {bs.aviation_flights_count}), "
+            f"бюджет {_fmt_signed(delta_cost, 1)} млн ₽ ({_fmt_signed(delta_cost_pct, 1)}%), "
+            f"Cat-1 до ледостава {_fmt_signed(delta_c1_pre, 1)} п.п."
+        )
+    elif strategy_id == "dispatcher_override":
+        n_ex = len(excluded_actions or [])
+        n_caps = sum(len(v) for v in (node_caps or {}).values())
+        hypothesis_ru = (
+            f"План HiGHS MILP с ручными ограничениями диспетчера "
+            f"(исключений: {n_ex}, лимитов узлов: {n_caps}): перераспределяет оставшийся "
+            f"флот без посадок на мель при строгом сохранении баланса масс.{dual_anchor}"
+        )
+        unmet_note = f", недовоз {_fmt_signed(delta_unmet, 1)} т" if abs(delta_unmet) > 0.05 else ""
+        tradeoff_ru = (
+            f"Цена ручных правок к «Мин. бюджет»: {_fmt_signed(delta_cost, 1)} млн ₽ "
+            f"({_fmt_signed(delta_cost_pct, 1)}%), авиарейсы {_fmt_signed(delta_fl, 0)}, "
+            f"Cat-1 до ледостава {_fmt_signed(delta_c1_pre, 1)} п.п.{unmet_note}."
+        )
+    else:
+        hypothesis_ru = (
+            f"Сбалансированный резерв: удерживает 20% запас провозной способности мелкосидящих "
+            f"барж против внезапного обмеления/поломки при усиленном приоритете 1-й категории "
+            f"({s.cat1_timely_pre_freeze_pct:.1f}% до ледостава).{dual_anchor}"
+        )
+        tradeoff_ru = (
+            f"Компромисс к «Мин. бюджет»: {_fmt_signed(delta_cost, 1)} млн ₽ "
+            f"({_fmt_signed(delta_cost_pct, 1)}%), авиарейсы {_fmt_signed(delta_fl, 0)}, "
+            f"Cat-1 до ледостава {_fmt_signed(delta_c1_pre, 1)} п.п., лихтеровка {_fmt_signed(delta_lgt, 0)} т."
+        )
+
+    return hypothesis_ru, tradeoff_ru, highlights

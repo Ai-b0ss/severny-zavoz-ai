@@ -13,6 +13,7 @@ import {
   type Compare2026Response,
   type ContractValidationResponse,
   type ExportContractResponse,
+  type ProvenanceResponse,
   type RegionForecast,
   type ReroutePlan,
   type RerouteRequest,
@@ -29,6 +30,7 @@ interface ContractPanelProps {
   plan: ReroutePlan | null;
   compare: Compare2026Response | null;
   forecast: RegionForecast | null;
+  provenance?: ProvenanceResponse | null;
 }
 
 export function ContractPanel({
@@ -40,6 +42,7 @@ export function ContractPanel({
   plan,
   compare,
   forecast,
+  provenance = null,
 }: ContractPanelProps) {
   const [editorText, setEditorText] = useState("");
   const [validation, setValidation] = useState<ContractValidationResponse | null>(null);
@@ -170,6 +173,7 @@ export function ContractPanel({
         plan={plan}
         compare={compare}
         forecast={forecast}
+        provenance={provenance}
         onPrint={handlePrintPassport}
       />
 

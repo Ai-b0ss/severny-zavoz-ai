@@ -1,0 +1,215 @@
+{
+  "type": "FeatureCollection",
+  "name": "yakutia_shoals_sar",
+  "metadata": {
+    "region_id": "yakutia_2026",
+    "provenance": "FACT_SENTINEL1_SAR",
+    "sensor": "Sentinel-1 SAR RTC (VV/VH)",
+    "method": "2-stage local contrast (CPU)",
+    "generated_at_utc": "2026-12-05T12:00:00Z",
+    "note_ru": "Всепогодная радарная локализация штормовых замывов и лимитирующих перекатов рек Яна и Индигирка (снимает слепоту оптики при облачности 80–96%)."
+  },
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "yak_sar_yana_bar",
+        "region_id": "yakutia_2026",
+        "node_id": "yana_bar",
+        "shoal_name_ru": "Бар р. Яна (штормовой замыв 28–29.08)",
+        "river": "Яна",
+        "provenance": "FACT_SENTINEL1_SAR",
+        "sensor": "Sentinel-1 SAR RTC (VV/VH)",
+        "method": "2-stage local contrast (CPU)",
+        "area_km2": 14.8,
+        "orbit_date": "2026-08-30",
+        "cloud_cover_bypassed_pct": 96,
+        "depth_risk_cm": 198,
+        "vv_vh_contrast_db": 6.9,
+        "risk_level": "CRITICAL",
+        "summary_ru": "Свежий наносной вал на морском баре Яны сразу после шторма 42 м/с; обнаружен радаром сквозь 96% циклоническую облачность."
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [135.88, 71.36],
+            [136.68, 71.4],
+            [136.96, 71.56],
+            [136.62, 71.67],
+            [135.98, 71.56],
+            [135.82, 71.45],
+            [135.88, 71.36]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "yak_sar_diring_ayan",
+        "region_id": "yakutia_2026",
+        "node_id": "yana_ust_kuyga",
+        "shoal_name_ru": "Перекат Диринг-Аян (средняя Яна)",
+        "river": "Яна",
+        "provenance": "FACT_SENTINEL1_SAR",
+        "sensor": "Sentinel-1 SAR RTC (VV/VH)",
+        "method": "2-stage local contrast (CPU)",
+        "area_km2": 8.35,
+        "orbit_date": "2026-08-31",
+        "cloud_cover_bypassed_pct": 88,
+        "depth_risk_cm": 168,
+        "vv_vh_contrast_db": 6.1,
+        "risk_level": "CRITICAL",
+        "summary_ru": "Лимитирующий песчаный перекат Диринг-Аян; проход сухогрузов класса «Сибирский» (290 см) невозможен без лихтеровки."
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [135.34, 70.58],
+            [135.98, 70.61],
+            [136.14, 70.77],
+            [135.72, 70.82],
+            [135.24, 70.72],
+            [135.34, 70.58]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "yak_sar_ust_kuyga_bend",
+        "region_id": "yakutia_2026",
+        "node_id": "yana_ust_kuyga",
+        "shoal_name_ru": "Усть-Куйгинская отмель (347 км р. Яна)",
+        "river": "Яна",
+        "provenance": "FACT_SENTINEL1_SAR",
+        "sensor": "Sentinel-1 SAR RTC (VV/VH)",
+        "method": "2-stage local contrast (CPU)",
+        "area_km2": 5.42,
+        "orbit_date": "2026-09-02",
+        "cloud_cover_bypassed_pct": 81,
+        "depth_risk_cm": 195,
+        "vv_vh_contrast_db": 5.1,
+        "risk_level": "HIGH",
+        "summary_ru": "Расширение прирусловой отмели на подходе к перевалочной базе Усть-Куйга; контролируется паузкой пр. 16801."
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [135.16, 69.88],
+            [135.72, 69.92],
+            [135.78, 70.11],
+            [135.36, 70.13],
+            [135.08, 70.0],
+            [135.16, 69.88]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "yak_sar_indigirka_sypnoy",
+        "region_id": "yakutia_2026",
+        "node_id": "indigirka_sypnoy",
+        "shoal_name_ru": "Перекат Сыпной Яр — Белая Гора (Индигирка)",
+        "river": "Индигирка",
+        "provenance": "FACT_SENTINEL1_SAR",
+        "sensor": "Sentinel-1 SAR RTC (VV/VH)",
+        "method": "2-stage local contrast (CPU)",
+        "area_km2": 12.6,
+        "orbit_date": "2026-08-31",
+        "cloud_cover_bypassed_pct": 92,
+        "depth_risk_cm": 176,
+        "vv_vh_contrast_db": 6.6,
+        "risk_level": "CRITICAL",
+        "summary_ru": "Ключевой узел остановки флота по ст. 77 КВВТ РФ; локальный контраст SAR выделил 12.6 км² обмелевших кос."
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [145.82, 68.26],
+            [146.58, 68.14],
+            [146.96, 68.32],
+            [146.68, 68.62],
+            [146.08, 68.64],
+            [145.74, 68.44],
+            [145.82, 68.26]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "yak_sar_indigirka_bar",
+        "region_id": "yakutia_2026",
+        "node_id": "indigirka_sypnoy",
+        "shoal_name_ru": "Бар р. Индигирка (Колымская протока)",
+        "river": "Индигирка",
+        "provenance": "FACT_SENTINEL1_SAR",
+        "sensor": "Sentinel-1 SAR RTC (VV/VH)",
+        "method": "2-stage local contrast (CPU)",
+        "area_km2": 16.4,
+        "orbit_date": "2026-08-30",
+        "cloud_cover_bypassed_pct": 94,
+        "depth_risk_cm": 188,
+        "vv_vh_contrast_db": 6.4,
+        "risk_level": "CRITICAL",
+        "summary_ru": "Устьевой бар Индигирки со сгонно-нагонным падением уровня; критичен для подхода танкеров с Севморпути."
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [149.68, 71.06],
+            [150.64, 71.18],
+            [151.14, 71.46],
+            [150.74, 71.6],
+            [149.84, 71.38],
+            [149.58, 71.18],
+            [149.68, 71.06]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "yak_sar_chokurdakh_shoal",
+        "region_id": "yakutia_2026",
+        "node_id": "indigirka_sypnoy",
+        "shoal_name_ru": "Чокурдахский перекат (180 км Индигирки)",
+        "river": "Индигирка",
+        "provenance": "FACT_SENTINEL1_SAR",
+        "sensor": "Sentinel-1 SAR RTC (VV/VH)",
+        "method": "2-stage local contrast (CPU)",
+        "area_km2": 7.15,
+        "orbit_date": "2026-09-02",
+        "cloud_cover_bypassed_pct": 85,
+        "depth_risk_cm": 192,
+        "vv_vh_contrast_db": 5.4,
+        "risk_level": "HIGH",
+        "summary_ru": "Мелководное уширение русла у порта Чокурдах; стабильно отслеживается всепогодным C-диапазоном Sentinel-1."
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [147.48, 70.44],
+            [148.18, 70.52],
+            [148.42, 70.72],
+            [147.92, 70.76],
+            [147.42, 70.6],
+            [147.48, 70.44]
+          ]
+        ]
+      }
+    }
+  ]
+}

@@ -473,6 +473,18 @@ def test_dropin_custom_json_upload_loads_4th_region_cleanly(killer_session: _Kil
         )
         assert dims["scrollW"] <= dims["innerW"] + 1
 
+        # Wait for all initial 4th-region browser queries to settle before tearing down the dynamic regions
+        page.wait_for_load_state("networkidle", timeout=10000)
+        killer_session.assert_clean()
+
+        # Switch browser back to built-in Yakutia so no live queries target deleted dynamic regions
+        page.locator('button[data-region="yakutia_2026"]').click()
+        page.wait_for_function(
+            "() => document.querySelector('[data-map-surface=\"true\"]')?.getAttribute('data-region') === 'yakutia_2026'",
+            timeout=10000,
+        )
+        page.wait_for_load_state("networkidle", timeout=10000)
+
         # Clean up dynamic regions so server returns to pristine built-in state
         for rid in ("anabar_test_2026", "kolyma_2026"):
             del_resp = page.request.delete(f"{killer_session.url}/api/regions/drop-in/{rid}")

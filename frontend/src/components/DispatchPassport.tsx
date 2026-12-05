@@ -1,4 +1,4 @@
-import { FileCheck2, Printer, ShieldCheck } from "lucide-react";
+import { FileCheck2, Fingerprint, Lock, Printer, ShieldAlert, ShieldCheck } from "lucide-react";
 import {
   cleanNodeShort,
   type Compare2026Response,
@@ -7,6 +7,7 @@ import {
   fmtShadowPrice,
   fmtSigned,
   type HealthResponse,
+  type ProvenanceResponse,
   type RegionForecast,
   type RerouteAction,
   type ReroutePlan,
@@ -17,10 +18,13 @@ import {
 } from "../api/client";
 import {
   DISPOSITION_LABEL_RU,
+  LATCH_REASON_LABEL_MAP,
   makeActionDispositionKeys,
   summarizeDispositions,
   useDispositions,
+  useLatchJournal,
 } from "../utils/dispositions";
+import { DEFAULT_APPLICABILITY_BOUNDARIES_RU } from "./DecisionProofPanel";
 
 interface DispatchPassportProps {
   regionId: string;
@@ -32,6 +36,7 @@ interface DispatchPassportProps {
   plan: ReroutePlan | null;
   compare: Compare2026Response | null;
   forecast: RegionForecast | null;
+  provenance?: ProvenanceResponse | null;
   onPrint: () => void;
 }
 
@@ -47,9 +52,11 @@ export function DispatchPassport({
   plan,
   compare,
   forecast,
+  provenance = null,
   onPrint,
 }: DispatchPassportProps) {
   const { dispositions } = useDispositions();
+  const { entries: latchEntries } = useLatchJournal(regionId);
   const contractFullActions = Array.isArray(contract.output_payload?.recommended_actions)
     ? (contract.output_payload.recommended_actions as RerouteAction[])
     : null;
@@ -69,6 +76,22 @@ export function DispatchPassport({
   const shaShort = health?.precomputed_sha256
     ? health.precomputed_sha256.slice(0, 12)
     : "live-session";
+
+  const modelBundleSha =
+    provenance?.model_bundle_sha256 ??
+    health?.model_bundle_sha256 ??
+    forecast?.model_bundle_sha256 ??
+    null;
+
+  const applicabilityBoundaries = (
+    provenance?.applicability_boundaries_ru && provenance.applicability_boundaries_ru.length > 0
+      ? provenance.applicability_boundaries_ru
+      : health?.applicability_boundaries_ru && health.applicability_boundaries_ru.length > 0
+        ? health.applicability_boundaries_ru
+        : forecast?.applicability_boundaries_ru && forecast.applicability_boundaries_ru.length > 0
+          ? forecast.applicability_boundaries_ru
+          : DEFAULT_APPLICABILITY_BOUNDARIES_RU
+  ).slice(0, 4);
 
   // Live dynamic saving computed against current plan total cost (never stale default delta!)
   const regionalSaving =
@@ -178,6 +201,41 @@ export function DispatchPassport({
                   Перекат: {fmtShadowPrice(shoalDual.shadow_price_rub_per_unit, shoalDual.unit)}
                 </span>
               )}
+              {modelBundleSha && (
+                <span data-testid="passport-model-sha" title={`Model Bundle SHA-256: ${modelBundleSha}`}>
+                  <Fingerprint size={11} /> Model SHA: {modelBundleSha.slice(0, 12)}
+                </span>
+              )}
+              {latchEntries.length > 0 && (
+                <span data-testid="passport-latch-count">
+                  <Lock size={11} /> LATCH SHA-256: {latchEntries.length}
+                </span>
+              )}
+            </div>
+
+            {latchEntries.length > 0 && (
+              <div className="passport-latch-preview" data-testid="passport-latch-journal">
+                <div className="passport-sub-kicker">
+                  <Lock size={11} /> Журнал спорных рейсов (LATCH SHA-256)
+                </div>
+                {latchEntries.slice(0, 3).map((e, i) => (
+                  <div key={e.commit_id ?? `${e.quote_id}-${i}`} className="passport-latch-line mono">
+                    <span>SHA:{e.plan_sha256.slice(0, 12)} · {e.risk_tier.toUpperCase()} · SLO {e.slo_411fz_status}</span>
+                    <span>Δ {fmtSigned(e.delta_cost_mln_rub)} млн ₽ / {fmtSigned(e.delta_aviation_flights)} р.</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="passport-boundaries-preview" data-testid="passport-boundaries-card">
+              <div className="passport-sub-kicker">
+                <ShieldAlert size={11} /> Границы применимости (что расчёт НЕ доказывает)
+              </div>
+              <ul className="boundaries-list compact">
+                {applicabilityBoundaries.map((b, i) => (
+                  <li key={`pb-${i}`}>{b}</li>
+                ))}
+              </ul>
             </div>
           </>
         )}
@@ -326,6 +384,59 @@ export function DispatchPassport({
                 </div>
               )}
             </div>
+
+            {/* Section 3: Disputed Trips Journal (LATCH SHA-256) */}
+            {latchEntries.length > 0 && (
+              <div className="passport-a4-section">
+                <h2 className="passport-a4-h2">
+                  3. Журнал спорных рейсов и ручных вмешательств (LATCH SHA-256)
+                </h2>
+                <table className="passport-a4-table">
+                  <thead>
+                    <tr>
+                      <th>План SHA-256</th>
+                      <th>Шлюз / SLO</th>
+                      <th className="num-col">Δ бюджет</th>
+                      <th className="num-col">Δ авиа</th>
+                      <th>Причина диспетчера</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {latchEntries.slice(0, 8).map((entry, idx) => (
+                      <tr key={entry.commit_id ?? `${entry.quote_id}-${idx}`}>
+                        <td className="mono">{entry.plan_sha256.slice(0, 14)}</td>
+                        <td className="mono">{entry.risk_tier.toUpperCase()} / {entry.slo_411fz_status}</td>
+                        <td className="mono num-col">{fmtSigned(entry.delta_cost_mln_rub)} млн ₽</td>
+                        <td className="mono num-col">{fmtSigned(entry.delta_aviation_flights)} р.</td>
+                        <td>
+                          {LATCH_REASON_LABEL_MAP[entry.reason_code ?? ""] ?? entry.reason_code ?? "—"}
+                          {entry.reason_text && entry.reason_text !== LATCH_REASON_LABEL_MAP[entry.reason_code ?? ""]
+                            ? ` (${entry.reason_text})`
+                            : ""}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {/* Section 4: Applicability Boundaries ("What the calculation does NOT prove") + Model Bundle SHA-256 */}
+            <div className="passport-a4-section">
+              <h2 className="passport-a4-h2">
+                {latchEntries.length > 0 ? "4." : "3."} Границы применимости (что расчёт НЕ доказывает)
+              </h2>
+              <div className="passport-a4-meta mono">
+                Model Bundle SHA-256: {modelBundleSha ?? "offline-bundle"} · Precomputed SHA-256: {shaShort}
+              </div>
+              <div className="passport-a4-rejected">
+                <ul>
+                  {applicabilityBoundaries.map((b, i) => (
+                    <li key={`a4b-${i}`}>{b}</li>
+                  ))}
+                </ul>
+              </div>
+            </div>
           </>
         )}
 
@@ -338,7 +449,7 @@ export function DispatchPassport({
               : "Данные прогноза синхронизированы."}
           </div>
           <div className="mono" style={{ marginTop: 4 }}>
-            Легенда происхождения: FACT_2026 (фактические данные 2026) · FACT_SENTINEL2_STAC (спутниковый ДЗЗ Sentinel-2 L2A) · MODEL (walk-forward ML / HiGHS MILP) · ASSUMPTION (тарифные и нормо-допущения).
+            Легенда происхождения: FACT_2026 (фактические данные 2026) · FACT_SENTINEL2_STAC / FACT_SENTINEL1_SAR (спутниковый ДЗЗ) · MODEL (walk-forward ML / HiGHS MILP) · ASSUMPTION (тарифные и нормо-допущения).
           </div>
         </footer>
       </section>

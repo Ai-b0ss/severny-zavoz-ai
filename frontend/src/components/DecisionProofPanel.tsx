@@ -1,18 +1,29 @@
 import { useState } from "react";
-import { AlertTriangle, Check, ChevronDown, ChevronUp, ShieldCheck, SlidersHorizontal } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, ChevronUp, Fingerprint, ShieldAlert, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import {
   cleanNodeShort,
   fmt,
   fmt2,
   fmtShadowPrice,
   type MeasureType,
+  type ProvenanceResponse,
+  type RegionForecast,
   type RejectedMeasure,
   type ReroutePlan,
   type ShadowPriceItem,
 } from "../api/client";
 
+export const DEFAULT_APPLICABILITY_BOUNDARIES_RU: string[] = [
+  "Не заменяет официальные лоцманские промеры и ст. 77 КВВТ РФ — расчёт опирается на прогнозные уровни (p50/p05) и ДЗЗ.",
+  "Не моделирует суточную микродинамику штормового сгона без локальных АМС и судовых датчиков в контуре.",
+  "Тарифы флота, лихтеровки, автозимника и штраф недопоставки 2-й кат. имеют статус ASSUMPTION до синхронизации с договорами ЛОРП/ЕРП.",
+  "Работает исключительно в Shadow Mode (fgis_write_back = false, pdn_152fz_processed = false): решение утверждает штаб 411-ФЗ.",
+];
+
 interface DecisionProofPanelProps {
   plan: ReroutePlan;
+  provenance?: ProvenanceResponse | null;
+  forecast?: RegionForecast | null;
 }
 
 const MEASURE_LABEL_SHORT: Record<MeasureType, string> = {
@@ -47,9 +58,25 @@ function depthBasisPrefix(item: RejectedMeasure): string {
   return "прогн. ";
 }
 
-export function DecisionProofPanel({ plan }: DecisionProofPanelProps) {
+export function DecisionProofPanel({
+  plan,
+  provenance = null,
+  forecast = null,
+}: DecisionProofPanelProps) {
   const [expandedRejected, setExpandedRejected] = useState<number | null>(0);
   const [showAllDuals, setShowAllDuals] = useState(false);
+
+  const bundleSha =
+    provenance?.model_bundle_sha256 ??
+    forecast?.model_bundle_sha256 ??
+    null;
+  const boundaries =
+    (provenance?.applicability_boundaries_ru && provenance.applicability_boundaries_ru.length > 0
+      ? provenance.applicability_boundaries_ru
+      : forecast?.applicability_boundaries_ru && forecast.applicability_boundaries_ru.length > 0
+        ? forecast.applicability_boundaries_ru
+        : DEFAULT_APPLICABILITY_BOUNDARIES_RU
+    ).slice(0, 4);
 
   const diag = plan.solver_diagnostics;
   const rob = plan.robustness ?? null;
@@ -277,6 +304,35 @@ export function DecisionProofPanel({ plan }: DecisionProofPanelProps) {
           )}
         </div>
       )}
+
+      {/* 4. Applicability Boundaries ("What the calculation does NOT prove") & Model Bundle SHA-256 */}
+      <div className="card proof-card boundaries-card" data-testid="applicability-boundaries-card">
+        <div className="card-head" style={{ marginBottom: 8 }}>
+          <div>
+            <h3 className="card-title">
+              <ShieldAlert size={14} style={{ color: "var(--status-warning)" }} />
+              Границы применимости (что расчёт НЕ доказывает)
+            </h3>
+            <div className="card-sub">
+              Честная карточка ограничений модели и криптографическая фиксация артефактов
+            </div>
+          </div>
+          <span
+            className="badge badge-quiet mono"
+            data-testid="model-bundle-sha256"
+            title={bundleSha ? `SHA-256 hydro_forecast_bundle.joblib: ${bundleSha}` : "Проверка хэша модельного бандла"}
+            style={{ fontSize: 10.5 }}
+          >
+            <Fingerprint size={11} />
+            {bundleSha ? `SHA-256: ${bundleSha.slice(0, 12)}` : "SHA-256: offline-bundle"}
+          </span>
+        </div>
+        <ul className="boundaries-list">
+          {boundaries.map((line, idx) => (
+            <li key={`bound-${idx}`}>{line}</li>
+          ))}
+        </ul>
+      </div>
     </div>
   );
 }

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from typing import Literal
+import math
+from typing import Any, Literal
 from pydantic import BaseModel, Field, model_validator
 
 Provenance = Literal["FACT_2026", "MODEL", "ASSUMPTION"]
@@ -20,6 +21,10 @@ WATER_VESSEL_MEASURES: tuple[str, ...] = (
 )
 
 
+Slo411fzStatus = Literal["PASS", "WARN", "BREACH"]
+HitlRiskTier = Literal["green", "red"]
+
+
 class RerouteRequest(BaseModel):
     water_drop_cm: int = Field(default=0, ge=0, le=120)
     early_warning_days: int = Field(default=14, ge=3, le=35)
@@ -27,6 +32,51 @@ class RerouteRequest(BaseModel):
     allow_lighterage: bool = Field(default=True)
     allow_winter_road: bool = Field(default=True)
     scenario: Literal["baseline", "optimistic"] = Field(default="baseline")
+    excluded_actions: list[str] = Field(default_factory=list)
+    node_caps: dict[str, dict[str, float]] = Field(default_factory=dict)
+    pareto_mode: bool = Field(default=False)
+
+    @model_validator(mode="after")
+    def _validate_opt_in_overrides(self) -> "RerouteRequest":
+        cleaned_excluded: list[str] = []
+        for item in self.excluded_actions:
+            if not isinstance(item, str) or not item.strip():
+                raise ValueError("excluded_actions entries must be non-empty strings")
+            cleaned_excluded.append(item.strip())
+        self.excluded_actions = cleaned_excluded
+
+        cleaned_caps: dict[str, dict[str, float]] = {}
+        for node_id, measures in self.node_caps.items():
+            if not isinstance(node_id, str) or not node_id.strip():
+                raise ValueError("node_caps node_id keys must be non-empty strings")
+            if not isinstance(measures, dict):
+                raise ValueError(f"node_caps[{node_id!r}] must be an object mapping measure_type to cap tons")
+            node_clean: dict[str, float] = {}
+            for mkey, cap_val in measures.items():
+                if not isinstance(mkey, str) or not mkey.strip():
+                    raise ValueError(f"node_caps[{node_id!r}] measure keys must be non-empty strings")
+                if isinstance(cap_val, bool) or not math.isfinite(float(cap_val)) or float(cap_val) < 0.0:
+                    raise ValueError(
+                        f"node_caps[{node_id!r}][{mkey!r}] must be a finite number >= 0.0"
+                    )
+                node_clean[mkey.strip()] = float(cap_val)
+            cleaned_caps[node_id.strip()] = node_clean
+        self.node_caps = cleaned_caps
+        return self
+
+    @property
+    def has_opt_in_overrides(self) -> bool:
+        return bool(self.excluded_actions or self.node_caps or self.pareto_mode)
+
+    def model_dump(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        data = super().model_dump(*args, **kwargs)
+        if not self.excluded_actions:
+            data.pop("excluded_actions", None)
+        if not self.node_caps:
+            data.pop("node_caps", None)
+        if not self.pareto_mode:
+            data.pop("pareto_mode", None)
+        return data
 
 
 class RerouteAction(BaseModel):
@@ -230,6 +280,26 @@ class CounterfactualReport(BaseModel):
     provenance: Provenance = "MODEL"
 
 
+class ParetoStrategy(BaseModel):
+    strategy_id: str
+    label_ru: str
+    hypothesis_ru: str
+    tradeoff_ru: str
+    is_dominated: bool = False
+    is_recommended_default: bool = False
+    slo_411fz_status: Slo411fzStatus = "WARN"
+    plan_sha256: str
+    delta_cost_mln_rub: float = Field(allow_inf_nan=False)
+    delta_cost_pct: float = Field(allow_inf_nan=False)
+    delta_aviation_flights: int = 0
+    delta_cat1_timely_pre_freeze_pct: float = Field(allow_inf_nan=False)
+    delta_unmet_tons: float = Field(default=0.0, allow_inf_nan=False)
+    summary: RerouteSummary
+    actions: list[RerouteAction] = Field(default_factory=list)
+    shadow_price_highlights: list[ShadowPriceItem] = Field(default_factory=list)
+    provenance: Provenance = "MODEL"
+
+
 class ReroutePlan(BaseModel):
     region_id: str
     region_name: str
@@ -249,6 +319,24 @@ class ReroutePlan(BaseModel):
     robustness: RobustnessSummary | None = None
     solver_diagnostics: SolverDiagnostics | None = None
     actions: list[RerouteAction] = Field(default_factory=list)
+    plan_sha256: str | None = Field(default=None)
+    pareto_portfolio: list[ParetoStrategy] | None = Field(default=None)
+
+    def model_dump(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        data = super().model_dump(*args, **kwargs)
+        req_data = data.get("request")
+        if isinstance(req_data, dict):
+            if not self.request.excluded_actions:
+                req_data.pop("excluded_actions", None)
+            if not self.request.node_caps:
+                req_data.pop("node_caps", None)
+            if not self.request.pareto_mode:
+                req_data.pop("pareto_mode", None)
+        if self.plan_sha256 is None:
+            data.pop("plan_sha256", None)
+        if self.pareto_portfolio is None:
+            data.pop("pareto_portfolio", None)
+        return data
 
 
 def to_dict(model: BaseModel) -> dict:

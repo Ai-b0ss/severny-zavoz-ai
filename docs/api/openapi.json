@@ -33,6 +33,25 @@
         }
       }
     },
+    "/api/provenance": {
+      "get": {
+        "summary": "Get Provenance",
+        "description": "Expose dynamic SHA-256 hashes of model/data artifacts and applicability boundaries.",
+        "operationId": "get_provenance_api_provenance_get",
+        "responses": {
+          "200": {
+            "description": "Криптографический provenance артефактов модели и границы применимости",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvenanceResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/regions": {
       "get": {
         "summary": "List Regions",
@@ -380,6 +399,82 @@
         }
       }
     },
+    "/api/mcp": {
+      "get": {
+        "summary": "Get Mcp Discovery",
+        "description": "Stateless MCP capability discovery endpoint (read-only tools, fgis_write_back=false).",
+        "operationId": "get_mcp_discovery_api_mcp_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpDiscoveryResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "MCP адаптер недоступен",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Post Mcp Jsonrpc",
+        "description": "Stateless MCP JSON-RPC 2.0 endpoint exposing 5 read-only dispatcher tools.",
+        "operationId": "post_mcp_jsonrpc_api_mcp_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpJsonRpcRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Stateless MCP JSON-RPC 2.0 ответ",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpJsonRpcResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "MCP адаптер недоступен",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/regions/{region_id}/geo": {
       "get": {
         "summary": "Get Region Geo",
@@ -431,6 +526,46 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/regions/{region_id}/shoals-sar": {
+      "get": {
+        "summary": "Get Region Shoals Sar",
+        "description": "Serve static RFC 7946 Sentinel-1 SAR shoal overlays or a clean empty fallback for unseen regions.",
+        "operationId": "get_region_shoals_sar_api_regions__region_id__shoals_sar_get",
+        "parameters": [
+          {
+            "name": "region_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Region Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "RFC 7946 полигоны обнажившихся отмелей Sentinel-1 SAR RTC (с пустым фоллбеком для новых регионов)",
+            "content": {
+              "application/geo+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShoalsSarFeatureCollection"
                 }
               }
             }
@@ -579,6 +714,246 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ReroutePlan"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Регион не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/regions/{region_id}/hitl/quote": {
+      "post": {
+        "summary": "Post Hitl Quote",
+        "description": "LATCH Phase 1 (quote): live HiGHS re-solve computing exact price of manual override & SHA-256.",
+        "operationId": "post_hitl_quote_api_regions__region_id__hitl_quote_post",
+        "parameters": [
+          {
+            "name": "region_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Region Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HitlQuoteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HitlQuoteResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Регион не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/regions/{region_id}/hitl/commit": {
+      "post": {
+        "summary": "Post Hitl Commit",
+        "description": "LATCH Phase 2–3 (approve SHA-256 -> idempotent commit): read-only Shadow Mode journal.",
+        "operationId": "post_hitl_commit_api_regions__region_id__hitl_commit_post",
+        "parameters": [
+          {
+            "name": "region_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Region Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HitlCommitRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HitlCommitResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Регион или котировка LATCH не найдены",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт SHA-256 целостности плана LATCH",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Красный шлюз Anti-Approval-Fatigue: требуется причина и подтверждение",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/regions/{region_id}/hitl/journal": {
+      "get": {
+        "summary": "Get Hitl Journal",
+        "description": "Return disputed-trips LATCH commit journal for a region (read-only Shadow Mode).",
+        "operationId": "get_hitl_journal_api_regions__region_id__hitl_journal_get",
+        "parameters": [
+          {
+            "name": "region_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Region Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HitlJournalResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Регион не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/regions/{region_id}/pareto": {
+      "post": {
+        "summary": "Post Pareto Portfolio",
+        "description": "QD-Rec epsilon-constraint Pareto portfolio (3-4 distinct HiGHS MILP strategies in <50 ms).",
+        "operationId": "post_pareto_portfolio_api_regions__region_id__pareto_post",
+        "parameters": [
+          {
+            "name": "region_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Region Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ParetoPortfolioRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParetoPortfolioResponse"
                 }
               }
             }
@@ -4377,6 +4752,24 @@
           "metrics": {
             "$ref": "#/components/schemas/ForecastMetrics"
           },
+          "model_bundle_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Bundle Sha256"
+          },
+          "applicability_boundaries_ru": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Applicability Boundaries Ru"
+          },
           "provenance": {
             "type": "string",
             "enum": [
@@ -4684,6 +5077,24 @@
             },
             "type": "array",
             "title": "Precomputed Regions"
+          },
+          "model_bundle_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Bundle Sha256"
+          },
+          "applicability_boundaries_ru": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Applicability Boundaries Ru"
           }
         },
         "type": "object",
@@ -4695,6 +5106,579 @@
           "frontend_ready"
         ],
         "title": "HealthResponse"
+      },
+      "HitlCommitRequest": {
+        "properties": {
+          "quote_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Quote Id"
+          },
+          "expected_plan_sha256": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 64,
+            "title": "Expected Plan Sha256"
+          },
+          "idempotency_key": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Idempotency Key"
+          },
+          "approved_by": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Approved By",
+            "default": "Диспетчер штаба"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          },
+          "reason_text": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Text"
+          },
+          "confirm_red_override": {
+            "type": "boolean",
+            "title": "Confirm Red Override",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "quote_id",
+          "expected_plan_sha256",
+          "idempotency_key"
+        ],
+        "title": "HitlCommitRequest"
+      },
+      "HitlCommitResponse": {
+        "properties": {
+          "committed": {
+            "type": "boolean",
+            "title": "Committed",
+            "default": true
+          },
+          "idempotent_replay": {
+            "type": "boolean",
+            "title": "Idempotent Replay",
+            "default": false
+          },
+          "commit_id": {
+            "type": "string",
+            "title": "Commit Id"
+          },
+          "quote_id": {
+            "type": "string",
+            "title": "Quote Id"
+          },
+          "region_id": {
+            "type": "string",
+            "title": "Region Id"
+          },
+          "plan_sha256": {
+            "type": "string",
+            "title": "Plan Sha256"
+          },
+          "risk_tier": {
+            "type": "string",
+            "enum": [
+              "green",
+              "red"
+            ],
+            "title": "Risk Tier"
+          },
+          "slo_411fz_status": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "WARN",
+              "BREACH"
+            ],
+            "title": "Slo 411Fz Status"
+          },
+          "entry": {
+            "$ref": "#/components/schemas/HitlJournalEntry"
+          },
+          "committed_plan": {
+            "$ref": "#/components/schemas/ReroutePlan"
+          },
+          "fgis_write_back": {
+            "type": "boolean",
+            "title": "Fgis Write Back",
+            "default": false
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance",
+            "default": "MODEL"
+          }
+        },
+        "type": "object",
+        "required": [
+          "commit_id",
+          "quote_id",
+          "region_id",
+          "plan_sha256",
+          "risk_tier",
+          "slo_411fz_status",
+          "entry",
+          "committed_plan"
+        ],
+        "title": "HitlCommitResponse"
+      },
+      "HitlJournalEntry": {
+        "properties": {
+          "commit_id": {
+            "type": "string",
+            "title": "Commit Id"
+          },
+          "quote_id": {
+            "type": "string",
+            "title": "Quote Id"
+          },
+          "region_id": {
+            "type": "string",
+            "title": "Region Id"
+          },
+          "scenario": {
+            "type": "string",
+            "enum": [
+              "baseline",
+              "optimistic"
+            ],
+            "title": "Scenario"
+          },
+          "idempotency_key": {
+            "type": "string",
+            "title": "Idempotency Key"
+          },
+          "committed_at_utc": {
+            "type": "string",
+            "title": "Committed At Utc"
+          },
+          "approved_by": {
+            "type": "string",
+            "title": "Approved By"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          },
+          "reason_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Text"
+          },
+          "excluded_actions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Excluded Actions"
+          },
+          "node_caps": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Node Caps"
+          },
+          "plan_sha256": {
+            "type": "string",
+            "title": "Plan Sha256"
+          },
+          "baseline_sha256": {
+            "type": "string",
+            "title": "Baseline Sha256"
+          },
+          "risk_tier": {
+            "type": "string",
+            "enum": [
+              "green",
+              "red"
+            ],
+            "title": "Risk Tier"
+          },
+          "critical_budget_impact": {
+            "type": "boolean",
+            "title": "Critical Budget Impact"
+          },
+          "slo_411fz_status": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "WARN",
+              "BREACH"
+            ],
+            "title": "Slo 411Fz Status"
+          },
+          "delta_cost_mln_rub": {
+            "type": "number",
+            "title": "Delta Cost Mln Rub"
+          },
+          "delta_cost_pct": {
+            "type": "number",
+            "title": "Delta Cost Pct"
+          },
+          "delta_aviation_flights": {
+            "type": "integer",
+            "title": "Delta Aviation Flights"
+          },
+          "delta_cat1_timely_pre_freeze_pct": {
+            "type": "number",
+            "title": "Delta Cat1 Timely Pre Freeze Pct"
+          },
+          "delta_unmet_tons": {
+            "type": "number",
+            "title": "Delta Unmet Tons"
+          },
+          "price_of_override_ru": {
+            "type": "string",
+            "title": "Price Of Override Ru"
+          },
+          "quoted_summary": {
+            "$ref": "#/components/schemas/RerouteSummary"
+          },
+          "fgis_write_back": {
+            "type": "boolean",
+            "title": "Fgis Write Back",
+            "default": false
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance",
+            "default": "MODEL"
+          }
+        },
+        "type": "object",
+        "required": [
+          "commit_id",
+          "quote_id",
+          "region_id",
+          "scenario",
+          "idempotency_key",
+          "committed_at_utc",
+          "approved_by",
+          "plan_sha256",
+          "baseline_sha256",
+          "risk_tier",
+          "critical_budget_impact",
+          "slo_411fz_status",
+          "delta_cost_mln_rub",
+          "delta_cost_pct",
+          "delta_aviation_flights",
+          "delta_cat1_timely_pre_freeze_pct",
+          "delta_unmet_tons",
+          "price_of_override_ru",
+          "quoted_summary"
+        ],
+        "title": "HitlJournalEntry"
+      },
+      "HitlJournalResponse": {
+        "properties": {
+          "region_id": {
+            "type": "string",
+            "title": "Region Id"
+          },
+          "entries_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Entries Count"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/HitlJournalEntry"
+            },
+            "type": "array",
+            "title": "Entries"
+          },
+          "fgis_write_back": {
+            "type": "boolean",
+            "title": "Fgis Write Back",
+            "default": false
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance",
+            "default": "MODEL"
+          }
+        },
+        "type": "object",
+        "required": [
+          "region_id",
+          "entries_count"
+        ],
+        "title": "HitlJournalResponse"
+      },
+      "HitlQuoteRequest": {
+        "properties": {
+          "water_drop_cm": {
+            "type": "integer",
+            "maximum": 120.0,
+            "minimum": 0.0,
+            "title": "Water Drop Cm",
+            "default": 0
+          },
+          "early_warning_days": {
+            "type": "integer",
+            "maximum": 35.0,
+            "minimum": 3.0,
+            "title": "Early Warning Days",
+            "default": 14
+          },
+          "storm_disruption": {
+            "type": "boolean",
+            "title": "Storm Disruption",
+            "default": true
+          },
+          "allow_lighterage": {
+            "type": "boolean",
+            "title": "Allow Lighterage",
+            "default": true
+          },
+          "allow_winter_road": {
+            "type": "boolean",
+            "title": "Allow Winter Road",
+            "default": true
+          },
+          "scenario": {
+            "type": "string",
+            "enum": [
+              "baseline",
+              "optimistic"
+            ],
+            "title": "Scenario",
+            "default": "baseline"
+          },
+          "excluded_actions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Excluded Actions"
+          },
+          "node_caps": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Node Caps"
+          }
+        },
+        "type": "object",
+        "title": "HitlQuoteRequest"
+      },
+      "HitlQuoteResponse": {
+        "properties": {
+          "quote_id": {
+            "type": "string",
+            "title": "Quote Id"
+          },
+          "region_id": {
+            "type": "string",
+            "title": "Region Id"
+          },
+          "scenario": {
+            "type": "string",
+            "enum": [
+              "baseline",
+              "optimistic"
+            ],
+            "title": "Scenario"
+          },
+          "created_at_utc": {
+            "type": "string",
+            "title": "Created At Utc"
+          },
+          "excluded_actions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Excluded Actions"
+          },
+          "node_caps": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Node Caps"
+          },
+          "baseline_sha256": {
+            "type": "string",
+            "title": "Baseline Sha256"
+          },
+          "plan_sha256": {
+            "type": "string",
+            "title": "Plan Sha256"
+          },
+          "compute_ms": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Compute Ms"
+          },
+          "delta_cost_mln_rub": {
+            "type": "number",
+            "title": "Delta Cost Mln Rub"
+          },
+          "delta_cost_pct": {
+            "type": "number",
+            "title": "Delta Cost Pct"
+          },
+          "delta_aviation_flights": {
+            "type": "integer",
+            "title": "Delta Aviation Flights"
+          },
+          "delta_cat1_timely_pre_freeze_pct": {
+            "type": "number",
+            "title": "Delta Cat1 Timely Pre Freeze Pct"
+          },
+          "delta_unmet_tons": {
+            "type": "number",
+            "title": "Delta Unmet Tons"
+          },
+          "risk_tier": {
+            "type": "string",
+            "enum": [
+              "green",
+              "red"
+            ],
+            "title": "Risk Tier"
+          },
+          "critical_budget_impact": {
+            "type": "boolean",
+            "title": "Critical Budget Impact"
+          },
+          "requires_reason_confirmation": {
+            "type": "boolean",
+            "title": "Requires Reason Confirmation"
+          },
+          "slo_411fz_status": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "WARN",
+              "BREACH"
+            ],
+            "title": "Slo 411Fz Status"
+          },
+          "risk_reasons_ru": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Risk Reasons Ru"
+          },
+          "price_of_override_ru": {
+            "type": "string",
+            "title": "Price Of Override Ru"
+          },
+          "baseline_summary": {
+            "$ref": "#/components/schemas/RerouteSummary"
+          },
+          "quoted_summary": {
+            "$ref": "#/components/schemas/RerouteSummary"
+          },
+          "quoted_plan": {
+            "$ref": "#/components/schemas/ReroutePlan"
+          },
+          "fgis_write_back": {
+            "type": "boolean",
+            "title": "Fgis Write Back",
+            "default": false
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance",
+            "default": "MODEL"
+          }
+        },
+        "type": "object",
+        "required": [
+          "quote_id",
+          "region_id",
+          "scenario",
+          "created_at_utc",
+          "baseline_sha256",
+          "plan_sha256",
+          "compute_ms",
+          "delta_cost_mln_rub",
+          "delta_cost_pct",
+          "delta_aviation_flights",
+          "delta_cat1_timely_pre_freeze_pct",
+          "delta_unmet_tons",
+          "risk_tier",
+          "critical_budget_impact",
+          "requires_reason_confirmation",
+          "slo_411fz_status",
+          "price_of_override_ru",
+          "baseline_summary",
+          "quoted_summary",
+          "quoted_plan"
+        ],
+        "title": "HitlQuoteResponse"
       },
       "HydrologySeriesPoint": {
         "properties": {
@@ -4761,6 +5745,187 @@
           "closed_government_data_required"
         ],
         "title": "InputContractSpec"
+      },
+      "McpDiscoveryResponse": {
+        "properties": {
+          "protocol": {
+            "type": "string",
+            "title": "Protocol",
+            "default": "mcp-stateless-jsonrpc-2.0"
+          },
+          "endpoint": {
+            "type": "string",
+            "title": "Endpoint",
+            "default": "/api/mcp"
+          },
+          "stateless": {
+            "type": "boolean",
+            "title": "Stateless",
+            "default": true
+          },
+          "fgis_write_back": {
+            "type": "boolean",
+            "title": "Fgis Write Back",
+            "default": false
+          },
+          "server_info": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Server Info"
+          },
+          "tools_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Tools Count"
+          },
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/McpToolSpec"
+            },
+            "type": "array",
+            "title": "Tools"
+          }
+        },
+        "type": "object",
+        "required": [
+          "server_info",
+          "tools_count"
+        ],
+        "title": "McpDiscoveryResponse"
+      },
+      "McpJsonRpcRequest": {
+        "properties": {
+          "jsonrpc": {
+            "type": "string",
+            "title": "Jsonrpc",
+            "default": "2.0"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "method": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Method"
+          },
+          "params": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Params"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "method"
+        ],
+        "title": "McpJsonRpcRequest"
+      },
+      "McpJsonRpcResponse": {
+        "properties": {
+          "jsonrpc": {
+            "type": "string",
+            "title": "Jsonrpc",
+            "default": "2.0"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "title": "McpJsonRpcResponse"
+      },
+      "McpToolSpec": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "inputSchema": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Inputschema"
+          },
+          "annotations": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Annotations"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "inputSchema"
+        ],
+        "title": "McpToolSpec"
       },
       "NodeRiskProfile": {
         "properties": {
@@ -4911,6 +6076,338 @@
           "dead_gap_protected_cat1_pct"
         ],
         "title": "NodeRiskProfile"
+      },
+      "ParetoPortfolioRequest": {
+        "properties": {
+          "water_drop_cm": {
+            "type": "integer",
+            "maximum": 120.0,
+            "minimum": 0.0,
+            "title": "Water Drop Cm",
+            "default": 0
+          },
+          "early_warning_days": {
+            "type": "integer",
+            "maximum": 35.0,
+            "minimum": 3.0,
+            "title": "Early Warning Days",
+            "default": 14
+          },
+          "storm_disruption": {
+            "type": "boolean",
+            "title": "Storm Disruption",
+            "default": true
+          },
+          "allow_lighterage": {
+            "type": "boolean",
+            "title": "Allow Lighterage",
+            "default": true
+          },
+          "allow_winter_road": {
+            "type": "boolean",
+            "title": "Allow Winter Road",
+            "default": true
+          },
+          "scenario": {
+            "type": "string",
+            "enum": [
+              "baseline",
+              "optimistic"
+            ],
+            "title": "Scenario",
+            "default": "baseline"
+          },
+          "excluded_actions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Excluded Actions"
+          },
+          "node_caps": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Node Caps"
+          }
+        },
+        "type": "object",
+        "title": "ParetoPortfolioRequest"
+      },
+      "ParetoPortfolioResponse": {
+        "properties": {
+          "region_id": {
+            "type": "string",
+            "title": "Region Id"
+          },
+          "scenario": {
+            "type": "string",
+            "enum": [
+              "baseline",
+              "optimistic"
+            ],
+            "title": "Scenario"
+          },
+          "strategies": {
+            "items": {
+              "$ref": "#/components/schemas/ParetoStrategy"
+            },
+            "type": "array",
+            "title": "Strategies"
+          },
+          "compute_ms": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Compute Ms"
+          },
+          "fgis_write_back": {
+            "type": "boolean",
+            "title": "Fgis Write Back",
+            "default": false
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance",
+            "default": "MODEL"
+          }
+        },
+        "type": "object",
+        "required": [
+          "region_id",
+          "scenario",
+          "strategies",
+          "compute_ms"
+        ],
+        "title": "ParetoPortfolioResponse"
+      },
+      "ParetoStrategy": {
+        "properties": {
+          "strategy_id": {
+            "type": "string",
+            "title": "Strategy Id"
+          },
+          "label_ru": {
+            "type": "string",
+            "title": "Label Ru"
+          },
+          "hypothesis_ru": {
+            "type": "string",
+            "title": "Hypothesis Ru"
+          },
+          "tradeoff_ru": {
+            "type": "string",
+            "title": "Tradeoff Ru"
+          },
+          "is_dominated": {
+            "type": "boolean",
+            "title": "Is Dominated",
+            "default": false
+          },
+          "is_recommended_default": {
+            "type": "boolean",
+            "title": "Is Recommended Default",
+            "default": false
+          },
+          "slo_411fz_status": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "WARN",
+              "BREACH"
+            ],
+            "title": "Slo 411Fz Status",
+            "default": "WARN"
+          },
+          "plan_sha256": {
+            "type": "string",
+            "title": "Plan Sha256"
+          },
+          "delta_cost_mln_rub": {
+            "type": "number",
+            "title": "Delta Cost Mln Rub"
+          },
+          "delta_cost_pct": {
+            "type": "number",
+            "title": "Delta Cost Pct"
+          },
+          "delta_aviation_flights": {
+            "type": "integer",
+            "title": "Delta Aviation Flights",
+            "default": 0
+          },
+          "delta_cat1_timely_pre_freeze_pct": {
+            "type": "number",
+            "title": "Delta Cat1 Timely Pre Freeze Pct"
+          },
+          "delta_unmet_tons": {
+            "type": "number",
+            "title": "Delta Unmet Tons",
+            "default": 0.0
+          },
+          "summary": {
+            "$ref": "#/components/schemas/RerouteSummary"
+          },
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/RerouteAction"
+            },
+            "type": "array",
+            "title": "Actions"
+          },
+          "shadow_price_highlights": {
+            "items": {
+              "$ref": "#/components/schemas/ShadowPriceItem"
+            },
+            "type": "array",
+            "title": "Shadow Price Highlights"
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance",
+            "default": "MODEL"
+          }
+        },
+        "type": "object",
+        "required": [
+          "strategy_id",
+          "label_ru",
+          "hypothesis_ru",
+          "tradeoff_ru",
+          "plan_sha256",
+          "delta_cost_mln_rub",
+          "delta_cost_pct",
+          "delta_cat1_timely_pre_freeze_pct",
+          "summary"
+        ],
+        "title": "ParetoStrategy"
+      },
+      "ProvenanceResponse": {
+        "properties": {
+          "contract_version": {
+            "type": "string",
+            "title": "Contract Version"
+          },
+          "deployment_mode": {
+            "type": "string",
+            "const": "STANDALONE_SHADOW_MODE",
+            "title": "Deployment Mode",
+            "default": "STANDALONE_SHADOW_MODE"
+          },
+          "fgis_write_back": {
+            "type": "boolean",
+            "title": "Fgis Write Back",
+            "default": false
+          },
+          "pdn_152fz_processed": {
+            "type": "boolean",
+            "title": "Pdn 152Fz Processed",
+            "default": false
+          },
+          "offline_capable": {
+            "type": "boolean",
+            "title": "Offline Capable",
+            "default": true
+          },
+          "model_bundle_path": {
+            "type": "string",
+            "title": "Model Bundle Path"
+          },
+          "model_bundle_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Bundle Sha256"
+          },
+          "metrics_artifact_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metrics Artifact Sha256"
+          },
+          "regions_dataset_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Regions Dataset Sha256"
+          },
+          "precomputed_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Precomputed Sha256"
+          },
+          "applicability_boundaries_title_ru": {
+            "type": "string",
+            "title": "Applicability Boundaries Title Ru",
+            "default": "Границы применимости (что расчёт НЕ доказывает)"
+          },
+          "applicability_boundaries_ru": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Applicability Boundaries Ru"
+          },
+          "provenance_legend_ru": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Provenance Legend Ru"
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance",
+            "default": "MODEL"
+          }
+        },
+        "type": "object",
+        "required": [
+          "contract_version",
+          "model_bundle_path",
+          "applicability_boundaries_ru",
+          "provenance_legend_ru"
+        ],
+        "title": "ProvenanceResponse"
       },
       "RegionCenter": {
         "properties": {
@@ -5487,6 +6984,31 @@
             },
             "type": "array",
             "title": "Actions"
+          },
+          "plan_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Sha256"
+          },
+          "pareto_portfolio": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ParetoStrategy"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pareto Portfolio"
           }
         },
         "type": "object",
@@ -5539,6 +7061,28 @@
             ],
             "title": "Scenario",
             "default": "baseline"
+          },
+          "excluded_actions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Excluded Actions"
+          },
+          "node_caps": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Node Caps"
+          },
+          "pareto_mode": {
+            "type": "boolean",
+            "title": "Pareto Mode",
+            "default": false
           }
         },
         "type": "object",
@@ -6203,6 +7747,179 @@
           "explanation_ru"
         ],
         "title": "ShadowPriceItem"
+      },
+      "ShoalsSarFeature": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "Feature",
+            "title": "Type"
+          },
+          "properties": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Properties"
+          },
+          "geometry": {
+            "$ref": "#/components/schemas/ShoalsSarGeometry"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "type",
+          "properties",
+          "geometry"
+        ],
+        "title": "ShoalsSarFeature"
+      },
+      "ShoalsSarFeatureCollection": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "FeatureCollection",
+            "title": "Type"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "region_id": {
+            "type": "string",
+            "title": "Region Id"
+          },
+          "available": {
+            "type": "boolean",
+            "title": "Available"
+          },
+          "features_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Features Count",
+            "default": 0
+          },
+          "sensor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sensor"
+          },
+          "method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method"
+          },
+          "note_ru": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note Ru"
+          },
+          "provenance": {
+            "type": "string",
+            "title": "Provenance",
+            "default": "MODEL"
+          },
+          "features": {
+            "items": {
+              "$ref": "#/components/schemas/ShoalsSarFeature"
+            },
+            "type": "array",
+            "title": "Features"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "type",
+          "region_id",
+          "available"
+        ],
+        "title": "ShoalsSarFeatureCollection"
+      },
+      "ShoalsSarGeometry": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "coordinates": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "items": {
+                  "items": {
+                    "items": {
+                      "type": "number"
+                    },
+                    "type": "array"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "items": {
+                  "items": {
+                    "items": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "type": "array"
+                    },
+                    "type": "array"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              }
+            ],
+            "title": "Coordinates"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "coordinates"
+        ],
+        "title": "ShoalsSarGeometry"
       },
       "SimulateRegionRequest": {
         "properties": {
@@ -7112,7 +8829,14 @@
             "$ref": "#/components/schemas/WhatIfToolCall"
           },
           "stress_result": {
-            "$ref": "#/components/schemas/StressTestResponse"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StressTestResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "answer_ru": {
             "type": "string",
@@ -7138,6 +8862,120 @@
             ],
             "title": "Provenance",
             "default": "MODEL"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "unsure",
+              "refuse"
+            ],
+            "title": "Status",
+            "default": "ok"
+          },
+          "actual_engine": {
+            "type": "string",
+            "enum": [
+              "deterministic",
+              "local_slm",
+              "remote_llm"
+            ],
+            "title": "Actual Engine",
+            "default": "deterministic"
+          },
+          "fgis_write_back": {
+            "type": "boolean",
+            "title": "Fgis Write Back",
+            "default": false
+          },
+          "selected_tool": {
+            "type": "string",
+            "enum": [
+              "run_stress_test",
+              "find_breaking_point",
+              "explain_decision",
+              "compare_counterfactuals",
+              "report_data_gap"
+            ],
+            "title": "Selected Tool",
+            "default": "run_stress_test"
+          },
+          "tool_calls": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Tool Calls"
+          },
+          "provenance_claims": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Provenance Claims"
+          },
+          "coe_verified": {
+            "type": "boolean",
+            "title": "Coe Verified",
+            "default": true
+          },
+          "a2ui_widgets": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "A2Ui Widgets"
+          },
+          "breaking_point": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Breaking Point"
+          },
+          "counterfactual_comparison": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Counterfactual Comparison"
+          },
+          "decision_explanation": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Explanation"
+          },
+          "data_gap": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Gap"
           }
         },
         "type": "object",
@@ -7146,7 +8984,6 @@
           "query",
           "parsed_params",
           "tool_call",
-          "stress_result",
           "answer_ru",
           "recommended_action_ru",
           "suggested_queries"
@@ -7212,18 +9049,23 @@
         "properties": {
           "name": {
             "type": "string",
-            "const": "run_stress_test",
+            "enum": [
+              "run_stress_test",
+              "find_breaking_point",
+              "explain_decision",
+              "compare_counterfactuals",
+              "report_data_gap"
+            ],
             "title": "Name",
             "default": "run_stress_test"
           },
           "arguments": {
-            "$ref": "#/components/schemas/StressTestRequest"
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Arguments"
           }
         },
         "type": "object",
-        "required": [
-          "arguments"
-        ],
         "title": "WhatIfToolCall"
       }
     }

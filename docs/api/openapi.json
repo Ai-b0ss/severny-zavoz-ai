@@ -534,6 +534,55 @@
             }
           },
           "422": {
+            "description": "Некорректная дата as_of_date или параметры запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/regions/{region_id}/forecast-scrubber": {
+      "get": {
+        "summary": "Get Forecast Scrubber",
+        "operationId": "get_forecast_scrubber_api_regions__region_id__forecast_scrubber_get",
+        "parameters": [
+          {
+            "name": "region_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Region Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForecastScrubberResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Регион или скраббер прогноза не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
             "description": "Validation Error",
             "content": {
               "application/json": {
@@ -612,11 +661,11 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "Некорректные параметры запроса или as_of_date",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -671,11 +720,11 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "Некорректные параметры запроса или as_of_date",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -3408,6 +3457,202 @@
         ],
         "title": "ForecastBiasSensitivityRow"
       },
+      "ForecastDayPoint": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "title": "Date"
+          },
+          "h": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "H"
+          },
+          "depth_p50_cm": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Depth P50 Cm"
+          },
+          "depth_p10_cm": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Depth P10 Cm"
+          },
+          "depth_p05_cm": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Depth P05 Cm"
+          },
+          "depth_p02_cm": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Depth P02 Cm"
+          },
+          "depth_p01_cm": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Depth P01 Cm"
+          },
+          "p_below_std_draft": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "P Below Std Draft"
+          },
+          "p_below_lgt_draft": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "P Below Lgt Draft"
+          },
+          "passable_std_at_p05": {
+            "type": "boolean",
+            "title": "Passable Std At P05"
+          },
+          "passable_lgt_at_p05": {
+            "type": "boolean",
+            "title": "Passable Lgt At P05"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "date",
+          "h",
+          "depth_p50_cm",
+          "depth_p10_cm",
+          "depth_p05_cm",
+          "depth_p02_cm",
+          "depth_p01_cm",
+          "p_below_std_draft",
+          "p_below_lgt_draft",
+          "passable_std_at_p05",
+          "passable_lgt_at_p05"
+        ],
+        "title": "ForecastDayPoint"
+      },
+      "ForecastDecadePoint": {
+        "properties": {
+          "start": {
+            "type": "string",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "title": "End"
+          },
+          "h_from": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "H From"
+          },
+          "h_to": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "H To"
+          },
+          "min_depth_p50_cm": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Min Depth P50 Cm"
+          },
+          "min_depth_p10_cm": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Min Depth P10 Cm"
+          },
+          "min_depth_p05_cm": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Min Depth P05 Cm"
+          },
+          "p_below_std_draft": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "P Below Std Draft"
+          },
+          "p_below_lgt_draft": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "P Below Lgt Draft"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "MODEL",
+              "CLIMATOLOGY"
+            ],
+            "title": "Source"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "start",
+          "end",
+          "h_from",
+          "h_to",
+          "min_depth_p50_cm",
+          "min_depth_p10_cm",
+          "min_depth_p05_cm",
+          "p_below_std_draft",
+          "p_below_lgt_draft",
+          "source"
+        ],
+        "title": "ForecastDecadePoint"
+      },
+      "ForecastFreezeUp": {
+        "properties": {
+          "p10": {
+            "type": "string",
+            "title": "P10"
+          },
+          "p50": {
+            "type": "string",
+            "title": "P50"
+          },
+          "p90": {
+            "type": "string",
+            "title": "P90"
+          },
+          "proxy": {
+            "type": "string",
+            "title": "Proxy"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance",
+            "default": "MODEL"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "p10",
+          "p50",
+          "p90",
+          "proxy"
+        ],
+        "title": "ForecastFreezeUp"
+      },
       "ForecastMetrics": {
         "properties": {
           "model_type": {
@@ -3645,6 +3890,112 @@
             },
             "type": "array",
             "title": "Planned Integrations"
+          },
+          "test_2026_bulletin": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Test 2026 Bulletin"
+          },
+          "test_2026_glofas": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Test 2026 Glofas"
+          },
+          "cv_2012_2025": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cv 2012 2025"
+          },
+          "skill_by_h": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Skill By H"
+          },
+          "coverage_by_quantile": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverage By Quantile"
+          },
+          "dangerous_miss_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dangerous Miss Rate"
+          },
+          "false_alarm_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "False Alarm Rate"
+          },
+          "depth_calibration_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depth Calibration Enabled"
+          },
+          "depth_calibration_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depth Calibration Status"
+          },
+          "depth_calibration_note_ru": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depth Calibration Note Ru"
           },
           "val_2025": {
             "anyOf": [
@@ -3956,6 +4307,37 @@
               }
             ]
           },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/ForecastDayPoint"
+            },
+            "type": "array",
+            "title": "Days"
+          },
+          "decades": {
+            "items": {
+              "$ref": "#/components/schemas/ForecastDecadePoint"
+            },
+            "type": "array",
+            "title": "Decades"
+          },
+          "seasonal_outlook": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SeasonalOutlook"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "route": {
+            "items": {
+              "$ref": "#/components/schemas/RouteSegmentForecast"
+            },
+            "type": "array",
+            "title": "Route"
+          },
           "provenance": {
             "type": "string",
             "enum": [
@@ -4010,9 +4392,46 @@
             ],
             "title": "As Of Date"
           },
+          "issued_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issued At"
+          },
+          "model_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Version"
+          },
+          "horizon_days": {
+            "type": "integer",
+            "title": "Horizon Days",
+            "default": 14
+          },
           "freeze_up_date": {
             "type": "string",
             "title": "Freeze Up Date"
+          },
+          "freeze_up_forecast": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ForecastFreezeUp"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "winter_road_open_date": {
             "type": "string",
@@ -4021,6 +4440,16 @@
           "dead_gap_days": {
             "type": "integer",
             "title": "Dead Gap Days"
+          },
+          "scenario": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ForecastScenario"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "predicted_breakup_date": {
             "anyOf": [
@@ -4467,6 +4896,158 @@
           "metrics"
         ],
         "title": "ForecastResponse"
+      },
+      "ForecastScenario": {
+        "properties": {
+          "water_drop_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Water Drop Cm"
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance",
+            "default": "ASSUMPTION"
+          }
+        },
+        "type": "object",
+        "required": [
+          "water_drop_cm"
+        ],
+        "title": "ForecastScenario"
+      },
+      "ForecastScrubberResponse": {
+        "properties": {
+          "region_id": {
+            "type": "string",
+            "title": "Region Id"
+          },
+          "date_from": {
+            "type": "string",
+            "title": "Date From"
+          },
+          "date_to": {
+            "type": "string",
+            "title": "Date To"
+          },
+          "model_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Version"
+          },
+          "dates": {
+            "items": {
+              "$ref": "#/components/schemas/ScrubberDateSnapshot"
+            },
+            "type": "array",
+            "title": "Dates"
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance",
+            "default": "MODEL"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "region_id",
+          "date_from",
+          "date_to",
+          "dates"
+        ],
+        "title": "ForecastScrubberResponse"
+      },
+      "ForecastSegmentDayPoint": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "title": "Date"
+          },
+          "h": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "H"
+          },
+          "discharge_p50_m3s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discharge P50 M3S"
+          },
+          "depth_p50_cm": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Depth P50 Cm"
+          },
+          "depth_p10_cm": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Depth P10 Cm"
+          },
+          "depth_p05_cm": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Depth P05 Cm"
+          },
+          "depth_p02_cm": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Depth P02 Cm"
+          },
+          "depth_p01_cm": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Depth P01 Cm"
+          },
+          "p_below_std_draft": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "P Below Std Draft"
+          },
+          "p_below_lgt_draft": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "P Below Lgt Draft"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "date",
+          "h",
+          "depth_p50_cm",
+          "depth_p10_cm",
+          "depth_p05_cm",
+          "depth_p02_cm",
+          "depth_p01_cm",
+          "p_below_std_draft",
+          "p_below_lgt_draft"
+        ],
+        "title": "ForecastSegmentDayPoint"
       },
       "ForecastTimelinePoint": {
         "properties": {
@@ -4975,6 +5556,52 @@
           "dead_gap_protected_cat1_pct"
         ],
         "title": "NodeRiskProfile"
+      },
+      "QuantileDateBand": {
+        "properties": {
+          "p10": {
+            "type": "string",
+            "title": "P10"
+          },
+          "p50": {
+            "type": "string",
+            "title": "P50"
+          },
+          "p90": {
+            "type": "string",
+            "title": "P90"
+          }
+        },
+        "type": "object",
+        "required": [
+          "p10",
+          "p50",
+          "p90"
+        ],
+        "title": "QuantileDateBand"
+      },
+      "QuantileIntBand": {
+        "properties": {
+          "p10": {
+            "type": "integer",
+            "title": "P10"
+          },
+          "p50": {
+            "type": "integer",
+            "title": "P50"
+          },
+          "p90": {
+            "type": "integer",
+            "title": "P90"
+          }
+        },
+        "type": "object",
+        "required": [
+          "p10",
+          "p50",
+          "p90"
+        ],
+        "title": "QuantileIntBand"
       },
       "RegionCenter": {
         "properties": {
@@ -5932,6 +6559,330 @@
         ],
         "title": "RobustnessSummary"
       },
+      "RouteSegmentForecast": {
+        "properties": {
+          "segment_id": {
+            "type": "string",
+            "title": "Segment Id"
+          },
+          "name_ru": {
+            "type": "string",
+            "title": "Name Ru"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "transit_offset_days": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Transit Offset Days"
+          },
+          "bulletin_section": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bulletin Section"
+          },
+          "anchor": {
+            "$ref": "#/components/schemas/SegmentAnchor"
+          },
+          "rating": {
+            "$ref": "#/components/schemas/SegmentRating"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/ForecastSegmentDayPoint"
+            },
+            "type": "array",
+            "title": "Days"
+          },
+          "decades": {
+            "items": {
+              "$ref": "#/components/schemas/ForecastDecadePoint"
+            },
+            "type": "array",
+            "title": "Decades"
+          },
+          "season_curve": {
+            "items": {
+              "$ref": "#/components/schemas/SeasonCurvePoint"
+            },
+            "type": "array",
+            "title": "Season Curve"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "segment_id",
+          "name_ru",
+          "kind",
+          "transit_offset_days",
+          "anchor",
+          "rating"
+        ],
+        "title": "RouteSegmentForecast"
+      },
+      "ScrubberDateSnapshot": {
+        "properties": {
+          "as_of_date": {
+            "type": "string",
+            "title": "As Of Date"
+          },
+          "overall_disruption_probability": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Overall Disruption Probability"
+          },
+          "overall_risk_level": {
+            "type": "string",
+            "enum": [
+              "LOW",
+              "MEDIUM",
+              "HIGH",
+              "CRITICAL"
+            ],
+            "title": "Overall Risk Level"
+          },
+          "freeze_up_forecast": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ForecastFreezeUp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nodes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ScrubberNodeSnapshot"
+            },
+            "type": "object",
+            "title": "Nodes"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "as_of_date",
+          "overall_disruption_probability",
+          "overall_risk_level",
+          "nodes"
+        ],
+        "title": "ScrubberDateSnapshot"
+      },
+      "ScrubberDayPoint": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "title": "Date"
+          },
+          "h": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "H"
+          },
+          "depth_p50_cm": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Depth P50 Cm"
+          },
+          "depth_p10_cm": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Depth P10 Cm"
+          },
+          "depth_p05_cm": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Depth P05 Cm"
+          },
+          "depth_p02_cm": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Depth P02 Cm"
+          },
+          "depth_p01_cm": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Depth P01 Cm"
+          },
+          "p_below_std_draft": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "P Below Std Draft"
+          },
+          "p_below_lgt_draft": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "P Below Lgt Draft"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "date",
+          "h",
+          "depth_p50_cm",
+          "depth_p10_cm",
+          "depth_p05_cm",
+          "depth_p02_cm",
+          "depth_p01_cm",
+          "p_below_std_draft",
+          "p_below_lgt_draft"
+        ],
+        "title": "ScrubberDayPoint"
+      },
+      "ScrubberNodeSnapshot": {
+        "properties": {
+          "disruption_probability": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Disruption Probability"
+          },
+          "navigable_window_days": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Navigable Window Days"
+          },
+          "forecast_min_depth_cm": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Forecast Min Depth Cm"
+          },
+          "depth_provenance": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "FACT_2026",
+                  "MODEL",
+                  "ASSUMPTION"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depth Provenance"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/ScrubberDayPoint"
+            },
+            "type": "array",
+            "title": "Days"
+          },
+          "decades": {
+            "items": {
+              "$ref": "#/components/schemas/ForecastDecadePoint"
+            },
+            "type": "array",
+            "title": "Decades"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "disruption_probability",
+          "navigable_window_days",
+          "forecast_min_depth_cm",
+          "days",
+          "decades"
+        ],
+        "title": "ScrubberNodeSnapshot"
+      },
+      "SeasonCurvePoint": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "title": "Date"
+          },
+          "depth_p50_cm": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Depth P50 Cm"
+          },
+          "depth_p05_cm": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Depth P05 Cm"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "depth_p50_cm",
+          "depth_p05_cm",
+          "source"
+        ],
+        "title": "SeasonCurvePoint"
+      },
+      "SeasonalOutlook": {
+        "properties": {
+          "issued_at": {
+            "type": "string",
+            "title": "Issued At"
+          },
+          "flood_volume_class": {
+            "type": "string",
+            "enum": [
+              "low",
+              "normal",
+              "high"
+            ],
+            "title": "Flood Volume Class"
+          },
+          "recession_date": {
+            "$ref": "#/components/schemas/QuantileDateBand"
+          },
+          "navigable_days_std": {
+            "$ref": "#/components/schemas/QuantileIntBand"
+          },
+          "navigable_days_lgt": {
+            "$ref": "#/components/schemas/QuantileIntBand"
+          },
+          "skill_vs_climatology": {
+            "type": "number",
+            "title": "Skill Vs Climatology"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "MODEL",
+              "CLIMATOLOGY"
+            ],
+            "title": "Source"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "issued_at",
+          "flood_volume_class",
+          "recession_date",
+          "navigable_days_std",
+          "navigable_days_lgt",
+          "skill_vs_climatology",
+          "source"
+        ],
+        "title": "SeasonalOutlook"
+      },
       "SecurityBoundaries": {
         "properties": {
           "pdn_152fz_processed": {
@@ -5964,6 +6915,74 @@
           "offline_capable"
         ],
         "title": "SecurityBoundaries"
+      },
+      "SegmentAnchor": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "title": "Date"
+          },
+          "depth_cm": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Depth Cm"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "depth_cm",
+          "source"
+        ],
+        "title": "SegmentAnchor"
+      },
+      "SegmentRating": {
+        "properties": {
+          "b": {
+            "type": "number",
+            "title": "B"
+          },
+          "h_ref_cm": {
+            "type": "number",
+            "title": "H Ref Cm"
+          },
+          "q_ref_m3s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Q Ref M3S"
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance"
+          }
+        },
+        "type": "object",
+        "required": [
+          "b",
+          "h_ref_cm",
+          "provenance"
+        ],
+        "title": "SegmentRating"
       },
       "SensitivityGridCell": {
         "properties": {

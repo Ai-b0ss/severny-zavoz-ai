@@ -9,6 +9,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from ml.forecast_model import build_region_forecast
 from solver.forecast_stub import (
     POINTS_DIR,
     RATING_EXPONENT,
@@ -168,6 +169,17 @@ _ROLLING_TRAJECTORY_CACHE: dict[
 _MAX_ROLLING_CACHE_ENTRIES = 64
 
 
+def _rolling_forecast(region: dict[str, Any], as_of_iso: str) -> dict[str, Any]:
+    """Строит причинный прогноз ML v3 на дату ретроспективы (fallback в stub только вне диапазона рядов)."""
+    try:
+        fc = build_region_forecast(region, water_drop_cm=0, as_of_date=as_of_iso)
+        if fc.get("nodes") and all(isinstance(n, dict) and n.get("route") for n in fc["nodes"]):
+            return fc
+    except (FileNotFoundError, ValueError):
+        pass
+    return build_stub_forecast(region, water_drop_cm=0, as_of_date=as_of_iso)
+
+
 def _compute_rolling_trajectory(
     region: dict[str, Any],
 ) -> dict[str, tuple[tuple[tuple[tuple[str, int], float], ...], float, float]]:
@@ -239,7 +251,7 @@ def _compute_rolling_trajectory(
 
         remaining = sum(demand.values())
         if remaining > 1e-6:
-            forecast = build_stub_forecast(region, water_drop_cm=0, as_of_date=current.isoformat())
+            forecast = _rolling_forecast(region, current.isoformat())
             result = optimize(region, forecast, current, demand_override=demand)
             for shipment in result.shipments:
                 if shipment.mode not in ("RIVER_STANDARD", "LIGHTERAGE_BARGE"):
@@ -403,7 +415,7 @@ def _rolling_plan(region: dict[str, Any], warning_days: int) -> tuple[ReroutePla
 
         remaining = sum(demand.values())
         if remaining > 1e-6:
-            forecast = build_stub_forecast(region, water_drop_cm=0, as_of_date=current.isoformat())
+            forecast = _rolling_forecast(region, current.isoformat())
             result = optimize(region, forecast, current, demand_override=demand)
             for shipment in result.shipments:
                 if shipment.mode not in ("RIVER_STANDARD", "LIGHTERAGE_BARGE"):
@@ -444,7 +456,7 @@ def _rolling_plan(region: dict[str, Any], warning_days: int) -> tuple[ReroutePla
     )
     working_region = dict(region)
     working_region["historical_2026"] = working_hist
-    final_forecast = build_stub_forecast(working_region, water_drop_cm=0, as_of_date=freeze.isoformat())
+    final_forecast = _rolling_forecast(working_region, freeze.isoformat())
     final_result = optimize(working_region, final_forecast, freeze, demand_override=demand)
 
     air_dispatch_date = freeze + timedelta(days=1)

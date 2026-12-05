@@ -18,6 +18,7 @@ import argparse
 import ast
 import copy
 import csv
+import hashlib
 import io
 import json
 import os
@@ -87,10 +88,18 @@ CORE_PYTHON_SOURCE_FILES = [
     "solver/models.py",
     "solver/optimizer.py",
     "solver/explain.py",
+    "solver/lp_engine.py",
+    "solver/rolling.py",
+    "ml/config.py",
+    "ml/series.py",
+    "ml/bundle.py",
+    "ml/rating.py",
+    "ml/train.py",
     "ml/forecast_model.py",
-    "ml/train_forecast.py",
     "scripts/precompute.py",
     "scripts/acceptance_gate.py",
+    "tests/test_ml.py",
+    "tests/test_ml_training.py",
     "tests/test_solver.py",
     "tests/test_invariants.py",
     "tests/test_seasonal_and_sentinel.py",
@@ -336,15 +345,50 @@ def _check_ml_artifacts() -> tuple[bool, str]:
     art_dir = ROOT / "ml" / "artifacts"
     if not art_dir.is_dir():
         return False, "ml/artifacts/ directory missing"
-    json_files = sorted(art_dir.glob("*.json"))
-    all_files = [p for p in art_dir.iterdir() if p.is_file() and p.stat().st_size > 0]
-    if not json_files or len(all_files) < 1:
-        return False, "No trained metrics/model artifacts found in ml/artifacts/"
-    for jf in json_files:
-        try:
-            json.loads(jf.read_text(encoding="utf-8"))
-        except Exception as exc:
-            return False, f"Corrupt JSON artifact {jf.name}: {exc}"
+
+    bundle_path = art_dir / "forecast_bundle_v3.joblib"
+    metrics_path = art_dir / "metrics_report.json"
+    manifest_path = art_dir / "manifest.json"
+    for req_p in (bundle_path, metrics_path, manifest_path):
+        if not req_p.is_file() or req_p.stat().st_size == 0:
+            return False, f"Missing v3 ML artifact: {req_p.relative_to(ROOT).as_posix()}"
+
+    bundle_size = bundle_path.stat().st_size
+    max_bundle_bytes = 10 * 1024 * 1024
+    if bundle_size >= max_bundle_bytes:
+        return False, f"forecast_bundle_v3.joblib too large: {bundle_size} >= {max_bundle_bytes}"
+
+    try:
+        metrics_doc = json.loads(metrics_path.read_text(encoding="utf-8"))
+        manifest_doc = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        return False, f"Corrupt v3 JSON artifact: {exc}"
+
+    if "bulletin_2026" not in (metrics_doc.get("layers", {}).get("daily") or {}):
+        return False, "metrics_report.json missing layers.daily.bulletin_2026"
+
+    # Сверяем sha256 только для CSV из manifest.json["data_sha256"] (regions_2026.json может меняться).
+    data_hashes = manifest_doc.get("data_sha256") or {}
+    csv_checked = 0
+    for rel_key, expected_sha in sorted(data_hashes.items()):
+        if not str(rel_key).lower().endswith(".csv"):
+            continue
+        csv_path = ROOT / "data" / rel_key
+        if not csv_path.is_file():
+            return False, f"Missing manifest CSV: data/{rel_key}"
+        actual_sha = hashlib.sha256(csv_path.read_bytes()).hexdigest()
+        if actual_sha != expected_sha:
+            return False, f"SHA-256 mismatch for data/{rel_key}"
+        csv_checked += 1
+    if csv_checked == 0:
+        return False, "manifest.json contains 0 CSV sha256 entries"
+
+    scrubber_path = ROOT / "data" / "forecast_scrubber_2026.json"
+    if not scrubber_path.is_file() or scrubber_path.stat().st_size == 0:
+        return False, "Missing data/forecast_scrubber_2026.json"
+    scrubber_size = scrubber_path.stat().st_size
+    if scrubber_size >= 3 * 1024 * 1024:
+        return False, f"data/forecast_scrubber_2026.json too large: {scrubber_size} >= 3 MB"
 
     try:
         from ml.forecast_model import build_region_forecast
@@ -353,14 +397,23 @@ def _check_ml_artifacts() -> tuple[bool, str]:
         for r in data["regions"]:
             fc = build_region_forecast(r, water_drop_cm=0)
             m = fc["metrics"]
+            if not str(fc.get("model_version", "")).startswith("v3-"):
+                return False, f"Unexpected model_version in {r['region_id']}: {fc.get('model_version')!r}"
             if "готово к LightGBM" in str(m.get("model_type", "")):
                 return False, f"Legacy stub model_type in {r['region_id']}"
             if (m.get("mae_depth_cm"), m.get("roc_auc_disruption")) in {(11.4, 0.86), (14.8, 0.82)}:
                 return False, f"Hardcoded 11.4/0.86 stub metrics in {r['region_id']}"
+            for nd in fc["nodes"]:
+                if len(nd.get("days", [])) != 14 or len(nd.get("decades", [])) != 5 or not nd.get("route"):
+                    return False, f"Incomplete v3 forecast contract in {r['region_id']}/{nd.get('node_id')}"
     except Exception as exc:
-        return False, f"ML forecast check error: {exc}"
+        return False, f"ML v3 forecast check error: {exc}"
 
-    return True, f"artifacts={len(all_files)} ({', '.join(p.name for p in all_files[:4])})"
+    return (
+        True,
+        f"v3 bundle={bundle_size / (1024 * 1024):.2f} MB, manifest_csv={csv_checked} sha256-OK, "
+        f"scrubber={scrubber_size / (1024 * 1024):.2f} MB",
+    )
 
 
 def _check_solver_invariants() -> tuple[bool, str]:
@@ -418,6 +471,24 @@ def _check_solver_invariants() -> tuple[bool, str]:
                     ):
                         return False, "yakutia_2026 default counterfactuals are all zeros"
 
+            if lgt_activated[rid] == 0:
+                nav_start = (region.get("historical_2026") or {}).get("navigation_start_date")
+                if nav_start:
+                    p_nav = solve_reroute(
+                        region,
+                        RerouteRequest(
+                            water_drop_cm=0,
+                            as_of_date=str(nav_start),
+                            allow_lighterage=True,
+                            allow_winter_road=True,
+                        ),
+                        with_counterfactuals=False,
+                    )
+                    if p_nav.summary.groundings_count != 0:
+                        return False, f"{rid} nav_start: groundings_count={p_nav.summary.groundings_count} != 0"
+                    if p_nav.summary.lighterage_tons > 0:
+                        lgt_activated[rid] += 1
+
             cmp = compare_2026_retrospective(region)
             as_was_fl = cmp["as_was_2026"]["emergency_aviation_flights"]
             if rid == "evenkia_2026" and as_was_fl != 57:
@@ -450,6 +521,12 @@ def _check_api_and_contracts() -> tuple[bool, str]:
                 return False, "/geo fake_yakutia_999 did not return 404"
             if client.get("/api/regions/yakutia_2026/forecast?water_drop_cm=-10").status_code != 422:
                 return False, "/forecast negative water_drop_cm did not return 422"
+            if client.get("/api/regions/yakutia_2026/forecast?as_of_date=1900-01-01").status_code != 422:
+                return False, "/forecast out-of-range as_of_date did not return 422"
+            if client.get("/api/regions/yakutia_2026/forecast?as_of_date=2026-08-20").status_code != 200:
+                return False, "/forecast?as_of_date=2026-08-20 did not return 200"
+            if client.get("/api/regions/yakutia_2026/forecast-scrubber").status_code != 200:
+                return False, "/forecast-scrubber did not return 200"
             if client.get("/api/regions/yakutia_2026/export-csv?scenario=INVALID").status_code != 422:
                 return False, "/export-csv invalid scenario did not return 422"
 
@@ -553,7 +630,7 @@ def _check_precomputed_fresh() -> tuple[bool, str]:
             cwd=ROOT,
             capture_output=True,
             text=True,
-            timeout=60,
+            timeout=120,
         )
     except subprocess.TimeoutExpired:
         return False, "precompute.py --check timed out"

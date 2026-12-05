@@ -18,6 +18,7 @@ interface DecisionProofPanelProps {
 const MEASURE_LABEL_SHORT: Record<MeasureType, string> = {
   ACCELERATE_RIVER: "Стандартный флот",
   LIGHTERAGE: "Лихтеровка / паузка",
+  PARTIAL_LOAD: "Недогруз",
   REALLOCATE_VESSEL: "Переброска судна",
   WINTER_ROAD: "Автозимник",
   AVIATION_LAST_RESORT: "Авиамост",

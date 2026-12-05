@@ -35,7 +35,13 @@ const LEVER_SHORT: Record<string, string> = {
   no_lighterage: "Лихтеровка (паузка)",
   no_expedite: "Раннее предупреждение",
   no_winter_deferral: "Перенос на автозимник",
+  no_partial_load: "Недогруз",
 };
+
+function totalTons(value: Record<string, number> | number | null | undefined): string {
+  if (value == null) return "—";
+  return fmt(typeof value === "number" ? value : Object.values(value).reduce((total, tons) => total + tons, 0));
+}
 
 export function ReroutePanel({
   request,
@@ -302,6 +308,9 @@ export function ReroutePanel({
       <DecisionProofPanel plan={plan} />
 
       {/* Decision Journal (411-FZ + physical draft/return checks + Human-in-the-Loop disposition) */}
+      {(plan.already_delivered_tons != null || plan.remaining_demand_tons != null) && <div className="card-sub" style={{ marginBottom: 8 }}>
+        На дату решения уже доставлено {totalTons(plan.already_delivered_tons)} т · осталось {totalTons(plan.remaining_demand_tons)} т <span className="badge badge-MODEL">MODEL</span>
+      </div>}
       <div className="card" data-testid="decision-journal-card">
         <div className="card-head">
           <div>
@@ -331,6 +340,7 @@ export function ReroutePanel({
             ["CAT1", "1-я кат."],
             ["CAT2", "2-я кат."],
             ["LIGHTERAGE", "Лихтеровка"],
+            ["PARTIAL_LOAD", "Недогруз"],
             ["AVIATION_LAST_RESORT", "Авиа"],
           ].map(([k, lbl]) => (
             <button
@@ -365,7 +375,7 @@ export function ReroutePanel({
                   className={`action-card disp-${dispStatus.toLowerCase()}`}
                 >
                   <div className="row-between">
-                    <strong style={{ fontSize: 12.5 }}>{a.measure_label_ru}</strong>
+                    <strong style={{ fontSize: 12.5 }} title={a.measure_type === "PARTIAL_LOAD" ? "Недогруз: судно берёт часть груза, чтобы уменьшить осадку и пройти мелкие участки" : undefined}>{a.measure_type === "PARTIAL_LOAD" ? "Недогруз" : a.measure_label_ru}</strong>
                     <span className="mono" style={{ fontSize: 11.5, fontWeight: 600 }}>
                       {fmt(a.tons)} т · {fmt(a.cost_mln_rub)} млн ₽
                     </span>
@@ -375,6 +385,9 @@ export function ReroutePanel({
                       Кат. {a.cargo_category} (411-ФЗ)
                     </span>
                     <span className="badge badge-quiet">Срок {a.lead_time_days} сут</span>
+                    {a.departure_date && <span className="badge badge-quiet">Отправление {a.departure_date}</span>}
+                    {a.arrival_date && <span className="badge badge-quiet">Прибытие {a.arrival_date}</span>}
+                    {a.load_fraction != null && <span className="badge badge-MODEL" title="Доля вместимости судна, занятая грузом">Загрузка {Math.round(a.load_fraction * 100)}%</span>}
                     {(a.voyages_count ?? 0) > 0 && (
                       <span className="badge badge-quiet mono">{a.voyages_count} рейс.</span>
                     )}
@@ -391,6 +404,7 @@ export function ReroutePanel({
                     <span className={`badge badge-${a.provenance}`}>{a.provenance}</span>
                   </div>
                   <div className="meta-line">{a.explanation_ru}</div>
+                  {((a.passage_checks?.length ?? 0) > 0 || (a.return_passage_checks?.length ?? 0) > 0) && <details className="passage-checks"><summary>Проверки участков ({(a.passage_checks?.length ?? 0) + (a.return_passage_checks?.length ?? 0)})</summary><div className="passage-check-list">{a.passage_checks?.map((check, index) => <div key={`out-${check.segment_id}-${index}`}>Туда · {check.segment_id} · {check.date}: p05 {Math.round(check.depth_p05_cm)} см / нужно {Math.round(check.required_cm)} см <span className="badge badge-MODEL">MODEL</span></div>)}{a.return_passage_checks?.map((check, index) => <div key={`back-${check.segment_id}-${index}`}>Обратно · {check.segment_id} · {check.date}: p05 {Math.round(check.depth_p05_cm)} см / нужно {Math.round(check.required_cm)} см <span className="badge badge-MODEL">MODEL</span></div>)}</div></details>}
 
                   {/* Human-in-the-Loop Disposition Controls */}
                   <div className="hitl-bar" role="group" aria-label={`Статус решения: ${a.measure_label_ru}`}>

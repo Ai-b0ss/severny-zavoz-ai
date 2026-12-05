@@ -87,6 +87,7 @@ export function App() {
   const [seasonFilter, setSeasonFilter] = useState<SeasonFilter>("all");
   const [seasonIndex, setSeasonIndex] = useState<number>(5);
   const [request, setRequest] = useState<RerouteRequest>(DEFAULT_REQUEST);
+  const [forecastDate, setForecastDate] = useState<string | null>(null);
   const [dockOpen, setDockOpen] = useState<boolean>(true);
   const [quickJumpOpen, setQuickJumpOpen] = useState<boolean>(false);
   const [dropInOpen, setDropInOpen] = useState<boolean>(false);
@@ -194,8 +195,8 @@ export function App() {
   });
 
   const forecastQuery = useQuery({
-    queryKey: ["forecast", currentRegion, request.water_drop_cm, seasonFilter],
-    queryFn: () => api.forecast(currentRegion, request.water_drop_cm, seasonFilter),
+    queryKey: ["forecast", currentRegion, request.water_drop_cm, seasonFilter, forecastDate],
+    queryFn: () => api.forecast(currentRegion, request.water_drop_cm, seasonFilter, forecastDate),
   });
 
   const rerouteQuery = useQuery({
@@ -221,6 +222,7 @@ export function App() {
   const handleSelectRegion = useCallback((rid: string) => {
     setCurrentRegion(rid);
     setSelectedNodeId(null);
+    setForecastDate(null);
   }, []);
 
   const handleSelectNode = useCallback(
@@ -492,6 +494,8 @@ export function App() {
                 seasonIndex={safeSeasonIndex}
                 onSeasonIndexChange={setSeasonIndex}
                 waterDropCm={request.water_drop_cm}
+                selectedDate={forecastDate}
+                onSelectDate={setForecastDate}
               />
             ) : (
               <PanelSkeleton label="Загрузка гидропрогноза" />

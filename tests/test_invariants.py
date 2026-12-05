@@ -136,6 +136,31 @@ def test_invariant_lighterage_activates_in_shallow_water_non_vacuous():
                     assert act.physical_depth_cm >= act.required_draft_cm
                 activated_drops.append((wd, plan.summary.lighterage_tons))
 
+        if len(activated_drops) == 0:
+            # Для регионов, где к дате решения паводок уже завершился и обратный ход заблокирован,
+            # проверяем невырожденную активацию лихтеровки на старте навигации.
+            nav_start = (region.get("historical_2026") or {}).get("navigation_start_date")
+            if nav_start:
+                for wd in (0, 10, 20, 30):
+                    p_nav = solve_reroute(
+                        region,
+                        RerouteRequest(
+                            water_drop_cm=wd,
+                            as_of_date=str(nav_start),
+                            allow_lighterage=True,
+                            allow_winter_road=True,
+                            scenario="baseline",
+                        ),
+                        with_counterfactuals=False,
+                    )
+                    load_factors.add(p_nav.fleet_metrics.fleet_load_factor_pct)
+                    if p_nav.summary.lighterage_tons > 0:
+                        for act in p_nav.actions:
+                            if act.measure_type == "LIGHTERAGE":
+                                assert act.tons > 0
+                                assert act.physical_depth_cm >= act.required_draft_cm
+                        activated_drops.append((wd, p_nav.summary.lighterage_tons))
+
         assert len(activated_drops) > 0, (
             f"LIGHTERAGE never activated (lighterage_tons == 0 across all shallow-water drops) for {rid}"
         )

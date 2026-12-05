@@ -1,52 +1,276 @@
-"""Offline inference engine for multi-region Arctic river navigation forecasting.
+"""Offline ML v3 hydrological forecast serving engine (contract §2.1 & §3).
 
-Loads the walk-forward trained scikit-learn bundle (``ml/artifacts/hydro_forecast_bundle.joblib``)
-and real computed validation/test metrics (``ml/artifacts/metrics_walkforward.json``) together with
-cached 2015-2026 Open-Meteo Flood (GloFAS v4) + Archive (ERA5) station time series.
+Loads the trained v3 bundle (``ml/artifacts/forecast_bundle_v3.joblib``),
+real validation/test metrics (``ml/artifacts/metrics_report.json``),
+cached 1996-2026 point time series (``data/raw_cache/points/*.csv``),
+and 2026 Lena basin bulletins (``data/raw_cache/lena_bulletins/depths_2026.csv``).
 
 Key guarantees:
-- ZERO hardcoded ML metrics (all validation/holdout metrics are loaded from trained artifacts).
-- ZERO single-region hardcoding: works for any region defined in ``data/regions_2026.json`` via
-  geographic nearest-station resolution and scale-invariant hydrological features.
-- ZERO internet calls, GPU, or paid API keys required at inference time (100% offline).
-- Transparent provenance: ML discharge & disruption probabilities are ``MODEL``; Manning/Leopold-Maddock
-  discharge-to-depth rating curve conversion is explicitly documented as ``depth_provenance="ASSUMPTION"``.
+- Strictly causal: no observation (discharge, weather, or bulletin) with date > ``as_of_date``
+  is ever read into the forecast.
+- Zero top-level imports of heavy training libraries (no pandas/optuna/catboost/xgboost/lightgbm).
+- Zero hardcoded region IDs: works for any region whose route points exist in the bundle,
+  with an explicit ``ASSUMPTION`` fallback for unseen/drop-in basins without cached point series.
+- Fast (< 0.3 s per region) via file-signature-aware caching.
 """
 
 from __future__ import annotations
 
+import csv
+import hashlib
 import json
 import math
+from collections import defaultdict
 from datetime import date, timedelta
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-import joblib
 import numpy as np
 
-from ml.data_health import evaluate_node_sensor_health
-from ml.features import (
-    ALERT_THRESHOLD,
-    HORIZON_DAYS,
-    RATING_CURVE_EXPONENT,
-    StationSeries,
-    discharge_to_depth_cm,
-    extract_feature_vector,
-    load_station_series,
-    predict_ice_calendar_for_year,
-    resolve_station_for_node,
+from ml.bundle import (
+    apply_depth_calibration,
+    load_bundle,
+    predict_below_probability_from_quantiles,
+    predict_daily_quantiles,
+    predict_decade_quantiles,
+    predict_freeze_up_for_river,
+    rating_for_date,
 )
+from ml.config import (
+    ALL_QUANTILES,
+    ARTIFACTS_DIR,
+    BULLETIN_DIR,
+    DATA_DIR,
+    DECADE_WINDOWS,
+    DEPTH_ANCHOR_MAX_AGE_DAYS,
+    H_DAYS,
+    OPEN_WATER_MMDD,
+    POINTS_DIR,
+    RATING_B_PRIOR,
+    SEASON_ISSUE_MMDD,
+)
+from ml.series import PointSeries
 
-ROOT_DIR = Path(__file__).resolve().parent.parent
-RAW_CACHE_DIR = ROOT_DIR / "data" / "raw_cache"
-ARTIFACTS_DIR = ROOT_DIR / "ml" / "artifacts"
-BUNDLE_PATH = ARTIFACTS_DIR / "hydro_forecast_bundle.joblib"
-METRICS_PATH = ARTIFACTS_DIR / "metrics_walkforward.json"
+# ASSUMPTION: единый порог перехода риска срыва в уровень HIGH (согласован с UI и API).
+ALERT_THRESHOLD = 0.45
+
+# Индексы выходных квантилей внутри ALL_QUANTILES = (0.01, 0.02, 0.05, 0.10, 0.25, 0.50, 0.75, 0.90).
+_IDX_P01 = ALL_QUANTILES.index(0.01)
+_IDX_P02 = ALL_QUANTILES.index(0.02)
+_IDX_P05 = ALL_QUANTILES.index(0.05)
+_IDX_P10 = ALL_QUANTILES.index(0.10)
+_IDX_P50 = ALL_QUANTILES.index(0.50)
+
+# ASSUMPTION: fallback-спреды для неизвестных подключаемых регионов без локальных рядов GloFAS.
+_FALLBACK_SPREAD_P10 = 18.0
+_FALLBACK_SPREAD_P05 = 26.0
+_FALLBACK_SPREAD_P02 = 34.0
+_FALLBACK_SPREAD_P01 = 42.0
+_FALLBACK_FLOOD_PEAK_DOY = 145
+_FALLBACK_FLOOD_RECESSION_DAYS = 100
+_FALLBACK_FLOOD_PEAK_MULT = 1.65
+_FALLBACK_LOW_WATER_MULT = 0.55
+
+BUNDLE_PATH = ARTIFACTS_DIR / "forecast_bundle_v3.joblib"
+METRICS_REPORT_PATH = ARTIFACTS_DIR / "metrics_report.json"
+HYDRO_POINTS_PATH = DATA_DIR / "hydro_points.json"
 
 
-def _normal_cdf(z: float) -> float:
-    return 0.5 * (1.0 + math.erf(z / math.sqrt(2.0)))
+def _file_sig(path: Path) -> tuple[str, int, int] | None:
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return (str(path.resolve()), st.st_mtime_ns, st.st_size)
+
+
+@lru_cache(maxsize=4)
+def _load_bundle_cached(sig: tuple[str, int, int]) -> tuple[dict[str, Any], str]:
+    path = Path(sig[0])
+    bundle = load_bundle(path)
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()[:8]
+    return bundle, f"v3-{digest}"
+
+
+def load_v3_bundle() -> tuple[dict[str, Any], str]:
+    sig = _file_sig(BUNDLE_PATH)
+    if sig is None:
+        raise FileNotFoundError(f"Нет бандла прогноза v3: {BUNDLE_PATH}")
+    return _load_bundle_cached(sig)
+
+
+@lru_cache(maxsize=4)
+def _load_json_cached(sig: tuple[str, int, int]) -> dict[str, Any]:
+    return json.loads(Path(sig[0]).read_text(encoding="utf-8"))
+
+
+def load_v3_metrics_report() -> dict[str, Any]:
+    sig = _file_sig(METRICS_REPORT_PATH)
+    if sig is None:
+        raise FileNotFoundError(f"Нет отчёта метрик v3: {METRICS_REPORT_PATH}")
+    return _load_json_cached(sig)
+
+
+def _load_hydro_points_registry() -> dict[str, dict[str, Any]]:
+    sig = _file_sig(HYDRO_POINTS_PATH)
+    if sig is None:
+        return {}
+    raw = _load_json_cached(sig)
+    return {str(p["point_id"]): p for p in raw.get("points", [])}
+
+
+def _read_point_series_from_path(point_id: str, path: Path, point_meta: dict[str, Any]) -> PointSeries:
+    with path.open(encoding="utf-8", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    if not rows:
+        raise ValueError(f"Пустой ряд гидроточки: {point_id}")
+    dates = np.array([np.datetime64(row["date"]) for row in rows], dtype="datetime64[D]")
+    if len(np.unique(dates)) != len(dates) or np.any(np.diff(dates).astype(int) != 1):
+        raise ValueError(f"Даты {point_id} не уникальны или имеют пропуски")
+
+    def col(name: str) -> np.ndarray:
+        if name not in rows[0]:
+            raise ValueError(f"В {path} нет колонки {name}")
+        return np.array([float(row[name]) if row[name] else np.nan for row in rows], dtype=float)
+
+    years = np.array([int(str(v)[:4]) for v in dates], dtype=np.int16)
+    doy = np.array([date.fromisoformat(str(v)).timetuple().tm_yday for v in dates], dtype=np.int16)
+    temperature = col("temperature_2m_mean_c")
+    month_day = np.array([str(v)[5:] for v in dates])
+    pdd = np.zeros(len(rows), dtype=float)
+    fdd = np.zeros(len(rows), dtype=float)
+    for year in np.unique(years):
+        yi = np.flatnonzero(years == year)
+        pdd[yi] = np.cumsum(np.where(month_day[yi] >= "04-01", np.maximum(np.nan_to_num(temperature[yi]), 0.0), 0.0))
+        fdd[yi] = np.cumsum(np.where(month_day[yi] >= "09-01", np.maximum(-np.nan_to_num(temperature[yi]), 0.0), 0.0))
+    return PointSeries(
+        point_id=point_id,
+        river=str(point_meta["river"]),
+        role=str(point_meta["role"]),
+        dates=dates,
+        years=years,
+        day_of_year=doy,
+        q=col("river_discharge_m3s"),
+        temperature=temperature,
+        precipitation=col("precipitation_sum_mm"),
+        snowfall=col("snowfall_sum_cm"),
+        wind=col("wind_speed_10m_max_ms"),
+        gust=col("wind_gusts_10m_max_ms"),
+        wind_direction=col("wind_direction_10m_dominant_deg"),
+        snow_depth=col("snow_depth_m"),
+        swe=col("swe_mm"),
+        pdd=pdd,
+        fdd=fdd,
+    )
+
+
+@lru_cache(maxsize=64)
+def _load_point_series_cached(
+    point_id: str,
+    sig: tuple[str, int, int],
+    river: str,
+    role: str,
+) -> PointSeries:
+    return _read_point_series_from_path(point_id, Path(sig[0]), {"river": river, "role": role})
+
+
+def _get_point_series(point_id: str) -> PointSeries | None:
+    registry = _load_hydro_points_registry()
+    meta = registry.get(point_id)
+    if meta is None:
+        return None
+    path = POINTS_DIR / f"{point_id}.csv"
+    sig = _file_sig(path)
+    if sig is None:
+        return None
+    return _load_point_series_cached(point_id, sig, str(meta["river"]), str(meta["role"]))
+
+
+@lru_cache(maxsize=4)
+def _load_bulletin_depths_cached(
+    sig: tuple[str, int, int],
+) -> dict[tuple[str, str], tuple[tuple[date, float], ...]]:
+    """Загружает точные глубины бюллетеня РЕЧ-22, отсортированные по дате (без цензурированных '>N')."""
+    grouped: dict[tuple[str, str, str], list[tuple[float, bool]]] = defaultdict(list)
+    with Path(sig[0]).open(encoding="utf-8", newline="") as handle:
+        for row in csv.DictReader(handle):
+            if row.get("depth_cm") and not row.get("qc_flag"):
+                grouped[(row["date"], row["river"], row["section"])].append(
+                    (float(row["depth_cm"]), row.get("censored") == "gt")
+                )
+    by_section: dict[tuple[str, str], list[tuple[date, float]]] = defaultdict(list)
+    for (day_str, river, section), values in grouped.items():
+        exact = [depth for depth, censored in values if not censored]
+        if not exact:
+            continue
+        min_exact = min(exact)
+        if any(depth < min_exact for depth, censored in values if censored):
+            continue
+        by_section[(river, section)].append((date.fromisoformat(day_str), min_exact))
+    return {k: tuple(sorted(v)) for k, v in by_section.items()}
+
+
+def _get_bulletin_depths() -> dict[tuple[str, str], tuple[tuple[date, float], ...]]:
+    path = BULLETIN_DIR / "depths_2026.csv"
+    sig = _file_sig(path)
+    if sig is None:
+        return {}
+    return _load_bulletin_depths_cached(sig)
+
+
+@lru_cache(maxsize=64)
+def _open_water_q_median(
+    point_id: str,
+    sig: tuple[str, int, int],
+    river: str,
+    role: str,
+    cutoff_year: int,
+) -> float:
+    """Причинная медиана расхода за открытую воду (май–октябрь) строго по годам < cutoff_year."""
+    ps = _load_point_series_cached(point_id, sig, river, role)
+    ow_start, ow_end = OPEN_WATER_MMDD
+    mmdd = np.array([str(d)[5:] for d in ps.dates])
+    mask = (
+        (ps.years >= 1997)
+        & (ps.years < cutoff_year)
+        & (mmdd >= ow_start)
+        & (mmdd <= ow_end)
+        & np.isfinite(ps.q)
+        & (ps.q >= 1.0)
+    )
+    vals = ps.q[mask]
+    if len(vals) == 0:
+        fallback = ps.q[(ps.years < cutoff_year) & np.isfinite(ps.q) & (ps.q >= 1.0)]
+        return float(np.median(fallback)) if len(fallback) else 100.0
+    return float(np.median(vals))
+
+
+@lru_cache(maxsize=2048)
+def _predict_point_cached(
+    point_id: str,
+    as_of_str: str,
+    point_sig: tuple[str, int, int],
+    bundle_sig: tuple[str, int, int],
+    river: str,
+    role: str,
+) -> tuple[np.ndarray, np.ndarray]:
+    bundle, _ = _load_bundle_cached(bundle_sig)
+    ps = _load_point_series_cached(point_id, point_sig, river, role)
+    idx = ps.index_for(as_of_str)
+    daily = predict_daily_quantiles(bundle, point_id, idx, ps)
+    decade = predict_decade_quantiles(bundle, point_id, idx, ps)
+    return daily, decade
+
+
+def clear_forecast_caches() -> None:
+    """Сбрасывает все кэши прогноза (для тестов и перезагрузки артефактов)."""
+    _load_bundle_cached.cache_clear()
+    _load_json_cached.cache_clear()
+    _load_point_series_cached.cache_clear()
+    _load_bulletin_depths_cached.cache_clear()
+    _open_water_q_median.cache_clear()
+    _predict_point_cached.cache_clear()
 
 
 def _risk_level(prob: float) -> str:
@@ -59,149 +283,311 @@ def _risk_level(prob: float) -> str:
     return "LOW"
 
 
-@lru_cache(maxsize=1)
-def load_forecast_bundle() -> dict[str, Any]:
-    """Load the trained walk-forward ML artifact offline (cached in memory)."""
-    if not BUNDLE_PATH.exists():
-        raise FileNotFoundError(
-            f"Trained ML bundle not found at {BUNDLE_PATH}. Run `python ml/train_forecast.py` first."
-        )
-    return joblib.load(BUNDLE_PATH)
+def _normal_cdf(z: float) -> float:
+    return 0.5 * (1.0 + math.erf(z / math.sqrt(2.0)))
 
 
-@lru_cache(maxsize=1)
-def load_walkforward_metrics() -> dict[str, Any]:
-    """Load real walk-forward validation & holdout test metrics offline (cached in memory)."""
-    if not METRICS_PATH.exists():
-        raise FileNotFoundError(
-            f"ML metrics JSON not found at {METRICS_PATH}. Run `python ml/train_forecast.py` first."
-        )
-    return json.loads(METRICS_PATH.read_text(encoding="utf-8"))
+def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    r = 6371.0
+    dlat = math.radians(lat2 - lat1)
+    dlon = math.radians(lon2 - lon1)
+    a = (
+        math.sin(dlat / 2.0) ** 2
+        + math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) * math.sin(dlon / 2.0) ** 2
+    )
+    return round(2.0 * r * math.asin(math.sqrt(min(1.0, a))), 1)
 
 
-@lru_cache(maxsize=16)
-def _load_cached_station_series(station_id: str) -> StationSeries | None:
-    csv_path = RAW_CACHE_DIR / f"{station_id}_2015_2026.csv"
-    if not csv_path.exists():
+def _doy_to_iso(year: int, doy: float) -> str:
+    day_num = max(1, min(365, int(round(doy))))
+    return (date(year, 1, 1) + timedelta(days=day_num - 1)).isoformat()
+
+
+def _default_as_of_date(region: dict[str, Any]) -> date:
+    """Дата выпуска по умолчанию (§3): historical_2026.disruption_date − 14 сут."""
+    hist = region.get("historical_2026") or {}
+    disruption = hist.get("disruption_date")
+    if disruption:
+        return date.fromisoformat(str(disruption)) - timedelta(days=H_DAYS)
+    freeze_str = hist.get("freeze_up_date")
+    if freeze_str:
+        return date.fromisoformat(str(freeze_str)) - timedelta(days=30)
+    year = int(region.get("year", 2026))
+    return date(year, 8, 15)
+
+
+def _latest_bulletin_anchor(
+    bulletin: dict[tuple[str, str], tuple[tuple[date, float], ...]],
+    river: str | None,
+    section: str | None,
+    as_of_dt: date,
+    max_age_days: int = DEPTH_ANCHOR_MAX_AGE_DAYS,
+) -> tuple[date, float] | None:
+    """Последняя точная глубина бюллетеня строго в окне [as_of - max_age_days, as_of]."""
+    if not river or not section:
         return None
-    return load_station_series(csv_path)
+    series = bulletin.get((river, section))
+    if not series:
+        return None
+    earliest = as_of_dt - timedelta(days=max_age_days)
+    best: tuple[date, float] | None = None
+    for obs_d, depth in series:
+        if obs_d > as_of_dt:
+            break
+        if obs_d >= earliest:
+            best = (obs_d, depth)
+    return best
 
 
-def _predict_reg(bundle: dict[str, Any], X: np.ndarray) -> float:
-    name = bundle["selected_reg_name"]
-    models = bundle["reg_models"]
-    if name == "ensemble_ridge_hist_gbr":
-        return float(0.5 * models["ridge"].predict(X)[0] + 0.5 * models["hist_gbr"].predict(X)[0])
-    return float(models[name].predict(X)[0])
+def _enforce_quantile_order(q_vals: np.ndarray) -> np.ndarray:
+    return np.maximum(0.0, np.maximum.accumulate(np.asarray(q_vals, dtype=float)))
 
 
-def _predict_cls(bundle: dict[str, Any], X: np.ndarray) -> float:
-    name = bundle["selected_cls_name"]
-    models = bundle["cls_models"]
-    if name == "ensemble_logreg_hist_gbc":
-        p1 = float(models["logistic_regression"].predict_proba(X)[0, 1])
-        p2 = float(models["hist_gbc"].predict_proba(X)[0, 1])
-        return 0.5 * p1 + 0.5 * p2
-    return float(models[name].predict_proba(X)[0, 1])
+def _seasonal_outlook_for_river(
+    bundle: dict[str, Any],
+    river: str,
+    year: int,
+) -> dict[str, Any] | None:
+    seasonal_map = bundle.get("seasonal") or {}
+    info = seasonal_map.get(river)
+    if not isinstance(info, dict):
+        return None
+    model_mae = float(info.get("model_loyo_mae_volume", 0.0))
+    clim_mae = float(info.get("climatology_loyo_mae_volume", 0.0))
+    skill = round(1.0 - model_mae / clim_mae, 4) if clim_mae > 0 else 0.0
+    rec = info.get("recession_date_doy") or {}
+    nav_std = info.get("navigable_days_std") or {}
+    nav_lgt = info.get("navigable_days_lighter") or {}
+    return {
+        "issued_at": f"{year}-{info.get('issue_mmdd', SEASON_ISSUE_MMDD)}",
+        "flood_volume_class": str(info.get("class_2026", "normal")),
+        "recession_date": {
+            "p10": _doy_to_iso(year, float(rec.get("0.1", 260))),
+            "p50": _doy_to_iso(year, float(rec.get("0.5", 280))),
+            "p90": _doy_to_iso(year, float(rec.get("0.9", 300))),
+        },
+        "navigable_days_std": {
+            "p10": int(round(float(nav_std.get("0.1", 0)))),
+            "p50": int(round(float(nav_std.get("0.5", 0)))),
+            "p90": int(round(float(nav_std.get("0.9", 0)))),
+        },
+        "navigable_days_lgt": {
+            "p10": int(round(float(nav_lgt.get("0.1", 0)))),
+            "p50": int(round(float(nav_lgt.get("0.5", 0)))),
+            "p90": int(round(float(nav_lgt.get("0.9", 0)))),
+        },
+        "skill_vs_climatology": skill,
+        "source": str(info.get("source", "CLIMATOLOGY")),
+    }
 
 
-def _resolve_as_of_date(
-    region: dict[str, Any],
-    series: StationSeries,
-    as_of_date: str | None,
-) -> date:
-    """Choose operational forecast checkpoint date universally for any region.
-
-    Default (when ``as_of_date is None``): 30 days before the region's freeze-up date
-    (the late-navigation dispatch window providing 14d forecast lookahead + operational buffer),
-    clamped safely to the cached open-water series range.
-    """
-    max_valid = series.dates[-1] - timedelta(days=HORIZON_DAYS)
-    min_valid = series.dates[30]
-
-    if as_of_date is not None:
-        target = date.fromisoformat(as_of_date)
+def _aggregate_freeze_up(
+    bundle: dict[str, Any],
+    rivers: list[str],
+    as_of_str: str,
+    region_hist: dict[str, Any],
+) -> dict[str, str]:
+    freeze_map = bundle.get("freeze") or {}
+    per_river: list[dict[str, str]] = []
+    for river in dict.fromkeys(rivers):
+        if river not in freeze_map:
+            continue
+        proxy_pid = str(freeze_map[river]["proxy_point_id"])
+        ps = _get_point_series(proxy_pid)
+        per_river.append(predict_freeze_up_for_river(bundle, river, as_of_str, ps=ps))
+    if not per_river:
+        fallback_dt = str(region_hist.get("freeze_up_date") or f"{as_of_str[:4]}-10-10")
+        d0 = date.fromisoformat(fallback_dt)
+        return {
+            "p10": (d0 - timedelta(days=5)).isoformat(),
+            "p50": d0.isoformat(),
+            "p90": (d0 + timedelta(days=5)).isoformat(),
+            "proxy": "CLIMATOLOGY_FALLBACK",
+            "source": "ASSUMPTION",
+            "provenance": "ASSUMPTION",
+        }
+    if len(per_river) == 1:
+        return per_river[0]
+    p10 = min(item["p10"] for item in per_river)
+    p50_ords = sorted(date.fromisoformat(item["p50"]).toordinal() for item in per_river)
+    p50 = date.fromordinal(p50_ords[len(p50_ords) // 2]).isoformat()
+    p90 = max(item["p90"] for item in per_river)
+    p50 = max(p10, min(p50, p90))
+    sources = {item["source"] for item in per_river}
+    if "FDD_OBSERVED" in sources and len(sources) == 1:
+        src = "FDD_OBSERVED"
+    elif "CLIMATOLOGY_CONDITIONAL" in sources or "FDD_OBSERVED" in sources:
+        src = "CLIMATOLOGY_CONDITIONAL"
     else:
-        hist = region.get("historical_2026", {})
-        freeze_str = hist.get("freeze_up_date")
-        if freeze_str:
-            target = date.fromisoformat(str(freeze_str)) - timedelta(days=30)
+        src = "CLIMATOLOGY"
+    return {
+        "p10": p10,
+        "p50": p50,
+        "p90": p90,
+        "proxy": per_river[0]["proxy"],
+        "source": src,
+        "provenance": "MODEL",
+    }
+
+
+def _build_sensor_health(
+    node: dict[str, Any],
+    ps: PointSeries | None,
+    as_of_idx: int | None,
+    has_bulletin_anchor: bool,
+    sentinel_available: bool,
+) -> dict[str, Any]:
+    """Причинный статус наблюдений по узлу (только данные <= as_of_idx)."""
+    raw_status = str(node.get("hydropost_status", "LIVE_HYDROPOST"))
+    is_archived = "ARCHIVED" in raw_status.upper() or "SENTINEL" in raw_status.upper()
+    flatline = False
+    max_run = 0
+    if ps is not None and as_of_idx is not None:
+        start = max(0, as_of_idx - 20)
+        window = ps.q[start : as_of_idx + 1]
+        run = 1
+        for i in range(1, len(window)):
+            if np.isfinite(window[i]) and np.isfinite(window[i - 1]) and abs(window[i] - window[i - 1]) < 1e-6:
+                run += 1
+                max_run = max(max_run, run)
+            else:
+                run = 1
+        flatline = max_run >= 5
+
+    if is_archived:
+        status = "ARCHIVED_USE_SENTINEL_AND_OPENMETEO"
+        chain = (
+            ["Sentinel-2 L2A STAC", "SWOT Hydrocron", "Open-Meteo GloFAS v4", "ERA5"]
+            if sentinel_available
+            else ["SWOT Hydrocron", "Open-Meteo GloFAS v4", "ERA5"]
+        )
+        score = 78 if sentinel_available else 68
+        summary = "Архивный гидропост: используется каскад ДЗЗ Sentinel-2 / SWOT + GloFAS v4 / ERA5."
+    elif flatline:
+        status = "DEGRADED_FLATLINE"
+        chain = ["РЕЧ-22 север", "Open-Meteo GloFAS v4", "ERA5"] if has_bulletin_anchor else ["Open-Meteo GloFAS v4", "ERA5"]
+        score = 62
+        summary = f"Обнаружено плато ряда расхода ({max_run} сут подряд до даты выпуска)."
+    else:
+        status = "LIVE_HYDROPOST"
+        chain = (
+            ["РЕЧ-22 север (якорь FACT_2026)", "Open-Meteo GloFAS v4", "ERA5"]
+            if has_bulletin_anchor
+            else ["Open-Meteo GloFAS v4", "ERA5"]
+        )
+        score = 94 if has_bulletin_anchor else 82
+        summary = (
+            "Активный гидропост с причинным якорением к бюллетеню РЕЧ-22 (≤ 3 сут)."
+            if has_bulletin_anchor
+            else "Активный расчётный контур GloFAS v4 + ERA5 (синтетический якорь без свежего бюллетеня)."
+        )
+
+    return {
+        "status": status,
+        "data_health_score": score,
+        "flatline_detected": flatline,
+        "flatline_max_run_days": max_run,
+        "active_source_chain": chain,
+        "cusum_early_drop_signal": False,
+        "cusum_trigger_date": None,
+        "cusum_drop_stat": 0.0,
+        "cusum_rise_stat": 0.0,
+        "summary_ru": summary,
+        "provenance": "MODEL",
+    }
+
+
+def _compute_navigable_window_days(
+    node_days: list[dict[str, Any]],
+    node_decades: list[dict[str, Any]],
+    std_draft_cm: int,
+) -> int:
+    """Подряд дней от as_of, где depth_p05_cm >= std_draft (days, затем decades), max 60 (§3)."""
+    window = 0
+    for row in node_days:
+        if float(row["depth_p05_cm"]) >= float(std_draft_cm):
+            window += 1
         else:
-            yr = int(region.get("year", series.dates[-1].year))
-            target = date(yr, 9, 1)
-
-    if target > max_valid:
-        target = max_valid
-    if target < min_valid:
-        target = min_valid
-    return target
-
-
-def _index_for_date(series: StationSeries, target: date) -> int:
-    idx = 30
-    for i, dt in enumerate(series.dates):
-        if dt <= target:
-            idx = i
+            return window
+    for dec in node_decades:
+        if float(dec["min_depth_p05_cm"]) >= float(std_draft_cm):
+            window += int(dec["h_to"]) - int(dec["h_from"]) + 1
         else:
             break
-    return max(30, idx)
+    return min(60, window)
 
 
-def _compute_real_timeline_and_window(
-    series: StationSeries,
-    clim: dict[str, Any],
-    normal_depth_cm: float,
-    std_draft_cm: int,
-    water_drop_cm: int,
+def _build_causal_timeline(
+    as_of_dt: date,
     forecast_year: int,
+    node_days: list[dict[str, Any]],
+    node_decades: list[dict[str, Any]],
+    route_segments: list[dict[str, Any]],
+    segment_meta: list[tuple[dict[str, Any], PointSeries, float]],
+    bulletin: dict[tuple[str, str], tuple[tuple[date, float], ...]],
     eff_depth_cm: int,
     depth_p10_cm: int,
-    depth_p90_cm: int,
     depth_p05_cm: int,
     depth_p02_cm: int,
-    freeze_up_date: date | None,
-    exponent: float,
-) -> tuple[list[dict[str, Any]], int]:
-    """Build observed-to-forecast seasonal depth timeline and open-water passable window days."""
-    q_p50 = float(clim["q_p50_train"])
-    year_mask = series.years == forecast_year
-    if not np.any(year_mask):
-        forecast_year = int(series.years[-1])
-        year_mask = series.years == forecast_year
+) -> list[dict[str, Any]]:
+    """6 хронологических периодов для UI-гидрографа, строго причинных (без данных > as_of_dt)."""
+    days_by_date = {row["date"]: float(row["depth_p50_cm"]) for row in node_days}
+    decades_parsed = [
+        (date.fromisoformat(row["start"]), date.fromisoformat(row["end"]), float(row["min_depth_p50_cm"]))
+        for row in node_decades
+    ]
+    season_by_date: dict[str, float] = {}
+    for seg in route_segments:
+        for row in seg.get("season_curve", []):
+            d_iso = str(row["date"])
+            val = float(row["depth_p50_cm"])
+            season_by_date[d_iso] = min(season_by_date[d_iso], val) if d_iso in season_by_date else val
 
-    # Real open-water passable window (Jun 1 .. freeze_up_date) at full vessel draft under water_drop_cm
-    days_passable = 0
-    for i in np.where(year_mask)[0]:
-        dt = series.dates[i]
-        if dt.month < 6 or dt.month > 10:
-            continue
-        if freeze_up_date is not None and dt > freeze_up_date:
-            continue
-        h_day = discharge_to_depth_cm(float(series.q[i]), normal_depth_cm, q_p50, exponent=exponent)
-        if h_day - water_drop_cm >= std_draft_cm:
-            days_passable += 1
+    def _causal_depth_on(day: date) -> float | None:
+        iso = day.isoformat()
+        if day > as_of_dt:
+            if iso in days_by_date:
+                return days_by_date[iso]
+            for s_d, e_d, val in decades_parsed:
+                if s_d <= day <= e_d:
+                    return val
+            if iso in season_by_date:
+                return season_by_date[iso]
+            return float(eff_depth_cm)
+        seg_depths: list[float] = []
+        for seg_cfg, ps, q_ow_ref in segment_meta:
+            bul_hit = _latest_bulletin_anchor(
+                bulletin, seg_cfg.get("bulletin_river"), seg_cfg.get("bulletin_section"), day, max_age_days=3
+            )
+            if bul_hit is not None:
+                seg_depths.append(bul_hit[1])
+                continue
+            matches = np.flatnonzero(ps.dates == np.datetime64(iso))
+            if len(matches) == 1:
+                q_val = float(ps.q[int(matches[0])])
+                if np.isfinite(q_val) and q_val > 0 and q_ow_ref > 0:
+                    seg_depths.append(float(seg_cfg["normal_depth_cm"]) * (q_val / q_ow_ref) ** RATING_B_PRIOR)
+        return min(seg_depths) if seg_depths else None
 
-    # Build 6 real chronological points from Jun 1 through the 14-day ML forecast checkpoint
-    day_arr = np.asarray([d.day for d in series.dates], dtype=np.int32)
     period_specs = [
-        ("Июн", year_mask & (series.months == 6)),
-        ("Июл", year_mask & (series.months == 7)),
-        ("Авг (1-15)", year_mask & (series.months == 8) & (day_arr <= 15)),
-        ("Авг (16-31)", year_mask & (series.months == 8) & (day_arr >= 16)),
-        ("Сен (1-15)", year_mask & (series.months == 9) & (day_arr <= 15)),
+        ("Июн", date(forecast_year, 6, 1), date(forecast_year, 6, 30)),
+        ("Июл", date(forecast_year, 7, 1), date(forecast_year, 7, 31)),
+        ("Авг (1-15)", date(forecast_year, 8, 1), date(forecast_year, 8, 15)),
+        ("Авг (16-31)", date(forecast_year, 8, 16), date(forecast_year, 8, 31)),
+        ("Сен (1-15)", date(forecast_year, 9, 1), date(forecast_year, 9, 15)),
     ]
 
     timeline: list[dict[str, Any]] = []
-    for label, mask in period_specs:
-        if np.any(mask):
-            med_q = float(np.median(series.q[mask]))
-            h_med = round(discharge_to_depth_cm(med_q, normal_depth_cm, q_p50, exponent=exponent))
-            # Apply half-weight stress to early September transition so chart reflects progressive drop
-            stress_shift = int(round(water_drop_cm * 0.5)) if label == "Сен (1-15)" else 0
-            h_val = max(eff_depth_cm, max(0, h_med - stress_shift))
-        else:
-            h_val = max(eff_depth_cm, round(normal_depth_cm))
-        timeline.append({"period": label, "depth_cm": int(h_val)})
+    for label, p_start, p_end in period_specs:
+        vals: list[float] = []
+        cur = p_start
+        while cur <= p_end:
+            v = _causal_depth_on(cur)
+            if v is not None:
+                vals.append(v)
+            cur += timedelta(days=3)
+        h_val = int(round(float(np.median(vals)))) if vals else eff_depth_cm
+        timeline.append({"period": label, "depth_cm": max(0, h_val)})
 
     timeline.append(
         {
@@ -211,202 +597,498 @@ def _compute_real_timeline_and_window(
             "depth_p05_cm": int(depth_p05_cm),
             "depth_p10_cm": int(depth_p10_cm),
             "depth_p50_cm": int(eff_depth_cm),
-            "depth_p90_cm": int(depth_p90_cm),
+            "depth_p90_cm": None,
         }
     )
-    return timeline, int(days_passable)
+    return timeline
 
 
-def _stress_adjusted_probability(
-    base_ml_prob: float,
-    ml_depth_p50: float,
-    ml_depth_p10: float,
-    ml_depth_p90: float,
-    required_draft_cm: float,
-    water_drop_cm: int,
-) -> float:
-    """Compute disruption probability cleanly from trained ML classifier + quantile stress physics.
+def _select_v3_metrics(
+    region: dict[str, Any],
+    bundle: dict[str, Any],
+    metrics_report: dict[str, Any],
+) -> dict[str, Any]:
+    """Формирует блок metrics из ml/artifacts/metrics_report.json v3 (главное — bulletin_2026 без калибровки)."""
+    daily = metrics_report["layers"]["daily"]
+    bulletin_2026 = daily["bulletin_2026"]
+    holdout = bulletin_2026.get("holdout_august_september") or bulletin_2026
+    prob = daily["probability"]
+    cdf_m = prob["cdf_metrics_2024_2025"]
 
-    At water_drop_cm == 0, returns the exact trained ML classifier probability (no magic constants,
-    no dead_gap_days contamination). For water_drop_cm > 0, adjusts monotonically via the model's
-    predicted [p10, p90] uncertainty spread against the vessel's required loaded draft.
-    """
-    p_base = max(0.01, min(0.99, float(base_ml_prob)))
-    if water_drop_cm <= 0:
-        return round(p_base, 3)
-
-    sigma_h = max(12.0, abs(float(ml_depth_p90) - float(ml_depth_p10)) / 2.563)
-    p_draft_0 = _normal_cdf((required_draft_cm - ml_depth_p50) / sigma_h)
-    p_draft_wd = _normal_cdf((required_draft_cm - (ml_depth_p50 - float(water_drop_cm))) / sigma_h)
-    delta = max(0.0, p_draft_wd - p_draft_0)
-    tail_room = max(1e-6, 1.0 - p_draft_0)
-    rel_shift = min(1.0, delta / tail_room)
-    p_adj = p_base + (1.0 - p_base) * rel_shift
-    return round(max(0.01, min(0.99, p_adj)), 3)
-
-
-def _select_region_metrics(region_id: str, metrics_doc: dict[str, Any]) -> dict[str, Any]:
-    """Assemble real computed validation/test metrics for any region (zero hardcoded fallbacks)."""
-    val_all = metrics_doc["val_2025"]
-    test_all = metrics_doc["test_2026"]
-    val_pers_reg = val_all["regression"]["naive_persistence"]
-    val_pers_cls = val_all["classification"]["naive_persistence"]
-    test_pers_reg = test_all["regression"]["naive_persistence"]
-    test_pers_cls = test_all["classification"]["naive_persistence"]
-
-    reg_val = val_all.get("per_region", {}).get(region_id)
-    reg_test = test_all.get("per_region", {}).get(region_id)
-
-    if reg_test is not None:
-        primary_reg = reg_test["regression"]
-        primary_cls = reg_test["classification"]
-        scope = "region_holdout_2026"
+    region_rivers = [str(r) for r in region.get("rivers", []) if str(r) in daily.get("test_2026_by_river", {})]
+    if region_rivers:
+        river_tests = [daily["test_2026_by_river"][r] for r in region_rivers]
+        river_cvs = [daily["cv_by_river"][r] for r in region_rivers if r in daily.get("cv_by_river", {})]
+        total_n = sum(int(x["n"]) for x in river_tests)
+        glofas_mae_log_q = (
+            sum(float(x["mae_p50"]) * int(x["n"]) for x in river_tests) / max(1, total_n)
+        )
+        glofas_pinball = (
+            sum(float(x["pinball_mean"]) * int(x["n"]) for x in river_tests) / max(1, total_n)
+        )
+        glofas_test_summary: dict[str, Any] = {
+            "scope": "region_rivers",
+            "rivers": region_rivers,
+            "n": total_n,
+            "pinball_mean": round(glofas_pinball, 4),
+            "mae_p50_log_q": round(glofas_mae_log_q, 4),
+            "by_river": {r: daily["test_2026_by_river"][r] for r in region_rivers},
+            "overall": daily["test_2026_glofas"],
+        }
+        cv_summary: dict[str, Any] = {
+            "scope": "region_rivers",
+            "rivers": region_rivers,
+            "by_river": {r: daily["cv_by_river"][r] for r in region_rivers if r in daily.get("cv_by_river", {})},
+            "overall": daily["cv_2012_2025"],
+        }
+        _ = river_cvs
     else:
-        primary_reg = test_all["selected_summary"]
-        primary_cls = {
-            "roc_auc": test_all["selected_summary"]["roc_auc_disruption"],
-            "pr_auc": test_all["selected_summary"]["pr_auc_disruption"],
-            "brier_score": test_all["selected_summary"]["brier_score"],
-            "ece_disruption": test_all["selected_summary"].get("ece_disruption"),
-        }
-        scope = "multi_basin_holdout_2026"
+        glofas_mae_log_q = float(daily["test_2026_glofas"]["mae_p50"])
+        glofas_test_summary = {"scope": "all_rivers", "overall": daily["test_2026_glofas"]}
+        cv_summary = {"scope": "all_rivers", "overall": daily["cv_2012_2025"]}
 
-    if reg_val is not None:
-        val_summary = {
-            "mae_depth_cm": reg_val["regression"]["mae_depth_cm"],
-            "rmse_depth_cm": reg_val["regression"]["rmse_depth_cm"],
-            "mae_log_q": reg_val["regression"]["mae_log_q"],
-            "rmse_log_q": reg_val["regression"]["rmse_log_q"],
-            "mae_discharge_m3s": reg_val["regression"]["mae_discharge_m3s"],
-            "nse_depth": reg_val["regression"].get("nse_depth"),
-            "pinball_p10": reg_val["regression"].get("pinball_p10"),
-            "pinball_p50": reg_val["regression"].get("pinball_p50"),
-            "pinball_p90": reg_val["regression"].get("pinball_p90"),
-            "roc_auc_disruption": reg_val["classification"]["roc_auc"],
-            "pr_auc_disruption": reg_val["classification"]["pr_auc"],
-            "brier_score": reg_val["classification"]["brier_score"],
-            "ece_disruption": reg_val["classification"].get("ece_disruption"),
-            "coverage_p10_p90": reg_val["regression"].get("coverage_p10_p90"),
-            "coverage_p05_lower": reg_val["regression"].get("coverage_p05_lower"),
-            "coverage_p02_lower": reg_val["regression"].get("coverage_p02_lower"),
-            "naive_persistence_mae_depth_cm_overall": val_pers_reg["mae_depth_cm"],
-            "naive_persistence_roc_auc_overall": val_pers_cls["roc_auc"],
-        }
-    else:
-        vs = val_all["selected_summary"]
-        val_summary = {
-            "mae_depth_cm": vs["mae_depth_cm"],
-            "rmse_depth_cm": vs["rmse_depth_cm"],
-            "mae_log_q": vs["mae_log_q"],
-            "rmse_log_q": vs["rmse_log_q"],
-            "mae_discharge_m3s": vs["mae_discharge_m3s"],
-            "nse_depth": vs.get("nse_depth"),
-            "pinball_p10": vs.get("pinball_p10"),
-            "pinball_p50": vs.get("pinball_p50"),
-            "pinball_p90": vs.get("pinball_p90"),
-            "roc_auc_disruption": vs["roc_auc_disruption"],
-            "pr_auc_disruption": vs["pr_auc_disruption"],
-            "brier_score": vs["brier_score"],
-            "ece_disruption": vs.get("ece_disruption"),
-            "coverage_p10_p90": vs.get("coverage_p10_p90"),
-            "coverage_p05_lower": vs.get("coverage_p05_lower"),
-            "coverage_p02_lower": vs.get("coverage_p02_lower"),
-            "naive_persistence_mae_depth_cm_overall": val_pers_reg["mae_depth_cm"],
-            "naive_persistence_roc_auc_overall": val_pers_cls["roc_auc"],
-        }
+    draft_290 = (holdout.get("drafts") or {}).get("290") or {}
+    dangerous_miss = round(float(draft_290.get("dangerous_miss_rate", 0.0)), 4)
+    false_alarm = round(float(draft_290.get("false_alarm_rate", 0.0)), 4)
 
-    test_summary = {
-        "mae_depth_cm": primary_reg["mae_depth_cm"],
-        "rmse_depth_cm": primary_reg["rmse_depth_cm"],
-        "mae_log_q": primary_reg["mae_log_q"],
-        "rmse_log_q": primary_reg["rmse_log_q"],
-        "mae_discharge_m3s": primary_reg["mae_discharge_m3s"],
-        "nse_depth": primary_reg.get("nse_depth"),
-        "pinball_p10": primary_reg.get("pinball_p10"),
-        "pinball_p50": primary_reg.get("pinball_p50"),
-        "pinball_p90": primary_reg.get("pinball_p90"),
-        "roc_auc_disruption": primary_cls["roc_auc"],
-        "pr_auc_disruption": primary_cls["pr_auc"],
-        "brier_score": primary_cls["brier_score"],
-        "ece_disruption": primary_cls.get("ece_disruption"),
-        "coverage_p10_p90": primary_reg.get("coverage_p10_p90"),
-        "coverage_p05_lower": primary_reg.get("coverage_p05_lower"),
-        "coverage_p02_lower": primary_reg.get("coverage_p02_lower"),
-        "naive_persistence_mae_depth_cm_overall": test_pers_reg["mae_depth_cm"],
-        "naive_persistence_roc_auc_overall": test_pers_cls["roc_auc"],
+    mae_depth = round(float(holdout["mae_p50_cm"]), 2)
+    pers_mae = round(float(holdout["persistence_mae_cm"]), 2)
+    pinball_cm = holdout.get("pinball") or {}
+    bul_cov = holdout.get("coverage") or {}
+    glofas_cov_26 = daily["test_2026_glofas"].get("coverage") or {}
+    glofas_cov_cv = daily["cv_2012_2025"].get("coverage") or {}
+
+    depth_cal_exp = metrics_report.get("depth_calibration_experiment") or {}
+    cal_enabled = bool(bundle.get("depth_calibration_enabled", False))
+    cal_status = str((bundle.get("metadata") or {}).get("depth_calibration", "disabled"))
+    cal_exp_holdout = (
+        daily.get("bulletin_2026_depth_calibration_experiment", {}).get("holdout_august_september") or {}
+    )
+    cal_note_ru = (
+        "Второй этап калибровки глубины отключён (F28): на независимом тесте бюллетеней РЕЧ-22 "
+        f"(август–сентябрь 2026, n={holdout.get('n', 0)}) поправка ухудшала покрытие p05 с "
+        f"{float(bul_cov.get('0.05', 0.0)) * 100:.1f}% до "
+        f"{float((cal_exp_holdout.get('coverage') or {}).get('0.05', 0.0)) * 100:.1f}% и MAE с "
+        f"{mae_depth:.1f} до {float(cal_exp_holdout.get('mae_p50_cm', 0.0)):.1f} см. "
+        "Квантиль p05 отражает конформный квантиль расхода GloFAS, а не калиброванную гарантию фарватера."
+    )
+
+    has_bulletin_river = any(
+        bool(seg.get("bulletin_section"))
+        for node in region.get("nodes", [])
+        for seg in node.get("route", [])
+    )
+    target_note_ru = (
+        "Независимая оценка глубин — по бюллетеням РЕЧ-22 север за август–сентябрь 2026 "
+        f"(MAE {mae_depth:.2f} см против persistence {pers_mae:.2f} см, официальная декада "
+        f"{float((bulletin_2026.get('official_decade') or {}).get('model_mae_cm', 0.0)):.2f} vs "
+        f"{float((bulletin_2026.get('official_decade') or {}).get('official_mae_cm', 0.0)):.2f} см)."
+        if has_bulletin_river
+        else (
+            "Независимые бюллетени глубин отсутствуют: глубина участка синтетическая по GloFAS v4 "
+            "(ASSUMPTION); метрики MAE глубин приведены по независимому тесту РЕЧ-22 Якутии, "
+            "а точность стока по реке региона — в test_2026_glofas."
+        )
+    )
+
+    compat_test = {
+        "mae_depth_cm": mae_depth,
+        "mae_log_q": round(glofas_mae_log_q, 4),
+        "pinball_p10": round(float(pinball_cm.get("0.1", 0.0)), 2),
+        "pinball_p50": round(float(pinball_cm.get("0.5", 0.0)), 2),
+        "pinball_p90": None,
+        "roc_auc_disruption": round(float(cdf_m["roc_auc"]), 4),
+        "pr_auc_disruption": round(float(cdf_m["pr_auc"]), 4),
+        "brier_score": round(float(cdf_m["brier"]), 4),
+        "coverage_p05_lower": round(float(bul_cov.get("0.05", 0.0)), 4),
+        "coverage_p02_lower": round(float(bul_cov.get("0.02", 0.0)), 4),
+        "naive_persistence_mae_depth_cm_overall": pers_mae,
     }
-
-    wf_reg = metrics_doc["walk_forward_cv_2021_2025"]["summary"]["regression_mean"]
-    wf_cls = metrics_doc["walk_forward_cv_2021_2025"]["summary"]["classification_mean"]
-    sel_reg = metrics_doc["selected_models"]["regression"]
-    sel_cls = metrics_doc["selected_models"]["classification"]
-
-    def _opt_round(val: Any, digits: int) -> float | None:
-        return round(float(val), digits) if val is not None else None
 
     return {
-        "model_type": metrics_doc["model_architecture"],
-        "selected_regression_model": sel_reg,
-        "selected_classification_model": sel_cls,
-        "horizon_days": int(metrics_doc["horizon_days"]),
-        "alert_threshold": float(metrics_doc.get("alert_threshold", ALERT_THRESHOLD)),
-        "metrics_scope": scope,
-        "validation_scheme": metrics_doc["split_metadata"]["scheme"],
-        "train_years": metrics_doc["split_metadata"]["train_years"],
-        "mae_depth_cm": round(float(primary_reg["mae_depth_cm"]), 2),
-        "rmse_depth_cm": round(float(primary_reg["rmse_depth_cm"]), 2),
-        "mae_log_q": round(float(primary_reg["mae_log_q"]), 4),
-        "rmse_log_q": round(float(primary_reg["rmse_log_q"]), 4),
-        "mae_discharge_m3s": round(float(primary_reg["mae_discharge_m3s"]), 2),
-        "nse_depth": _opt_round(primary_reg.get("nse_depth"), 4),
-        "pinball_p10": _opt_round(primary_reg.get("pinball_p10"), 2),
-        "pinball_p50": _opt_round(primary_reg.get("pinball_p50"), 2),
-        "pinball_p90": _opt_round(primary_reg.get("pinball_p90"), 2),
-        "roc_auc_disruption": round(float(primary_cls["roc_auc"]), 4),
-        "pr_auc_disruption": round(float(primary_cls["pr_auc"]), 4),
-        "brier_score": round(float(primary_cls["brier_score"]), 4),
-        "ece_disruption": _opt_round(primary_cls.get("ece_disruption"), 4),
-        "coverage_p10_p90": _opt_round(primary_reg.get("coverage_p10_p90"), 4),
-        "coverage_p05_lower": _opt_round(primary_reg.get("coverage_p05_lower"), 4),
-        "coverage_p02_lower": _opt_round(primary_reg.get("coverage_p02_lower"), 4),
-        "conformal_calibration": metrics_doc.get("conformal_calibration"),
-        "val_2025": val_summary,
-        "test_2026": test_summary,
-        "overall_val_2025": val_all["selected_summary"],
-        "overall_test_2026": test_all["selected_summary"],
-        "walk_forward_cv_2021_2025": {
-            "mae_log_q": wf_reg[sel_reg]["mae_log_q"],
-            "mae_depth_cm": wf_reg[sel_reg]["mae_depth_cm"],
-            "roc_auc_disruption": wf_cls[sel_cls]["roc_auc"],
-            "brier_score": wf_cls[sel_cls]["brier_score"],
-            "naive_persistence_mae_log_q": wf_reg["naive_persistence"]["mae_log_q"],
-            "naive_persistence_mae_depth_cm": wf_reg["naive_persistence"]["mae_depth_cm"],
-            "naive_persistence_roc_auc": wf_cls["naive_persistence"]["roc_auc"],
+        "model_type": "ML v3 Quantile Ensemble (HistGBR / CatBoost / XGBoost + Conformal CQR)",
+        "selected_models": metrics_report.get("selected"),
+        "horizon_days": H_DAYS,
+        "alert_threshold": ALERT_THRESHOLD,
+        "mae_depth_cm": mae_depth,
+        "rmse_depth_cm": None,
+        "mae_log_q": round(glofas_mae_log_q, 4),
+        "pinball_p10": round(float(pinball_cm.get("0.1", 0.0)), 2),
+        "pinball_p50": round(float(pinball_cm.get("0.5", 0.0)), 2),
+        "pinball_p90": None,
+        "roc_auc_disruption": round(float(cdf_m["roc_auc"]), 4),
+        "pr_auc_disruption": round(float(cdf_m["pr_auc"]), 4),
+        "brier_score": round(float(cdf_m["brier"]), 4),
+        "coverage_p10_p90": None,
+        "coverage_p05_lower": round(float(bul_cov.get("0.05", 0.0)), 4),
+        "coverage_p02_lower": round(float(bul_cov.get("0.02", 0.0)), 4),
+        "dangerous_miss_rate": dangerous_miss,
+        "false_alarm_rate": false_alarm,
+        "depth_calibration_enabled": cal_enabled,
+        "depth_calibration_status": cal_status,
+        "depth_calibration_experiment": {
+            "enabled_in_bundle": bool(depth_cal_exp.get("enabled_in_bundle", False)),
+            "reason": depth_cal_exp.get("reason", cal_status),
+            "holdout_aug_sep_after_mae_cm": cal_exp_holdout.get("mae_p50_cm"),
+            "holdout_aug_sep_after_p05_coverage": (cal_exp_holdout.get("coverage") or {}).get("0.05"),
         },
-        "depth_conversion_method": metrics_doc["depth_conversion_method"],
-        "depth_provenance": "ASSUMPTION",
-        "target_provenance_note_ru": metrics_doc.get(
-            "target_provenance_note_ru",
-            "Метрики глубин оцениваются по прокси-кривой расхода H(Q)=H_norm·(Q/Q_p50)^0.40 (GloFAS v4, ASSUMPTION).",
-        ),
-        "per_region_test_2026": {
-            rid_k: {
-                "mae_depth_cm": v["regression"]["mae_depth_cm"],
-                "rmse_depth_cm": v["regression"]["rmse_depth_cm"],
-                "nse_depth": v["regression"].get("nse_depth"),
-                "coverage_p05_lower": v["regression"].get("coverage_p05_lower"),
-                "coverage_p02_lower": v["regression"].get("coverage_p02_lower"),
-                "roc_auc_disruption": v["classification"]["roc_auc"],
-                "brier_score": v["classification"]["brier_score"],
-                "ece_disruption": v["classification"].get("ece_disruption"),
-            }
-            for rid_k, v in (test_all.get("per_region") or {}).items()
+        "depth_calibration_note_ru": cal_note_ru,
+        "target_provenance_note_ru": target_note_ru,
+        "test_2026_bulletin": bulletin_2026,
+        "test_2026_glofas": glofas_test_summary,
+        "cv_2012_2025": cv_summary,
+        "skill_by_h": daily.get("skill_by_h", []),
+        "coverage_by_quantile": {
+            "glofas_cv_2012_2025": glofas_cov_cv,
+            "glofas_test_2026": glofas_cov_26,
+            "bulletin_holdout_aug_sep_2026": bul_cov,
         },
-        "data_sources": list(metrics_doc["data_sources"]),
-        "planned_integrations": list(metrics_doc["planned_integrations"]),
-        "trained_at_utc": metrics_doc["trained_at_utc"],
+        "test_2026": compat_test,
+        "overall_test_2026": compat_test,
+        "data_sources": [
+            "Open-Meteo Flood API (GloFAS v4, 1997–2026)",
+            "Open-Meteo Archive API (ERA5, 1996–2026)",
+            "Бюллетени РЕЧ-22 север (ФБУ «Администрация Ленского бассейна», 2026)",
+            "SWOT Hydrocron (2023–2026)",
+            "Sentinel-2 L2A STAC MNDWI (для архивных постов)",
+        ],
+        "planned_integrations": [
+            "Оперативные уровни Росгидромета / AllRivers API",
+            "Расширенная калибровка фарватера по нескольким навигациям",
+        ],
         "provenance": "MODEL",
     }
+
+
+def _fallback_seasonal_depth(normal_depth_cm: float, target: date) -> float:
+    doy = target.timetuple().tm_yday
+    if doy <= _FALLBACK_FLOOD_PEAK_DOY:
+        mult = _FALLBACK_FLOOD_PEAK_MULT
+    else:
+        decay = min(1.0, (doy - _FALLBACK_FLOOD_PEAK_DOY) / float(_FALLBACK_FLOOD_RECESSION_DAYS))
+        mult = _FALLBACK_FLOOD_PEAK_MULT - (_FALLBACK_FLOOD_PEAK_MULT - _FALLBACK_LOW_WATER_MULT) * decay
+    return max(0.0, normal_depth_cm * mult)
+
+
+def _build_unseen_region_forecast(
+    region: dict[str, Any],
+    wd: int,
+    as_of_dt: date,
+    std_draft: int,
+    lgt_draft: int,
+    model_version: str,
+    bundle: dict[str, Any],
+    metrics_report: dict[str, Any],
+) -> dict[str, Any]:
+    """Честный fallback (ASSUMPTION) для произвольных подключаемых регионов без локальных CSV точек."""
+    hist = region.get("historical_2026") or {}
+    forecast_year = int(region.get("year", as_of_dt.year))
+    as_of_str = as_of_dt.isoformat()
+    freeze_str = str(hist.get("freeze_up_date") or f"{forecast_year}-10-10")
+    winter_str = str(hist.get("winter_road_open_date") or f"{forecast_year + 1}-01-10")
+    freeze_dt = date.fromisoformat(freeze_str)
+    dead_gap = int(hist.get("dead_gap_days") or max(1, (date.fromisoformat(winter_str) - freeze_dt).days))
+    freeze_fc = {
+        "p10": (freeze_dt - timedelta(days=4)).isoformat(),
+        "p50": freeze_dt.isoformat(),
+        "p90": (freeze_dt + timedelta(days=4)).isoformat(),
+        "proxy": "CLIMATOLOGY_FALLBACK",
+        "source": "ASSUMPTION",
+        "provenance": "ASSUMPTION",
+    }
+
+    raw_nodes = region.get("nodes", [])
+    sentinel_available = (
+        bool(region["sentinel_available"])
+        if "sentinel_available" in region
+        else any("SENTINEL" in str(n.get("hydropost_status", "")).upper() for n in raw_nodes)
+    )
+
+    nodes_out: list[dict[str, Any]] = []
+    w_num = 0.0
+    w_den = 0.0
+    unweighted: list[float] = []
+
+    for node in raw_nodes:
+        nrm = int(node["normal_depth_cm"])
+        raw_route = node.get("route") or [
+            {
+                "segment_id": f"{node['id']}_main",
+                "name_ru": str(node.get("limiting_shoal") or node["name"]),
+                "point_id": str(node["id"]),
+                "bulletin_river": node.get("river"),
+                "bulletin_section": None,
+                "kind": "shoal",
+                "transit_offset_days": max(1, int(node.get("river_transit_days", 8)) // 2),
+                "normal_depth_cm": nrm,
+            }
+        ]
+
+        route_out: list[dict[str, Any]] = []
+        for seg in raw_route:
+            seg_norm = float(seg.get("normal_depth_cm", nrm))
+            anchor_depth = _fallback_seasonal_depth(seg_norm, as_of_dt)
+            seg_days: list[dict[str, Any]] = []
+            for h in range(1, H_DAYS + 1):
+                d = as_of_dt + timedelta(days=h)
+                p50 = max(0.0, _fallback_seasonal_depth(seg_norm, d) - wd)
+                p10 = max(0.0, p50 - _FALLBACK_SPREAD_P10)
+                p05 = max(0.0, p50 - _FALLBACK_SPREAD_P05)
+                p02 = max(0.0, p50 - _FALLBACK_SPREAD_P02)
+                p01 = max(0.0, p50 - _FALLBACK_SPREAD_P01)
+                sigma = max(10.0, _FALLBACK_SPREAD_P10 / 1.2816)
+                p_std = round(max(0.001, min(0.999, _normal_cdf((std_draft - p50) / sigma))), 4)
+                p_lgt = round(max(0.001, min(p_std, _normal_cdf((lgt_draft - p50) / sigma))), 4)
+                seg_days.append(
+                    {
+                        "date": d.isoformat(),
+                        "h": h,
+                        "discharge_p50_m3s": None,
+                        "depth_p50_cm": round(p50, 1),
+                        "depth_p10_cm": round(p10, 1),
+                        "depth_p05_cm": round(p05, 1),
+                        "depth_p02_cm": round(p02, 1),
+                        "depth_p01_cm": round(p01, 1),
+                        "p_below_std_draft": p_std,
+                        "p_below_lgt_draft": p_lgt,
+                    }
+                )
+            seg_decades: list[dict[str, Any]] = []
+            for h_from, h_to in DECADE_WINDOWS:
+                d_start = as_of_dt + timedelta(days=h_from)
+                d_end = as_of_dt + timedelta(days=h_to)
+                vals = [
+                    max(0.0, _fallback_seasonal_depth(seg_norm, as_of_dt + timedelta(days=k)) - wd)
+                    for k in range(h_from, h_to + 1)
+                ]
+                m50 = min(vals)
+                m10 = max(0.0, m50 - _FALLBACK_SPREAD_P10)
+                m05 = max(0.0, m50 - _FALLBACK_SPREAD_P05)
+                sigma = max(12.0, _FALLBACK_SPREAD_P10 / 1.2816)
+                p_std = round(max(0.001, min(0.999, _normal_cdf((std_draft - m50) / sigma))), 4)
+                p_lgt = round(max(0.001, min(p_std, _normal_cdf((lgt_draft - m50) / sigma))), 4)
+                seg_decades.append(
+                    {
+                        "start": d_start.isoformat(),
+                        "end": d_end.isoformat(),
+                        "h_from": h_from,
+                        "h_to": h_to,
+                        "min_depth_p50_cm": round(m50, 1),
+                        "min_depth_p10_cm": round(m10, 1),
+                        "min_depth_p05_cm": round(m05, 1),
+                        "p_below_std_draft": p_std,
+                        "p_below_lgt_draft": p_lgt,
+                        "source": "CLIMATOLOGY",
+                    }
+                )
+            season_curve: list[dict[str, Any]] = []
+            cur = as_of_dt + timedelta(days=61)
+            end_season = max(date(forecast_year, 10, 31), freeze_dt + timedelta(days=15))
+            while cur <= end_season:
+                p50 = max(0.0, _fallback_seasonal_depth(seg_norm, cur) - wd)
+                p05 = max(0.0, p50 - _FALLBACK_SPREAD_P05)
+                season_curve.append(
+                    {
+                        "date": cur.isoformat(),
+                        "depth_p50_cm": round(p50, 1),
+                        "depth_p05_cm": round(p05, 1),
+                        "source": "CLIMATOLOGY_ANCHORED",
+                    }
+                )
+                cur += timedelta(days=1)
+
+            route_out.append(
+                {
+                    "segment_id": str(seg["segment_id"]),
+                    "name_ru": str(seg.get("name_ru") or seg["segment_id"]),
+                    "kind": str(seg.get("kind", "shoal")),
+                    "transit_offset_days": int(seg.get("transit_offset_days", 1)),
+                    "bulletin_section": seg.get("bulletin_section"),
+                    "anchor": {
+                        "date": as_of_str,
+                        "depth_cm": round(anchor_depth, 1),
+                        "source": "ASSUMPTION",
+                    },
+                    "rating": {
+                        "b": RATING_B_PRIOR,
+                        "h_ref_cm": round(seg_norm, 2),
+                        "q_ref_m3s": None,
+                        "provenance": "ASSUMPTION",
+                    },
+                    "days": seg_days,
+                    "decades": seg_decades,
+                    "season_curve": season_curve,
+                }
+            )
+
+        node_days: list[dict[str, Any]] = []
+        for idx_d in range(H_DAYS):
+            p50 = min(s["days"][idx_d]["depth_p50_cm"] for s in route_out)
+            p10 = min(p50, min(s["days"][idx_d]["depth_p10_cm"] for s in route_out))
+            p05 = min(p10, min(s["days"][idx_d]["depth_p05_cm"] for s in route_out))
+            p02 = min(p05, min(s["days"][idx_d]["depth_p02_cm"] for s in route_out))
+            p01 = min(p02, min(s["days"][idx_d]["depth_p01_cm"] for s in route_out))
+            p_std = max(s["days"][idx_d]["p_below_std_draft"] for s in route_out)
+            p_lgt = min(p_std, max(s["days"][idx_d]["p_below_lgt_draft"] for s in route_out))
+            node_days.append(
+                {
+                    "date": route_out[0]["days"][idx_d]["date"],
+                    "h": idx_d + 1,
+                    "depth_p50_cm": round(p50, 1),
+                    "depth_p10_cm": round(p10, 1),
+                    "depth_p05_cm": round(p05, 1),
+                    "depth_p02_cm": round(p02, 1),
+                    "depth_p01_cm": round(p01, 1),
+                    "p_below_std_draft": p_std,
+                    "p_below_lgt_draft": p_lgt,
+                    "passable_std_at_p05": bool(p05 >= std_draft),
+                    "passable_lgt_at_p05": bool(p05 >= lgt_draft),
+                }
+            )
+        node_decades: list[dict[str, Any]] = []
+        for idx_dec in range(len(DECADE_WINDOWS)):
+            m50 = min(s["decades"][idx_dec]["min_depth_p50_cm"] for s in route_out)
+            m10 = min(m50, min(s["decades"][idx_dec]["min_depth_p10_cm"] for s in route_out))
+            m05 = min(m10, min(s["decades"][idx_dec]["min_depth_p05_cm"] for s in route_out))
+            p_std = max(s["decades"][idx_dec]["p_below_std_draft"] for s in route_out)
+            p_lgt = min(p_std, max(s["decades"][idx_dec]["p_below_lgt_draft"] for s in route_out))
+            base = route_out[0]["decades"][idx_dec]
+            node_decades.append(
+                {
+                    "start": base["start"],
+                    "end": base["end"],
+                    "h_from": base["h_from"],
+                    "h_to": base["h_to"],
+                    "min_depth_p50_cm": round(m50, 1),
+                    "min_depth_p10_cm": round(m10, 1),
+                    "min_depth_p05_cm": round(m05, 1),
+                    "p_below_std_draft": p_std,
+                    "p_below_lgt_draft": p_lgt,
+                    "source": "CLIMATOLOGY",
+                }
+            )
+
+        eff_depth = int(round(min(d["depth_p50_cm"] for d in node_days)))
+        eff_p10 = min(eff_depth, int(round(min(d["depth_p10_cm"] for d in node_days))))
+        eff_p05 = min(eff_p10, int(round(min(d["depth_p05_cm"] for d in node_days))))
+        eff_p02 = min(eff_p05, int(round(min(d["depth_p02_cm"] for d in node_days))))
+        risk = round(max(d["p_below_std_draft"] for d in node_days), 4)
+        nav_win = _compute_navigable_window_days(node_days, node_decades, std_draft)
+        timeline = [
+            {"period": "Июн", "depth_cm": int(round(_fallback_seasonal_depth(float(nrm), date(forecast_year, 6, 15))))},
+            {"period": "Июл", "depth_cm": int(round(_fallback_seasonal_depth(float(nrm), date(forecast_year, 7, 15))))},
+            {"period": "Авг (1-15)", "depth_cm": int(round(_fallback_seasonal_depth(float(nrm), date(forecast_year, 8, 8))))},
+            {"period": "Авг (16-31)", "depth_cm": int(round(_fallback_seasonal_depth(float(nrm), date(forecast_year, 8, 24))))},
+            {"period": "Сен (1-15)", "depth_cm": int(round(_fallback_seasonal_depth(float(nrm), date(forecast_year, 9, 8))))},
+            {
+                "period": "Прогноз (14 сут)",
+                "depth_cm": eff_depth,
+                "depth_p02_cm": eff_p02,
+                "depth_p05_cm": eff_p05,
+                "depth_p10_cm": eff_p10,
+                "depth_p50_cm": eff_depth,
+                "depth_p90_cm": None,
+            },
+        ]
+
+        demand = float(node.get("demand_cat1_tons", 0.0)) + float(node.get("demand_cat2_tons", 0.0))
+        if demand > 0.0:
+            w_num += risk * demand
+            w_den += demand
+        unweighted.append(risk)
+
+        nodes_out.append(
+            {
+                "node_id": node["id"],
+                "node_name": node["name"],
+                "river": node["river"],
+                "lat": node["lat"],
+                "lon": node["lon"],
+                "limiting_shoal": node.get("limiting_shoal", node["name"]),
+                "hydropost_status": node.get("hydropost_status", "LIVE_ALLRIVERS"),
+                "normal_depth_cm": nrm,
+                "forecast_min_depth_cm": eff_depth,
+                "forecast_depth_p10_cm": eff_p10,
+                "forecast_depth_p90_cm": None,
+                "forecast_depth_p05_cm": eff_p05,
+                "forecast_depth_p02_cm": eff_p02,
+                "depth_p05_cm": eff_p05,
+                "depth_p02_cm": eff_p02,
+                "forecast_min_discharge_m3s": None,
+                "forecast_discharge_p10_m3s": None,
+                "forecast_discharge_p90_m3s": None,
+                "station_id": None,
+                "station_match_method": "synthetic_fallback",
+                "station_distance_km": None,
+                "required_loaded_draft_cm": std_draft,
+                "lighterage_draft_cm": lgt_draft,
+                "depth_deficit_cm": max(0, std_draft - eff_depth),
+                "navigable_window_days": nav_win,
+                "disruption_probability": risk,
+                "risk_level": _risk_level(risk),
+                "timeline": timeline,
+                "sensor_health": _build_sensor_health(node, None, None, False, sentinel_available),
+                "depth_provenance": "ASSUMPTION",
+                "provenance": "ASSUMPTION",
+                "days": node_days,
+                "decades": node_decades,
+                "seasonal_outlook": None,
+                "route": route_out,
+            }
+        )
+
+    overall_prob = round(w_num / w_den, 4) if w_den > 0 else (round(sum(unweighted) / len(unweighted), 4) if unweighted else 0.0)
+    return {
+        "region_id": region["region_id"],
+        "region_name": region["name"],
+        "as_of_date": as_of_str,
+        "issued_at": as_of_str,
+        "model_version": model_version,
+        "horizon_days": H_DAYS,
+        "freeze_up_date": freeze_str,
+        "freeze_up_forecast": freeze_fc,
+        "winter_road_open_date": winter_str,
+        "dead_gap_days": dead_gap,
+        "predicted_breakup_date": None,
+        "predicted_freeze_up_date": freeze_fc["p50"],
+        "predicted_winter_road_open_date": None,
+        "predicted_dead_gap_days": None,
+        "ice_calendar_method": freeze_fc["proxy"],
+        "ice_forecast_provenance": "ASSUMPTION",
+        "fact_freeze_up_date": hist.get("freeze_up_date"),
+        "fact_winter_road_open_date": hist.get("winter_road_open_date"),
+        "fact_dates_provenance": "FACT_2026" if hist.get("freeze_up_date") else None,
+        "storm_date": hist.get("storm_date"),
+        "disruption_type": hist.get("disruption_type"),
+        "disruption_date": hist.get("disruption_date"),
+        "disruption_label_ru": hist.get("disruption_label_ru"),
+        "sentinel_available": sentinel_available,
+        "alert_threshold": ALERT_THRESHOLD,
+        "overall_disruption_probability": overall_prob,
+        "overall_risk_level": _risk_level(overall_prob),
+        "scenario": {"water_drop_cm": wd, "provenance": "ASSUMPTION"},
+        "nodes": nodes_out,
+        "metrics": _select_v3_metrics(region, bundle, metrics_report),
+        "provenance": "ASSUMPTION",
+    }
+
+
+def _region_uses_v3_points(region: dict[str, Any], bundle: dict[str, Any]) -> bool:
+    contexts = bundle.get("contexts") or {}
+    nodes = region.get("nodes") or []
+    if not nodes:
+        return False
+    for node in nodes:
+        route = node.get("route") or []
+        if not route:
+            return False
+        for seg in route:
+            pid = str(seg.get("point_id", ""))
+            if pid not in contexts:
+                return False
+            if _get_point_series(pid) is None:
+                return False
+    return True
 
 
 def build_region_forecast(
@@ -414,7 +1096,7 @@ def build_region_forecast(
     water_drop_cm: int = 0,
     as_of_date: str | None = None,
 ) -> dict[str, Any]:
-    """Generate a real offline ML hydrological forecast for any region in regions_2026.json."""
+    """Строит причинный гидрологический прогноз ML v3 по контракту §3."""
     if not isinstance(water_drop_cm, (int, float)) or isinstance(water_drop_cm, bool):
         raise ValueError("water_drop_cm must be a finite non-negative integer")
     if not math.isfinite(float(water_drop_cm)) or int(water_drop_cm) < 0:
@@ -428,24 +1110,42 @@ def build_region_forecast(
     if std is None:
         raise ValueError(f"Region '{region.get('region_id')}' is missing RIVER_STANDARD fleet definition")
     lgt = next((f for f in fleet if f["type"] == "LIGHTERAGE_BARGE"), std)
-
-    bundle = load_forecast_bundle()
-    metrics_doc = load_walkforward_metrics()
-    station_coords = bundle["station_coords"]
-    clims = bundle["station_climatologies"]
-    exponent = float(bundle.get("rating_curve_exponent", RATING_CURVE_EXPONENT))
-    conformal_cfg = bundle.get("conformal_calibration") or metrics_doc.get("conformal_calibration") or {}
-    shift_p05 = float(conformal_cfg.get("q10_shift_p05_log_q", 0.375))
-    shift_p02 = float(conformal_cfg.get("q10_shift_p02_log_q", 0.843))
-
-    region_id = region["region_id"]
-    hist = region.get("historical_2026", {})
-    freeze_str = hist.get("freeze_up_date")
-    freeze_dt = date.fromisoformat(str(freeze_str)) if freeze_str else None
-    forecast_year = int(region.get("year", 2026))
     std_draft = int(std["draft_loaded_cm"])
     lgt_draft = int(lgt["draft_loaded_cm"])
 
+    if as_of_date is not None:
+        try:
+            as_of_dt = date.fromisoformat(str(as_of_date).strip())
+        except ValueError as exc:
+            raise ValueError(f"Некорректная дата as_of_date '{as_of_date}' (ожидается YYYY-MM-DD)") from exc
+    else:
+        as_of_dt = _default_as_of_date(region)
+
+    bundle_sig = _file_sig(BUNDLE_PATH)
+    if bundle_sig is None:
+        raise FileNotFoundError(f"Нет бандла прогноза v3: {BUNDLE_PATH}")
+    bundle, model_version = _load_bundle_cached(bundle_sig)
+    metrics_report = load_v3_metrics_report()
+
+    if not _region_uses_v3_points(region, bundle):
+        return _build_unseen_region_forecast(
+            region=region,
+            wd=wd,
+            as_of_dt=as_of_dt,
+            std_draft=std_draft,
+            lgt_draft=lgt_draft,
+            model_version=model_version,
+            bundle=bundle,
+            metrics_report=metrics_report,
+        )
+
+    as_of_str = as_of_dt.isoformat()
+    forecast_year = as_of_dt.year
+    bulletin = _get_bulletin_depths()
+    hydro_registry = _load_hydro_points_registry()
+    hist = region.get("historical_2026") or {}
+    constraints = region.get("navigation_constraints") or {}
+    max_bul_age = int(constraints.get("max_bulletin_age_days", DEPTH_ANCHOR_MAX_AGE_DAYS))
     raw_nodes = region.get("nodes", [])
     sentinel_available = (
         bool(region["sentinel_available"])
@@ -453,159 +1153,380 @@ def build_region_forecast(
         else any("SENTINEL" in str(n.get("hydropost_status", "")).upper() for n in raw_nodes)
     )
 
-    nodes_forecast: list[dict[str, Any]] = []
-    weighted_risk_num = 0.0
-    weighted_risk_den = 0.0
+    # Проверка попадания as_of_date в доступный диапазон рядов всех маршрутных точек (валидация для HTTP 422).
+    unique_pids = {
+        str(seg["point_id"]) for node in raw_nodes for seg in node.get("route", [])
+    }
+    point_series_map: dict[str, PointSeries] = {}
+    point_sig_map: dict[str, tuple[str, int, int]] = {}
+    for pid in sorted(unique_pids):
+        path = POINTS_DIR / f"{pid}.csv"
+        sig = _file_sig(path)
+        if sig is None:
+            raise FileNotFoundError(f"Нет ряда точки {pid}: {path}")
+        meta = hydro_registry[pid]
+        ps = _load_point_series_cached(pid, sig, str(meta["river"]), str(meta["role"]))
+        try:
+            idx = ps.index_for(as_of_str)
+        except ValueError as exc:
+            first_q_indices = np.flatnonzero(np.isfinite(ps.q) & (ps.q > 0))
+            min_d = str(ps.dates[int(first_q_indices[0])]) if len(first_q_indices) else str(ps.dates[0])
+            max_d = str(ps.dates[-1])
+            raise ValueError(
+                f"Дата as_of_date={as_of_str} вне диапазона рядов ({min_d}..{max_d})"
+            ) from exc
+        q_val = float(ps.q[idx])
+        if not np.isfinite(q_val) or q_val <= 0.0:
+            first_q_indices = np.flatnonzero(np.isfinite(ps.q) & (ps.q > 0))
+            min_d = str(ps.dates[int(first_q_indices[0])]) if len(first_q_indices) else str(ps.dates[0])
+            max_d = str(ps.dates[-1])
+            raise ValueError(
+                f"Для даты as_of_date={as_of_str} отсутствует положительный расход GloFAS "
+                f"(доступно {min_d}..{max_d})"
+            )
+        point_series_map[pid] = ps
+        point_sig_map[pid] = sig
+
+    region_rivers = [str(n["river"]) for n in raw_nodes]
+    freeze_fc = _aggregate_freeze_up(bundle, region_rivers, as_of_str, hist)
+    fact_freeze = hist.get("freeze_up_date")
+    fact_winter = hist.get("winter_road_open_date")
+    effective_freeze = str(fact_freeze or freeze_fc["p50"])
+    effective_winter = str(fact_winter or f"{forecast_year + 1}-01-15")
+    effective_gap = (
+        int(hist["dead_gap_days"])
+        if hist.get("dead_gap_days") is not None
+        else max(1, (date.fromisoformat(effective_winter) - date.fromisoformat(effective_freeze)).days)
+    )
+
+    nodes_out: list[dict[str, Any]] = []
+    w_risk_num = 0.0
+    w_risk_den = 0.0
     unweighted_risks: list[float] = []
-    resolved_as_of_dates: list[str] = []
-    matched_ice_calendars_by_sid: dict[str, dict[str, Any]] = {}
+    depth_clim_map = bundle.get("depth_climatology") or {}
+    decade_source_map = bundle.get("decade_source") or {}
 
     for node in raw_nodes:
         nrm = int(node["normal_depth_cm"])
-        sid, match_method, dist_km = resolve_station_for_node(node, station_coords)
-        series = _load_cached_station_series(sid) if sid is not None else None
+        route_cfgs = list(node.get("route", []))
+        route_out: list[dict[str, Any]] = []
+        segment_meta_for_timeline: list[tuple[dict[str, Any], PointSeries, float]] = []
+        seg_q_p50_mins: list[float] = []
+        seg_q_p10_mins: list[float] = []
 
-        if sid is not None and series is not None and sid in clims:
-            clim = clims[sid]
-            target_dt = _resolve_as_of_date(region, series, as_of_date)
-            idx = _index_for_date(series, target_dt)
-            used_date = series.dates[idx].isoformat()
-            resolved_as_of_dates.append(used_date)
+        for seg in route_cfgs:
+            seg_id = str(seg["segment_id"])
+            pid = str(seg["point_id"])
+            ps = point_series_map[pid]
+            ps_sig = point_sig_map[pid]
+            idx = ps.index_for(as_of_str)
+            q_today = float(ps.q[idx])
+            region_kind = "evenkia" if ps.river == "Нижняя Тунгуска" else "yakutia"
 
-            if sid not in matched_ice_calendars_by_sid:
-                matched_ice_calendars_by_sid[sid] = predict_ice_calendar_for_year(
-                    clim,
-                    target_year=forecast_year,
-                    series=series,
-                    as_of_date=series.dates[idx],
+            daily_q, decade_q = _predict_point_cached(
+                pid, as_of_str, ps_sig, bundle_sig, ps.river, ps.role
+            )
+
+            # Кривая по дате (prior до 01.08.2026, выбранный b с 01.08.2026 — F26/T05b).
+            raw_rating_entry = bundle["ratings"].get(seg_id)
+            if raw_rating_entry is not None:
+                rt = rating_for_date(bundle, seg_id, as_of_str)
+                prior_bundle = raw_rating_entry["prior"]
+                is_calibrated_curve = rt is not prior_bundle and raw_rating_entry.get("available_from") is not None
+            else:
+                rt = {"b": RATING_B_PRIOR, "h_ref_cm": float(seg["normal_depth_cm"]), "q_ref_m3s": q_today, "provenance": "ASSUMPTION"}
+                prior_bundle = rt
+                is_calibrated_curve = False
+
+            b_val = float(rt["b"])
+            # F34: для синтетического якоря (когда нет свежего бюллетеня) используем причинную
+            # открытоводную медиану (май–октябрь, годы < forecast_year), а не всесезонную с зимой.
+            q_ow_ref = _open_water_q_median(pid, ps_sig, ps.river, ps.role, min(2026, forecast_year))
+            segment_meta_for_timeline.append((seg, ps, q_ow_ref))
+
+            bul_hit = _latest_bulletin_anchor(
+                bulletin,
+                seg.get("bulletin_river"),
+                seg.get("bulletin_section"),
+                as_of_dt,
+                max_age_days=max_bul_age,
+            )
+            if bul_hit is not None:
+                anchor_date_iso = bul_hit[0].isoformat()
+                anchor_depth = float(bul_hit[1])
+                anchor_source = "FACT_2026"
+            else:
+                anchor_date_iso = as_of_str
+                anchor_depth = float(seg["normal_depth_cm"]) * ((q_today / max(1e-6, q_ow_ref)) ** RATING_B_PRIOR)
+                anchor_source = "ASSUMPTION"
+
+            rating_out = {
+                "b": round(b_val, 4),
+                "h_ref_cm": round(float(rt["h_ref_cm"]) if is_calibrated_curve else float(seg["normal_depth_cm"]), 2),
+                "q_ref_m3s": round(float(rt["q_ref_m3s"]) if is_calibrated_curve else q_ow_ref, 2),
+                "provenance": str(rt.get("provenance", "ASSUMPTION")),
+            }
+
+            seg_days: list[dict[str, Any]] = []
+            for h_idx in range(H_DAYS):
+                h = h_idx + 1
+                d_iso = (as_of_dt + timedelta(days=h)).isoformat()
+                lq = daily_q[h_idx]
+                q_p50 = float(q_today * np.exp(float(lq[_IDX_P50])))
+                q_p10 = float(q_today * np.exp(float(lq[_IDX_P10])))
+                seg_q_p50_mins.append(q_p50)
+                seg_q_p10_mins.append(q_p10)
+
+                raw_d = anchor_depth * np.exp(b_val * lq)
+                cal_d = apply_depth_calibration(
+                    bundle, raw_d, h, as_of_str, region_kind, water_drop_cm=float(wd)
+                )
+                cal_d = _enforce_quantile_order(cal_d)
+
+                p_std = predict_below_probability_from_quantiles(
+                    bundle=bundle,
+                    quantiles=lq,
+                    b=b_val,
+                    anchor_depth_cm=anchor_depth,
+                    draft_cm=float(std_draft),
+                    horizon_or_window=h,
+                    as_of_date=as_of_str,
+                    region_kind=region_kind,
+                    water_drop_cm=float(wd),
+                )
+                p_lgt = predict_below_probability_from_quantiles(
+                    bundle=bundle,
+                    quantiles=lq,
+                    b=b_val,
+                    anchor_depth_cm=anchor_depth,
+                    draft_cm=float(lgt_draft),
+                    horizon_or_window=h,
+                    as_of_date=as_of_str,
+                    region_kind=region_kind,
+                    water_drop_cm=float(wd),
+                )
+                if std_draft >= lgt_draft:
+                    p_lgt = min(p_lgt, p_std)
+
+                seg_days.append(
+                    {
+                        "date": d_iso,
+                        "h": h,
+                        "discharge_p50_m3s": round(q_p50, 1),
+                        "depth_p50_cm": round(float(cal_d[_IDX_P50]), 1),
+                        "depth_p10_cm": round(float(cal_d[_IDX_P10]), 1),
+                        "depth_p05_cm": round(float(cal_d[_IDX_P05]), 1),
+                        "depth_p02_cm": round(float(cal_d[_IDX_P02]), 1),
+                        "depth_p01_cm": round(float(cal_d[_IDX_P01]), 1),
+                        "p_below_std_draft": round(float(p_std), 4),
+                        "p_below_lgt_draft": round(float(p_lgt), 4),
+                    }
                 )
 
-            X = np.asarray([extract_feature_vector(series, idx, clim)], dtype=np.float64)
-            pred_rel = _predict_reg(bundle, X)
-            q10_rel = float(bundle["q10_model"].predict(X)[0])
-            q90_rel = float(bundle["q90_model"].predict(X)[0])
-            lo_rel, hi_rel = min(q10_rel, q90_rel), max(q10_rel, q90_rel)
-            p05_rel = lo_rel - shift_p05
-            p02_rel = lo_rel - shift_p02
-            base_prob = _predict_cls(bundle, X)
+            seg_decades: list[dict[str, Any]] = []
+            river_dec_src = decade_source_map.get(ps.river) or {}
+            for dec_idx, window in enumerate(DECADE_WINDOWS):
+                h_from, h_to = window
+                lq = decade_q[dec_idx]
+                raw_d = anchor_depth * np.exp(b_val * lq)
+                cal_d = apply_depth_calibration(
+                    bundle, raw_d, window, as_of_str, region_kind, water_drop_cm=float(wd)
+                )
+                cal_d = _enforce_quantile_order(cal_d)
 
-            lq_p50 = float(clim["log_q_p50_train"])
-            q_p50 = float(clim["q_p50_train"])
+                p_std = predict_below_probability_from_quantiles(
+                    bundle=bundle,
+                    quantiles=lq,
+                    b=b_val,
+                    anchor_depth_cm=anchor_depth,
+                    draft_cm=float(std_draft),
+                    horizon_or_window=window,
+                    as_of_date=as_of_str,
+                    region_kind=region_kind,
+                    water_drop_cm=float(wd),
+                )
+                p_lgt = predict_below_probability_from_quantiles(
+                    bundle=bundle,
+                    quantiles=lq,
+                    b=b_val,
+                    anchor_depth_cm=anchor_depth,
+                    draft_cm=float(lgt_draft),
+                    horizon_or_window=window,
+                    as_of_date=as_of_str,
+                    region_kind=region_kind,
+                    water_drop_cm=float(wd),
+                )
+                if std_draft >= lgt_draft:
+                    p_lgt = min(p_lgt, p_std)
 
-            q_pred = max(0.0, math.expm1(pred_rel + lq_p50))
-            q_p10 = max(0.0, math.expm1(lo_rel + lq_p50))
-            q_p90 = max(0.0, math.expm1(hi_rel + lq_p50))
-            q_p05 = max(0.0, math.expm1(p05_rel + lq_p50))
-            q_p02 = max(0.0, math.expm1(p02_rel + lq_p50))
+                seg_decades.append(
+                    {
+                        "start": (as_of_dt + timedelta(days=h_from)).isoformat(),
+                        "end": (as_of_dt + timedelta(days=h_to)).isoformat(),
+                        "h_from": h_from,
+                        "h_to": h_to,
+                        "min_depth_p50_cm": round(float(cal_d[_IDX_P50]), 1),
+                        "min_depth_p10_cm": round(float(cal_d[_IDX_P10]), 1),
+                        "min_depth_p05_cm": round(float(cal_d[_IDX_P05]), 1),
+                        "p_below_std_draft": round(float(p_std), 4),
+                        "p_below_lgt_draft": round(float(p_lgt), 4),
+                        "source": str(river_dec_src.get(str(dec_idx + 1), "MODEL")),
+                    }
+                )
 
-            h_p50 = discharge_to_depth_cm(q_pred, nrm, q_p50, exponent=exponent)
-            h_p10 = discharge_to_depth_cm(q_p10, nrm, q_p50, exponent=exponent)
-            h_p90 = discharge_to_depth_cm(q_p90, nrm, q_p50, exponent=exponent)
-            h_p05 = discharge_to_depth_cm(q_p05, nrm, q_p50, exponent=exponent)
-            h_p02 = discharge_to_depth_cm(q_p02, nrm, q_p50, exponent=exponent)
+            # Сезонная кривая (h > 60 .. 31.10): климатология синтетической глубины,
+            # сдвинутая на отношение anchor / synth_today в том же масштабе prior_bundle (§2.1).
+            season_curve: list[dict[str, Any]] = []
+            clim_pt = depth_clim_map.get(pid) or {}
+            synth_today_prior = float(prior_bundle["h_ref_cm"]) * (
+                max(q_today, 1e-6) / max(float(prior_bundle["q_ref_m3s"]), 1e-6)
+            ) ** float(prior_bundle["b"])
+            anchor_ratio = anchor_depth / max(1.0, synth_today_prior)
+            cur = as_of_dt + timedelta(days=61)
+            season_end = date(forecast_year, 10, 31)
+            while cur <= season_end:
+                doy_key = str(cur.timetuple().tm_yday)
+                c_entry = clim_pt.get(doy_key)
+                if c_entry is not None:
+                    c50 = max(0.0, float(c_entry["0.5"]) * anchor_ratio - wd)
+                    c05 = max(0.0, min(c50, float(c_entry["0.05"]) * anchor_ratio - wd))
+                else:
+                    c50 = seg_decades[-1]["min_depth_p50_cm"]
+                    c05 = seg_decades[-1]["min_depth_p05_cm"]
+                season_curve.append(
+                    {
+                        "date": cur.isoformat(),
+                        "depth_p50_cm": round(c50, 1),
+                        "depth_p05_cm": round(c05, 1),
+                        "source": "CLIMATOLOGY_ANCHORED",
+                    }
+                )
+                cur += timedelta(days=1)
 
-            eff_depth = max(0, int(round(h_p50 - wd)))
-            eff_p10 = max(0, int(round(h_p10 - wd)))
-            eff_p90 = max(0, int(round(h_p90 - wd)))
-            eff_p05 = max(0, min(eff_p10, int(round(h_p05 - wd))))
-            eff_p02 = max(0, min(eff_p05, int(round(h_p02 - wd))))
-
-            risk = _stress_adjusted_probability(
-                base_ml_prob=base_prob,
-                ml_depth_p50=h_p50,
-                ml_depth_p10=h_p10,
-                ml_depth_p90=h_p90,
-                required_draft_cm=float(std_draft),
-                water_drop_cm=wd,
-            )
-            timeline, nav_window = _compute_real_timeline_and_window(
-                series=series,
-                clim=clim,
-                normal_depth_cm=float(nrm),
-                std_draft_cm=std_draft,
-                water_drop_cm=wd,
-                forecast_year=forecast_year,
-                eff_depth_cm=eff_depth,
-                depth_p10_cm=eff_p10,
-                depth_p90_cm=eff_p90,
-                depth_p05_cm=eff_p05,
-                depth_p02_cm=eff_p02,
-                freeze_up_date=freeze_dt,
-                exponent=exponent,
-            )
-            sensor_health = evaluate_node_sensor_health(
-                node=node,
-                series=series,
-                clim=clim,
-                as_of_idx=idx,
-                station_distance_km=dist_km,
-                sentinel_available=sentinel_available,
-            )
-            node_provenance = "MODEL"
-            q_info = {
-                "station_id": sid,
-                "station_match_method": match_method,
-                "station_distance_km": dist_km,
-                "as_of_date": used_date,
-                "forecast_min_discharge_m3s": round(q_pred, 1),
-                "forecast_discharge_p10_m3s": round(q_p10, 1),
-                "forecast_discharge_p90_m3s": round(q_p90, 1),
-            }
-        else:
-            # Universal offline fallback for a brand-new basin without cached CSV yet (no crash, honest provenance)
-            base_depth = int(node.get("fact_2026_min_depth_cm", round(nrm * 0.72)))
-            eff_depth = max(0, base_depth - wd)
-            eff_p10 = max(0, eff_depth - 30)
-            eff_p90 = eff_depth + 30
-            eff_p05 = max(0, eff_depth - 42)
-            eff_p02 = max(0, eff_depth - 55)
-            risk = round(_normal_cdf((std_draft - eff_depth) / 35.0), 3)
-            risk = max(0.01, min(0.99, risk))
-            nav_window = max(0, int(round(90.0 * min(1.0, eff_depth / max(1.0, float(std_draft))))))
-            timeline = [
-                {"period": "Июн", "depth_cm": max(eff_depth, nrm)},
-                {"period": "Июл", "depth_cm": max(eff_depth, round(nrm * 0.95))},
-                {"period": "Авг (1-15)", "depth_cm": max(eff_depth, round((nrm + eff_depth) / 2))},
-                {"period": "Авг (16-31)", "depth_cm": max(eff_depth, round((nrm + eff_depth * 2) / 3))},
-                {"period": "Сен (1-15)", "depth_cm": max(eff_depth, eff_depth + 10)},
+            route_out.append(
                 {
-                    "period": "Прогноз (14 сут)",
-                    "depth_cm": eff_depth,
-                    "depth_p02_cm": eff_p02,
-                    "depth_p05_cm": eff_p05,
-                    "depth_p10_cm": eff_p10,
-                    "depth_p50_cm": eff_depth,
-                    "depth_p90_cm": eff_p90,
-                },
-            ]
-            sensor_health = evaluate_node_sensor_health(
-                node=node,
-                series=None,
-                clim=None,
-                as_of_idx=None,
-                station_distance_km=dist_km,
-                sentinel_available=sentinel_available,
+                    "segment_id": seg_id,
+                    "name_ru": str(seg.get("name_ru") or seg_id),
+                    "kind": str(seg.get("kind", "shoal")),
+                    "transit_offset_days": int(seg.get("transit_offset_days", 1)),
+                    "bulletin_section": seg.get("bulletin_section"),
+                    "anchor": {
+                        "date": anchor_date_iso,
+                        "depth_cm": round(anchor_depth, 1),
+                        "source": anchor_source,
+                    },
+                    "rating": rating_out,
+                    "days": seg_days,
+                    "decades": seg_decades,
+                    "season_curve": season_curve,
+                }
             )
-            node_provenance = "ASSUMPTION"
-            q_info = {
-                "station_id": None,
-                "station_match_method": match_method,
-                "station_distance_km": dist_km,
-                "as_of_date": as_of_date,
-                "forecast_min_discharge_m3s": None,
-                "forecast_discharge_p10_m3s": None,
-                "forecast_discharge_p90_m3s": None,
-            }
 
-        deficit = max(0, std_draft - eff_depth)
-        lvl = _risk_level(risk)
+        # Агрегация по узлу: min глубин и max вероятностей по участкам маршрута на ту же дату (§3).
+        node_days: list[dict[str, Any]] = []
+        for h_idx in range(H_DAYS):
+            p50 = min(s["days"][h_idx]["depth_p50_cm"] for s in route_out)
+            p10 = min(p50, min(s["days"][h_idx]["depth_p10_cm"] for s in route_out))
+            p05 = min(p10, min(s["days"][h_idx]["depth_p05_cm"] for s in route_out))
+            p02 = min(p05, min(s["days"][h_idx]["depth_p02_cm"] for s in route_out))
+            p01 = min(p02, min(s["days"][h_idx]["depth_p01_cm"] for s in route_out))
+            p_std = max(s["days"][h_idx]["p_below_std_draft"] for s in route_out)
+            p_lgt = min(p_std, max(s["days"][h_idx]["p_below_lgt_draft"] for s in route_out))
+            node_days.append(
+                {
+                    "date": route_out[0]["days"][h_idx]["date"],
+                    "h": h_idx + 1,
+                    "depth_p50_cm": round(p50, 1),
+                    "depth_p10_cm": round(p10, 1),
+                    "depth_p05_cm": round(p05, 1),
+                    "depth_p02_cm": round(p02, 1),
+                    "depth_p01_cm": round(p01, 1),
+                    "p_below_std_draft": round(p_std, 4),
+                    "p_below_lgt_draft": round(p_lgt, 4),
+                    "passable_std_at_p05": bool(p05 >= std_draft),
+                    "passable_lgt_at_p05": bool(p05 >= lgt_draft),
+                }
+            )
+
+        node_decades: list[dict[str, Any]] = []
+        for dec_idx in range(len(DECADE_WINDOWS)):
+            m50 = min(s["decades"][dec_idx]["min_depth_p50_cm"] for s in route_out)
+            m10 = min(m50, min(s["decades"][dec_idx]["min_depth_p10_cm"] for s in route_out))
+            m05 = min(m10, min(s["decades"][dec_idx]["min_depth_p05_cm"] for s in route_out))
+            p_std = max(s["decades"][dec_idx]["p_below_std_draft"] for s in route_out)
+            p_lgt = min(p_std, max(s["decades"][dec_idx]["p_below_lgt_draft"] for s in route_out))
+            srcs = {s["decades"][dec_idx]["source"] for s in route_out}
+            dec_src = "MODEL" if srcs == {"MODEL"} else "CLIMATOLOGY"
+            base = route_out[0]["decades"][dec_idx]
+            node_decades.append(
+                {
+                    "start": base["start"],
+                    "end": base["end"],
+                    "h_from": base["h_from"],
+                    "h_to": base["h_to"],
+                    "min_depth_p50_cm": round(m50, 1),
+                    "min_depth_p10_cm": round(m10, 1),
+                    "min_depth_p05_cm": round(m05, 1),
+                    "p_below_std_draft": round(p_std, 4),
+                    "p_below_lgt_draft": round(p_lgt, 4),
+                    "source": dec_src,
+                }
+            )
+
+        eff_depth = int(round(min(d["depth_p50_cm"] for d in node_days)))
+        eff_p10 = min(eff_depth, int(round(min(d["depth_p10_cm"] for d in node_days))))
+        eff_p05 = min(eff_p10, int(round(min(d["depth_p05_cm"] for d in node_days))))
+        eff_p02 = min(eff_p05, int(round(min(d["depth_p02_cm"] for d in node_days))))
+        risk = round(max(d["p_below_std_draft"] for d in node_days), 4)
+        nav_window = _compute_navigable_window_days(node_days, node_decades, std_draft)
+
+        # Лимитирующий участок по минимальному depth_p05_cm (для provenance якоря и station_id).
+        limiting_idx = min(
+            range(len(route_out)),
+            key=lambda i: min(row["depth_p05_cm"] for row in route_out[i]["days"]),
+        )
+        lim_seg_cfg = route_cfgs[limiting_idx]
+        lim_seg_out = route_out[limiting_idx]
+        lim_pid = str(lim_seg_cfg["point_id"])
+        lim_meta = hydro_registry.get(lim_pid) or {}
+        dist_km = (
+            _haversine_km(
+                float(node["lat"]),
+                float(node["lon"]),
+                float(lim_meta["lat"]),
+                float(lim_meta["lon"]),
+            )
+            if "lat" in lim_meta and "lon" in lim_meta
+            else None
+        )
+        has_bul = any(s["anchor"]["source"] == "FACT_2026" for s in route_out)
+        depth_prov = str(lim_seg_out["anchor"]["source"])
+
+        timeline = _build_causal_timeline(
+            as_of_dt=as_of_dt,
+            forecast_year=forecast_year,
+            node_days=node_days,
+            node_decades=node_decades,
+            route_segments=route_out,
+            segment_meta=segment_meta_for_timeline,
+            bulletin=bulletin,
+            eff_depth_cm=eff_depth,
+            depth_p10_cm=eff_p10,
+            depth_p05_cm=eff_p05,
+            depth_p02_cm=eff_p02,
+        )
+
+        lim_ps = point_series_map[lim_pid]
+        lim_as_of_idx = lim_ps.index_for(as_of_str)
+        sensor_health = _build_sensor_health(node, lim_ps, lim_as_of_idx, has_bul, sentinel_available)
+
         demand = float(node.get("demand_cat1_tons", 0.0)) + float(node.get("demand_cat2_tons", 0.0))
         if demand > 0.0:
-            weighted_risk_num += risk * demand
-            weighted_risk_den += demand
+            w_risk_num += risk * demand
+            w_risk_den += demand
         unweighted_risks.append(risk)
 
-        nodes_forecast.append(
+        nodes_out.append(
             {
                 "node_id": node["id"],
                 "node_name": node["name"],
@@ -617,120 +1538,76 @@ def build_region_forecast(
                 "normal_depth_cm": nrm,
                 "forecast_min_depth_cm": eff_depth,
                 "forecast_depth_p10_cm": eff_p10,
-                "forecast_depth_p90_cm": eff_p90,
+                "forecast_depth_p90_cm": None,
                 "forecast_depth_p05_cm": eff_p05,
                 "forecast_depth_p02_cm": eff_p02,
                 "depth_p05_cm": eff_p05,
                 "depth_p02_cm": eff_p02,
+                "forecast_min_discharge_m3s": round(min(seg_q_p50_mins), 1) if seg_q_p50_mins else None,
+                "forecast_discharge_p10_m3s": round(min(seg_q_p10_mins), 1) if seg_q_p10_mins else None,
+                "forecast_discharge_p90_m3s": None,
+                "station_id": lim_pid,
+                "station_match_method": "route_segment_point",
+                "station_distance_km": dist_km,
                 "required_loaded_draft_cm": std_draft,
                 "lighterage_draft_cm": lgt_draft,
-                "depth_deficit_cm": deficit,
+                "depth_deficit_cm": max(0, std_draft - eff_depth),
                 "navigable_window_days": nav_window,
                 "disruption_probability": risk,
-                "risk_level": lvl,
+                "risk_level": _risk_level(risk),
                 "timeline": timeline,
                 "sensor_health": sensor_health,
-                "depth_provenance": "ASSUMPTION",
-                "provenance": node_provenance,
-                **q_info,
+                "depth_provenance": depth_prov,
+                "provenance": "MODEL",
+                "days": node_days,
+                "decades": node_decades,
+                "seasonal_outlook": _seasonal_outlook_for_river(bundle, str(node["river"]), forecast_year),
+                "route": route_out,
             }
         )
 
-    if weighted_risk_den > 0.0:
-        overall_prob = round(weighted_risk_num / weighted_risk_den, 3)
+    if w_risk_den > 0.0:
+        overall_prob = round(w_risk_num / w_risk_den, 4)
     elif unweighted_risks:
-        overall_prob = round(sum(unweighted_risks) / len(unweighted_risks), 3)
+        overall_prob = round(sum(unweighted_risks) / len(unweighted_risks), 4)
     else:
         overall_prob = 0.0
 
-    # Aggregate ERA5 / Stefan ice calendar predictions across unique matched stations (strictly train <= 2024)
-    matched_ice_calendars = list(matched_ice_calendars_by_sid.values())
-    ice_from_doc = (metrics_doc.get("ice_calendar_2026") or {}).get(region_id)
-    if matched_ice_calendars:
-        def _median_iso(key: str) -> str:
-            ords = [date.fromisoformat(c[key]).toordinal() for c in matched_ice_calendars]
-            return date.fromordinal(int(round(float(np.median(ords))))).isoformat()
-
-        pred_breakup = _median_iso("predicted_breakup_date")
-        pred_freeze = _median_iso("predicted_freeze_up_date")
-        pred_winter = _median_iso("predicted_winter_road_open_date")
-        pred_gap = int((date.fromisoformat(pred_winter) - date.fromisoformat(pred_freeze)).days)
-        ice_provenance = "MODEL"
-    elif ice_from_doc:
-        pred_breakup = ice_from_doc.get("predicted_breakup_date")
-        pred_freeze = ice_from_doc.get("predicted_freeze_up_date")
-        pred_winter = ice_from_doc.get("predicted_winter_road_open_date")
-        pred_gap = ice_from_doc.get("predicted_dead_gap_days")
-        ice_provenance = "MODEL"
-    else:
-        # Unseen Arctic basin without local ERA5 CSV: conservative regional climatological default
-        pred_breakup = f"{forecast_year}-06-05"
-        pred_freeze = hist.get("freeze_up_date") or f"{forecast_year}-10-08"
-        pred_winter = hist.get("winter_road_open_date") or f"{forecast_year}-12-25"
-        pred_gap = int((date.fromisoformat(pred_winter) - date.fromisoformat(pred_freeze)).days)
-        ice_provenance = "ASSUMPTION"
-
-    fact_freeze = hist.get("freeze_up_date")
-    fact_winter = hist.get("winter_road_open_date")
-    effective_freeze = str(fact_freeze or pred_freeze)
-    effective_winter = str(fact_winter or pred_winter)
-    effective_gap = (
-        int(hist["dead_gap_days"])
-        if hist.get("dead_gap_days") is not None
-        else int((date.fromisoformat(effective_winter) - date.fromisoformat(effective_freeze)).days)
+    fact_dates_prov = (
+        (hist.get("field_provenance") or {}).get("freeze_up_date")
+        or ("FACT_2026" if fact_freeze else None)
     )
 
-    # Real computed 2026 causal walk-forward lead warning days (from trained artifact; zero hardcoding)
-    lead_map = metrics_doc.get("lead_warning_2026") or bundle.get("lead_warning_2026") or {}
-    lead_info = lead_map.get(region_id) or {}
-    region_metrics = _select_region_metrics(region_id, metrics_doc)
-
     return {
-        "region_id": region_id,
+        "region_id": region["region_id"],
         "region_name": region["name"],
-        "as_of_date": resolved_as_of_dates[0] if resolved_as_of_dates else as_of_date,
+        "as_of_date": as_of_str,
+        "issued_at": as_of_str,
+        "model_version": model_version,
+        "horizon_days": H_DAYS,
         "freeze_up_date": effective_freeze,
+        "freeze_up_forecast": freeze_fc,
         "winter_road_open_date": effective_winter,
         "dead_gap_days": effective_gap,
-        "predicted_breakup_date": pred_breakup,
-        "predicted_freeze_up_date": pred_freeze,
-        "predicted_winter_road_open_date": pred_winter,
-        "predicted_dead_gap_days": pred_gap,
-        "ice_calendar_method": (ice_from_doc or {}).get("ice_calendar_method", "CLIMATOLOGY_ERA5_STEFAN"),
-        "freeze_up_error_days": (ice_from_doc or {}).get("freeze_up_error_days"),
-        "winter_road_error_days": (ice_from_doc or {}).get("winter_road_error_days"),
-        "ice_calendar_note_ru": (ice_from_doc or {}).get("ice_calendar_note_ru"),
-        "ice_forecast_provenance": ice_provenance,
+        "predicted_breakup_date": None,
+        "predicted_freeze_up_date": freeze_fc["p50"],
+        "predicted_winter_road_open_date": None,
+        "predicted_dead_gap_days": None,
+        "ice_calendar_method": freeze_fc["proxy"],
+        "ice_forecast_provenance": freeze_fc["provenance"],
         "fact_freeze_up_date": fact_freeze,
         "fact_winter_road_open_date": fact_winter,
-        "fact_dates_provenance": "FACT_2026" if fact_freeze else None,
+        "fact_dates_provenance": fact_dates_prov,
         "storm_date": hist.get("storm_date"),
         "disruption_type": hist.get("disruption_type"),
         "disruption_date": hist.get("disruption_date"),
         "disruption_label_ru": hist.get("disruption_label_ru"),
         "sentinel_available": sentinel_available,
-        "alert_threshold": float(lead_info.get("alert_threshold", ALERT_THRESHOLD)),
-        "first_alert_date": lead_info.get("first_alert_date"),
-        "cusum_early_drop_date": lead_info.get("cusum_early_drop_date"),
-        "cusum_lead_days_to_historical_disruption": lead_info.get("cusum_lead_days_to_historical_disruption"),
-        "cusum_anchor_method": lead_info.get("cusum_anchor_method"),
-        "cusum_historical_seasons_2015_2025": lead_info.get("cusum_historical_seasons_2015_2025"),
-        "cusum_historical_triggered_2015_2025": lead_info.get("cusum_historical_triggered_2015_2025"),
-        "cusum_historical_trigger_rate_2015_2025": lead_info.get("cusum_historical_trigger_rate_2015_2025"),
-        "cusum_non_drought_far_2015_2025": lead_info.get("cusum_non_drought_far_2015_2025"),
-        "cusum_note_ru": lead_info.get("cusum_note_ru"),
-        "crisis_peak_date": lead_info.get("crisis_peak_date") or hist.get("disruption_date"),
-        "hydro_onset_date": lead_info.get("hydro_onset_date"),
-        "hydro_trough_date": lead_info.get("hydro_trough_date"),
-        "historical_disruption_date": lead_info.get("historical_disruption_date") or hist.get("disruption_date"),
-        "computed_lead_warning_days": lead_info.get("computed_lead_warning_days"),
-        "lead_days_to_hydro_onset": lead_info.get("lead_days_to_hydro_onset"),
-        "lead_days_to_historical_disruption": lead_info.get("lead_days_to_historical_disruption"),
-        "summer_false_alarm_rate": lead_info.get("summer_false_alarm_rate"),
-        "lead_warning_note_ru": lead_info.get("lead_warning_note_ru"),
+        "alert_threshold": ALERT_THRESHOLD,
         "overall_disruption_probability": overall_prob,
         "overall_risk_level": _risk_level(overall_prob),
-        "nodes": nodes_forecast,
-        "metrics": region_metrics,
+        "scenario": {"water_drop_cm": wd, "provenance": "ASSUMPTION"},
+        "nodes": nodes_out,
+        "metrics": _select_v3_metrics(region, bundle, metrics_report),
         "provenance": "MODEL",
     }

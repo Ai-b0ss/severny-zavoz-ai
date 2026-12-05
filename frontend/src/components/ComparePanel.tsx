@@ -331,6 +331,16 @@ export function ComparePanel({ compare, sentinelAvailable }: ComparePanelProps) 
         </div>
       </div>
 
+      {(compare.rolling_days != null || compare.failed_trips != null || compare.actual_depth_source) && <div className="card" data-testid="rolling-retrospective-card">
+        <div className="card-head"><h3 className="card-title">Ежедневная ретроспектива 2026</h3><span className="badge badge-MODEL">MODEL</span></div>
+        <div className="forecast-detail-grid">
+          {compare.rolling_days != null && <div>Дней перерасчёта <strong>{compare.rolling_days}</strong></div>}
+          {compare.failed_trips != null && <div>Сорванных рейсов <strong>{compare.failed_trips}</strong></div>}
+          {compare.optimistic_failed_trips != null && <div>Сорванных рейсов, 21 сутки <strong>{compare.optimistic_failed_trips}</strong></div>}
+        </div>
+        {compare.actual_depth_source && <div className="card-sub">Источник глубины при проверке рейсов: <span style={{ display: "inline-flex", gap: 5, flexWrap: "wrap" }}>{compare.actual_depth_source.split(",").map((source) => <span key={source} className={`badge badge-${source.trim().startsWith("FACT_2026") ? "FACT_2026" : "ASSUMPTION"}`}>{source.trim()}</span>)}</span></div>}
+      </div>}
+
       {/* Custom SVG Cost Savings Waterfall with Cleanly Rounded Y-Ticks */}
       <div className="card">
         <div className="card-head">

@@ -181,7 +181,10 @@ def _get_cached_baseline_forecast(
     base_ew = 14 if scenario == "baseline" else 21
     base_req = RerouteRequest(water_drop_cm=0, early_warning_days=base_ew, scenario=scenario)
     decision = _decision_date(region, base_req)
-    ml_fc = build_region_forecast(region, water_drop_cm=0)
+    try:
+        ml_fc = build_region_forecast(region, water_drop_cm=0, as_of_date=decision.isoformat())
+    except ValueError:
+        ml_fc = build_region_forecast(region, water_drop_cm=0)
     if all(isinstance(n, dict) and n.get("route") for n in ml_fc.get("nodes", [])) and ml_fc.get("nodes"):
         fc = ml_fc
     else:
@@ -428,7 +431,7 @@ def _apply_perturbations(
             p10 = max(0, min(p50, int(p10_raw) + shift_cm)) if p10_raw is not None else max(0, p50 - 25)
             p05 = max(0, min(p10, int(p05_raw) + shift_cm)) if p05_raw is not None else max(0, p50 - 38)
             p02 = max(0, min(p05, int(p02_raw) + shift_cm)) if p02_raw is not None else max(0, p50 - 50)
-            p90 = max(p50, int(p90_raw) + shift_cm) if p90_raw is not None else p50 + 25
+            p90 = max(p50, int(p90_raw) + shift_cm) if p90_raw is not None else None
 
             fc_nd["forecast_min_depth_cm"] = p50
             fc_nd["forecast_depth_p10_cm"] = p10

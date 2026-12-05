@@ -54,7 +54,12 @@ def test_relative_tariff_robustness_not_uniform_scaling():
 
     plan_sens = solve_reroute(
         synth,
-        RerouteRequest(water_drop_cm=0, early_warning_days=14, scenario="baseline"),
+        RerouteRequest(
+            water_drop_cm=0,
+            as_of_date=synth["historical_2026"]["navigation_start_date"],
+            early_warning_days=14,
+            scenario="baseline",
+        ),
         with_counterfactuals=False,
     )
     assert plan_sens.robustness is not None

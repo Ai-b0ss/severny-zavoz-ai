@@ -4,6 +4,7 @@ export type SeasonFilter = "all" | "navigation" | "dead_gap" | "winter";
 export type MeasureType =
   | "ACCELERATE_RIVER"
   | "LIGHTERAGE"
+  | "PARTIAL_LOAD"
   | "REALLOCATE_VESSEL"
   | "WINTER_ROAD"
   | "AVIATION_LAST_RESORT"
@@ -57,6 +58,56 @@ export interface SensorHealthInfo {
   summary_ru?: string;
 }
 
+export interface ForecastDay {
+  date: string;
+  h: number;
+  depth_p50_cm: number;
+  depth_p10_cm: number;
+  depth_p05_cm: number;
+  depth_p02_cm: number;
+  depth_p01_cm: number;
+  p_below_std_draft: number;
+  p_below_lgt_draft: number;
+  passable_std_at_p05: boolean;
+  passable_lgt_at_p05: boolean;
+}
+
+export interface ForecastDecade {
+  start: string;
+  end: string;
+  h_from: number;
+  h_to: number;
+  min_depth_p50_cm: number;
+  min_depth_p10_cm: number;
+  min_depth_p05_cm: number;
+  p_below_std_draft: number;
+  p_below_lgt_draft: number;
+  source: "MODEL" | "CLIMATOLOGY";
+}
+
+export interface QuantileValues<T> { p10: T; p50: T; p90: T }
+
+export interface SeasonalOutlook {
+  issued_at: string;
+  flood_volume_class: "low" | "normal" | "high";
+  recession_date: QuantileValues<string>;
+  navigable_days_std: QuantileValues<number>;
+  navigable_days_lgt: QuantileValues<number>;
+  skill_vs_climatology?: number | null;
+  source: "MODEL" | "CLIMATOLOGY";
+}
+
+export interface ForecastRouteSegment {
+  segment_id: string;
+  name_ru: string;
+  kind: string;
+  transit_offset_days: number;
+  bulletin_section?: string | null;
+  anchor?: { date: string; depth_cm: number; source: "FACT_2026" | "ASSUMPTION" } | null;
+  days?: ForecastDay[];
+  decades?: ForecastDecade[];
+}
+
 export interface ForecastNode {
   node_id: string;
   node_name: string;
@@ -89,6 +140,10 @@ export interface ForecastNode {
   timeline: TimelinePoint[];
   sensor_health?: SensorHealthInfo | null;
   provenance: Provenance;
+  days?: ForecastDay[];
+  decades?: ForecastDecade[];
+  seasonal_outlook?: SeasonalOutlook | null;
+  route?: ForecastRouteSegment[];
 }
 
 export interface ValidationSplitMetrics {
@@ -147,6 +202,10 @@ export interface RegionForecast {
   region_id: string;
   region_name: string;
   as_of_date?: string | null;
+  issued_at?: string | null;
+  model_version?: string | null;
+  scenario?: { water_drop_cm: number; provenance: Provenance } | null;
+  freeze_up_forecast?: (QuantileValues<string> & { proxy?: string; provenance: Provenance }) | null;
   freeze_up_date: string;
   winter_road_open_date: string;
   dead_gap_days: number;
@@ -195,6 +254,7 @@ export interface RegionForecast {
 }
 
 export interface RerouteRequest {
+  as_of_date?: string | null;
   water_drop_cm: number;
   early_warning_days: number;
   storm_disruption: boolean;
@@ -221,6 +281,18 @@ export interface RerouteAction {
   voyages_count?: number;
   explanation_ru: string;
   provenance: Provenance;
+  departure_date?: string | null;
+  arrival_date?: string | null;
+  load_fraction?: number | null;
+  passage_checks?: PassageCheck[];
+  return_passage_checks?: PassageCheck[];
+}
+
+export interface PassageCheck {
+  segment_id: string;
+  date: string;
+  depth_p05_cm: number;
+  required_cm: number;
 }
 
 export interface ShadowPriceItem {
@@ -375,6 +447,8 @@ export interface ReroutePlan {
   robustness?: RobustnessSummary | null;
   solver_diagnostics?: SolverDiagnostics | null;
   actions: RerouteAction[];
+  already_delivered_tons?: Record<string, number> | number | null;
+  remaining_demand_tons?: Record<string, number> | number | null;
 }
 
 export interface CounterfactualLever {
@@ -408,6 +482,11 @@ export interface CounterfactualResponse {
 export interface Compare2026Response {
   region_id: string;
   region_name: string;
+  rolling_days?: number | null;
+  failed_trips?: number | null;
+  actual_depth_source?: string | null;
+  optimistic_failed_trips?: number | null;
+  optimistic_actual_depth_source?: string | null;
   sentinel_available?: boolean;
   scenario_labels_ru?: Record<string, string>;
   baseline_scenario_label_ru?: string;
@@ -789,10 +868,19 @@ export const api = {
     getJson<{ type: string; features?: Array<{ properties?: Record<string, unknown>; geometry?: { type: string; coordinates: unknown } }> }>(
       `/api/regions/${encodeURIComponent(rid)}/geo?season=${season}`
     ),
-  forecast: (rid: string, waterDropCm: number, season: SeasonFilter = "all") =>
+  forecast: (rid: string, waterDropCm: number, season: SeasonFilter = "all", asOfDate?: string | null) =>
     getJson<RegionForecast>(
-      `/api/regions/${rid}/forecast?water_drop_cm=${waterDropCm}&season=${season}`
+      `/api/regions/${rid}/forecast?water_drop_cm=${waterDropCm}&season=${season}${asOfDate ? `&as_of_date=${encodeURIComponent(asOfDate)}` : ""}`
     ),
+  forecastScrubber: async (rid: string): Promise<unknown | null> => {
+    try {
+      const response = await fetch(`/api/regions/${encodeURIComponent(rid)}/forecast-scrubber`);
+      if (!response.ok) return null;
+      return response.json() as Promise<unknown>;
+    } catch {
+      return null;
+    }
+  },
   reroute: (rid: string, req: RerouteRequest, season: SeasonFilter = "all") =>
     postJson<ReroutePlan>(`/api/regions/${rid}/reroute?season=${season}`, req),
   counterfactuals: (rid: string, req: RerouteRequest) =>

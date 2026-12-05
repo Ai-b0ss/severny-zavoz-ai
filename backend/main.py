@@ -33,8 +33,7 @@ from backend.dropin_region import (
 )
 from backend.stress_test import StressTestRequest, StressTestResponse, run_stress_test
 from backend.whatif_agent import WhatIfAgentRequest, WhatIfAgentResponse, run_whatif_agent
-from ml.features import ALERT_THRESHOLD
-from ml.forecast_model import build_region_forecast
+from ml.forecast_model import ALERT_THRESHOLD, build_region_forecast
 from solver.models import (
     CorporateFleetMetrics,
     CounterfactualImpact,
@@ -56,6 +55,7 @@ from solver.optimizer import compare_2026_retrospective, compute_counterfactuals
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_PATH = ROOT_DIR / "data" / "regions_2026.json"
 PRECOMPUTED_PATH = ROOT_DIR / "data" / "precomputed_2026.json"
+SCRUBBER_PATH = ROOT_DIR / "data" / "forecast_scrubber_2026.json"
 SENSITIVITY_PATH = ROOT_DIR / "data" / "sensitivity_grid_2026.json"
 SENTINEL_EVENKIA_DATA_PATH = ROOT_DIR / "data" / "sentinel_evenkia_2026.json"
 SENTINEL_EVENKIA_IMAGE_PATH = ROOT_DIR / "docs" / "assets" / "sentinel_evenkia_compare.png"
@@ -327,6 +327,127 @@ class SensorHealthInfo(BaseModel):
     provenance: Provenance = "MODEL"
 
 
+class ForecastDayPoint(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    date: str
+    h: int = Field(ge=1)
+    depth_p50_cm: float = Field(ge=0.0)
+    depth_p10_cm: float = Field(ge=0.0)
+    depth_p05_cm: float = Field(ge=0.0)
+    depth_p02_cm: float = Field(ge=0.0)
+    depth_p01_cm: float = Field(ge=0.0)
+    p_below_std_draft: float = Field(ge=0.0, le=1.0)
+    p_below_lgt_draft: float = Field(ge=0.0, le=1.0)
+    passable_std_at_p05: bool
+    passable_lgt_at_p05: bool
+
+
+class ForecastSegmentDayPoint(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    date: str
+    h: int = Field(ge=1)
+    discharge_p50_m3s: float | None = None
+    depth_p50_cm: float = Field(ge=0.0)
+    depth_p10_cm: float = Field(ge=0.0)
+    depth_p05_cm: float = Field(ge=0.0)
+    depth_p02_cm: float = Field(ge=0.0)
+    depth_p01_cm: float = Field(ge=0.0)
+    p_below_std_draft: float = Field(ge=0.0, le=1.0)
+    p_below_lgt_draft: float = Field(ge=0.0, le=1.0)
+
+
+class ForecastDecadePoint(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    start: str
+    end: str
+    h_from: int = Field(ge=1)
+    h_to: int = Field(ge=1)
+    min_depth_p50_cm: float = Field(ge=0.0)
+    min_depth_p10_cm: float = Field(ge=0.0)
+    min_depth_p05_cm: float = Field(ge=0.0)
+    p_below_std_draft: float = Field(ge=0.0, le=1.0)
+    p_below_lgt_draft: float = Field(ge=0.0, le=1.0)
+    source: Literal["MODEL", "CLIMATOLOGY"]
+
+
+class QuantileDateBand(BaseModel):
+    p10: str
+    p50: str
+    p90: str
+
+
+class QuantileIntBand(BaseModel):
+    p10: int
+    p50: int
+    p90: int
+
+
+class SeasonalOutlook(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    issued_at: str
+    flood_volume_class: Literal["low", "normal", "high"]
+    recession_date: QuantileDateBand
+    navigable_days_std: QuantileIntBand
+    navigable_days_lgt: QuantileIntBand
+    skill_vs_climatology: float
+    source: Literal["MODEL", "CLIMATOLOGY"]
+
+
+class SegmentAnchor(BaseModel):
+    date: str
+    depth_cm: float = Field(ge=0.0)
+    source: Provenance
+
+
+class SegmentRating(BaseModel):
+    b: float
+    h_ref_cm: float
+    q_ref_m3s: float | None = None
+    provenance: Provenance
+
+
+class SeasonCurvePoint(BaseModel):
+    date: str
+    depth_p50_cm: float = Field(ge=0.0)
+    depth_p05_cm: float = Field(ge=0.0)
+    source: str
+
+
+class RouteSegmentForecast(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    segment_id: str
+    name_ru: str
+    kind: str
+    transit_offset_days: int = Field(ge=0)
+    bulletin_section: str | None = None
+    anchor: SegmentAnchor
+    rating: SegmentRating
+    days: list[ForecastSegmentDayPoint] = Field(default_factory=list)
+    decades: list[ForecastDecadePoint] = Field(default_factory=list)
+    season_curve: list[SeasonCurvePoint] = Field(default_factory=list)
+
+
+class ForecastFreezeUp(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    p10: str
+    p50: str
+    p90: str
+    proxy: str
+    source: str | None = None
+    provenance: Provenance = "MODEL"
+
+
+class ForecastScenario(BaseModel):
+    water_drop_cm: int = Field(ge=0)
+    provenance: Provenance = "ASSUMPTION"
+
+
 class ForecastNode(BaseModel):
     model_config = ConfigDict(extra="allow")
 
@@ -360,6 +481,10 @@ class ForecastNode(BaseModel):
     risk_level: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
     timeline: list[ForecastTimelinePoint]
     sensor_health: SensorHealthInfo | None = None
+    days: list[ForecastDayPoint] = Field(default_factory=list)
+    decades: list[ForecastDecadePoint] = Field(default_factory=list)
+    seasonal_outlook: SeasonalOutlook | None = None
+    route: list[RouteSegmentForecast] = Field(default_factory=list)
     provenance: Provenance
 
 
@@ -390,6 +515,16 @@ class ForecastMetrics(BaseModel):
     per_region_test_2026: dict[str, Any] | None = None
     data_sources: list[str]
     planned_integrations: list[str] = Field(default_factory=list)
+    test_2026_bulletin: dict[str, Any] | None = None
+    test_2026_glofas: dict[str, Any] | None = None
+    cv_2012_2025: dict[str, Any] | None = None
+    skill_by_h: list[dict[str, Any]] = Field(default_factory=list)
+    coverage_by_quantile: dict[str, Any] | None = None
+    dangerous_miss_rate: float | None = None
+    false_alarm_rate: float | None = None
+    depth_calibration_enabled: bool | None = None
+    depth_calibration_status: str | None = None
+    depth_calibration_note_ru: str | None = None
     val_2025: dict[str, Any] | None = None
     test_2026: dict[str, Any] | None = None
     overall_val_2025: dict[str, Any] | None = None
@@ -404,9 +539,14 @@ class ForecastResponse(BaseModel):
     region_id: str
     region_name: str
     as_of_date: str | None = None
+    issued_at: str | None = None
+    model_version: str | None = None
+    horizon_days: int = 14
     freeze_up_date: str
+    freeze_up_forecast: ForecastFreezeUp | None = None
     winter_road_open_date: str
     dead_gap_days: int
+    scenario: ForecastScenario | None = None
     predicted_breakup_date: str | None = None
     predicted_freeze_up_date: str | None = None
     predicted_winter_road_open_date: str | None = None
@@ -447,6 +587,52 @@ class ForecastResponse(BaseModel):
     overall_risk_level: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
     nodes: list[ForecastNode]
     metrics: ForecastMetrics
+    provenance: Provenance = "MODEL"
+
+
+class ScrubberDayPoint(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    date: str
+    h: int = Field(ge=1)
+    depth_p50_cm: float = Field(ge=0.0)
+    depth_p10_cm: float = Field(ge=0.0)
+    depth_p05_cm: float = Field(ge=0.0)
+    depth_p02_cm: float = Field(ge=0.0)
+    depth_p01_cm: float = Field(ge=0.0)
+    p_below_std_draft: float = Field(ge=0.0, le=1.0)
+    p_below_lgt_draft: float = Field(ge=0.0, le=1.0)
+
+
+class ScrubberNodeSnapshot(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    disruption_probability: float = Field(ge=0.0, le=1.0)
+    navigable_window_days: int = Field(ge=0)
+    forecast_min_depth_cm: int = Field(ge=0)
+    depth_provenance: Provenance | None = None
+    days: list[ScrubberDayPoint]
+    decades: list[ForecastDecadePoint]
+
+
+class ScrubberDateSnapshot(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    as_of_date: str
+    overall_disruption_probability: float = Field(ge=0.0, le=1.0)
+    overall_risk_level: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+    freeze_up_forecast: ForecastFreezeUp | None = None
+    nodes: dict[str, ScrubberNodeSnapshot]
+
+
+class ForecastScrubberResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    region_id: str
+    date_from: str
+    date_to: str
+    model_version: str | None = None
+    dates: list[ScrubberDateSnapshot]
     provenance: Provenance = "MODEL"
 
 
@@ -870,6 +1056,27 @@ def _find_non_finite_paths(obj: Any, path: str = "$", depth: int = 0, out: list[
 
 _SENSITIVITY_CACHE_KEY: tuple[int, int] | None = None
 _SENSITIVITY_CACHE: dict[str, Any] | None = None
+_SCRUBBER_CACHE_KEY: tuple[int, int] | None = None
+_SCRUBBER_CACHE: dict[str, Any] | None = None
+
+
+def _load_scrubber_payload() -> dict[str, Any] | None:
+    global _SCRUBBER_CACHE_KEY, _SCRUBBER_CACHE
+    if not SCRUBBER_PATH.is_file():
+        return None
+    try:
+        st = SCRUBBER_PATH.stat()
+        key = (st.st_mtime_ns, st.st_size)
+        if _SCRUBBER_CACHE is not None and _SCRUBBER_CACHE_KEY == key:
+            return _SCRUBBER_CACHE
+        parsed = json.loads(SCRUBBER_PATH.read_text(encoding="utf-8"))
+        if not isinstance(parsed, dict) or not isinstance(parsed.get("regions"), dict):
+            return None
+        _SCRUBBER_CACHE_KEY = key
+        _SCRUBBER_CACHE = parsed
+        return parsed
+    except (OSError, json.JSONDecodeError):
+        return None
 
 
 def _load_sensitivity_payload() -> dict[str, Any] | None:
@@ -1183,10 +1390,24 @@ def get_region_geo(
     return data
 
 
+def _build_forecast_or_422(
+    region: dict[str, Any],
+    water_drop_cm: int = 0,
+    as_of_date: str | None = None,
+) -> dict[str, Any]:
+    try:
+        return build_region_forecast(region, water_drop_cm=water_drop_cm, as_of_date=as_of_date)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 @app.get(
     "/api/regions/{region_id}/forecast",
     response_model=ForecastResponse,
-    responses={404: {"model": ErrorResponse, "description": "Регион не найден"}},
+    responses={
+        404: {"model": ErrorResponse, "description": "Регион не найден"},
+        422: {"model": ErrorResponse, "description": "Некорректная дата as_of_date или параметры запроса"},
+    },
 )
 def get_forecast(
     region_id: str,
@@ -1198,14 +1419,33 @@ def get_forecast(
     ),
 ) -> dict[str, Any]:
     region = _get(region_id)
-    fc = build_region_forecast(region, water_drop_cm=water_drop_cm, as_of_date=as_of_date)
+    fc = _build_forecast_or_422(region, water_drop_cm=water_drop_cm, as_of_date=as_of_date)
     return _apply_season_to_forecast(fc, region, season)
+
+
+@app.get(
+    "/api/regions/{region_id}/forecast-scrubber",
+    response_model=ForecastScrubberResponse,
+    responses={404: {"model": ErrorResponse, "description": "Регион или скраббер прогноза не найден"}},
+)
+def get_forecast_scrubber(region_id: str) -> dict[str, Any]:
+    _get(region_id)
+    payload = _load_scrubber_payload()
+    if payload is None or region_id not in payload.get("regions", {}):
+        raise HTTPException(
+            status_code=404,
+            detail=f"Скраббер прогноза для региона '{region_id[:64]}' не найден в data/forecast_scrubber_2026.json",
+        )
+    return payload["regions"][region_id]
 
 
 @app.post(
     "/api/regions/{region_id}/reroute",
     response_model=ReroutePlan,
-    responses={404: {"model": ErrorResponse, "description": "Регион не найден"}},
+    responses={
+        404: {"model": ErrorResponse, "description": "Регион не найден"},
+        422: {"model": ErrorResponse, "description": "Некорректные параметры запроса или as_of_date"},
+    },
 )
 def post_reroute(
     region_id: str,
@@ -1216,7 +1456,11 @@ def post_reroute(
     ),
 ) -> ReroutePlan:
     region = _get(region_id)
-    fc = build_region_forecast(region, water_drop_cm=req.water_drop_cm)
+    fc = (
+        _build_forecast_or_422(region, water_drop_cm=req.water_drop_cm, as_of_date=req.as_of_date)
+        if req.as_of_date is not None
+        else None
+    )
     plan = solve_reroute(region, req, forecast=fc)
     allowed_measures = SEASON_SPECS[season]["measure_types"]
     if allowed_measures is not None:
@@ -1228,11 +1472,18 @@ def post_reroute(
 @app.post(
     "/api/regions/{region_id}/counterfactuals",
     response_model=CounterfactualReport,
-    responses={404: {"model": ErrorResponse, "description": "Регион не найден"}},
+    responses={
+        404: {"model": ErrorResponse, "description": "Регион не найден"},
+        422: {"model": ErrorResponse, "description": "Некорректные параметры запроса или as_of_date"},
+    },
 )
 def post_counterfactuals(region_id: str, req: RerouteRequest) -> CounterfactualReport:
     region = _get(region_id)
-    fc = build_region_forecast(region, water_drop_cm=req.water_drop_cm)
+    fc = (
+        _build_forecast_or_422(region, water_drop_cm=req.water_drop_cm, as_of_date=req.as_of_date)
+        if req.as_of_date is not None
+        else None
+    )
     return compute_counterfactuals(region, req, forecast=fc)
 
 
@@ -1283,6 +1534,13 @@ def _validate_simulate_region_payload(region: dict[str, Any]) -> None:
             raise HTTPException(
                 status_code=422,
                 detail=f"В конфигурации региона поле '{str_key}' должно быть непустой строкой",
+            )
+    if "year" in region and region["year"] is not None:
+        yr = region["year"]
+        if isinstance(yr, bool) or not isinstance(yr, int) or not (1900 <= yr <= 2200):
+            raise HTTPException(
+                status_code=422,
+                detail="Поле 'year' должно быть целым годом в диапазоне 1900..2200",
             )
     for list_key in ("nodes", "fleet"):
         val = region.get(list_key)

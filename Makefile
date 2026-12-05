@@ -1,24 +1,35 @@
-.PHONY: install run test precompute fetch check train train-fast
+PYTHON ?= .venv/bin/python
+
+.PHONY: install run test precompute fetch fetch-bulletins eda check gate train train-fast
 
 install:
 	pip install -r backend/requirements.txt
 
 run:
-	uvicorn backend.main:app --reload --port 8000
+	$(PYTHON) -m uvicorn backend.main:app --reload --port 8000
 
 test:
-	pytest -v
+	$(PYTHON) -m pytest -q
 
 precompute:
-	python scripts/precompute.py
+	$(PYTHON) scripts/precompute.py
 
 fetch:
-	python ml/fetch_open_data.py
+	$(PYTHON) -m ml.fetch_open_data
+
+fetch-bulletins:
+	$(PYTHON) -m ml.fetch_lena_bulletins
+
+eda:
+	$(PYTHON) -m jupyter nbconvert --to notebook --execute --inplace ml/notebooks/01_eda.ipynb
 
 check: precompute test
 
+gate: precompute test
+	$(PYTHON) scripts/acceptance_gate.py
+
 train:
-	.venv/bin/python -m ml.train --jobs -1 --optuna-trials 30
+	$(PYTHON) -m ml.train --jobs -1 --optuna-trials 30
 
 train-fast:
-	.venv/bin/python -m ml.train --fast --optuna-trials 0
+	$(PYTHON) -m ml.train --fast --optuna-trials 0

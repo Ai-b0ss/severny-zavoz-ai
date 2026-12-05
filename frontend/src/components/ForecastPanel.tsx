@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Activity, Download, Radio, Satellite } from "lucide-react";
 import {
@@ -14,6 +14,20 @@ import {
 } from "../api/client";
 import { DraftCrossSection } from "./DraftCrossSection";
 import { SentinelCompareSlider } from "./SentinelCompareSlider";
+import { ForecastV3Details } from "./ForecastV3Details";
+
+const SCRUBBER_START = Date.UTC(2026, 5, 1);
+const SCRUBBER_END = Date.UTC(2026, 9, 15);
+const DAY_MS = 86_400_000;
+
+function dateToOffset(date: string): number {
+  const parsed = Date.parse(`${date}T00:00:00Z`);
+  return Number.isFinite(parsed) ? Math.max(0, Math.min((SCRUBBER_END - SCRUBBER_START) / DAY_MS, Math.round((parsed - SCRUBBER_START) / DAY_MS))) : 0;
+}
+
+function offsetToDate(offset: number): string {
+  return new Date(SCRUBBER_START + offset * DAY_MS).toISOString().slice(0, 10);
+}
 
 interface ForecastPanelProps {
   forecast: RegionForecast;
@@ -23,6 +37,8 @@ interface ForecastPanelProps {
   seasonIndex: number;
   onSeasonIndexChange: (idx: number) => void;
   waterDropCm: number;
+  selectedDate: string | null;
+  onSelectDate: (date: string) => void;
 }
 
 function fmtDayMonth(iso?: string | null): string {
@@ -91,9 +107,21 @@ export function ForecastPanel({
   seasonIndex,
   onSeasonIndexChange,
   waterDropCm,
+  selectedDate,
+  onSelectDate,
 }: ForecastPanelProps) {
   const [depthSvgEl, setDepthSvgEl] = useState<SVGSVGElement | null>(null);
   const scrubbingRef = useRef(false);
+  const [dateOffset, setDateOffset] = useState<number>(() => dateToOffset(forecast.as_of_date ?? "2026-06-01"));
+  useEffect(() => {
+    setDateOffset(dateToOffset(selectedDate ?? forecast.as_of_date ?? "2026-06-01"));
+  }, [selectedDate, forecast.as_of_date]);
+  const scrubberQuery = useQuery({
+    queryKey: ["forecast-scrubber", forecast.region_id],
+    queryFn: () => api.forecastScrubber(forecast.region_id),
+    retry: false,
+    staleTime: 60_000,
+  });
 
   const activeNode =
     forecast.nodes.find((n) => n.node_id === selectedNodeId) ?? forecast.nodes[0];
@@ -290,6 +318,11 @@ export function ForecastPanel({
 
   return (
     <>
+      {scrubberQuery.data != null && <div className="card forecast-date-scrubber" data-testid="forecast-date-scrubber">
+        <div className="row-between"><div><h3 className="card-title">Дата выпуска прогноза</h3><div className="card-sub">Выберите день и отпустите ползунок, чтобы загрузить подробности</div></div><strong className="mono">{offsetToDate(dateOffset)}</strong></div>
+        <input type="range" min={0} max={(SCRUBBER_END - SCRUBBER_START) / DAY_MS} value={dateOffset} aria-label="Дата выпуска прогноза" onChange={(event) => setDateOffset(Number(event.target.value))} onPointerUp={() => onSelectDate(offsetToDate(dateOffset))} onKeyUp={() => onSelectDate(offsetToDate(dateOffset))} onBlur={() => onSelectDate(offsetToDate(dateOffset))}/>
+        <div className="row-between card-sub"><span>01.06.2026</span><span>15.10.2026</span></div>
+      </div>}
       <div className="kpi-grid">
         <div className="kpi-card">
           <div className="kpi-label">Вероятность срыва</div>
@@ -485,6 +518,8 @@ export function ForecastPanel({
 
       {/* Interactive 3-Mode Sentinel-2 DZZ Evidence Card (driven by API metadata) */}
       {sentinel && <SentinelCompareSlider sentinel={sentinel} />}
+
+      {activeNode && <ForecastV3Details forecast={forecast} node={activeNode} />}
 
       {/* Physics-Complete Engineering Cross-Section SVG */}
       {activeNode && (

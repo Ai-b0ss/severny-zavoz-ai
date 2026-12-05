@@ -431,7 +431,7 @@ export function DraftCrossSection({
         {/* Honest Physics Engineering Footer from MILP NodeRiskProfile */}
         <div className="draft-physics-footer mono" data-testid="draft-physics-footer">
           <span className="badge badge-quiet">
-            Гружёный ход: p50 (+ТПС) · Порожний возврат: p05 (conformal)
+            Солвер проверяет гружёный ход и порожний возврат по p05 на дату прохода участка
           </span>
           {riskProfile && (
             <>

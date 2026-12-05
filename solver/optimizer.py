@@ -22,6 +22,7 @@ import warnings
 from datetime import date, timedelta
 from typing import Any
 
+from ml.forecast_model import build_region_forecast
 from solver.explain import (
     build_shadow_prices,
     compute_counterfactuals as _compute_counterfactuals_impl,
@@ -112,11 +113,12 @@ def _ensure_route_forecast(
     forecast: dict[str, Any] | None,
     decision: date,
 ) -> dict[str, Any]:
-    """Return a route-level forecast suitable for lp_engine (T11 §5).
+    """Return a route-level forecast suitable for lp_engine (ML v3 primary, stub only for fallback).
 
-    - If ``forecast`` already contains ``route`` (ML v3, stub, or stress-test route), use it directly.
-    - Otherwise emit a one-time warning and build a causal route forecast via ``forecast_stub``
-      (legacy scalar node depths from v2 ML are NOT used by the LP core).
+    - If ``forecast`` already contains ``route`` (ML v3, stress-test, or test fixture), use it directly.
+    - If ``forecast is None``, build the real ML v3 forecast via ``build_region_forecast``.
+    - Fall back to ``solver.forecast_stub`` only when a caller passes a legacy forecast without
+      ``route`` or when ``decision`` falls outside available point series.
     """
     global _STUB_WARNING_EMITTED
     if _has_valid_route(forecast, region):
@@ -125,7 +127,21 @@ def _ensure_route_forecast(
             return _apply_calm_to_route_forecast(region, forecast)
         return forecast
 
-    if not _STUB_WARNING_EMITTED:
+    if forecast is None:
+        try:
+            ml_fc = build_region_forecast(
+                region,
+                water_drop_cm=req.water_drop_cm,
+                as_of_date=decision.isoformat(),
+            )
+            if _has_valid_route(ml_fc, region):
+                if not req.storm_disruption:
+                    return _apply_calm_to_route_forecast(region, ml_fc)
+                return ml_fc
+        except (FileNotFoundError, ValueError):
+            pass
+
+    if forecast is not None and not _STUB_WARNING_EMITTED:
         warnings.warn(
             "Прогноз не содержит route; используется solver.forecast_stub",
             RuntimeWarning,

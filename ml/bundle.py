@@ -82,6 +82,38 @@ def cdf_below(quantiles: np.ndarray, threshold_log_ratio: float) -> float:
     return float(np.clip(probability, CDF_MIN_PROBABILITY, CDF_MAX_PROBABILITY))
 
 
+def predict_below_probability_from_quantiles(
+    bundle: dict[str, Any],
+    quantiles: np.ndarray,
+    b: float,
+    anchor_depth_cm: float,
+    draft_cm: float,
+    horizon_or_window: int | tuple[int, int],
+    as_of_date: str,
+    region_kind: str = "yakutia",
+    water_drop_cm: float = 0.0,
+) -> float:
+    """Вероятность глубины ниже осадки по уже вычисленным квантилям log(Q_future/Q_today)."""
+    if anchor_depth_cm <= 0 or draft_cm <= 0:
+        raise ValueError("Глубина якоря и осадка должны быть положительными")
+    if water_drop_cm < 0:
+        raise ValueError("water_drop_cm не может быть отрицательным")
+    b_val = float(b)
+    if bundle.get("depth_calibration_enabled", False):
+        depth = anchor_depth_cm * np.exp(b_val * np.asarray(quantiles, dtype=float))
+        cal_unclamped = apply_depth_calibration(
+            bundle, depth, horizon_or_window, as_of_date, region_kind, water_drop_cm=0.0
+        )
+        return cdf_below(cal_unclamped - float(water_drop_cm), float(draft_cm))
+    effective_draft = float(draft_cm) + float(water_drop_cm)
+    if b_val <= 1e-9:
+        return float(
+            CDF_MAX_PROBABILITY if float(anchor_depth_cm) < effective_draft else CDF_MIN_PROBABILITY
+        )
+    threshold = float(np.log(effective_draft / float(anchor_depth_cm)) / b_val)
+    return cdf_below(quantiles, threshold)
+
+
 def predict_below_probability(bundle: dict[str, Any], point_id: str, as_of_idx: int,
                               horizon: int, draft_cm: float, anchor_depth_cm: float,
                               ps: PointSeries | None = None, water_drop_cm: float = 0.0) -> float:
@@ -92,19 +124,30 @@ def predict_below_probability(bundle: dict[str, Any], point_id: str, as_of_idx: 
     rating = next((value for value in bundle["ratings"].values() if value["point_id"] == point_id), None)
     if rating is None:
         raise ValueError(f"Нет кривой глубины для {point_id}")
-    if rating.get("available_from") and str(point.dates[as_of_idx]) < rating["available_from"]:
+    as_of_date = str(point.dates[as_of_idx])
+    if rating.get("available_from") and as_of_date < rating["available_from"]:
         rating = rating["prior"]
     quantiles = predict_daily_quantiles(bundle, point_id, as_of_idx, point)[horizon - 1]
-    as_of_date = str(point.dates[as_of_idx])
-    if bundle.get("depth_calibration_enabled", False):
-        depth = anchor_depth_cm * np.exp(float(rating["b"]) * quantiles)
-        region_kind = "evenkia" if point.river == "Нижняя Тунгуска" else "yakutia"
-        calibrated_depth = apply_depth_calibration(bundle, depth, horizon, as_of_date,
-                                                   region_kind, water_drop_cm)
-        return cdf_below(calibrated_depth, draft_cm)
-    threshold = float(np.log(draft_cm / anchor_depth_cm) / max(float(rating["b"]), 1e-6))
-    if bundle["probability_method"] == "quantile_cdf":
-        return cdf_below(quantiles, threshold)
+    region_kind = "evenkia" if point.river == "Нижняя Тунгуска" else "yakutia"
+    if bundle.get("depth_calibration_enabled", False) or bundle["probability_method"] == "quantile_cdf":
+        return predict_below_probability_from_quantiles(
+            bundle=bundle,
+            quantiles=quantiles,
+            b=float(rating["b"]),
+            anchor_depth_cm=anchor_depth_cm,
+            draft_cm=draft_cm,
+            horizon_or_window=horizon,
+            as_of_date=as_of_date,
+            region_kind=region_kind,
+            water_drop_cm=water_drop_cm,
+        )
+    b_val = float(rating["b"])
+    effective_draft = float(draft_cm) + float(water_drop_cm)
+    if b_val <= 1e-9:
+        return float(
+            CDF_MAX_PROBABILITY if float(anchor_depth_cm) < effective_draft else CDF_MIN_PROBABILITY
+        )
+    threshold = float(np.log(effective_draft / float(anchor_depth_cm)) / b_val)
     features = build_feature_matrix(point, np.array([as_of_idx]), bundle["contexts"][point_id])
     features[0, -1] = horizon
     X = np.column_stack([features, [threshold]])
@@ -179,3 +222,39 @@ def predict_freeze_up(bundle: dict[str, Any], point_id: str, as_of_idx: int,
         day_of_year = int(np.rint(np.quantile(remaining, tau)))
         dates[label] = str(np.datetime64(f"{year}-01-01") + np.timedelta64(day_of_year - 1, "D"))
     return {**dates, "proxy": freeze["proxy"], "source": "CLIMATOLOGY_CONDITIONAL"}
+
+
+def predict_freeze_up_for_river(
+    bundle: dict[str, Any],
+    river: str,
+    as_of_date: str,
+    ps: PointSeries | None = None,
+) -> dict[str, str]:
+    """Прогноз ледостава для любой даты выпуска: до 1 сентября — климатология, с 1 сентября — условный FDD."""
+    freeze_map = bundle.get("freeze") or {}
+    if river not in freeze_map:
+        raise ValueError(f"В бандле нет данных о ледоставе для реки: {river}")
+    freeze = freeze_map[river]
+    year = int(as_of_date[:4])
+    if as_of_date < f"{year}-09-01":
+        historical = np.asarray(freeze["historical_freeze_doy"], dtype=int)
+        dates = {}
+        for label, tau in (("p10", 0.1), ("p50", 0.5), ("p90", 0.9)):
+            day_of_year = int(np.rint(np.quantile(historical, tau)))
+            dates[label] = str(np.datetime64(f"{year}-01-01") + np.timedelta64(day_of_year - 1, "D"))
+        return {**dates, "proxy": freeze["proxy"], "source": "CLIMATOLOGY", "provenance": "MODEL"}
+    proxy_point_id = str(freeze["proxy_point_id"])
+    point = ps if (ps is not None and ps.point_id == proxy_point_id) else load_point_series(proxy_point_id)
+    idx = point.index_for(as_of_date)
+    try:
+        res = predict_freeze_up(bundle, proxy_point_id, idx, point)
+    except ValueError:
+        # Дата выпуска позже всех исторических дат прокси и порог ещё не достигнут.
+        res = {
+            "p10": as_of_date,
+            "p50": as_of_date,
+            "p90": as_of_date,
+            "proxy": freeze["proxy"],
+            "source": "CLIMATOLOGY_CONDITIONAL",
+        }
+    return {**res, "provenance": "MODEL"}

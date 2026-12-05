@@ -71,14 +71,17 @@ def test_forecast_bounds_and_real_ml_artifact_metrics(client: TestClient):
         r_bad = client.get(f"/api/regions/yakutia_2026/forecast?water_drop_cm={bad_wd}")
         assert r_bad.status_code == 422
 
-    # ML artifacts must exist (real trained bundle + walk-forward metrics, not hardcoded stub)
+    # ML v3 artifacts must exist (real trained bundle + metrics report + data manifest)
     assert ML_ARTIFACTS_DIR.is_dir(), "ml/artifacts/ directory missing"
-    metrics_artifact = ML_ARTIFACTS_DIR / "metrics_walkforward.json"
-    bundle_artifact = ML_ARTIFACTS_DIR / "hydro_forecast_bundle.joblib"
-    assert metrics_artifact.is_file() and metrics_artifact.stat().st_size > 500, "Missing metrics_walkforward.json"
-    assert bundle_artifact.is_file() and bundle_artifact.stat().st_size > 1000, "Missing hydro_forecast_bundle.joblib"
-    wf_metrics = json.loads(metrics_artifact.read_text(encoding="utf-8"))
-    assert "overall_test_2026" in wf_metrics or "test_2026" in wf_metrics or "by_region" in wf_metrics
+    metrics_artifact = ML_ARTIFACTS_DIR / "metrics_report.json"
+    bundle_artifact = ML_ARTIFACTS_DIR / "forecast_bundle_v3.joblib"
+    manifest_artifact = ML_ARTIFACTS_DIR / "manifest.json"
+    assert metrics_artifact.is_file() and metrics_artifact.stat().st_size > 500, "Missing metrics_report.json"
+    assert bundle_artifact.is_file() and bundle_artifact.stat().st_size > 1000, "Missing forecast_bundle_v3.joblib"
+    assert bundle_artifact.stat().st_size < 10 * 1024 * 1024, "forecast_bundle_v3.joblib exceeds 10 MB"
+    assert manifest_artifact.is_file() and manifest_artifact.stat().st_size > 200, "Missing manifest.json"
+    v3_metrics = json.loads(metrics_artifact.read_text(encoding="utf-8"))
+    assert "bulletin_2026" in v3_metrics.get("layers", {}).get("daily", {})
 
     for rid in ("yakutia_2026", "evenkia_2026"):
         r0 = client.get(f"/api/regions/{rid}/forecast?water_drop_cm=0")
@@ -86,6 +89,7 @@ def test_forecast_bounds_and_real_ml_artifact_metrics(client: TestClient):
         d0 = r0.json()
         assert 0.0 <= d0["overall_disruption_probability"] <= 1.0
         assert d0["overall_risk_level"] in {"LOW", "MEDIUM", "HIGH", "CRITICAL"}
+        assert str(d0.get("model_version", "")).startswith("v3-")
         assert len(d0["nodes"]) >= 2
 
         metrics = d0["metrics"]
@@ -94,8 +98,11 @@ def test_forecast_bounds_and_real_ml_artifact_metrics(client: TestClient):
         pair = (metrics.get("mae_depth_cm"), metrics.get("roc_auc_disruption"))
         assert pair not in {(11.4, 0.86), (14.8, 0.82)}, f"Hardcoded ML metric stub detected for {rid}: {pair}"
         assert isinstance(metrics.get("mae_depth_cm"), (int, float)) and metrics["mae_depth_cm"] > 0
-        assert isinstance(metrics.get("rmse_depth_cm"), (int, float)) and metrics["rmse_depth_cm"] > 0
+        assert isinstance(metrics.get("pinball_p50"), (int, float)) and metrics["pinball_p50"] > 0
         assert isinstance(metrics.get("roc_auc_disruption"), (int, float)) and 0.5 < metrics["roc_auc_disruption"] <= 1.0
+        assert isinstance(metrics.get("brier_score"), (int, float)) and 0.0 <= metrics["brier_score"] < 0.5
+        assert isinstance(metrics.get("test_2026_bulletin"), dict)
+        assert isinstance(metrics.get("coverage_by_quantile"), dict)
 
         r30 = client.get(f"/api/regions/{rid}/forecast?water_drop_cm=30")
         assert r30.status_code == 200
@@ -161,12 +168,11 @@ def test_compare_2026_and_export_contract_roundtrip(client: TestClient):
         for req_op_key in schema["properties"]["output_payload"]["required"]:
             assert req_op_key in exp["output_payload"]
 
-        # Схема экспорта всё ещё требует 99% доставки первой категории.
+        # Схема экспорта теперь включает PARTIAL_LOAD (F33 закрыт) и проверяет контракт целиком.
         try:
             import jsonschema  # type: ignore
 
-            if (exp["output_payload"]["recommended_summary"]["cat1_completion_pct"] < 99
-                    or any(action["measure_type"] == "PARTIAL_LOAD" for action in exp["output_payload"]["recommended_actions"])):
+            if exp["output_payload"]["recommended_summary"]["cat1_completion_pct"] < 99:
                 with pytest.raises(jsonschema.ValidationError):
                     jsonschema.validate(instance=exp, schema=schema)
             else:

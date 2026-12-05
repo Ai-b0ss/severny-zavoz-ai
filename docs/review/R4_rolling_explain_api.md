@@ -48,7 +48,7 @@
 - `backend/main.py:1406-1441`: ключи `("reroute"|"counterfactuals"|"compare_2026", _artifact_version_key(), region_id, …)`. `_artifact_version_key` учитывает только `regions_2026.json` и файлы бандла.
 - `backend/dropin_region.py:460-464` разрешает повторно зарегистрировать тот же `region_id` динамического региона с другой конфигурацией (запрещены только встроенные id).
 - После повторного drop-in с изменённым спросом или флотом `/reroute`, `/counterfactuals` и `/compare-2026` вернут старый план из LRU.
-- В том же ключе нет сигнатур `data/raw_cache/lena_bulletins/depths_2026.csv` и рядов точек. Ретроспектива зависит от них напрямую (`rolling._bulletin_depths` — `lru_cache` без инвалидации).
+- В том же ключе нет сигнатур `data/inputs/lena_bulletins/depths_2026.csv` и рядов точек. Ретроспектива зависит от них напрямую (`rolling._bulletin_depths` — `lru_cache` без инвалидации).
 - Исправление: добавить в ключ отпечаток региона (как `_region_fingerprint` в `stress_test.py:159`) и сигнатуры входных рядов.
 
 ### 6. [major] Теневая цена флота: сумма суточных двойственных с неверной единицей

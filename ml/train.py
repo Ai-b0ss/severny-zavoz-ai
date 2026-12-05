@@ -451,7 +451,7 @@ def _bulletin_records(
         else None
     )
     official: dict[tuple[str, str], list[tuple[str, str, str, float]]] = defaultdict(list)
-    with (DATA_DIR / "raw_cache" / "lena_bulletins" / "decade_forecast_2026.csv").open(encoding="utf-8") as handle:
+    with (DATA_DIR / "inputs" / "lena_bulletins" / "decade_forecast_2026.csv").open(encoding="utf-8") as handle:
         import csv
         for row in csv.DictReader(handle):
             if row["kind"] == "depth" and row.get("value_cm"):
@@ -1197,7 +1197,7 @@ def main() -> None:
                 "versions": library_versions,
                 "data_sha256": {str(path.relative_to(DATA_DIR)): hashlib.sha256(path.read_bytes()).hexdigest()
                                 for path in (sorted(POINTS_DIR.glob("*.csv")) +
-                                             sorted((DATA_DIR / "raw_cache" / "lena_bulletins").glob("*.csv")) +
+                                             sorted((DATA_DIR / "inputs" / "lena_bulletins").glob("*.csv")) +
                                              [DATA_DIR / "hydro_points.json", DATA_DIR / "regions_2026.json"])}}
     _write_json(ARTIFACTS_DIR / "manifest.json", manifest)
     _write_json(ARTIFACTS_DIR / "metrics_report.json", {

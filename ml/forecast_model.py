@@ -2,8 +2,8 @@
 
 Loads the trained v3 bundle (``ml/artifacts/forecast_bundle_v3.joblib``),
 real validation/test metrics (``ml/artifacts/metrics_report.json``),
-cached 1996-2026 point time series (``data/raw_cache/points/*.csv``),
-and 2026 Lena basin bulletins (``data/raw_cache/lena_bulletins/depths_2026.csv``).
+cached 1996-2026 point time series (``data/inputs/points/*.csv``),
+and 2026 Lena basin bulletins (``data/inputs/lena_bulletins/depths_2026.csv``).
 
 Key guarantees:
 - Strictly causal: no observation (discharge, weather, or bulletin) with date > ``as_of_date``

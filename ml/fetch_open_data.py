@@ -150,7 +150,7 @@ def fetch_json_with_retry(
             if response.status_code == 429 and "daily" in response.text.lower():
                 raise DailyQuotaExceeded(
                     "Open-Meteo: исчерпан ДНЕВНОЙ лимит запросов (Daily API request limit exceeded). "
-                    "Скачанное сохранено в data/raw_cache/points/_raw; перезапустите ту же команду "
+                    "Скачанное сохранено в data/inputs/points/_raw; перезапустите ту же команду "
                     "после сброса лимита (00:00 UTC) или из другой сети — загрузка продолжится с места остановки."
                 )
             if response.status_code in (429, 500, 502, 503, 504):
@@ -755,7 +755,7 @@ def main(points: str | None = None, force: bool = False, jobs: int = 2) -> int:
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Fetch v3 Open-Meteo point series into data/raw_cache/points.")
+    parser = argparse.ArgumentParser(description="Fetch v3 Open-Meteo point series into data/inputs/points.")
     parser.add_argument("--points", help="Comma-separated point ids; default is every registry point.")
     parser.add_argument("--force", action="store_true", help="Redownload raw responses and rebuild selected CSV files.")
     parser.add_argument("--jobs", type=int, default=2, help="Concurrent points to download (1–8, default 2).")

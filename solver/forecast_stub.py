@@ -7,8 +7,8 @@ from pathlib import Path
 from typing import Any
 
 
-POINTS_DIR = Path(__file__).resolve().parent.parent / "data" / "raw_cache" / "points"
-BULLETIN_DEPTHS_PATH = Path(__file__).resolve().parent.parent / "data" / "raw_cache" / "lena_bulletins" / "depths_2026.csv"
+POINTS_DIR = Path(__file__).resolve().parent.parent / "data" / "inputs" / "points"
+BULLETIN_DEPTHS_PATH = Path(__file__).resolve().parent.parent / "data" / "inputs" / "lena_bulletins" / "depths_2026.csv"
 # ASSUMPTION: ширина окна для исторической климатологии GloFAS.
 CLIMATOLOGY_WINDOW_DAYS = 15
 # ASSUMPTION: показатель кривой расхода и глубины для тестового прогноза.

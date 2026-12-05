@@ -1931,7 +1931,7 @@ def render_deck_html(
           </div>
 
           <div class="card-foot-strip">
-            <span>Dockerfile включает <code>data/raw_cache</code> • 100% офлайн-контур</span>
+            <span>Dockerfile включает <code>data/inputs</code> • 100% офлайн-контур</span>
             <span class="mono" style="font-size:14px; color:var(--ok);">ZERO EXTERNAL CALLS</span>
           </div>
         </div>
@@ -2187,7 +2187,7 @@ def render_deck_html(
               <span>1. Запуск за 1 клик без интернета (Windows / Linux / Docker)</span>
               <code style="font-size:12.4px;">START_DEMO.cmd</code>
             </div>
-            <div class="ver-desc">Скрипты <code>START_DEMO.cmd</code>, <code>start_demo.sh</code> и <code>docker-compose.offline.yml</code> (вкл. <code>data/raw_cache</code>) с проверкой <code>/api/health</code> и 0 внешних сетевых запросов.</div>
+            <div class="ver-desc">Скрипты <code>START_DEMO.cmd</code>, <code>start_demo.sh</code> и <code>docker-compose.offline.yml</code> (вкл. <code>data/inputs</code>) с проверкой <code>/api/health</code> и 0 внешних сетевых запросов.</div>
           </div>
 
           <div class="ver-card blue" style="padding:12px 15px;">

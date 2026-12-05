@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # FACT_2026: официальный список выпусков https://www.albvvp.ru/activity/sudovoditelyam/north-bulletin/.
 BASE_URL = "https://www.albvvp.ru"
 LIST_URL = f"{BASE_URL}/activity/sudovoditelyam/north-bulletin/"
-CACHE_DIR = ROOT / "data/raw_cache/lena_bulletins"
+CACHE_DIR = ROOT / "data/inputs/lena_bulletins"
 USER_AGENT = "severny-zavoz-research/1.0"
 REQUEST_INTERVAL_SECONDS = 0.7
 RETRY_COUNT = 3

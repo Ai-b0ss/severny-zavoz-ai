@@ -272,20 +272,20 @@ def test_acceptance_gate_has_numeric_value_strict_sign_and_decimal():
     assert _has_numeric_value("всего 57.", 57) is True
 
 
-def test_dockerignore_keeps_data_raw_cache():
-    """P1-DOCKER regression: .dockerignore must NOT exclude data/raw_cache required by Dockerfile precompute & ML."""
+def test_dockerignore_keeps_data_inputs():
+    """P1-DOCKER regression: .dockerignore must NOT exclude data/inputs required by Dockerfile precompute & ML."""
     dockerignore = ROOT / ".dockerignore"
     assert dockerignore.is_file(), ".dockerignore missing"
-    raw_cache_csvs = list((ROOT / "data" / "raw_cache" / "points").glob("*.csv"))
-    assert len(raw_cache_csvs) >= 3, "Expected >= 3 tracked CSVs in data/raw_cache/points"
+    inputs_csvs = list((ROOT / "data" / "inputs" / "points").glob("*.csv"))
+    assert len(inputs_csvs) >= 3, "Expected >= 3 tracked CSVs in data/inputs/points"
 
     rules = [
         ln.strip().rstrip("/")
         for ln in dockerignore.read_text(encoding="utf-8").splitlines()
         if ln.strip() and not ln.strip().startswith("#")
     ]
-    bad_rules = [r for r in rules if r in {"data/raw_cache", "data/raw_cache/*", "data/raw_cache/**"}]
-    assert bad_rules == [], f".dockerignore still excludes required data/raw_cache: {bad_rules}"
+    bad_rules = [r for r in rules if r in {"data/inputs", "data/inputs/*", "data/inputs/**"}]
+    assert bad_rules == [], f".dockerignore still excludes required data/inputs: {bad_rules}"
     assert any("node_modules" in r for r in rules), ".dockerignore should still exclude frontend/node_modules"
 
 

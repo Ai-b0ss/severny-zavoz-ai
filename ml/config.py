@@ -25,8 +25,8 @@ RATING_B_PRIOR = 0.40  # ASSUMPTION: rating-curve exponent H ~ Q^b.
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data"
-POINTS_DIR = DATA_DIR / "raw_cache" / "points"
-BULLETIN_DIR = DATA_DIR / "raw_cache" / "lena_bulletins"
+POINTS_DIR = DATA_DIR / "inputs" / "points"
+BULLETIN_DIR = DATA_DIR / "inputs" / "lena_bulletins"
 ARTIFACTS_DIR = ROOT / "ml" / "artifacts"
 
 # ASSUMPTION: недельная подвыборка для подбора ограничивает время обучения.

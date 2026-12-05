@@ -50,9 +50,9 @@
 
 <div class="presets">
   <button class="btn active" onclick="applyPreset('lorp_14d', this)">ПАО «ЛОРП» (Якутия) — Осторожный 14 сут (+13,2 / +333,3 млн ₽)</button>
-  <button class="btn" onclick="applyPreset('lorp_21d', this)">ПАО «ЛОРП» (Якутия) — Базовый 21 сут (+19,8 / +478,3 млн ₽)</button>
+  <button class="btn" onclick="applyPreset('lorp_stress', this)">ПАО «ЛОРП» (Якутия) — Стресс −20% / TCO 12,0 млн ₽ (+10,56 / +266,6 млн ₽)</button>
   <button class="btn" onclick="applyPreset('erp_14d', this)">АО «ЕРП» + Край (Эвенкия) — Осторожный 14 сут (+1,4 / +93,1 млн ₽, 28/57 р.)</button>
-  <button class="btn" onclick="applyPreset('erp_21d', this)">АО «ЕРП» + Край (Эвенкия) — Базовый 21 сут + ДЗЗ (+2,7 / +138,7 млн ₽, 42/57 р.)</button>
+  <button class="btn" onclick="applyPreset('erp_stress', this)">АО «ЕРП» + Край (Эвенкия) — Стресс −20% / TCO 12,0 млн ₽ (+1,12 / +74,5 млн ₽)</button>
 </div>
 
 <div class="layout">
@@ -124,17 +124,17 @@
     <svg id="sensSvg" viewBox="0 0 540 124" style="width:100%;height:126px;"></svg>
 
     <div class="note">
-      <strong>Верификация ставок (100% синхронизация с живым HiGHS MILP, <code>data/precomputed_2026.json</code>):</strong> себестоимость содержания флота ПАО «ЛОРП» = <code>8,7 млрд ₽ ÷ 207 ед. ÷ 170 сут = 247 тыс. ₽/судо-сут</code> (~25 проблемных судов из 88 ед. аркт. группы; Осторожный 14 сут: <strong>53,4 судо-сут = +13,2 млн ₽</strong>, в стресс-тесте −20% / TCO 12 млн ₽ = <code>10,56 vs 12,0 млн ₽</code> [<code>−1,44 млн ₽</code> standalone, закрывается Базовым 21 сут без ДЗЗ <strong>15,84 млн ₽ / +3,84</strong> или софинансированием Кошелька 2 <strong>+266,6 млн ₽</strong>]); окупаемость: <strong>&lt;1 сезона в стресс-год / 1,5–2,3 года по EV (p=1/3)</strong>. АО «ЕРП» = <code>210 тыс. ₽/судо-сут</code> (~12 ед. из 18; <strong>+1,4 / +2,7 млн ₽</strong>). Авиамост Эвенкии: <strong>57 рейсов / 225 т / 2,50 млн ₽ за рейс</strong> (<code>FACT_2026</code>), MILP предотвращает <strong>28–42 из 57 рейсов</strong>; теневая цена переката: <strong>16,48 млн ₽/см</strong> (Якутия) и <strong>6,24 млн ₽/см</strong> (Эвенкия).
+      <strong>Верификация ставок (100% синхронизация с живым HiGHS MILP, <code>data/precomputed_2026.json</code>, горизонт ≤ 14 сут):</strong> себестоимость содержания флота ПАО «ЛОРП» = <code>8,7 млрд ₽ ÷ 207 ед. ÷ 170 сут = 247 тыс. ₽/судо-сут</code> (~25 проблемных судов из 88 ед. аркт. группы; Осторожный 14 сут: <strong>53,4 судо-сут = +13,2 млн ₽</strong>, в стресс-тесте −20% эффекта / +20% TCO до 12,0 млн ₽ = <code>10,56 vs 12,0 млн ₽</code> [<code>−1,44 млн ₽</code> standalone, кратно перекрывается софинансированием Кошелька 2 <strong>+266,6 млн ₽</strong>]); окупаемость: <strong>&lt;1 сезона в стресс-год / 2,3 года по EV (p=1/3)</strong>. АО «ЕРП» = <code>210 тыс. ₽/судо-сут</code> (~12 ед. из 18; <strong>+1,4 млн ₽</strong> в 14 сут, <strong>+1,12 млн ₽</strong> в стресс-тесте −20%). Авиамост Эвенкии: <strong>57 рейсов / 225 т / 2,50 млн ₽ за рейс</strong> (<code>FACT_2026</code>), MILP предотвращает <strong>28 из 57 рейсов</strong>; теневая цена переката: <strong>16,48 млн ₽/см</strong> (Якутия) и <strong>6,24 млн ₽/см</strong> (Эвенкия).
     </div>
   </div>
 </div>
 
 <script>
 const presets = {
-  lorp_14d: { vessels: 25, days: 2.14, rate: 247, tco: 10.0, flights: 59, flightCost: 1.40, extra: 250.7, freq: 3 },
-  lorp_21d: { vessels: 25, days: 3.20, rate: 247, tco: 10.0, flights: 71, flightCost: 1.36, extra: 381.7, freq: 3 },
-  erp_14d:  { vessels: 12, days: 0.56, rate: 210, tco: 10.0, flights: 28, flightCost: 2.50, extra: 23.1,  freq: 3 },
-  erp_21d:  { vessels: 12, days: 1.07, rate: 210, tco: 10.0, flights: 42, flightCost: 2.50, extra: 33.7,  freq: 3 },
+  lorp_14d:    { vessels: 25, days: 2.14, rate: 247, tco: 10.0, flights: 59, flightCost: 1.40, extra: 250.7, freq: 3 },
+  lorp_stress: { vessels: 25, days: 1.71, rate: 247, tco: 12.0, flights: 47, flightCost: 1.40, extra: 200.8, freq: 3 },
+  erp_14d:     { vessels: 12, days: 0.56, rate: 210, tco: 10.0, flights: 28, flightCost: 2.50, extra: 23.1,  freq: 3 },
+  erp_stress:  { vessels: 12, days: 0.44, rate: 210, tco: 12.0, flights: 23, flightCost: 2.50, extra: 17.0,  freq: 3 },
 };
 const ids = ["vessels", "days", "rate", "tco", "flights", "flightCost", "extra", "freq"];
 const fmt = (n, d=1) => n.toLocaleString("ru-RU", { minimumFractionDigits: d, maximumFractionDigits: d });

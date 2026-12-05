@@ -846,11 +846,11 @@ export function App() {
               regionId={currentRegion}
               regionName={activeRegionObj?.name ?? currentRegion}
               scenario={request.scenario}
-              onChangeScenario={(nextScenario) =>
+              onChangeScenario={() =>
                 setRequest((prev) => ({
                   ...prev,
-                  scenario: nextScenario,
-                  early_warning_days: nextScenario === "optimistic" ? 21 : 14,
+                  scenario: "baseline",
+                  early_warning_days: Math.min(prev.early_warning_days, 14),
                 }))
               }
               onSwitchRegion={handleSelectRegion}

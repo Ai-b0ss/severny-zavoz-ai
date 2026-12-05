@@ -404,20 +404,24 @@ export function ReroutePanel({
 
   const dispSummary = summarizeDispositions(plan.region_id, plan.actions, dispositions);
 
+  const isStressScenario = request.water_drop_cm >= 20;
+
   const handleToggleScenario = () => {
-    const nextScenario: "baseline" | "optimistic" =
-      request.scenario === "optimistic" ? "baseline" : "optimistic";
-    const syncedLead =
-      nextScenario === "optimistic" && request.early_warning_days === 14
-        ? 21
-        : nextScenario === "baseline" && request.early_warning_days === 21
-          ? 14
-          : request.early_warning_days;
-    onChangeRequest({
-      ...request,
-      scenario: nextScenario,
-      early_warning_days: syncedLead,
-    });
+    if (isStressScenario) {
+      onChangeRequest({
+        ...request,
+        scenario: "baseline",
+        water_drop_cm: 0,
+        early_warning_days: Math.min(request.early_warning_days, 14),
+      });
+    } else {
+      onChangeRequest({
+        ...request,
+        scenario: "baseline",
+        water_drop_cm: 20,
+        early_warning_days: Math.min(request.early_warning_days, 14),
+      });
+    }
   };
 
   const handleExportJournalJson = () => {
@@ -487,16 +491,16 @@ export function ReroutePanel({
 
           <label className="sim-field">
             <span>
-              Заблаговременность: <strong className="mono">{request.early_warning_days} сут</strong>
+              Заблаговременность: <strong className="mono">{Math.min(request.early_warning_days, 14)} сут</strong>
             </span>
             <input
               type="range"
               min={5}
-              max={28}
+              max={14}
               step={1}
-              value={request.early_warning_days}
-              aria-label="Заблаговременность предупреждения, суток"
-              onChange={(e) => onChangeRequest({ ...request, early_warning_days: Number(e.target.value) })}
+              value={Math.min(request.early_warning_days, 14)}
+              aria-label="Заблаговременность предупреждения, суток (не более 14)"
+              onChange={(e) => onChangeRequest({ ...request, early_warning_days: Math.min(14, Number(e.target.value)) })}
             />
           </label>
         </div>
@@ -504,10 +508,10 @@ export function ReroutePanel({
         <div className="sim-toggles">
           <button
             type="button"
-            className={`toggle-chip ${request.scenario === "optimistic" ? "on" : ""}`}
+            className={`toggle-chip ${isStressScenario ? "on" : ""}`}
             onClick={handleToggleScenario}
           >
-            Сценарий: {currentScenarioLabel}
+            {isStressScenario ? "Сценарий: Стресс (−20%)" : `Сценарий: ${currentScenarioLabel}`}
           </button>
           <button
             type="button"

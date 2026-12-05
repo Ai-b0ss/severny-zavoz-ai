@@ -137,7 +137,7 @@ function defaultPromptsForRegion(regionId: string): string[] {
     return [
       "На какой отметке падения уровня воды в Эвенкии лихтеровка исчерпается и авиация превысит 40 рейсов?",
       "Что если Подкаменная и Нижняя Тунгуска просядут на 25 см?",
-      "Сравни базовый и оптимистичный сценарии при падении воды -20 см",
+      "Сравни осторожный (14 сут) и стресс-сценарий при падении воды −20 см",
       "Отправь приказ во ФГИС и оцени порт Мурманск",
     ];
   }
@@ -155,6 +155,21 @@ function defaultPromptsForRegion(regionId: string): string[] {
     "Объясни, почему выбран этот план и какие меры заблокированы",
     "Отправь приказ во ФГИС и оцени порт Мурманск",
   ];
+}
+
+const OVER_14D_LEAD_PATTERN =
+  "(?:≥\\s*)?(?:7|14)\\s*[–—-]\\s*(?:2\\d|[3-9]\\d)\\s*(?:сут\\w*|дн\\w*|день)|\\b(?:2\\d|[3-9]\\d)\\s*(?:сут\\w*|дн\\w*|день|с\\b)";
+
+function hasOver14dHorizon(text: string): boolean {
+  return new RegExp(OVER_14D_LEAD_PATTERN, "i").test(text) || /оптимистич/i.test(text);
+}
+
+function sanitizeHorizonText(text: string): string {
+  return text
+    .replace(/Оптимистичный\s+с\s+ДЗЗ\s*\(\s*(?:2\d|[3-9]\d)\s*сут\w*\s*\)/gi, "Осторожный с ДЗЗ (≤14 сут)")
+    .replace(/Оптимист\.\s*\(\s*(?:2\d|[3-9]\d)с\s*\)/gi, "Осторожн. (14с)")
+    .replace(/оптимистич\w*\s*\(\s*(?:2\d|[3-9]\d)\s*(?:сут\w*|дн\w*|день|с)\s*\)/gi, "стресс-сценарий (−20%)")
+    .replace(new RegExp(OVER_14D_LEAD_PATTERN, "gi"), "≤14 сут");
 }
 
 function statusBadgeClass(badge: StressStatusBadge): string {
@@ -299,7 +314,7 @@ export function StressTestPanel({
           properties: {
             region_id: { type: "string" },
             depth_shift_cm: { type: "number", minimum: -80, maximum: 40 },
-            freeze_shift_days: { type: "number", minimum: -21, maximum: 21 },
+            freeze_shift_days: { type: "number", minimum: -14, maximum: 14 },
             aviation_tariff_pct: { type: "number", minimum: -40, maximum: 100 },
           },
         },
@@ -454,8 +469,7 @@ export function StressTestPanel({
       const targetDepth = typeof p.depth_shift_cm === "number" ? p.depth_shift_cm : depthShiftCm;
       const targetFreeze = typeof p.freeze_shift_days === "number" ? p.freeze_shift_days : freezeShiftDays;
       const targetAvia = typeof p.aviation_tariff_pct === "number" ? p.aviation_tariff_pct : aviationTariffPct;
-      const targetScenario: "baseline" | "optimistic" =
-        p.scenario === "optimistic" || p.scenario === "baseline" ? p.scenario : scenario;
+      const targetScenario: "baseline" | "optimistic" = "baseline";
 
       if (targetScenario !== scenario) {
         onChangeScenario(targetScenario);
@@ -553,8 +567,7 @@ export function StressTestPanel({
         // Synchronize sliders, active region, live MILP visuals & ArcticMap Shared State
         const p = res.parsed_params;
         const targetRegion = p.region_id || sr.region_id || regionId;
-        const targetScenario =
-          p.scenario === "optimistic" || p.scenario === "baseline" ? p.scenario : scenario;
+        const targetScenario: "baseline" | "optimistic" = "baseline";
         const targetDepth = sr.inputs?.depth_shift_cm ?? p.depth_shift_cm;
         const targetFreeze = sr.inputs?.freeze_shift_days ?? p.freeze_shift_days;
         const targetAvia = sr.inputs?.aviation_tariff_pct ?? p.aviation_tariff_pct;
@@ -621,10 +634,19 @@ export function StressTestPanel({
   );
 
   const promptChips = useMemo(() => {
+    const defaults = defaultPromptsForRegion(regionId);
     if (agentResponse?.suggested_queries && agentResponse.suggested_queries.length > 0) {
-      return agentResponse.suggested_queries.slice(0, 4);
+      const clean = agentResponse.suggested_queries
+        .filter((q) => !hasOver14dHorizon(q))
+        .map((q) => sanitizeHorizonText(q));
+      const merged = [...clean];
+      for (const fallback of defaults) {
+        if (merged.length >= 4) break;
+        if (!merged.includes(fallback)) merged.push(fallback);
+      }
+      return merged.slice(0, 4);
     }
-    return defaultPromptsForRegion(regionId);
+    return defaults;
   }, [agentResponse, regionId]);
 
   const r = stressResult;
@@ -772,19 +794,27 @@ export function StressTestPanel({
           <div className="segmented" role="group" aria-label="Сценарий планирования">
             <button
               type="button"
-              className={`seg-btn ${scenario === "baseline" ? "active" : ""}`}
+              className={`seg-btn ${!isPerturbed ? "active" : ""}`}
               style={{ padding: "4px 9px", fontSize: 11.5 }}
-              onClick={() => onChangeScenario("baseline")}
+              onClick={() => {
+                onChangeScenario("baseline");
+                applyPreset(STRESS_PRESETS[0]);
+              }}
             >
               Осторожный (14с)
             </button>
             <button
               type="button"
-              className={`seg-btn ${scenario === "optimistic" ? "active" : ""}`}
+              className={`seg-btn ${isPerturbed ? "active" : ""}`}
               style={{ padding: "4px 9px", fontSize: 11.5 }}
-              onClick={() => onChangeScenario("optimistic")}
+              onClick={() => {
+                onChangeScenario("baseline");
+                setDepthShiftCm(-20);
+                setFreezeShiftDays(0);
+                setAviationTariffPct(20);
+              }}
             >
-              Базовый (21с)
+              Стресс (−20%)
             </button>
           </div>
 
@@ -1052,7 +1082,7 @@ export function StressTestPanel({
                         data-testid="a2ui-breaking-point-card"
                       >
                         <div className="row-between" style={{ gap: 6, flexWrap: "wrap" }}>
-                          <strong style={{ fontSize: 12.5 }}>{widget.title_ru}</strong>
+                          <strong style={{ fontSize: 12.5 }}>{sanitizeHorizonText(widget.title_ru)}</strong>
                           <span className={`badge badge-${widget.provenance || "MODEL"} mono`} style={{ fontSize: 10 }}>
                             {widget.provenance || "MODEL"}
                           </span>
@@ -1067,18 +1097,18 @@ export function StressTestPanel({
                           {widget.target_limit != null && (
                             <div className="a2ui-bp-stat">
                               <span className="a2ui-bp-kicker">Целевой предел</span>
-                              <strong className="mono">{String(widget.target_limit)}</strong>
+                              <strong className="mono">{sanitizeHorizonText(String(widget.target_limit))}</strong>
                             </div>
                           )}
                           {widget.threshold_value != null && (
                             <div className="a2ui-bp-stat">
                               <span className="a2ui-bp-kicker">Значение в точке</span>
-                              <strong className="mono">{String(widget.threshold_value)}</strong>
+                              <strong className="mono">{sanitizeHorizonText(String(widget.threshold_value))}</strong>
                             </div>
                           )}
                         </div>
                         {widget.summary_ru && (
-                          <div className="meta-line" style={{ marginTop: 4 }}>{widget.summary_ru}</div>
+                          <div className="meta-line" style={{ marginTop: 4 }}>{sanitizeHorizonText(widget.summary_ru)}</div>
                         )}
                       </div>
                     );
@@ -1092,7 +1122,7 @@ export function StressTestPanel({
                         data-testid="a2ui-delta-kpis"
                       >
                         <div className="row-between" style={{ marginBottom: 6, gap: 6 }}>
-                          <strong style={{ fontSize: 12 }}>{widget.title_ru}</strong>
+                          <strong style={{ fontSize: 12 }}>{sanitizeHorizonText(widget.title_ru)}</strong>
                           {agentResponse.coe_verified !== false && (
                             <span className="badge badge-success mono" style={{ fontSize: 10 }}>
                               <ShieldCheck size={10} /> CoE Verified
@@ -1102,13 +1132,13 @@ export function StressTestPanel({
                         <div className="a2ui-kpi-strip">
                           {widget.items.map((item, iIdx) => (
                             <div key={`kpi-${iIdx}`} className={`a2ui-kpi-cell tone-${item.tone || "neutral"}`}>
-                              <div className="a2ui-kpi-lbl">{item.label_ru}</div>
+                              <div className="a2ui-kpi-lbl">{sanitizeHorizonText(item.label_ru)}</div>
                               <div className="a2ui-kpi-val mono">
-                                {item.value}
-                                {item.unit ? ` ${item.unit}` : ""}
+                                {sanitizeHorizonText(String(item.value))}
+                                {item.unit ? ` ${sanitizeHorizonText(item.unit)}` : ""}
                               </div>
                               <div className="a2ui-kpi-foot mono">
-                                {item.delta_str && <span>{item.delta_str}</span>}
+                                {item.delta_str && <span>{sanitizeHorizonText(item.delta_str)}</span>}
                                 {item.provenance && (
                                   <span className={`badge badge-${item.provenance}`} style={{ fontSize: 9.5 }}>
                                     {item.provenance}
@@ -1129,13 +1159,15 @@ export function StressTestPanel({
                         className="a2ui-card a2ui-cf-table-card"
                         data-testid="a2ui-counterfactual-table"
                       >
-                        <strong style={{ fontSize: 12, display: "block", marginBottom: 6 }}>{widget.title_ru}</strong>
+                        <strong style={{ fontSize: 12, display: "block", marginBottom: 6 }}>
+                          {sanitizeHorizonText(widget.title_ru)}
+                        </strong>
                         <div className="table-wrap">
                           <table className="data-table">
                             <thead>
                               <tr>
                                 {widget.columns.map((col, cIdx) => (
-                                  <th key={`col-${cIdx}`}>{col}</th>
+                                  <th key={`col-${cIdx}`}>{sanitizeHorizonText(col)}</th>
                                 ))}
                               </tr>
                             </thead>
@@ -1151,7 +1183,7 @@ export function StressTestPanel({
                                   <tr key={`row-${rIdx}`}>
                                     {cells.map((cell, cellIdx) => (
                                       <td key={`cell-${cellIdx}`} className={cellIdx > 0 ? "mono" : undefined}>
-                                        {String(cell)}
+                                        {sanitizeHorizonText(String(cell))}
                                       </td>
                                     ))}
                                   </tr>
@@ -1174,11 +1206,11 @@ export function StressTestPanel({
                           onClick={() => void handleApplyA2UIAction(widget)}
                         >
                           <MapPin size={12} />
-                          {widget.label_ru || "Показать на карте"}
+                          {sanitizeHorizonText(widget.label_ru || "Показать на карте")}
                         </button>
                         {appliedMapToast && (
                           <span className="badge badge-success mono" style={{ fontSize: 10.5 }}>
-                            <Check size={11} /> {appliedMapToast}
+                            <Check size={11} /> {sanitizeHorizonText(appliedMapToast)}
                           </span>
                         )}
                       </div>
@@ -1191,12 +1223,12 @@ export function StressTestPanel({
             )}
 
             <div className="whatif-answer-text" data-testid="whatif-answer-text">
-              {agentResponse.answer_ru}
+              {sanitizeHorizonText(agentResponse.answer_ru)}
             </div>
 
             {agentResponse.recommended_action_ru && (
               <div className="whatif-action-callout">
-                <strong>Рекомендация штабу:</strong> {agentResponse.recommended_action_ru}
+                <strong>Рекомендация штабу:</strong> {sanitizeHorizonText(agentResponse.recommended_action_ru)}
               </div>
             )}
 
@@ -1204,7 +1236,7 @@ export function StressTestPanel({
               <div className="a2ui-claims-bar mono" data-testid="whatif-provenance-claims">
                 {agentResponse.provenance_claims.slice(0, 5).map((cl, idx) => (
                   <span key={`claim-${idx}`} className="a2ui-claim-chip" title={`source_key: ${cl.source_key}`}>
-                    {cl.verified ? "✓" : "!"} {cl.claim}: <strong>{String(cl.value ?? "—")}</strong> [{cl.provenance}]
+                    {cl.verified ? "✓" : "!"} {sanitizeHorizonText(cl.claim)}: <strong>{sanitizeHorizonText(String(cl.value ?? "—"))}</strong> [{cl.provenance}]
                   </span>
                 ))}
               </div>

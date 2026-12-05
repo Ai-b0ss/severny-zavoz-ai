@@ -17,7 +17,7 @@ export const GLOBE_CAMERA = {
 };
 
 /**
- * Globe ↔ basin threshold (Google Earth / MapLibre v5 "press-down" model):
+ * Globe ↔ basin threshold (MapLibre v5 "press-down" model):
  * the sphere flattens into the tactical 2D map once zoom reaches 2.35 and rolls back
  * into the globe when zooming out below 2.3 — a small hysteresis band so the dock and
  * HUD never flicker while the wheel hovers around the threshold.
@@ -39,7 +39,7 @@ export const GLOBE_PROJECTION = {
   type: ["interpolate", ["linear"], ["zoom"], GLOBE_ENTER_ZOOM, "vertical-perspective", 3, "mercator"],
 } as const;
 
-/** Calm idle rotation over the globe (earth3dmap-style, slower than amCharts' 12°/s). */
+/** Calm idle rotation over the Arctic globe (5°/s for readable station labels). */
 export const GLOBE_SPIN_DEG_PER_S = 5;
 /** Idle time after the last interaction before the globe resumes spinning. */
 export const GLOBE_SPIN_RESUME_MS = 7000;
@@ -47,7 +47,7 @@ export const GLOBE_SPIN_RESUME_MS = 7000;
 /** Cubic Hermite smoothstep — no rubber-band tail at the end of a camera flight. */
 export const smoothstep = (t: number): number => t * t * (3 - 2 * t);
 
-/** Globe → basin descent timings (blueprint §D: 380–520 ms, curve 1.25, speed 1.85). */
+/** Globe → basin descent timings (520 ms duration, curve 1.25, speed 1.85). */
 export const GLOBE_DESCENT = { duration: 520, curve: 1.25, speed: 1.85 } as const;
 
 /**
@@ -61,7 +61,7 @@ export function globeSlant(lon: number, lat: number, centerLon: number, centerLa
 }
 
 /**
- * amCharts-style label budget: a label survives only if it faces the camera (slant > 0.18)
+ * Horizon-aware label budget: a label survives only if it faces the camera (slant > 0.18)
  * and its importance × slant, scaled by zoom, buys enough pixels for its text length.
  */
 export function labelVisibleOnGlobe(label: string, importance: number, slant: number, zoom: number): boolean {

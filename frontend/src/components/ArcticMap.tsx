@@ -1634,7 +1634,7 @@ export function ArcticMap({
     };
   }, [loaded, projectionMode, webglUnavailable]);
 
-  // Horizon label culling on the globe (amCharts-style): labels facing away from the camera or
+  // Horizon label culling on the globe: labels facing away from the camera or
   // without enough pixel budget fade out; overlapping survivors yield to the riskier node.
   useEffect(() => {
     const map = mapRef.current;

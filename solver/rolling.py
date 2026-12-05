@@ -349,6 +349,7 @@ def _rolling_plan(region: dict[str, Any], warning_days: int) -> tuple[ReroutePla
         _build_diagnostics,
         _build_risk_profiles,
         _compute_plan_core,
+        _decision_date,
         _fleet_metrics,
         _scenario_label_ru,
         _summary,
@@ -565,6 +566,9 @@ def _rolling_plan(region: dict[str, Any], warning_days: int) -> tuple[ReroutePla
         rejected_measures=list(rep_plan.rejected_measures),
         risk_profile=list(rep_plan.risk_profile),
         robustness=rep_plan.robustness,
+        explain_basis="decision_point_plan",
+        explain_as_of_date=_decision_date(region, req).isoformat(),
+        explain_base_cost_mln_rub=float(rep_plan.summary.total_cost_mln_rub),
         solver_diagnostics=diagnostics,
         actions=actions,
     )

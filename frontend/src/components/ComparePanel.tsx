@@ -475,6 +475,17 @@ export function ComparePanel({ compare, sentinelAvailable }: ComparePanelProps) 
           )}
         </div>
 
+        {compare.baseline_scenario.explain_basis === "decision_point_plan" && (
+        <div className="card-sub" data-testid="explain-basis-note">
+          Объяснения (контрфактуалы, устойчивость тарифов, теневые цены) посчитаны для разового плана на{" "}
+          {compare.baseline_scenario.explain_as_of_date ?? "дату решения"}
+          {compare.baseline_scenario.explain_base_cost_mln_rub != null
+            ? ` стоимостью ${compare.baseline_scenario.explain_base_cost_mln_rub.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} млн ₽`
+            : ""}
+          , а не для итога ежедневной ретроспективы.
+        </div>
+      )}
+
         <div className="table-wrap">
           <table className="data-table">
             <thead>

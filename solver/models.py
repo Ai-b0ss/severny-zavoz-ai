@@ -272,6 +272,9 @@ class ReroutePlan(BaseModel):
     rejected_measures: list[RejectedMeasure] = Field(default_factory=list)
     risk_profile: list[NodeRiskProfile] = Field(default_factory=list)
     robustness: RobustnessSummary | None = None
+    explain_basis: str | None = None
+    explain_as_of_date: str | None = None
+    explain_base_cost_mln_rub: float | None = None
     solver_diagnostics: SolverDiagnostics | None = None
     already_delivered_tons: dict[str, float] = Field(default_factory=dict)
     remaining_demand_tons: dict[str, float] = Field(default_factory=dict)

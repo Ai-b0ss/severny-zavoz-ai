@@ -445,6 +445,9 @@ export interface ReroutePlan {
   rejected_measures?: RejectedMeasure[];
   risk_profile?: NodeRiskProfile[];
   robustness?: RobustnessSummary | null;
+  explain_basis?: string | null;
+  explain_as_of_date?: string | null;
+  explain_base_cost_mln_rub?: number | null;
   solver_diagnostics?: SolverDiagnostics | null;
   actions: RerouteAction[];
   already_delivered_tons?: Record<string, number> | number | null;

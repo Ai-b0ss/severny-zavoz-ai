@@ -17,7 +17,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from playwright.sync_api import Browser, BrowserContext, Page, sync_playwright
+
+pytest.importorskip("playwright.sync_api", reason="Playwright не установлен: браузерный E2E пропускается")
+from playwright.sync_api import Browser, BrowserContext, Page, sync_playwright  # noqa: E402
 
 from backend.main import CSV_EXPORT_COLUMNS, RIVER_MEASURE_TYPES, SEASON_SPECS
 

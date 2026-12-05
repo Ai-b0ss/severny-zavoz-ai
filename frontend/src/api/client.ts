@@ -293,6 +293,8 @@ export interface PassageCheck {
   date: string;
   depth_p05_cm: number;
   required_cm: number;
+  // false: empty return beyond the 14-day daily horizon — advisory, risk priced, re-checked daily
+  binding?: boolean;
 }
 
 export interface ShadowPriceItem {
@@ -526,8 +528,42 @@ export interface Compare2026Response {
     cat1_timely_optimistic_pct?: number | null;
     demurrage_saving_baseline_mln_rub?: number;
     demurrage_saving_optimistic_mln_rub?: number | null;
+    cost_comparison_basis_ru?: string | null;
+    status_quo_total_cost_mln_rub?: number | null;
+    carrier_k1_saving_baseline_mln_rub?: number | null;
+    carrier_k1_saving_optimistic_mln_rub?: number | null;
+    budget_k2_saving_baseline_mln_rub?: number | null;
+    budget_k2_saving_optimistic_mln_rub?: number | null;
+    baseline_avia_flights_avoided_vs_status_quo?: number | null;
+    optimistic_avia_flights_avoided_vs_status_quo?: number | null;
     provenance: Provenance;
   };
+  status_quo_2026?: StatusQuo2026 | null;
+  scenario_runs?: Record<string, SeasonRunSummary>;
+}
+
+export interface SeasonRunSummary {
+  switch_date?: string | null;
+  total_cost_mln_rub: number;
+  freight_cost_mln_rub: number;
+  demurrage_cost_mln_rub: number;
+  unmet_penalty_mln_rub: number;
+  river_tons: number;
+  lighterage_tons: number;
+  winter_road_tons: number;
+  aviation_tons: number;
+  aviation_flights: number;
+  unmet_tons: number;
+  failed_trips_loaded: number;
+  failed_trips_empty_return: number;
+  idle_vessel_days: number;
+  cat1_timely_pre_freeze_pct: number;
+}
+
+export interface StatusQuo2026 extends SeasonRunSummary {
+  label_ru: string;
+  calibration_vs_fact_ru: string;
+  provenance: Provenance;
 }
 
 export interface SensitivityGridCell {

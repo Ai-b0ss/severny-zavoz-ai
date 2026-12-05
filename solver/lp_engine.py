@@ -22,6 +22,13 @@ DEFAULT_VESSELS_COUNT = 1
 DEFAULT_LOADING_DAYS = 2
 # ASSUMPTION: риск сезонной кривой без вероятности из модели.
 DEFAULT_SEASON_RISK = 0.25
+# Горизонт дневного слоя прогноза (сут): только здесь p05 даётся по дням и проверка прохода жёсткая.
+# Дальше (декады, сезон) — мягкое ограничение с ценой риска (§4.1 архитектуры v3).
+DAILY_HORIZON_DAYS = 14
+# ASSUMPTION: если порожний возврат за горизонтом не пройдёт, судно ждёт воды около одного транзита.
+EMPTY_RETURN_WAIT_TRANSITS = 1.0
+# ASSUMPTION: ставка простоя судна, если в конфиге нет carrier.demurrage_rate_rub_per_day.
+DEFAULT_DEMURRAGE_RATE_RUB_PER_DAY = 220_000.0
 
 
 @dataclass(frozen=True)
@@ -140,7 +147,7 @@ def _passage(
 ) -> tuple[float, tuple[dict[str, Any], ...], float]:
     """Check outbound loaded passage on every route segment at departure + transit_offset_days."""
     prepared = _segment_lookup_maps(route)
-    fraction, checks, _, risk, _, _, _ = _passage_with_return(
+    fraction, checks, _, risk, _, _, _, _ = _passage_with_return(
         prepared,
         vessel,
         departure,
@@ -166,10 +173,15 @@ def _passage_with_return(
     loading_days: int,
     minimum_load_fraction: float = F_MIN,
     default_season_risk: float = DEFAULT_SEASON_RISK,
-) -> tuple[float, tuple[dict[str, Any], ...], tuple[dict[str, Any], ...], float, str | None, float, float]:
+) -> tuple[float, tuple[dict[str, Any], ...], tuple[dict[str, Any], ...], float, str | None, float, float, float]:
     """Check outbound loaded passage (p05 + partial load) AND empty return passage (p05 >= empty + UKC).
 
     Return date for segment s: departure + transit_days + loading_days + (transit_days - offset_s).
+    Empty-return checks inside the daily horizon (≤ DAILY_HORIZON_DAYS from issue) are hard; beyond it
+    the forecast has only decade minima / the season curve, so the check is advisory (``binding: False``)
+    and its risk ``p_below`` is returned for pricing. The returned return depth is the minimum over the
+    binding evidence for this route: binding return checks, or — when the whole return leg is beyond the
+    horizon — the loaded passage checks of the same segments (which already exceed the empty draft).
     """
     checks: list[dict[str, Any]] = []
     margin = float("inf")
@@ -203,9 +215,9 @@ def _passage_with_return(
 
     fraction = min(1.0, max(0.0, margin))
     if not permit_partial and fraction < 1.0 - 1e-8:
-        return 0.0, (), (), 0.0, "LOADED_DRAFT_BLOCKED", min_out_depth, 0.0
+        return 0.0, (), (), 0.0, "LOADED_DRAFT_BLOCKED", min_out_depth, 0.0, 0.0
     if fraction < minimum_load_fraction - 1e-8:
-        return 0.0, (), (), 0.0, "LOADED_DRAFT_BLOCKED", min_out_depth, 0.0
+        return 0.0, (), (), 0.0, "LOADED_DRAFT_BLOCKED", min_out_depth, 0.0, 0.0
 
     required = required_depth_cm(vessel, fraction, ukc_cm)
     for check in checks:
@@ -214,26 +226,36 @@ def _passage_with_return(
     # Empty return passage check on p05 at d + transit + loading + (transit - offset)
     return_checks: list[dict[str, Any]] = []
     min_ret_depth = float("inf")
+    return_risk = 0.0
     if transit_days is not None:
         for seg, days_map, decades_list, season_map, fallback_tail in reversed(prepared_route):
             offset = int(seg["transit_offset_days"])
             return_offset = transit_days + loading_days + max(0, transit_days - offset)
             return_date = departure + timedelta(days=return_offset)
-            ret_depth, _ = _depth_at_fast(
+            # p_below of the 190-cm (barge) draft bounds the probability to miss the lower empty draft.
+            ret_depth, ret_risk = _depth_at_fast(
                 seg, days_map, decades_list, season_map, fallback_tail,
-                return_date, issued, vessel["type"], default_season_risk,
+                return_date, issued, "LIGHTERAGE_BARGE", default_season_risk,
             )
-            min_ret_depth = min(min_ret_depth, ret_depth)
-            if math.floor(ret_depth) + 1e-8 < empty_req:
-                return 0.0, (), (), 0.0, "EMPTY_RETURN_DRAFT_BLOCKED", min_out_depth, min_ret_depth
+            binding = (return_date - issued).days <= DAILY_HORIZON_DAYS
+            if binding:
+                min_ret_depth = min(min_ret_depth, ret_depth)
+                if math.floor(ret_depth) + 1e-8 < empty_req:
+                    return 0.0, (), (), 0.0, "EMPTY_RETURN_DRAFT_BLOCKED", min_out_depth, min_ret_depth, 0.0
+            else:
+                return_risk = max(return_risk, ret_risk)
             return_checks.append(
                 {
                     "segment_id": seg["segment_id"],
                     "date": return_date.isoformat(),
                     "depth_p05_cm": ret_depth,
                     "required_cm": round(empty_req, 4),
+                    "binding": binding,
                 }
             )
+        if min_ret_depth == float("inf"):
+            # Whole empty leg beyond the daily horizon: binding evidence = loaded passage of the same route.
+            min_ret_depth = min_out_depth
     else:
         min_ret_depth = min_out_depth
 
@@ -245,6 +267,7 @@ def _passage_with_return(
         None,
         min_out_depth,
         min_ret_depth,
+        return_risk,
     )
 
 
@@ -275,11 +298,28 @@ def optimize(
     allow_winter_road: bool = True,
     permit_partial: bool = True,
     demand_override: dict[tuple[str, int], float] | None = None,
+    lighterage_cap_override: float | None = None,
 ) -> LPResult:
+    """Solve the multi-day LP.
+
+    ``lighterage_cap_override`` — remaining seasonal barge capacity (the daily retrospective passes
+    ``max_seasonal_capacity_tons`` minus tonnage already dispatched, so the seasonal limit is not
+    renewed every day).
+    """
     fleet = {item["type"]: item for item in region["fleet"]}
     for name in ("RIVER_STANDARD", "LIGHTERAGE_BARGE", "WINTER_ROAD", "AVIATION_AN26"):
         if name not in fleet:
             raise ValueError(f"Нет обязательного типа флота {name}")
+
+    for node in region["nodes"]:
+        for category in (1, 2):
+            raw = float(node[f"demand_cat{category}_tons"])
+            if not math.isfinite(raw) or raw < 0.0:
+                raise ValueError(f"Узел {node.get('id')}: некорректный спрос кат. {category}: {raw!r}")
+    for item in fleet.values():
+        for key in ("tariff_rub_per_ton", "capacity_tons"):
+            if item.get(key) is not None and not math.isfinite(float(item[key])):
+                raise ValueError(f"Флот {item['type']}: нечисловое значение {key}")
 
     forecast_nodes = {item["node_id"]: item for item in forecast["nodes"]}
     issued = date.fromisoformat(forecast["as_of_date"])
@@ -298,6 +338,9 @@ def optimize(
     if not 0 <= default_season_risk <= 1:
         raise ValueError("navigation_constraints.seasonal_risk_probability должен быть в [0, 1]")
     perishable_share = float(constraints.get("cat1_perishable_aviation_share", 0.025))
+    demurrage_rate = float(
+        (region.get("carrier") or {}).get("demurrage_rate_rub_per_day", DEFAULT_DEMURRAGE_RATE_RUB_PER_DAY)
+    )
 
     variables: list[dict[str, Any]] = []
     demand_rows: dict[tuple[str, int], float] = {}
@@ -344,7 +387,7 @@ def optimize(
             saw_return_block = False
             current = ready
             while current <= last_departure:
-                fraction, checks, ret_checks, risk, block_reason, min_out, min_ret = _passage_with_return(
+                fraction, checks, ret_checks, risk, block_reason, min_out, min_ret, ret_risk = _passage_with_return(
                     prepared_route,
                     vessel,
                     current,
@@ -369,6 +412,7 @@ def optimize(
                             "return_checks": ret_checks,
                             "return_depth": min_ret,
                             "risk": risk,
+                            "return_risk": ret_risk,
                         }
                     )
                 elif block_reason == "EMPTY_RETURN_DRAFT_BLOCKED":
@@ -422,7 +466,10 @@ def optimize(
 
         for category in (1, 2):
             if demand_override is not None:
-                demand = max(0.0, float(demand_override.get((node_id, category), 0.0)))
+                demand = float(demand_override.get((node_id, category), 0.0))
+                if not math.isfinite(demand):
+                    raise ValueError(f"Узел {node_id}: нечисловой остаток спроса кат. {category}")
+                demand = max(0.0, demand)
             else:
                 demand = max(0.0, float(node[f"demand_cat{category}_tons"]))
             demand_rows[(node_id, category)] = demand
@@ -448,9 +495,16 @@ def optimize(
                     daily_rows[(mode, current)] = vessels_cnt
                     # ASSUMPTION: приоритет 411-ФЗ — грузы 1-й категории отгружаются раньше 2-й при равной цене.
                     priority_tie = (10.0 if category == 1 else 1.0) * EARLY_DISPATCH_TIE_BREAK_RUB_PER_TON_DAY
+                    # Advisory empty return beyond the daily horizon: expected idle time of the vessel
+                    # (p_below × wait ≈ one transit × demurrage) per ton carried.
+                    return_risk_cost = (
+                        p["return_risk"] * EMPTY_RETURN_WAIT_TRANSITS * transit * demurrage_rate
+                        / (capacity * fraction)
+                    )
                     cost = (
                         tariff / fraction
                         + p["risk"] * max(0.0, fallback - tariff)
+                        + return_risk_cost
                         + (current - decision_date).days * priority_tie
                     )
                     variables.append(
@@ -490,7 +544,8 @@ def optimize(
                         "upper": demand * (1.0 - perishable_share) if category == 1 else None,
                     }
                 )
-            avia_cap = float(fleet["AVIATION_AN26"]["capacity_tons"])
+            # Guard: zero aircraft capacity must not divide by zero (API rejects it with 422 upstream).
+            avia_cap = max(0.1, float(fleet["AVIATION_AN26"]["capacity_tons"]))
             avia_flight_cost = float(
                 fleet["AVIATION_AN26"].get(
                     "cost_per_flight_rub",
@@ -550,7 +605,10 @@ def optimize(
         if kind == "daily":
             bounds[row_index] = daily_rows[key]
         elif key == "LIGHTERAGE_BARGE":
-            bounds[row_index] = float(fleet[key].get("max_seasonal_capacity_tons", 0.0))
+            lgt_cap = float(fleet[key].get("max_seasonal_capacity_tons", 0.0))
+            if lighterage_cap_override is not None:
+                lgt_cap = max(0.0, min(lgt_cap, float(lighterage_cap_override)))
+            bounds[row_index] = lgt_cap
         elif key == "WINTER_ROAD":
             # ASSUMPTION: если сезонный лимит зимника не задан (подключаемый регион), он покрывает спрос.
             raw_wcap = fleet[key].get("max_seasonal_capacity_tons")
@@ -627,7 +685,7 @@ def optimize(
         )
 
     aircraft = fleet["AVIATION_AN26"]
-    flight_capacity = float(aircraft["capacity_tons"])
+    flight_capacity = max(0.1, float(aircraft["capacity_tons"]))
     flight_cost = float(
         aircraft.get("cost_per_flight_rub", float(aircraft["tariff_rub_per_ton"]) * flight_capacity)
     )

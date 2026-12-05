@@ -715,6 +715,42 @@ class CompareDeltas(BaseModel):
     cat1_timely_optimistic_pct: float | None = Field(default=None, allow_inf_nan=False)
     demurrage_saving_baseline_mln_rub: float = Field(allow_inf_nan=False)
     demurrage_saving_optimistic_mln_rub: float | None = Field(default=None, allow_inf_nan=False)
+    cost_comparison_basis_ru: str | None = None
+    status_quo_total_cost_mln_rub: float | None = Field(default=None, allow_inf_nan=False)
+    carrier_k1_saving_baseline_mln_rub: float | None = Field(default=None, allow_inf_nan=False)
+    carrier_k1_saving_optimistic_mln_rub: float | None = Field(default=None, allow_inf_nan=False)
+    budget_k2_saving_baseline_mln_rub: float | None = Field(default=None, allow_inf_nan=False)
+    budget_k2_saving_optimistic_mln_rub: float | None = Field(default=None, allow_inf_nan=False)
+    baseline_avia_flights_avoided_vs_status_quo: int | None = None
+    optimistic_avia_flights_avoided_vs_status_quo: int | None = None
+    provenance: Provenance
+
+
+class SeasonRunSummary(BaseModel):
+    """One daily season simulation (status quo or scenario) on actual 2026 depths."""
+
+    model_config = ConfigDict(extra="allow")
+
+    switch_date: str | None = None
+    total_cost_mln_rub: float = Field(allow_inf_nan=False)
+    freight_cost_mln_rub: float = Field(allow_inf_nan=False)
+    demurrage_cost_mln_rub: float = Field(allow_inf_nan=False)
+    unmet_penalty_mln_rub: float = Field(allow_inf_nan=False)
+    river_tons: float = Field(allow_inf_nan=False)
+    lighterage_tons: float = Field(allow_inf_nan=False)
+    winter_road_tons: float = Field(allow_inf_nan=False)
+    aviation_tons: float = Field(allow_inf_nan=False)
+    aviation_flights: int
+    unmet_tons: float = Field(allow_inf_nan=False)
+    failed_trips_loaded: int
+    failed_trips_empty_return: int
+    idle_vessel_days: float = Field(allow_inf_nan=False)
+    cat1_timely_pre_freeze_pct: float = Field(allow_inf_nan=False)
+
+
+class StatusQuo2026(SeasonRunSummary):
+    label_ru: str
+    calibration_vs_fact_ru: str
     provenance: Provenance
 
 
@@ -728,6 +764,8 @@ class Compare2026Response(BaseModel):
     baseline_scenario: ReroutePlan
     optimistic_scenario: ReroutePlan
     deltas: CompareDeltas
+    status_quo_2026: StatusQuo2026 | None = None
+    scenario_runs: dict[str, SeasonRunSummary] = Field(default_factory=dict)
     rolling_days: int | None = None
     failed_trips: int | None = None
     actual_depth_source: str | None = None

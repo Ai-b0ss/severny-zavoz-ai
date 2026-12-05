@@ -414,7 +414,7 @@
           "logistics_cutoff_gap_days": 123,
           "river_transit_days": 8,
           "lighterage_transit_days": 12,
-          "cargo_ready_date": "2026-05-25",
+          "cargo_ready_date": "2026-05-20",
           "field_provenance": {
             "normal_depth_cm": "FACT_2026",
             "population": "FACT_2026",
@@ -423,10 +423,11 @@
             "delivered_fact_tons": "FACT_2026",
             "delivered_fact_cat1_tons": "ASSUMPTION",
             "delivered_fact_cat2_tons": "ASSUMPTION",
+            "cargo_ready_date": "FACT_2026",
             "dead_gap_days": "MODEL",
             "logistics_cutoff_gap_days": "MODEL"
           },
-          "notes_ru": "FACT_2026: 270 см — гарантированная глубина Тура–Ногинск в официальные 31 сут СНО (05.06–05.07), не круглосезонный минимум; в Туру весной доставлено 19 200 т; население округлено до ~5 000 по публикации 2026 г. ASSUMPTION: спрос узла приравнен к этому весеннему объёму, разбиение 75%/25% по категориям и равенство доставленных категорий спросу — сценарные, а не отчётность ЕРП; cargo_ready_date=25.05 остаётся отдельным операционным допущением.",
+          "notes_ru": "FACT_2026: 270 см — гарантированная глубина Тура–Ногинск в официальные 31 сут СНО (05.06–05.07), не круглосезонный минимум; в Туру весной доставлено 19 200 т; население округлено до ~5 000 по публикации 2026 г. ASSUMPTION: спрос узла приравнен к этому весеннему объёму, разбиение 75%/25% по категориям и равенство доставленных категорий спросу — сценарные, а не отчётность ЕРП; cargo_ready_date=20.05 — начало весенней экспедиции ЕРП 20.05–19.06.2026 (FACT_2026, docs/evidence.md): суда вышли гружёными, значит груз был готов к 20.05; прежнее 25.05 было допущением без источника.",
           "route": [
             {
               "segment_id": "evenkia_bolshoy_porog",
@@ -475,7 +476,7 @@
           "logistics_cutoff_gap_days": 123,
           "river_transit_days": 11,
           "lighterage_transit_days": 15,
-          "cargo_ready_date": "2026-05-25",
+          "cargo_ready_date": "2026-05-20",
           "field_provenance": {
             "normal_depth_cm": "ASSUMPTION",
             "fact_2026_min_depth_cm": "ASSUMPTION",
@@ -485,6 +486,7 @@
             "delivered_fact_tons": "ASSUMPTION",
             "delivered_fact_cat1_tons": "ASSUMPTION",
             "delivered_fact_cat2_tons": "ASSUMPTION",
+            "cargo_ready_date": "FACT_2026",
             "dead_gap_days": "MODEL",
             "logistics_cutoff_gap_days": "MODEL"
           },

@@ -128,7 +128,11 @@ export function ComparePanel({ compare, sentinelAvailable }: ComparePanelProps) 
   const o = compare.optimistic_scenario.summary;
   const d = compare.deltas;
 
-  const factCost = f.estimated_total_cost_mln_rub;
+  // Same-methodology reference: status-quo season simulated by the same engine on actual 2026 depths.
+  // Older payloads without it fall back to the flat-tariff estimate of the 2026 fact.
+  const sq = compare.status_quo_2026 ?? null;
+  const factCost = sq ? sq.total_cost_mln_rub : f.estimated_total_cost_mln_rub;
+  const refLabel = sq ? "Статус-кво" : "Оценка 2026";
   const baseCost = b.total_cost_mln_rub;
   const optCost = o.total_cost_mln_rub;
   const baseDelta = Number((factCost - baseCost).toFixed(1));
@@ -136,7 +140,7 @@ export function ComparePanel({ compare, sentinelAvailable }: ComparePanelProps) 
 
   // TZ Scenario Naming: baseline (14d) = Осторожный, optimistic (21d) = Базовый (+ДЗЗ only on Sentinel basins)
   const wfCols = [
-    { label: "Оценка 2026", base: 0, val: factCost, signedDelta: 0, color: "var(--status-danger)", delta: false },
+    { label: refLabel, base: 0, val: factCost, signedDelta: 0, color: "var(--status-danger)", delta: false },
     {
       label: "Экономия 14с",
       base: Math.min(factCost, baseCost),
@@ -195,7 +199,7 @@ export function ComparePanel({ compare, sentinelAvailable }: ComparePanelProps) 
       ? [
           {
             metric: "1-я кат. до ледостава (411-ФЗ)",
-            fact: `${fmt(f.river_completion_pct)}% (река)`,
+            fact: sq ? `${fmt(sq.cat1_timely_pre_freeze_pct)}%` : `${fmt(f.river_completion_pct)}% (река)`,
             base: `${fmt(cat1TimelyCons)}%`,
             opt: `${fmt(cat1TimelyBase)}%`,
             prov: "MODEL" as Provenance,
@@ -215,7 +219,9 @@ export function ComparePanel({ compare, sentinelAvailable }: ComparePanelProps) 
     },
     {
       metric: "Экстренный авиамост",
-      fact: `${fmt(f.emergency_aviation_tons)} т (${f.emergency_aviation_flights} р.)`,
+      fact: sq
+        ? `${fmt(sq.aviation_tons)} т (${sq.aviation_flights} р.)`
+        : `${fmt(f.emergency_aviation_tons)} т (${f.emergency_aviation_flights} р.)`,
       base: `${fmt(b.aviation_tons)} т (${b.aviation_flights_count} р.)`,
       opt: `${fmt(o.aviation_tons)} т (${o.aviation_flights_count} р.)`,
       prov: aviaFactProv,
@@ -227,7 +233,7 @@ export function ComparePanel({ compare, sentinelAvailable }: ComparePanelProps) 
     },
     {
       metric: "Лихтеровка (паузка)",
-      fact: "0 т",
+      fact: sq ? `${fmt(sq.lighterage_tons)} т` : "0 т",
       base: `${fmt(b.lighterage_tons)} т`,
       opt: `${fmt(o.lighterage_tons)} т`,
       prov: b.provenance ?? ("MODEL" as const),
@@ -284,7 +290,8 @@ export function ComparePanel({ compare, sentinelAvailable }: ComparePanelProps) 
             {fmtSigned(d.baseline_cost_saving_mln_rub)} млн ₽
           </div>
           <div className="kpi-sub">
-            <span className={`badge badge-${d.provenance}`}>{d.provenance}</span> против факта 2026
+            <span className={`badge badge-${d.provenance}`}>{d.provenance}</span>{" "}
+            {sq ? "против статус-кво (та же модель)" : "против оценки 2026"}
           </div>
         </div>
         <div className="kpi-card">
@@ -414,7 +421,7 @@ export function ComparePanel({ compare, sentinelAvailable }: ComparePanelProps) 
       {/* Comparison Matrix with "Only differences" toggle & TZ Scenario Headers */}
       <div className="card">
         <div className="card-head">
-          <h3 className="card-title">Факт 2026 и расчётные сценарии</h3>
+          <h3 className="card-title">{sq ? "Статус-кво 2026 и расчётные сценарии" : "Факт 2026 и расчётные сценарии"}</h3>
           <button
             type="button"
             className={`toggle-chip ${onlyDiff ? "on" : ""}`}
@@ -425,12 +432,19 @@ export function ComparePanel({ compare, sentinelAvailable }: ComparePanelProps) 
           </button>
         </div>
 
+        {d.cost_comparison_basis_ru && (
+          <div className="card-sub" data-testid="cost-basis-note">
+            {d.cost_comparison_basis_ru}
+            {sq?.calibration_vs_fact_ru ? ` ${sq.calibration_vs_fact_ru}` : ""}
+          </div>
+        )}
+
         <div className="table-wrap">
           <table className="data-table">
             <thead>
               <tr>
                 <th>Показатель</th>
-                <th className="num-col">Факт 2026</th>
+                <th className="num-col">{sq ? "Статус-кво (модель)" : "Факт 2026"}</th>
                 <th className="num-col">{consLabelShort}</th>
                 <th className="num-col">{baseLabelShort}</th>
               </tr>

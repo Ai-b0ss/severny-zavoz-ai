@@ -237,11 +237,20 @@ def _action(region: dict[str, Any], shipment: Shipment, decision: date) -> Rerou
         cost_mln = round((shipment.tons * pen) / 1e6, 4)
 
     if shipment.passage_checks:
+        advisory = [c for c in shipment.return_passage_checks if c.get("binding") is False]
+        if advisory:
+            adv_min = min(float(c["depth_p05_cm"]) for c in advisory)
+            return_note = (
+                f"возврат порожнём {advisory[0]['date']} за 14-сут горизонтом дневного прогноза: декадный p05 "
+                f"{adv_min:.1f} см при нужных {req_empty:.1f} см — риск оценён простоем и проверяется "
+                f"ежедневно; маршрут подтверждён на {ret_depth:.1f} см (УКЦ {ukc} см)"
+            )
+        else:
+            return_note = f"возврат порожнём p05 {ret_depth:.1f} ≥ {req_empty:.1f} см (УКЦ {ukc} см)"
         explanation = (
             f"Отправление {departure}, прибытие {arrival}: {_fmt_num(shipment.tons, 1)} т "
             f"({voyages} рейс., загрузка {shipment.load_fraction * 100:.0f}%), "
-            f"гружёный p05 {depth:.1f} ≥ {required:.1f} см, возврат порожнём p05 "
-            f"{ret_depth:.1f} ≥ {req_empty:.1f} см (УКЦ {ukc} см), стоимость {cost_mln:.2f} млн ₽. "
+            f"гружёный p05 {depth:.1f} ≥ {required:.1f} см, {return_note}, стоимость {cost_mln:.2f} млн ₽. "
             f"Проверено участков: {len(shipment.passage_checks)}."
         )
     elif mode == "AVIATION_AN26":
@@ -318,7 +327,7 @@ def _summary(
     timely = min(cat1, already_c1 + timely_lp)
 
     avia_fleet = next(item for item in region["fleet"] if item["type"] == "AVIATION_AN26")
-    avia_capacity = float(avia_fleet["capacity_tons"])
+    avia_capacity = max(0.1, float(avia_fleet["capacity_tons"]))
     flights = sum(
         math.ceil(
             max(
@@ -416,25 +425,21 @@ def _fleet_metrics(
         loaded_days += days * shipment.load_fraction
 
     rate = int(carrier.get("demurrage_rate_rub_per_day", carrier.get("daily_operating_cost_rub", 220_000)))
-    factual_vessel_days = 0.0
-    for node in region["nodes"]:
-        factual_vessel_days += (
-            float(node.get("delivered_fact_tons", 0.0))
-            * (2 * float(node.get("river_transit_days", 10)) + std_load_days)
-            / (std_cap * max(0.1, base_lf))
-        )
-    saved_vessel_days = max(0.0, factual_vessel_days - vessel_days)
+    # Idle vessel-days (waiting for water, aborted trips) exist only when trips meet actual depths, i.e. in
+    # the daily retrospective (compare-2026), where they are compared with the status quo on the same basis.
+    # The former «fact vessel-days − plan vessel-days» mixed transport work with idle time and is not used.
     return CorporateFleetMetrics(
         carrier_name=str(carrier.get("name", "Региональный речной перевозчик")),
         demurrage_rate_rub_per_day=rate,
-        saved_vessel_days=round(saved_vessel_days, 2),
-        demurrage_saving_mln_rub=round(saved_vessel_days * rate / 1e6, 3),
+        saved_vessel_days=0.0,
+        demurrage_saving_mln_rub=0.0,
         fleet_load_factor_pct=round(min(100.0, max(0.0, 100.0 * loaded_days / vessel_days)), 2)
         if vessel_days > 0
         else 0.0,
         cost_basis_ru=(
-            f"Факт: {factual_vessel_days:.1f} судо-суток; план LP: {vessel_days:.1f}; "
-            f"ставка {_fmt_num(rate)} ₽/сут."
+            f"План на дату решения: {vessel_days:.1f} судо-суток рейсов, загрузка по весу "
+            f"{(100.0 * loaded_days / vessel_days) if vessel_days > 0 else 0.0:.1f}%. Простой судов считается только "
+            f"в ретроспективе по фактическим глубинам против статус-кво (compare-2026); ставка {_fmt_num(rate)} ₽/сут."
         ),
         provenance="MODEL",
     )
@@ -595,6 +600,7 @@ def _build_diagnostics(
                 and all(
                     float(c["depth_p05_cm"]) + 1e-6 >= float(c["required_cm"])
                     for c in act.return_passage_checks
+                    if c.get("binding") is not False
                 )
             )
             if not out_ok or not ret_ok:
@@ -608,6 +614,26 @@ def _build_diagnostics(
     mass_err = abs((summary.delivered_tons + summary.unmet_tons) - summary.total_planned_tons)
     if mass_err > 0.5:
         breaches.append(f"MASS_BALANCE_ERROR:{mass_err:.3f}t")
+
+    # Regional shallow-draft barge seasonal capacity (all lighterage voyages share one barge pool)
+    lgt_fleet = next((f for f in region["fleet"] if f["type"] == "LIGHTERAGE_BARGE"), None)
+    if lgt_fleet is not None and lgt_fleet.get("max_seasonal_capacity_tons") is not None:
+        lgt_cap = float(lgt_fleet["max_seasonal_capacity_tons"])
+        if summary.lighterage_tons > lgt_cap + 1.0:
+            breaches.append(f"lighterage_cap_exceeded:{summary.lighterage_tons:.1f}>{lgt_cap:.1f}")
+
+    # Finite non-negative numeric sanity (fail closed instead of serialising NaN/Inf)
+    for val in (
+        summary.total_cost_mln_rub,
+        summary.transport_cost_mln_rub,
+        summary.delivered_tons,
+        summary.unmet_tons,
+        *(a.tons for a in actions),
+        *(a.cost_mln_rub for a in actions),
+    ):
+        if not math.isfinite(float(val)) or float(val) < 0.0:
+            breaches.append("NON_FINITE_OR_NEGATIVE_VALUE")
+            break
 
     # Dead-gap 411-FZ Cat 1 protection & aviation window check
     hist = region.get("historical_2026") or {}

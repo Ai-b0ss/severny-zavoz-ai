@@ -21,6 +21,7 @@ from ml.config import BULLETIN_DIR, DECADE_WINDOWS, H_DAYS, POINTS_DIR
 from ml.forecast_model import build_region_forecast, clear_forecast_caches, load_v3_bundle
 from solver.models import RerouteRequest
 from solver.optimizer import compare_2026_retrospective, solve_reroute
+from solver.rolling import status_quo_outcome
 
 ROOT = Path(__file__).resolve().parent.parent
 REGIONS_DATA = json.loads((ROOT / "data" / "regions_2026.json").read_text(encoding="utf-8"))
@@ -318,13 +319,23 @@ def test_solver_uses_real_v3_forecast_without_stub_warning_and_remaining_demand_
 
             prev_rem_sum = sum(p_start.remaining_demand_tons.values())
             total_demand = prev_rem_sum
+            prev_date = nav_start
+            # Остаток может вырасти только на груз рейсов, сорванных на мели с грузом: он возвращается в пул
+            # в дату back_in_pool_date (журнал отказов статус-кво, по которому считается F19).
+            failure_log = status_quo_outcome(region).failure_log
             for probe_date in ("2026-06-20", "2026-07-17", "2026-08-14"):
                 p = solve_reroute(region, RerouteRequest(as_of_date=probe_date), with_counterfactuals=False)
                 rem_sum = sum(p.remaining_demand_tons.values())
                 assert all(v >= 0.0 for v in p.remaining_demand_tons.values())
                 assert 0.0 <= rem_sum <= total_demand + 1e-3
-                assert rem_sum <= prev_rem_sum + 1e-3, f"{rid}: остаток вырос на {probe_date}"
+                back_in_pool = sum(
+                    float(f["tons"])
+                    for f in failure_log
+                    if f["leg"] == "LOADED" and prev_date <= f["back_in_pool_date"] <= probe_date
+                )
+                assert rem_sum <= prev_rem_sum + back_in_pool + 1e-3, f"{rid}: остаток вырос на {probe_date}"
                 prev_rem_sum = rem_sum
+                prev_date = probe_date
 
             # На поздней дате (после шторма) сорванный в пути рейс может вернуться в пул спроса;
             # проверяем неотрицательность и баланс с полным спросом.

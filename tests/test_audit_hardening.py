@@ -4,7 +4,6 @@ import copy
 import json
 import math
 from concurrent.futures import ThreadPoolExecutor
-from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +15,6 @@ import backend.main as backend_main
 import solver.optimizer as optimizer
 from backend.main import RegionCenter, _csv_safe, app
 from solver.models import (
-    NodeRiskProfile,
     RerouteAction,
     RerouteRequest,
     RerouteSummary,
@@ -114,31 +112,16 @@ def test_a1_non_finite_json_returns_clean_422(client: TestClient):
 # ---------------------------------------------------------------------------
 
 
-def test_a2_allocate_units_decimal_never_leaks_to_zero_slots():
-    # Huge float scale where naive float sum could lose precision; zero slots must stay strictly 0.0
-    alloc_huge = optimizer._allocate_units_decimal([0.0, 1e12, 0.0, 0.0], 1e12)
-    assert alloc_huge[0] == 0.0
-    assert alloc_huge[2] == 0.0
-    assert alloc_huge[3] == 0.0
-    assert alloc_huge[1] == 1e12
-
-    # Positive remainder distributed only across active (>0) indices
-    alloc_pos = optimizer._allocate_units_decimal([0.0, 33.33, 66.67, 0.0], 100.2)
-    assert alloc_pos[0] == 0.0 and alloc_pos[3] == 0.0
-    assert Decimal(str(alloc_pos[1])) + Decimal(str(alloc_pos[2])) == Decimal("100.2")
-
-    # Negative remainder distributed only across active (>0) indices
-    alloc_neg = optimizer._allocate_units_decimal([0.0, 33.34, 66.66, 0.0], 99.8)
-    assert alloc_neg[0] == 0.0 and alloc_neg[3] == 0.0
-    assert Decimal(str(alloc_neg[1])) + Decimal(str(alloc_neg[2])) == Decimal("99.8")
-
-    # All blocked/zero raw slots: never leak tonnage onto zero slots
-    alloc_zero = optimizer._allocate_units_decimal([0.0, 0.0, 0.0], 50.0)
-    assert alloc_zero == [0.0, 0.0, 0.0]
-
-    # Non-finite target must raise ValueError
+def test_a2_blocked_measures_never_receive_tonnage_and_non_finite_demand_rejected():
+    # The unified LP has no post-hoc rounding allocator: tonnage comes straight from the HiGHS solution,
+    # so a disabled (blocked) measure has no LP column and can never receive tonnage. Non-finite demand
+    # is rejected before the LP is built.
+    evk_bad = copy.deepcopy(_load_regions_by_id()["evenkia_2026"])
+    evk_bad["nodes"][0]["demand_cat2_tons"] = float("nan")
     with pytest.raises(ValueError):
-        optimizer._allocate_units_decimal([10.0, 20.0], float("nan"))
+        optimizer.solve_reroute(
+            evk_bad, RerouteRequest(early_warning_days=14, scenario="baseline"), with_counterfactuals=False
+        )
 
     # End-to-end solver verification with lighterage & winter road disabled
     evk = copy.deepcopy(_load_regions_by_id()["evenkia_2026"])
@@ -294,121 +277,70 @@ def test_a4_simulate_region_physical_bounds_and_pydantic_non_finite(client: Test
 # ---------------------------------------------------------------------------
 
 
-def test_a8_mandate_guard_lighterage_plus_acc_shallow_and_unmet_cat1_action(monkeypatch: pytest.MonkeyPatch):
-    summary = RerouteSummary(
-        total_planned_tons=4000.0,
-        delivered_tons=4000.0,
-        unmet_tons=0.0,
-        completion_pct=100.0,
-        cat1_planned_tons=2000.0,
-        cat1_delivered_tons=2000.0,
-        cat1_completion_pct=100.0,
-        cat1_timely_pre_freeze_tons=2000.0,
-        cat1_timely_pre_freeze_pct=100.0,
-        total_cost_mln_rub=120.0,
-        lighterage_tons=2000.0,
-        winter_road_tons=0.0,
-        aviation_tons=0.0,
-        aviation_flights_count=0,
-        groundings_count=0,
-    )
-    risk = [
-        NodeRiskProfile(
-            node_id="n1",
-            node_name="Узел 1",
-            river="Река 1",
-            normal_depth_cm=240,
-            forecast_min_depth_cm=150,
-            depth_p50_cm=165,
-            depth_p10_cm=150,
-            depth_p05_cm=145,
-            depth_p02_cm=140,
-            effective_trough_p05_cm=145,
-            effective_trough_p02_cm=140,
-            accel_return_depth_cm=160,
-            lgt_return_depth_cm=145,
-            std_loaded_req_cm=230,
-            std_empty_req_cm=110,
-            lgt_loaded_req_cm=140,
-            lgt_empty_req_cm=90,
-            tpc_load_ratio=1.0,
-            dead_gap_protected_cat1_pct=100.0,
-            required_loaded_draft_cm=210,
-            lighterage_draft_cm=120,
-            depth_deficit_cm=60,
-            risk_level="HIGH",
-            recommended_primary_measure="LIGHTERAGE",
-        )
-    ]
+def test_a8_mandate_guard_lighterage_cap_and_unmet_cat1_action(monkeypatch: pytest.MonkeyPatch):
+    from solver.lp_engine import LPResult, Shipment
 
-    # Combined lighterage_tons (2000) + acc_shallow_tons (2000) = 4000 > lgt_cap (3500) + 1 -> breach!
-    ok_breach, breaches, _g, _rc, _err = optimizer._run_mandate_guard(
-        summary=summary,
-        actions=[],
-        contexts=[],
-        params={"lgt_seasonal_cap": 3500.0},
-        acc_shallow_tons=2000.0,
-    )
-    assert ok_breach is False
-    assert any("lighterage_cap_exceeded" in b for b in breaches)
-
-    # Combined 2000 + 1000 = 3000 <= 3500 -> PASS
-    ok_pass, breaches_pass, _g2, _rc2, _err2 = optimizer._run_mandate_guard(
-        summary=summary,
-        actions=[],
-        contexts=[],
-        params={"lgt_seasonal_cap": 3500.0},
-        acc_shallow_tons=1000.0,
-    )
-    assert ok_pass is True
-    assert breaches_pass == []
-
-    # Force unmet_c1 > 0 via synthetic MILP solution stub -> must emit UNMET_DEMAND (cargo_category=1)
     evk = copy.deepcopy(_load_regions_by_id()["evenkia_2026"])
-    req = RerouteRequest(water_drop_cm=0, early_warning_days=14, scenario="baseline")
+    lgt_cap = next(f for f in evk["fleet"] if f["type"] == "LIGHTERAGE_BARGE")["max_seasonal_capacity_tons"]
 
-    def _stub_unmet_c1(*, region, req, contexts, fleet, params, extract_duals=False):
-        per_node = []
-        for idx, ctx in enumerate(contexts):
-            unmet1 = 250.0 if idx == 0 else 0.0
-            per_node.append(
-                {
-                    "acc_std": 0.0,
-                    "acc_sh": 0.0,
-                    "realloc": 0.0,
-                    "lgt_1": 0.0,
-                    "win_1": max(0.0, ctx.c1_sf - unmet1),
-                    "av_1": 0.0,
-                    "unmet_1": unmet1,
-                    "lgt_2": 0.0,
-                    "win_2": ctx.c2_sf,
-                    "av_2": 0.0,
-                    "unmet_2": 0.0,
-                    "y_std_voyages": 0,
-                    "y_lgt_voyages": 0,
-                    "y_avia_flights": 0,
-                }
-            )
-        return per_node, {
-            "backend": "scipy_highs_milp",
-            "status": "OPTIMAL",
-            "solve_ms": 1.0,
-            "objective_rub": 1.0,
-            "mip_gap": 0.0,
-            "n_vars": 1,
-            "n_int_vars": 0,
-            "n_constraints": 1,
-        }, {}
+    def _summary_with(lgt_tons: float) -> RerouteSummary:
+        return RerouteSummary(
+            total_planned_tons=4000.0,
+            delivered_tons=4000.0,
+            unmet_tons=0.0,
+            completion_pct=100.0,
+            cat1_planned_tons=2000.0,
+            cat1_delivered_tons=2000.0,
+            cat1_completion_pct=100.0,
+            total_cost_mln_rub=120.0,
+            lighterage_tons=lgt_tons,
+            winter_road_tons=0.0,
+            aviation_tons=0.0,
+            aviation_flights_count=0,
+        )
 
-    monkeypatch.setattr(optimizer, "_solve_milp_and_duals", _stub_unmet_c1)
-    plan = optimizer.solve_reroute(evk, req, with_counterfactuals=False)
-    unmet_c1_actions = [
-        a for a in plan.actions if a.measure_type == "UNMET_DEMAND" and a.cargo_category == 1
-    ]
-    assert len(unmet_c1_actions) == 1
-    assert unmet_c1_actions[0].tons == 250.0
+    empty_lp = LPResult(shipments=(), objective_rub=0.0, transport_rub=0.0, penalty_rub=0.0)
+    # Seasonal shallow-draft barge pool exceeded -> fail-closed breach
+    diag_breach = optimizer._build_diagnostics(evk, empty_lp, _summary_with(lgt_cap + 500.0), [])
+    assert diag_breach.mandate_guard_passed is False
+    assert any("lighterage_cap_exceeded" in b for b in diag_breach.mandate_guard_breaches)
+    # Within the pool -> pass
+    diag_ok = optimizer._build_diagnostics(evk, empty_lp, _summary_with(lgt_cap - 500.0), [])
+    assert diag_ok.mandate_guard_passed is True
+
+    # Forced Cat-1 deficit from the LP -> explicit UNMET_DEMAND (cargo_category=1) action + guard warning
+    real_optimize = optimizer.optimize
+
+    def _optimize_with_cat1_deficit(region, forecast, decision, **kwargs):
+        res = real_optimize(region, forecast, decision, **kwargs)
+        moved = [s for s in res.shipments if s.category == 1 and s.mode != "UNMET_DEMAND"][:1]
+        if not moved:
+            return res
+        victim = moved[0]
+        node_id = victim.node_id
+        shipments = [s for s in res.shipments if s is not victim]
+        shipments.append(Shipment(node_id, 1, "UNMET_DEMAND", victim.tons, 0.0, None, None, 1.0))
+        return LPResult(
+            shipments=tuple(shipments),
+            objective_rub=res.objective_rub,
+            transport_rub=res.transport_rub,
+            penalty_rub=res.penalty_rub + victim.tons * 2_000_000.0,
+            n_vars=res.n_vars,
+            n_constraints=res.n_constraints,
+        )
+
+    monkeypatch.setattr(optimizer, "optimize", _optimize_with_cat1_deficit)
+    nav_start = evk["historical_2026"]["navigation_start_date"]
+    plan = optimizer._compute_plan_core(
+        evk,
+        RerouteRequest(as_of_date=nav_start, water_drop_cm=0, early_warning_days=14, scenario="baseline"),
+        include_explain=False,
+    )
+    unmet_c1 = [a for a in plan.actions if a.measure_type == "UNMET_DEMAND" and a.cargo_category == 1]
+    assert len(unmet_c1) == 1 and unmet_c1[0].tons > 0
     assert plan.solver_diagnostics is not None
-    assert plan.solver_diagnostics.mandate_guard_passed is False
+    assert plan.solver_diagnostics.dead_gap_cat1_protected is False
+    assert any("AIRLIFT_EXCEEDS_DEAD_GAP_WINDOW" in w for w in plan.solver_diagnostics.mandate_guard_warnings)
 
 
 # ---------------------------------------------------------------------------

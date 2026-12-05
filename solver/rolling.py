@@ -4,10 +4,11 @@ import csv
 import json
 import math
 from collections import defaultdict
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from ml.forecast_model import build_region_forecast
 from solver.forecast_stub import (
@@ -23,7 +24,7 @@ from solver.lp_engine import (
     Shipment,
     optimize,
 )
-from solver.models import ReroutePlan, RerouteRequest, to_dict
+from solver.models import CorporateFleetMetrics, ReroutePlan, RerouteRequest, to_dict
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -82,16 +83,24 @@ def _actual_depth(
     bulletin: dict[tuple[str, str], tuple[tuple[date, float], ...]],
     max_bulletin_age_days: int,
 ) -> tuple[float, str]:
+    """Depth on ``passage_date``: the latest bulletin measurement at or before that date.
+
+    The latest observation (not the minimum of the last few bulletins) is the estimate of the depth on the
+    passage day; a measurement older than ``max_bulletin_age_days`` is not used. Without a bulletin the
+    depth is synthesised from GloFAS discharge (``ASSUMPTION_GLOFAS``) or climatology.
+    """
     section = segment.get("bulletin_section")
     if section:
-        values = bulletin.get((segment["bulletin_river"], section), ())
-        recent = [
-            depth
-            for observed, depth in values
-            if 0 <= (passage_date - observed).days <= max_bulletin_age_days
-        ]
-        if recent:
-            return min(recent), "FACT_2026"
+        values = bulletin.get((segment.get("bulletin_river", ""), section), ())
+        latest: tuple[date, float] | None = None
+        for observed, depth in values:
+            if observed > passage_date:
+                break
+            if (passage_date - observed).days <= max_bulletin_age_days:
+                if latest is None or observed >= latest[0]:
+                    latest = (observed, depth) if latest is None or observed > latest[0] else (observed, min(depth, latest[1]))
+        if latest is not None:
+            return latest[1], "FACT_2026"
     point_id = str(segment.get("point_id", ""))
     if point_id:
         values = _point_discharge(point_id)
@@ -163,10 +172,9 @@ def _pre_decision_cache_key(region: dict[str, Any]) -> str:
     return json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 
 
-_ROLLING_TRAJECTORY_CACHE: dict[
-    str, dict[str, tuple[tuple[tuple[tuple[str, int], float], ...], float, float]]
-] = {}
-_MAX_ROLLING_CACHE_ENTRIES = 64
+# ASSUMPTION: судо-сутки простоя (ожидание воды, возврат с грузом после срыва) оцениваются ставкой
+# carrier.demurrage_rate_rub_per_day; одна ставка для судна и баржи.
+DEFAULT_DEMURRAGE_RATE_RUB_PER_DAY = 220_000.0
 
 
 def _rolling_forecast(region: dict[str, Any], as_of_iso: str) -> dict[str, Any]:
@@ -180,127 +188,513 @@ def _rolling_forecast(region: dict[str, Any], as_of_iso: str) -> dict[str, Any]:
     return build_stub_forecast(region, water_drop_cm=0, as_of_date=as_of_iso)
 
 
-def _compute_rolling_trajectory(
-    region: dict[str, Any],
-) -> dict[str, tuple[tuple[tuple[tuple[str, int], float], ...], float, float]]:
-    """Simulate daily rolling dispatches from navigation_start to freeze_up and snapshot every day.
+_DEPTH_KEYS_DAY = ("depth_p50_cm", "depth_p10_cm", "depth_p05_cm", "depth_p02_cm", "depth_p01_cm")
+_DEPTH_KEYS_DECADE = ("min_depth_p50_cm", "min_depth_p10_cm", "min_depth_p05_cm")
+_RISK_KEYS = ("p_below_std_draft", "p_below_lgt_draft")
 
-    Returns mapping: date_iso -> (delivered_by_node_cat_items, delivered_std_equiv_tons, delivered_lgt_equiv_tons).
+
+def _status_quo_forecast(
+    region: dict[str, Any],
+    as_of_iso: str,
+    bulletin: dict[tuple[str, str], tuple[tuple[date, float], ...]],
+    max_bulletin_age_days: int,
+) -> dict[str, Any]:
+    """Status quo without a depth forecast: every future day of every segment = depth measured today.
+
+    Same route structure and freeze-up deadline as the ML v3 forecast, so the only difference between the
+    status quo and the plan is the depth information («как сегодня» vs. p05 of the forecast). Risk
+    probabilities are zero: a reactive dispatcher does not price depth risk.
+    """
+    base = _rolling_forecast(region, as_of_iso)
+    as_of = date.fromisoformat(as_of_iso)
+    out = dict(base)
+    region_routes = {
+        str(node["id"]): {seg["segment_id"]: seg for seg in synthesize_default_route(node)}
+        for node in region["nodes"]
+    }
+    nodes_out = []
+    for fn in base.get("nodes", []):
+        fn_out = dict(fn)
+        segs_cfg = region_routes.get(str(fn.get("node_id")), {})
+        route_out = []
+        for seg in fn.get("route", []):
+            cfg = segs_cfg.get(seg["segment_id"], seg)
+            observed, _ = _actual_depth(cfg, as_of, bulletin, max_bulletin_age_days)
+            seg_out = dict(seg)
+            seg_out["days"] = [
+                {**row, **{k: observed for k in _DEPTH_KEYS_DAY}, **{k: 0.0 for k in _RISK_KEYS}}
+                for row in seg.get("days", [])
+            ]
+            seg_out["decades"] = [
+                {**row, **{k: observed for k in _DEPTH_KEYS_DECADE}, **{k: 0.0 for k in _RISK_KEYS}}
+                for row in seg.get("decades", [])
+            ]
+            seg_out["season_curve"] = [
+                {**row, **{k: observed for k in ("depth_p50_cm", "depth_p05_cm", "depth_p10_cm", "depth_p02_cm") if k in row}}
+                for row in seg.get("season_curve", [])
+            ]
+            route_out.append(seg_out)
+        fn_out["route"] = route_out
+        nodes_out.append(fn_out)
+    out["nodes"] = nodes_out
+    out["forecast_basis"] = "STATUS_QUO_PERSISTENCE"
+    return out
+
+
+@dataclass
+class _Trip:
+    shipment: Shipment
+    voyages: float
+    out_idx: int = 0
+    ret_idx: int = 0
+    delivered: bool = False
+
+
+@dataclass
+class _SeasonState:
+    demand: dict[tuple[str, int], float]
+    returning: list[tuple[date, tuple[str, int], float]] = field(default_factory=list)
+    pending: list[_Trip] = field(default_factory=list)
+    delivered: list[Shipment] = field(default_factory=list)
+    lgt_used_tons: float = 0.0
+    failed_outbound: int = 0
+    failed_return: int = 0
+    idle_vessel_days: float = 0.0
+    sources: set[str] = field(default_factory=set)
+    failure_log: list[dict[str, Any]] = field(default_factory=list)
+
+    def copy(self) -> "_SeasonState":
+        return _SeasonState(
+            demand=dict(self.demand),
+            returning=list(self.returning),
+            pending=[replace(t) for t in self.pending],
+            delivered=list(self.delivered),
+            lgt_used_tons=self.lgt_used_tons,
+            failed_outbound=self.failed_outbound,
+            failed_return=self.failed_return,
+            idle_vessel_days=self.idle_vessel_days,
+            sources=set(self.sources),
+            failure_log=list(self.failure_log),
+        )
+
+
+@dataclass
+class _SeasonContext:
+    region: dict[str, Any]
+    start: date
+    freeze: date
+    bulletin: dict[tuple[str, str], tuple[tuple[date, float], ...]]
+    routes: dict[str, dict[str, dict[str, Any]]]
+    max_age: int
+    fleet: dict[str, dict[str, Any]]
+    lgt_cap: float
+
+
+def _season_context(region: dict[str, Any]) -> _SeasonContext:
+    history = region.get("historical_2026") or {}
+    constraints = region.get("navigation_constraints") or {}
+    fleet = {item["type"]: item for item in region["fleet"]}
+    return _SeasonContext(
+        region=region,
+        start=date.fromisoformat(str(history.get("navigation_start_date", "2026-06-05"))),
+        freeze=date.fromisoformat(str(history.get("freeze_up_date", "2026-10-10"))),
+        bulletin=_bulletin_depths(),
+        routes={
+            node["id"]: {segment["segment_id"]: segment for segment in synthesize_default_route(node)}
+            for node in region["nodes"]
+        },
+        max_age=int(constraints.get("max_bulletin_age_days", MAX_BULLETIN_AGE_DAYS)),
+        fleet=fleet,
+        lgt_cap=float(fleet.get("LIGHTERAGE_BARGE", {}).get("max_seasonal_capacity_tons", 0.0) or 0.0),
+    )
+
+
+def _trip_voyages(ctx: _SeasonContext, shipment: Shipment) -> float:
+    vessel = ctx.fleet[shipment.mode]
+    return shipment.tons / (max(1.0, float(vessel["capacity_tons"])) * max(0.01, shipment.load_fraction))
+
+
+def _wait_days_for_depth(
+    ctx: _SeasonContext, segment: dict[str, Any], from_date: date, required_cm: float
+) -> tuple[int, bool]:
+    """Days an empty vessel waits at a shoal until the actual depth reaches ``required_cm``.
+
+    Returns (days, recovered). Without recovery before freeze-up the vessel winters at the shoal and the
+    idle time is counted up to the freeze-up date.
+    """
+    probe = from_date
+    while probe < ctx.freeze:
+        probe += timedelta(days=1)
+        depth, _ = _actual_depth(segment, probe, ctx.bulletin, ctx.max_age)
+        if depth + 1e-8 >= required_cm:
+            return (probe - from_date).days, True
+    return max(0, (ctx.freeze - from_date).days), False
+
+
+def _advance_trips(ctx: _SeasonContext, state: _SeasonState, current: date, end_of_season: bool = False) -> None:
+    """Check every pending trip on the actual depth of each passage date that has come.
+
+    - Loaded leg fails on segment s: the trip is aborted, cargo goes back to the origin and re-enters the
+      pool after ``offset_s`` days; idle time ``voyages·(2·offset_s + loading)`` vessel-days, no freight.
+    - All loaded checks passed: cargo is delivered (freight is paid once).
+    - Empty return fails: cargo stays delivered; the vessel waits for water (idle vessel-days).
+    At ``end_of_season`` all remaining loaded checks are evaluated; return legs after freeze-up are not
+    evaluated (the vessel winters at the destination).
+    """
+    still: list[_Trip] = []
+    for trip in state.pending:
+        sh = trip.shipment
+        segments = ctx.routes[sh.node_id]
+        aborted = False
+        while trip.out_idx < len(sh.passage_checks):
+            check = sh.passage_checks[trip.out_idx]
+            check_date = date.fromisoformat(str(check["date"]))
+            if check_date > current and not end_of_season:
+                break
+            segment = segments[str(check["segment_id"])]
+            actual, source = _actual_depth(segment, check_date, ctx.bulletin, ctx.max_age)
+            state.sources.add(source)
+            if actual + 1e-8 < float(check["required_cm"]):
+                offset = int(segment.get("transit_offset_days", 1))
+                loading = float(ctx.fleet[sh.mode].get("loading_days") or 2)
+                state.failed_outbound += 1
+                state.idle_vessel_days += trip.voyages * (2 * offset + loading)
+                state.returning.append((check_date + timedelta(days=offset), (sh.node_id, sh.category), sh.tons))
+                state.failure_log.append(
+                    {
+                        "leg": "LOADED",
+                        "node_id": sh.node_id,
+                        "mode": sh.mode,
+                        "departure_date": sh.departure_date.isoformat() if sh.departure_date else None,
+                        "segment_id": str(check["segment_id"]),
+                        "date": check_date.isoformat(),
+                        "actual_cm": round(actual, 1),
+                        "required_cm": round(float(check["required_cm"]), 1),
+                        "tons": round(sh.tons, 3),
+                        "back_in_pool_date": (check_date + timedelta(days=offset)).isoformat(),
+                    }
+                )
+                aborted = True
+                break
+            trip.out_idx += 1
+        if aborted:
+            continue
+        if trip.out_idx < len(sh.passage_checks):
+            still.append(trip)
+            continue
+        if not trip.delivered:
+            trip.delivered = True
+            state.delivered.append(sh)
+        while trip.ret_idx < len(sh.return_passage_checks):
+            check = sh.return_passage_checks[trip.ret_idx]
+            check_date = date.fromisoformat(str(check["date"]))
+            if end_of_season or check_date > ctx.freeze:
+                trip.ret_idx = len(sh.return_passage_checks)
+                break
+            if check_date > current:
+                break
+            segment = segments[str(check["segment_id"])]
+            actual, source = _actual_depth(segment, check_date, ctx.bulletin, ctx.max_age)
+            state.sources.add(source)
+            if actual + 1e-8 < float(check["required_cm"]):
+                wait, recovered = _wait_days_for_depth(ctx, segment, check_date, float(check["required_cm"]))
+                state.failed_return += 1
+                state.idle_vessel_days += trip.voyages * wait
+                state.failure_log.append(
+                    {
+                        "leg": "EMPTY_RETURN",
+                        "node_id": sh.node_id,
+                        "mode": sh.mode,
+                        "departure_date": sh.departure_date.isoformat() if sh.departure_date else None,
+                        "segment_id": str(check["segment_id"]),
+                        "date": check_date.isoformat(),
+                        "actual_cm": round(actual, 1),
+                        "required_cm": round(float(check["required_cm"]), 1),
+                        "tons": round(sh.tons, 3),
+                        "wait_days": wait,
+                        "recovered_before_freeze": recovered,
+                    }
+                )
+                # After waiting for water the vessel completes the return leg.
+                trip.ret_idx = len(sh.return_passage_checks)
+                break
+            trip.ret_idx += 1
+        if trip.ret_idx < len(sh.return_passage_checks):
+            still.append(trip)
+    state.pending = still
+
+
+def _release_returning(state: _SeasonState, current: date | None) -> None:
+    keep: list[tuple[date, tuple[str, int], float]] = []
+    for avail, key, tons in state.returning:
+        if current is None or avail <= current:
+            state.demand[key] += tons
+        else:
+            keep.append((avail, key, tons))
+    state.returning = keep
+
+
+def _dispatch_day(
+    ctx: _SeasonContext,
+    state: _SeasonState,
+    current: date,
+    forecast: dict[str, Any],
+) -> None:
+    if sum(state.demand.values()) <= 1e-6:
+        return
+    remaining_lgt = max(0.0, ctx.lgt_cap - state.lgt_used_tons)
+    result = optimize(
+        ctx.region,
+        forecast,
+        current,
+        demand_override=state.demand,
+        lighterage_cap_override=remaining_lgt,
+    )
+    for shipment in result.shipments:
+        if shipment.mode not in ("RIVER_STANDARD", "LIGHTERAGE_BARGE"):
+            continue
+        if shipment.departure_date != current:
+            continue
+        key = (shipment.node_id, shipment.category)
+        amount = min(shipment.tons, state.demand[key])
+        if amount <= 1e-6:
+            continue
+        state.demand[key] -= amount
+        if shipment.mode == "LIGHTERAGE_BARGE":
+            state.lgt_used_tons += amount
+        if abs(amount - shipment.tons) > 1e-9:
+            shipment = replace(shipment, tons=amount, cost_rub=shipment.cost_rub * amount / shipment.tons)
+        state.pending.append(_Trip(shipment=shipment, voyages=_trip_voyages(ctx, shipment)))
+
+
+def _run_days(
+    ctx: _SeasonContext,
+    state: _SeasonState,
+    first_day: date,
+    forecast_fn: Callable[[date], dict[str, Any]],
+    snapshots: dict[str, _SeasonState] | None = None,
+) -> _SeasonState:
+    current = first_day
+    while current <= ctx.freeze:
+        if snapshots is not None:
+            snapshots[current.isoformat()] = state.copy()
+        _release_returning(state, current)
+        _advance_trips(ctx, state, current)
+        if sum(state.demand.values()) > 1e-6:
+            _dispatch_day(ctx, state, current, forecast_fn(current))
+        current += timedelta(days=1)
+    if snapshots is not None:
+        snapshots[(ctx.freeze + timedelta(days=1)).isoformat()] = state.copy()
+    return state
+
+
+@dataclass
+class SeasonOutcome:
+    result: LPResult
+    final_n_vars: int
+    failed_outbound: int
+    failed_return: int
+    idle_vessel_days: float
+    demurrage_rub: float
+    freight_rub: float
+    sources: tuple[str, ...]
+    failure_log: tuple[dict[str, Any], ...]
+    switch_date: date | None
+
+
+def _finish_season(ctx: _SeasonContext, state: _SeasonState, switch_date: date | None) -> SeasonOutcome:
+    """Close the river season (remaining loaded legs), then winter road and aviation for the remainder."""
+    region = ctx.region
+    history = region.get("historical_2026") or {}
+    constraints = region.get("navigation_constraints") or {}
+    winter_open = date.fromisoformat(str(history.get("winter_road_open_date", "2027-01-15")))
+    _advance_trips(ctx, state, ctx.freeze, end_of_season=True)
+    _release_returning(state, None)
+    demand = state.demand
+    successful: list[Shipment] = list(state.delivered)
+
+    air_fleet = ctx.fleet["AVIATION_AN26"]
+    air_cap = max(0.1, float(air_fleet["capacity_tons"]))
+    air_flight_cost = float(air_fleet.get("cost_per_flight_rub", float(air_fleet["tariff_rub_per_ton"]) * air_cap))
+    daily_air_tons = air_cap * int(air_fleet.get("max_daily_flights", 4))
+
+    working_hist = dict(history)
+    working_region = dict(region)
+    working_region["historical_2026"] = working_hist
+    final_forecast = _rolling_forecast(working_region, ctx.freeze.isoformat())
+    final_result = optimize(working_region, final_forecast, ctx.freeze, demand_override=demand)
+
+    air_dispatch_date = ctx.freeze + timedelta(days=1)
+    air_daily_remaining = daily_air_tons
+    for shipment in final_result.shipments:
+        if shipment.mode == "WINTER_ROAD":
+            amt = min(shipment.tons, demand[(shipment.node_id, shipment.category)])
+            if amt > 1e-6:
+                demand[(shipment.node_id, shipment.category)] -= amt
+                successful.append(
+                    Shipment(shipment.node_id, shipment.category, shipment.mode, amt,
+                             shipment.cost_rub * amt / shipment.tons, shipment.departure_date,
+                             shipment.arrival_date, 1.0)
+                )
+        elif shipment.mode == "AVIATION_AN26":
+            remaining_air = min(shipment.tons, demand[(shipment.node_id, shipment.category)])
+            while remaining_air > 1e-6:
+                if air_daily_remaining < 1e-6:
+                    air_dispatch_date += timedelta(days=1)
+                    air_daily_remaining = daily_air_tons
+                if air_dispatch_date > winter_open:
+                    break
+                amount = min(remaining_air, air_daily_remaining)
+                successful.append(
+                    Shipment(shipment.node_id, shipment.category, shipment.mode, amount,
+                             shipment.cost_rub * amount / shipment.tons, air_dispatch_date,
+                             air_dispatch_date, 1.0)
+                )
+                demand[(shipment.node_id, shipment.category)] -= amount
+                remaining_air -= amount
+                air_daily_remaining -= amount
+
+    unmet_shipments = [
+        Shipment(node_id, category, "UNMET_DEMAND", amount, 0.0, None, None, 1.0)
+        for (node_id, category), amount in demand.items()
+        if amount > 1e-6
+    ]
+    rate = float((region.get("carrier") or {}).get("demurrage_rate_rub_per_day", DEFAULT_DEMURRAGE_RATE_RUB_PER_DAY))
+    demurrage = state.idle_vessel_days * rate
+    freight = sum(item.cost_rub for item in successful)
+    transport = freight + demurrage
+    for node in region["nodes"]:
+        node_air = sum(
+            item.tons for item in successful if item.mode == "AVIATION_AN26" and item.node_id == node["id"]
+        )
+        if node_air > 1e-8:
+            transport += math.ceil((node_air - 1e-8) / air_cap) * air_flight_cost - node_air / air_cap * air_flight_cost
+    cat2_penalty = float(constraints.get("unmet_cat2_penalty_rub_per_ton", 120_000.0))
+    cat1_penalty = float(constraints.get("unmet_cat1_penalty_rub_per_ton", CAT1_UNMET_PENALTY_RUB_PER_TON))
+    penalty = sum(
+        item.tons * (cat1_penalty if item.category == 1 else cat2_penalty) for item in unmet_shipments
+    )
+    result = LPResult(
+        shipments=tuple(successful + unmet_shipments),
+        objective_rub=transport + penalty,
+        transport_rub=transport,
+        penalty_rub=penalty,
+        n_vars=final_result.n_vars,
+        n_constraints=final_result.n_constraints,
+    )
+    return SeasonOutcome(
+        result=result,
+        final_n_vars=final_result.n_vars,
+        failed_outbound=state.failed_outbound,
+        failed_return=state.failed_return,
+        idle_vessel_days=state.idle_vessel_days,
+        demurrage_rub=demurrage,
+        freight_rub=freight,
+        sources=tuple(sorted(state.sources)),
+        failure_log=tuple(state.failure_log),
+        switch_date=switch_date,
+    )
+
+
+@dataclass
+class _StatusQuoRun:
+    snapshots: dict[str, _SeasonState]
+
+
+_STATUS_QUO_CACHE: dict[str, _StatusQuoRun] = {}
+_SCENARIO_CACHE: dict[tuple[str, str], SeasonOutcome] = {}
+_MAX_ROLLING_CACHE_ENTRIES = 64
+
+
+def _status_quo_run(region: dict[str, Any]) -> tuple[_SeasonContext, _StatusQuoRun]:
+    """Daily status-quo season (no depth forecast, same LP, fleet, tariffs and failure accounting).
+
+    Cached per structural region key; every day's state is snapshotted so that a forecast-driven scenario
+    can branch off at its switch date and F19 can read what had been dispatched before a decision date.
+    """
+    ctx = _season_context(region)
+    key = _pre_decision_cache_key(region)
+    run = _STATUS_QUO_CACHE.get(key)
+    if run is None:
+        state = _SeasonState(
+            demand={
+                (node["id"], category): float(node[f"demand_cat{category}_tons"])
+                for node in region["nodes"]
+                for category in (1, 2)
+            }
+        )
+        snapshots: dict[str, _SeasonState] = {}
+        _run_days(
+            ctx,
+            state,
+            ctx.start,
+            lambda day: _status_quo_forecast(region, day.isoformat(), ctx.bulletin, ctx.max_age),
+            snapshots=snapshots,
+        )
+        run = _StatusQuoRun(snapshots=snapshots)
+        if len(_STATUS_QUO_CACHE) >= _MAX_ROLLING_CACHE_ENTRIES:
+            _STATUS_QUO_CACHE.clear()
+            _SCENARIO_CACHE.clear()
+        _STATUS_QUO_CACHE[key] = run
+    return ctx, run
+
+
+def _full_region_key(region: dict[str, Any]) -> str:
+    """Key over the whole config: season closing and costs depend on tariffs, winter road and aviation."""
+    return json.dumps(region, sort_keys=True, ensure_ascii=False, default=str)
+
+
+def status_quo_outcome(region: dict[str, Any]) -> SeasonOutcome:
+    ctx, run = _status_quo_run(region)
+    full_key = (_full_region_key(region), "status_quo")
+    cached = _SCENARIO_CACHE.get(full_key)
+    if cached is None:
+        final_state = run.snapshots[(ctx.freeze + timedelta(days=1)).isoformat()].copy()
+        cached = _finish_season(ctx, final_state, None)
+        _SCENARIO_CACHE[full_key] = cached
+    return cached
+
+
+def scenario_switch_date(region: dict[str, Any], warning_days: int) -> date:
+    """Date from which the dispatcher plans by the ML v3 forecast: disruption_date − warning_days.
+
+    Same semantics as the decision date of ``solve_reroute`` (``as_of_date=None``). Before it the fleet
+    works as in the status quo (depth «как сегодня»); earlier warning = more days planned by the forecast.
     """
     history = region.get("historical_2026") or {}
     start = date.fromisoformat(str(history.get("navigation_start_date", "2026-06-05")))
-    freeze = date.fromisoformat(str(history.get("freeze_up_date", "2026-10-10")))
-    winter_open = date.fromisoformat(str(history.get("winter_road_open_date", "2027-01-15")))
+    disruption = history.get("disruption_date") or history.get("freeze_up_date") or "2026-08-15"
+    return max(start, date.fromisoformat(str(disruption)) - timedelta(days=int(warning_days)))
 
-    orig_demand = {
-        (node["id"], category): float(node[f"demand_cat{category}_tons"])
-        for node in region["nodes"]
-        for category in (1, 2)
-    }
-    demand = dict(orig_demand)
-    bulletin = _bulletin_depths()
-    routes = {
-        node["id"]: {segment["segment_id"]: segment for segment in synthesize_default_route(node)}
-        for node in region["nodes"]
-    }
-    max_bulletin_age_days = int(
-        (region.get("navigation_constraints") or {}).get("max_bulletin_age_days", MAX_BULLETIN_AGE_DAYS)
-    )
-    pending: list[Shipment] = []
-    # Track cumulative cost-weighted equivalent tons by mode (tons / load_fraction) for clean repricing
-    std_equiv_tons = 0.0
-    lgt_equiv_tons = 0.0
-    snapshots: dict[str, tuple[tuple[tuple[tuple[str, int], float], ...], float, float]] = {}
 
-    current = start
-    while current <= freeze:
-        # Resolve trips whose outbound/return checks have completed by `current`
-        still_pending: list[Shipment] = []
-        for shipment in pending:
-            all_checks = shipment.passage_checks + shipment.return_passage_checks
-            if any(date.fromisoformat(str(check["date"])) > current for check in all_checks):
-                still_pending.append(shipment)
-                continue
-            passed = True
-            for check in all_checks:
-                segment = routes[shipment.node_id][str(check["segment_id"])]
-                actual, _ = _actual_depth(
-                    segment,
-                    date.fromisoformat(str(check["date"])),
-                    bulletin,
-                    max_bulletin_age_days,
-                )
-                if actual + 1e-8 < float(check["required_cm"]):
-                    passed = False
-                    break
-            if not passed:
-                demand[(shipment.node_id, shipment.category)] += shipment.tons
-                equiv = shipment.tons / max(0.01, shipment.load_fraction)
-                if shipment.mode == "RIVER_STANDARD":
-                    std_equiv_tons = max(0.0, std_equiv_tons - equiv)
-                elif shipment.mode == "LIGHTERAGE_BARGE":
-                    lgt_equiv_tons = max(0.0, lgt_equiv_tons - equiv)
-        pending = still_pending
-
-        # Snapshot cumulative dispatched-and-not-failed cargo BEFORE day `current`
-        delivered_now = tuple(
-            (key, round(max(0.0, orig_demand[key] - demand[key]), 6))
-            for key in orig_demand
-        )
-        snapshots[current.isoformat()] = (delivered_now, std_equiv_tons, lgt_equiv_tons)
-
-        remaining = sum(demand.values())
-        if remaining > 1e-6:
-            forecast = _rolling_forecast(region, current.isoformat())
-            result = optimize(region, forecast, current, demand_override=demand)
-            for shipment in result.shipments:
-                if shipment.mode not in ("RIVER_STANDARD", "LIGHTERAGE_BARGE"):
-                    continue
-                if shipment.departure_date != current:
-                    continue
-                amount = min(shipment.tons, demand[(shipment.node_id, shipment.category)])
-                if amount <= 1e-6:
-                    continue
-                demand[(shipment.node_id, shipment.category)] -= amount
-                equiv = amount / max(0.01, shipment.load_fraction)
-                if shipment.mode == "RIVER_STANDARD":
-                    std_equiv_tons += equiv
-                else:
-                    lgt_equiv_tons += equiv
-                if abs(amount - shipment.tons) > 1e-6:
-                    shipment = Shipment(
-                        shipment.node_id,
-                        shipment.category,
-                        shipment.mode,
-                        amount,
-                        shipment.cost_rub * amount / shipment.tons,
-                        shipment.departure_date,
-                        shipment.arrival_date,
-                        shipment.load_fraction,
-                        shipment.passage_checks,
-                        shipment.return_passage_checks,
-                        shipment.return_depth_cm,
-                        shipment.required_empty_draft_cm,
-                    )
-                pending.append(shipment)
-        current += timedelta(days=1)
-
-    # Also store final end-of-season snapshot
-    delivered_end = tuple(
-        (key, round(max(0.0, orig_demand[key] - demand[key]), 6))
-        for key in orig_demand
-    )
-    snapshots[(freeze + timedelta(days=1)).isoformat()] = (delivered_end, std_equiv_tons, lgt_equiv_tons)
-    return snapshots
+def scenario_outcome(region: dict[str, Any], warning_days: int) -> SeasonOutcome:
+    ctx, run = _status_quo_run(region)
+    switch = scenario_switch_date(region, warning_days)
+    cache_key = (_full_region_key(region), switch.isoformat())
+    cached = _SCENARIO_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    snapshot = run.snapshots.get(switch.isoformat())
+    if snapshot is None:
+        snapshot = run.snapshots[(ctx.freeze + timedelta(days=1)).isoformat()]
+    state = snapshot.copy()
+    if switch <= ctx.freeze:
+        _run_days(ctx, state, switch, lambda day: _rolling_forecast(region, day.isoformat()))
+    outcome = _finish_season(ctx, state, switch)
+    _SCENARIO_CACHE[cache_key] = outcome
+    return outcome
 
 
 def get_already_delivered(
     region: dict[str, Any],
     as_of_date: date,
 ) -> tuple[dict[tuple[str, int], float], float]:
-    """Return (already_delivered_by_node_cat, already_delivered_cost_rub) before as_of_date (F19).
+    """(F19) Cargo dispatched and not failed before ``as_of_date`` in the status-quo season + its cost.
 
-    If as_of_date <= navigation_start_date, returns all zeros (full seasonal demand planned).
+    Before the decision date the fleet works without the forecast (status quo), exactly as in the
+    retrospective scenarios. Cargo of a trip aborted on a shoal is back in the pool. The cost contains
+    the freight of that cargo at current tariffs and the idle vessel-days accumulated before the date.
+    If ``as_of_date <= navigation_start_date``, the full seasonal demand is planned.
     """
     history = region.get("historical_2026") or {}
     nav_start_str = history.get("navigation_start_date")
@@ -315,265 +709,182 @@ def get_already_delivered(
     if as_of_date <= nav_start:
         return zero_map, 0.0
 
-    cache_key = _pre_decision_cache_key(region)
-    snapshots = _ROLLING_TRAJECTORY_CACHE.get(cache_key)
-    if snapshots is None:
-        snapshots = _compute_rolling_trajectory(region)
-        if len(_ROLLING_TRAJECTORY_CACHE) >= _MAX_ROLLING_CACHE_ENTRIES:
-            _ROLLING_TRAJECTORY_CACHE.clear()
-        _ROLLING_TRAJECTORY_CACHE[cache_key] = snapshots
-
+    ctx, run = _status_quo_run(region)
     iso = as_of_date.isoformat()
-    if iso in snapshots:
-        deliv_items, std_equiv, lgt_equiv = snapshots[iso]
-    else:
-        # Clamp to the latest available snapshot date if as_of_date > freeze_up_date
-        last_key = max(snapshots.keys())
-        deliv_items, std_equiv, lgt_equiv = snapshots[last_key]
-
-    delivered = {key: val for key, val in deliv_items}
-    fleet = {f["type"]: f for f in region.get("fleet", [])}
-    std_tariff = float(fleet.get("RIVER_STANDARD", {}).get("tariff_rub_per_ton", 20000.0))
-    lgt_tariff = float(fleet.get("LIGHTERAGE_BARGE", {}).get("tariff_rub_per_ton", 36000.0))
-    cost_rub = std_equiv * std_tariff + lgt_equiv * lgt_tariff
-    return delivered, cost_rub
-
-
-def clear_rolling_cache() -> None:
-    _ROLLING_TRAJECTORY_CACHE.clear()
-
-
-def _rolling_plan(region: dict[str, Any], warning_days: int) -> tuple[ReroutePlan, int, int, str]:
-    from solver.optimizer import (
-        _action,
-        _build_diagnostics,
-        _build_risk_profiles,
-        _compute_plan_core,
-        _decision_date,
-        _fleet_metrics,
-        _scenario_label_ru,
-        _summary,
-    )
-
-    history = region.get("historical_2026") or {}
-    start = date.fromisoformat(str(history.get("navigation_start_date", "2026-06-05")))
-    freeze = date.fromisoformat(str(history.get("freeze_up_date", "2026-10-10")))
-    winter_open = date.fromisoformat(str(history.get("winter_road_open_date", "2027-01-15")))
-    demand = {
+    snapshot = run.snapshots.get(iso) or run.snapshots[max(run.snapshots.keys())]
+    orig = {
         (node["id"], category): float(node[f"demand_cat{category}_tons"])
         for node in region["nodes"]
         for category in (1, 2)
     }
-    bulletin = _bulletin_depths()
-    routes = {
-        node["id"]: {segment["segment_id"]: segment for segment in synthesize_default_route(node)}
-        for node in region["nodes"]
+    returning: dict[tuple[str, int], float] = defaultdict(float)
+    for _, key, tons in snapshot.returning:
+        returning[key] += tons
+    delivered = {
+        key: round(max(0.0, orig[key] - snapshot.demand.get(key, orig[key]) - returning.get(key, 0.0)), 6)
+        for key in orig
     }
-    successful: list[Shipment] = []
-    pending: list[Shipment] = []
-    failed_trips = 0
-    failure_cost = 0.0
-    sources: set[str] = set()
-    constraints = region.get("navigation_constraints") or {}
-    max_bulletin_age_days = int(constraints.get("max_bulletin_age_days", MAX_BULLETIN_AGE_DAYS))
-    air_fleet = next(item for item in region["fleet"] if item["type"] == "AVIATION_AN26")
-    air_cap = float(air_fleet["capacity_tons"])
-    air_flight_cost = float(
-        air_fleet.get("cost_per_flight_rub", float(air_fleet["tariff_rub_per_ton"]) * air_cap)
-    )
-    daily_air_tons = air_cap * int(air_fleet.get("max_daily_flights", 4))
-    seasonal_air_tons = daily_air_tons * int(history.get("dead_gap_days", 90))
-    air_used_tons = 0.0
-    demurrage_rate = float((region.get("carrier") or {}).get("demurrage_rate_rub_per_day", 220000.0))
+    fleet = {f["type"]: f for f in region.get("fleet", [])}
+    cost_rub = 0.0
+    # Delivered trips stay in ``pending`` until their empty return completes: count each shipment once.
+    in_transit = [trip.shipment for trip in snapshot.pending if not trip.delivered]
+    for sh in list(snapshot.delivered) + in_transit:
+        tariff = float(fleet.get(sh.mode, {}).get("tariff_rub_per_ton", 0.0))
+        cost_rub += sh.tons * tariff / max(0.01, sh.load_fraction)
+    rate = float((region.get("carrier") or {}).get("demurrage_rate_rub_per_day", DEFAULT_DEMURRAGE_RATE_RUB_PER_DAY))
+    cost_rub += snapshot.idle_vessel_days * rate
+    return delivered, cost_rub
 
-    current = start
-    while current <= freeze:
-        still_pending: list[Shipment] = []
-        for shipment in pending:
-            all_checks = shipment.passage_checks + shipment.return_passage_checks
-            if any(date.fromisoformat(str(check["date"])) > current for check in all_checks):
-                still_pending.append(shipment)
-                continue
-            passed = True
-            for check in all_checks:
-                segment = routes[shipment.node_id][str(check["segment_id"])]
-                actual, source = _actual_depth(
-                    segment,
-                    date.fromisoformat(str(check["date"])),
-                    bulletin,
-                    max_bulletin_age_days,
-                )
-                sources.add(source)
-                if actual + 1e-8 < float(check["required_cm"]):
-                    passed = False
-            if passed:
-                successful.append(shipment)
-            else:
-                failed_trips += 1
-                demand[(shipment.node_id, shipment.category)] += shipment.tons
-                failure_cost += shipment.cost_rub + demurrage_rate
-        pending = still_pending
 
-        remaining = sum(demand.values())
-        if remaining > 1e-6:
-            forecast = _rolling_forecast(region, current.isoformat())
-            result = optimize(region, forecast, current, demand_override=demand)
-            for shipment in result.shipments:
-                if shipment.mode not in ("RIVER_STANDARD", "LIGHTERAGE_BARGE"):
-                    continue
-                if shipment.departure_date != current:
-                    continue
-                amount = min(shipment.tons, demand[(shipment.node_id, shipment.category)])
-                if amount <= 1e-6:
-                    continue
-                demand[(shipment.node_id, shipment.category)] -= amount
-                pending.append(
-                    Shipment(
-                        shipment.node_id,
-                        shipment.category,
-                        shipment.mode,
-                        amount,
-                        shipment.cost_rub * amount / shipment.tons,
-                        shipment.departure_date,
-                        shipment.arrival_date,
-                        shipment.load_fraction,
-                        shipment.passage_checks,
-                        shipment.return_passage_checks,
-                        shipment.return_depth_cm,
-                        shipment.required_empty_draft_cm,
-                    )
-                )
-        current += timedelta(days=1)
+def clear_rolling_cache() -> None:
+    _STATUS_QUO_CACHE.clear()
+    _SCENARIO_CACHE.clear()
 
-    for shipment in pending:
-        demand[(shipment.node_id, shipment.category)] += shipment.tons
-        failed_trips += 1
-        failure_cost += shipment.cost_rub
 
-    # После ледостава расписание авиации занимает мёртвый зазор, затем открывается зимник.
-    working_hist = dict(history)
-    working_hist["dead_gap_days"] = max(
-        0, math.floor((seasonal_air_tons - air_used_tons) / max(1e-6, daily_air_tons))
-    )
-    working_region = dict(region)
-    working_region["historical_2026"] = working_hist
-    final_forecast = _rolling_forecast(working_region, freeze.isoformat())
-    final_result = optimize(working_region, final_forecast, freeze, demand_override=demand)
-
-    air_dispatch_date = freeze + timedelta(days=1)
-    air_daily_remaining = daily_air_tons
-    for shipment in final_result.shipments:
-        if shipment.mode == "WINTER_ROAD":
-            amt = min(shipment.tons, demand[(shipment.node_id, shipment.category)])
-            if amt > 1e-6:
-                demand[(shipment.node_id, shipment.category)] -= amt
-                successful.append(
-                    Shipment(
-                        shipment.node_id,
-                        shipment.category,
-                        shipment.mode,
-                        amt,
-                        shipment.cost_rub * amt / shipment.tons,
-                        shipment.departure_date,
-                        shipment.arrival_date,
-                        1.0,
-                    )
-                )
-        elif shipment.mode == "AVIATION_AN26":
-            remaining_air = min(shipment.tons, demand[(shipment.node_id, shipment.category)])
-            while remaining_air > 1e-6:
-                if air_daily_remaining < 1e-6:
-                    air_dispatch_date += timedelta(days=1)
-                    air_daily_remaining = daily_air_tons
-                if air_dispatch_date > winter_open:
-                    break
-                amount = min(remaining_air, air_daily_remaining)
-                successful.append(
-                    Shipment(
-                        shipment.node_id,
-                        shipment.category,
-                        shipment.mode,
-                        amount,
-                        shipment.cost_rub * amount / shipment.tons,
-                        air_dispatch_date,
-                        air_dispatch_date,
-                        1.0,
-                    )
-                )
-                demand[(shipment.node_id, shipment.category)] -= amount
-                remaining_air -= amount
-                air_daily_remaining -= amount
-
-    unmet_shipments = [
-        Shipment(node_id, category, "UNMET_DEMAND", amount, 0.0, None, None, 1.0)
-        for (node_id, category), amount in demand.items()
-        if amount > 1e-6
-    ]
-    all_shipments = tuple(successful + unmet_shipments)
-    transport = sum(item.cost_rub for item in successful) + failure_cost
-    for node in region["nodes"]:
-        node_air = sum(
-            item.tons for item in successful if item.mode == "AVIATION_AN26" and item.node_id == node["id"]
+def _outcome_fleet_metrics(
+    region: dict[str, Any],
+    outcome: SeasonOutcome,
+    status_quo: SeasonOutcome,
+    label: str,
+) -> CorporateFleetMetrics:
+    carrier = region.get("carrier") or {}
+    rate = int(carrier.get("demurrage_rate_rub_per_day", DEFAULT_DEMURRAGE_RATE_RUB_PER_DAY))
+    fleet = {item["type"]: item for item in region["fleet"]}
+    nodes = {n["id"]: n for n in region["nodes"]}
+    vessel_days = loaded_days = 0.0
+    for sh in outcome.result.shipments:
+        if sh.mode not in ("RIVER_STANDARD", "LIGHTERAGE_BARGE"):
+            continue
+        node = nodes[sh.node_id]
+        transit = float(node.get("river_transit_days", 10) if sh.mode == "RIVER_STANDARD" else node.get("lighterage_transit_days", 14))
+        vessel = fleet[sh.mode]
+        days = (2 * transit + float(vessel.get("loading_days") or 2)) * sh.tons / (
+            max(1.0, float(vessel["capacity_tons"])) * max(0.01, sh.load_fraction)
         )
-        if node_air > 1e-8:
-            transport += (
-                math.ceil((node_air - 1e-8) / air_cap) * air_flight_cost
-                - node_air / air_cap * air_flight_cost
-            )
-    cat2_penalty = float(constraints.get("unmet_cat2_penalty_rub_per_ton", 120_000.0))
-    cat1_penalty = float(constraints.get("unmet_cat1_penalty_rub_per_ton", CAT1_UNMET_PENALTY_RUB_PER_TON))
-    penalty = sum(
-        item.tons * (cat1_penalty if item.category == 1 else cat2_penalty)
-        for item in unmet_shipments
+        vessel_days += days
+        loaded_days += days * sh.load_fraction
+    saved = status_quo.idle_vessel_days - outcome.idle_vessel_days
+    return CorporateFleetMetrics(
+        carrier_name=str(carrier.get("name", "Региональный речной перевозчик")),
+        demurrage_rate_rub_per_day=rate,
+        saved_vessel_days=round(saved, 2),
+        demurrage_saving_mln_rub=round(saved * rate / 1e6, 3),
+        fleet_load_factor_pct=round(min(100.0, 100.0 * loaded_days / vessel_days), 2) if vessel_days > 0 else 0.0,
+        cost_basis_ru=(
+            f"Простой судов (ожидание воды после срыва, возврат с грузом) по фактическим глубинам 2026: "
+            f"статус-кво {status_quo.idle_vessel_days:.1f} судо-сут, {label} {outcome.idle_vessel_days:.1f} судо-сут; "
+            f"ставка {rate:,} ₽/сут (ASSUMPTION). Отрицательное значение — план простаивает больше статус-кво."
+        ).replace(",", " "),
+        provenance="MODEL",
     )
-    rolling_lp = LPResult(
-        shipments=all_shipments,
-        objective_rub=transport + penalty,
-        transport_rub=transport,
-        penalty_rub=penalty,
-        n_vars=final_result.n_vars,
-        n_constraints=final_result.n_constraints,
-    )
-    req = RerouteRequest(
-        early_warning_days=warning_days,
-        scenario="baseline" if warning_days == 14 else "optimistic",
-    )
-    # Build representative decision-point explain layer (robustness, shadow prices, risk profile)
-    rep_plan = _compute_plan_core(region, req, forecast=None, include_explain=True)
 
-    actions = [_action(region, item, start) for item in all_shipments]
-    summary = _summary(region, rolling_lp, already_delivered=None, already_cost_rub=0.0)
-    diagnostics = _build_diagnostics(region, rolling_lp, summary, actions)
+
+def _outcome_plan(
+    region: dict[str, Any],
+    outcome: SeasonOutcome,
+    status_quo: SeasonOutcome,
+    warning_days: int | None,
+) -> ReroutePlan:
+    from solver.optimizer import (
+        _action,
+        _build_diagnostics,
+        _compute_plan_core,
+        _decision_date,
+        _scenario_label_ru,
+        _summary,
+    )
+
+    ctx = _season_context(region)
+    if warning_days is None:
+        req = RerouteRequest(early_warning_days=14, scenario="baseline")
+        label_ru = "Статус-кво 2026 (без прогноза глубины, та же модель флота)"
+        rep_plan = None
+    else:
+        req = RerouteRequest(
+            early_warning_days=warning_days,
+            scenario="baseline" if warning_days == 14 else "optimistic",
+        )
+        label_ru = _scenario_label_ru(req.scenario, warning_days, bool(region.get("sentinel_available", False)))
+        # Representative decision-point explain layer (robustness, shadow prices, risk profile)
+        rep_plan = _compute_plan_core(region, req, forecast=None, include_explain=True)
+
+    actions = [_action(region, item, ctx.start) for item in outcome.result.shipments]
+    summary = _summary(region, outcome.result, already_delivered=None, already_cost_rub=0.0)
+    diagnostics = _build_diagnostics(region, outcome.result, summary, actions)
     if diagnostics.groundings_count > 0:
         summary = summary.model_copy(update={"groundings_count": diagnostics.groundings_count})
-
-    plan = ReroutePlan(
+    fleet_metrics = _outcome_fleet_metrics(
+        region, outcome, status_quo, "план" if warning_days is not None else "статус-кво"
+    )
+    return ReroutePlan(
         region_id=region["region_id"],
         region_name=region["name"],
         scenario=req.scenario,
-        scenario_label_ru=_scenario_label_ru(
-            req.scenario, warning_days, bool(region.get("sentinel_available", False))
-        ),
+        scenario_label_ru=label_ru,
         scenario_uplift_provenance="MODEL",
-        forecast_coupled=True,
+        forecast_coupled=warning_days is not None,
         solver_backend="scipy_highs_milp",
         solver_status=diagnostics.status,
         request=req,
         summary=summary,
-        fleet_metrics=_fleet_metrics(region, rolling_lp),
-        counterfactuals=list(rep_plan.counterfactuals),
-        shadow_prices=list(rep_plan.shadow_prices),
-        rejected_measures=list(rep_plan.rejected_measures),
-        risk_profile=list(rep_plan.risk_profile),
-        robustness=rep_plan.robustness,
-        explain_basis="decision_point_plan",
-        explain_as_of_date=_decision_date(region, req).isoformat(),
-        explain_base_cost_mln_rub=float(rep_plan.summary.total_cost_mln_rub),
+        fleet_metrics=fleet_metrics,
+        counterfactuals=list(rep_plan.counterfactuals) if rep_plan else [],
+        shadow_prices=list(rep_plan.shadow_prices) if rep_plan else [],
+        rejected_measures=list(rep_plan.rejected_measures) if rep_plan else [],
+        risk_profile=list(rep_plan.risk_profile) if rep_plan else [],
+        robustness=rep_plan.robustness if rep_plan else None,
+        explain_basis="decision_point_plan" if rep_plan else None,
+        explain_as_of_date=_decision_date(region, req).isoformat() if rep_plan else None,
+        explain_base_cost_mln_rub=float(rep_plan.summary.total_cost_mln_rub) if rep_plan else None,
         solver_diagnostics=diagnostics,
         actions=actions,
     )
-    source_label = ",".join(sorted(sources)) if sources else "ASSUMPTION_CLIMATOLOGY"
-    return plan, (freeze - start).days + 1, failed_trips, source_label
+
+
+def _rolling_plan(region: dict[str, Any], warning_days: int) -> tuple[ReroutePlan, int, int, str]:
+    """Retrospective 2026 for one warning horizon: status quo until disruption − W, ML v3 plan after."""
+    status_quo = status_quo_outcome(region)
+    outcome = scenario_outcome(region, warning_days)
+    plan = _outcome_plan(region, outcome, status_quo, warning_days)
+    ctx = _season_context(region)
+    source_label = ",".join(outcome.sources) if outcome.sources else "ASSUMPTION_CLIMATOLOGY"
+    failed = outcome.failed_outbound + outcome.failed_return
+    return plan, (ctx.freeze - ctx.start).days + 1, failed, source_label
+
+
+def _outcome_block(outcome: SeasonOutcome, plan: ReroutePlan) -> dict[str, Any]:
+    s = plan.summary
+    river = sum(a.tons for a in plan.actions if a.measure_type in ("ACCELERATE_RIVER", "PARTIAL_LOAD"))
+    return {
+        "switch_date": outcome.switch_date.isoformat() if outcome.switch_date else None,
+        "total_cost_mln_rub": round(s.total_cost_mln_rub, 3),
+        "freight_cost_mln_rub": round(outcome.freight_rub / 1e6, 3),
+        "demurrage_cost_mln_rub": round(outcome.demurrage_rub / 1e6, 3),
+        "unmet_penalty_mln_rub": round(s.unmet_penalty_mln_rub, 3),
+        "river_tons": round(river, 1),
+        "lighterage_tons": round(s.lighterage_tons, 1),
+        "winter_road_tons": round(s.winter_road_tons, 1),
+        "aviation_tons": round(s.aviation_tons, 1),
+        "aviation_flights": s.aviation_flights_count,
+        "unmet_tons": round(s.unmet_tons, 1),
+        "failed_trips_loaded": outcome.failed_outbound,
+        "failed_trips_empty_return": outcome.failed_return,
+        "idle_vessel_days": round(outcome.idle_vessel_days, 2),
+        "cat1_timely_pre_freeze_pct": s.cat1_timely_pre_freeze_pct,
+    }
+
+
+COST_COMPARISON_BASIS_RU = (
+    "Одна методика для плана и базы сравнения: оба прогона — ежедневная симуляция сезона 2026 тем же LP, "
+    "тем же флотом и тарифами, проверка каждого прохода по фактической глубине на дату (бюллетени РЕЧ-22, "
+    "GloFAS-синтетика), одинаковый учёт срывов (простой судов по ставке демереджа, груз возвращается в "
+    "спрос, фрахт платится один раз за доставленную тонну), зимник и авиация на остаток, одинаковый штраф "
+    "недовоза. База — «статус-кво»: диспетчер без прогноза глубины (глубина «как сегодня»). Сценарий W: "
+    "статус-кво до даты срыва − W сут, далее план по прогнозу ML v3. Экономия = стоимость статус-кво − "
+    "стоимость сценария; К1 (перевозчик) — сэкономленный простой судов, К2 (бюджет) — остальная разница "
+    "(фрахт, зимник, авиация, штраф недовоза). Блок as_was_2026 — справочная оценка факта по плоским "
+    "тарифам; с планом напрямую не сравнивается."
+)
 
 
 def compare_region_rolling(region: dict[str, Any]) -> dict[str, Any]:
@@ -581,7 +892,7 @@ def compare_region_rolling(region: dict[str, Any]) -> dict[str, Any]:
     fleet = {item["type"]: item for item in region["fleet"]}
     river_tariff = float(fleet["RIVER_STANDARD"]["tariff_rub_per_ton"])
     winter_tariff = float(fleet["WINTER_ROAD"]["tariff_rub_per_ton"])
-    avia_cap = float(fleet["AVIATION_AN26"]["capacity_tons"])
+    avia_cap = max(0.1, float(fleet["AVIATION_AN26"]["capacity_tons"]))
     avia_flight_cost = float(
         fleet["AVIATION_AN26"].get(
             "cost_per_flight_rub",
@@ -614,11 +925,24 @@ def compare_region_rolling(region: dict[str, Any]) -> dict[str, Any]:
     factual_penalty = factual_final_unmet * cat2_pen / 1e6
     factual_generalized_cost = fact_cost + factual_penalty
 
+    sq_outcome = status_quo_outcome(region)
+    sq_plan = _outcome_plan(region, sq_outcome, sq_outcome, None)
     baseline, days, failed, source = _rolling_plan(region, 14)
     optimistic, _, optimistic_failed, optimistic_source = _rolling_plan(region, 21)
+    base_outcome = scenario_outcome(region, 14)
+    opt_outcome = scenario_outcome(region, 21)
 
-    base_avia_cost = baseline.summary.aviation_flights_count * avia_flight_cost / 1e6
-    opt_avia_cost = optimistic.summary.aviation_flights_count * avia_flight_cost / 1e6
+    sq_total = sq_plan.summary.total_cost_mln_rub
+    sq_flights = sq_plan.summary.aviation_flights_count
+    rate = float((region.get("carrier") or {}).get("demurrage_rate_rub_per_day", DEFAULT_DEMURRAGE_RATE_RUB_PER_DAY))
+
+    def _split(plan: ReroutePlan, outcome: SeasonOutcome) -> tuple[float, float, float]:
+        total = sq_total - plan.summary.total_cost_mln_rub
+        k1 = (sq_outcome.idle_vessel_days - outcome.idle_vessel_days) * rate / 1e6
+        return round(total, 3), round(k1, 3), round(total - k1, 3)
+
+    base_total, base_k1, base_k2 = _split(baseline, base_outcome)
+    opt_total, opt_k1, opt_k2 = _split(optimistic, opt_outcome)
 
     field_prov = history.get(
         "field_provenance",
@@ -635,6 +959,7 @@ def compare_region_rolling(region: dict[str, Any]) -> dict[str, Any]:
         },
     )
 
+    sq_block = _outcome_block(sq_outcome, sq_plan)
     return {
         "region_id": region["region_id"],
         "region_name": region["name"],
@@ -661,16 +986,44 @@ def compare_region_rolling(region: dict[str, Any]) -> dict[str, Any]:
             "provenance": "MODEL",
             "provenance_notes": history.get("provenance_notes", ""),
         },
+        "status_quo_2026": {
+            **sq_block,
+            "label_ru": sq_plan.scenario_label_ru,
+            "calibration_vs_fact_ru": (
+                f"Статус-кво модели: рекой {sq_block['river_tons'] + sq_block['lighterage_tons']:,.0f} т, "
+                f"зимник {sq_block['winter_road_tons']:,.0f} т, авиа {sq_block['aviation_flights']} рейс.; "
+                f"факт 2026: рекой {float(region['delivered_fact_tons']):,.0f} т, "
+                f"зимник {float(history.get('fact_emergency_winter_road_tons', 0.0)):,.0f} т, "
+                f"авиа {fact_flights} рейс. Расхождение показывает погрешность модели флота и физики, "
+                f"одинаковую для статус-кво и плана."
+            ).replace(",", " "),
+            "provenance": "MODEL",
+        },
         "baseline_scenario": to_dict(baseline),
         "optimistic_scenario": to_dict(optimistic),
+        "scenario_runs": {
+            "baseline": _outcome_block(base_outcome, baseline),
+            "optimistic": _outcome_block(opt_outcome, optimistic),
+        },
         "deltas": {
-            "baseline_cost_saving_mln_rub": round(factual_generalized_cost - baseline.summary.total_cost_mln_rub, 3),
-            "optimistic_cost_saving_mln_rub": round(factual_generalized_cost - optimistic.summary.total_cost_mln_rub, 3),
-            "cost_comparison_basis_ru": "Транспорт и одинаковый модельный штраф за недовоз в обоих сценариях",
-            "baseline_aviation_cost_saving_mln_rub": round(aviation_cost - base_avia_cost, 3),
-            "optimistic_aviation_cost_saving_mln_rub": round(aviation_cost - opt_avia_cost, 3),
+            "baseline_cost_saving_mln_rub": base_total,
+            "optimistic_cost_saving_mln_rub": opt_total,
+            "cost_comparison_basis_ru": COST_COMPARISON_BASIS_RU,
+            "status_quo_total_cost_mln_rub": round(sq_total, 3),
+            "carrier_k1_saving_baseline_mln_rub": base_k1,
+            "carrier_k1_saving_optimistic_mln_rub": opt_k1,
+            "budget_k2_saving_baseline_mln_rub": base_k2,
+            "budget_k2_saving_optimistic_mln_rub": opt_k2,
+            "baseline_aviation_cost_saving_mln_rub": round(
+                (sq_flights - baseline.summary.aviation_flights_count) * avia_flight_cost / 1e6, 3
+            ),
+            "optimistic_aviation_cost_saving_mln_rub": round(
+                (sq_flights - optimistic.summary.aviation_flights_count) * avia_flight_cost / 1e6, 3
+            ),
             "baseline_avia_flights_avoided": fact_flights - baseline.summary.aviation_flights_count,
             "optimistic_avia_flights_avoided": fact_flights - optimistic.summary.aviation_flights_count,
+            "baseline_avia_flights_avoided_vs_status_quo": sq_flights - baseline.summary.aviation_flights_count,
+            "optimistic_avia_flights_avoided_vs_status_quo": sq_flights - optimistic.summary.aviation_flights_count,
             "cat1_completion_baseline_pct": baseline.summary.cat1_completion_pct,
             "cat1_timely_baseline_pct": baseline.summary.cat1_timely_pre_freeze_pct,
             "cat1_completion_optimistic_pct": optimistic.summary.cat1_completion_pct,

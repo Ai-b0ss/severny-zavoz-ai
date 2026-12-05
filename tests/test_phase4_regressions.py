@@ -134,9 +134,11 @@ def test_solver_consumes_conformal_p05_and_p02_from_forecast():
 def test_extreme_stress_aviation_exceeding_cutoff_disables_dead_gap_protection():
     """When aviation lead_time_days exceeds cutoff_gap, dead_gap_cat1_protected must be False."""
     yakutia = _load_regions_by_id()["yakutia_2026"]
+    # Decision on 24.07 (35 days before the storm): Cat-1 cargo is still in the pool. With a later decision the
+    # status-quo season has already shipped all Cat-1 cargo and only Cat-2 remains (no airlift is justified).
     req = RerouteRequest(
         water_drop_cm=120,
-        early_warning_days=3,
+        early_warning_days=35,
         storm_disruption=True,
         allow_lighterage=False,
         allow_winter_road=False,

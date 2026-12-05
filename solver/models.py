@@ -44,8 +44,8 @@ class RerouteAction(BaseModel):
     departure_date: str | None = None
     arrival_date: str | None = None
     load_fraction: float = Field(default=1.0, ge=0.0, le=1.0, allow_inf_nan=False)
-    passage_checks: list[dict[str, str | int | float]] = Field(default_factory=list)
-    return_passage_checks: list[dict[str, str | int | float]] = Field(default_factory=list)
+    passage_checks: list[dict[str, bool | str | int | float]] = Field(default_factory=list)
+    return_passage_checks: list[dict[str, bool | str | int | float]] = Field(default_factory=list)
     node_id: str
     node_name: str
     river: str
@@ -82,6 +82,9 @@ class RerouteAction(BaseModel):
                 if float(check["depth_p05_cm"]) + 1e-6 < float(check["required_cm"]):
                     raise ValueError(f"Недостаточная глубина участка {check['segment_id']} на {check['date']}")
             for check in self.return_passage_checks:
+                # Beyond the 14-day daily horizon the empty return is advisory (priced risk, re-checked daily).
+                if check.get("binding") is False:
+                    continue
                 if float(check["depth_p05_cm"]) + 1e-6 < float(check["required_cm"]):
                     raise ValueError(
                         f"Недостаточная глубина порожнего возврата на участке {check['segment_id']} на {check['date']}"
@@ -213,8 +216,9 @@ class CounterfactualImpact(BaseModel):
 class CorporateFleetMetrics(BaseModel):
     carrier_name: str
     demurrage_rate_rub_per_day: int = Field(ge=0)
-    saved_vessel_days: float = Field(ge=0.0, allow_inf_nan=False)
-    demurrage_saving_mln_rub: float = Field(ge=0.0, allow_inf_nan=False)
+    # Idle vessel-days avoided vs. the status quo; negative = the plan idles more than the status quo.
+    saved_vessel_days: float = Field(allow_inf_nan=False)
+    demurrage_saving_mln_rub: float = Field(allow_inf_nan=False)
     fleet_load_factor_pct: float = Field(ge=0.0, le=100.0, allow_inf_nan=False)
     cost_basis_ru: str = ""
     provenance: Provenance = "MODEL"

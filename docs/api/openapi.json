@@ -1566,6 +1566,23 @@
           "deltas": {
             "$ref": "#/components/schemas/CompareDeltas"
           },
+          "status_quo_2026": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StatusQuo2026"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scenario_runs": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SeasonRunSummary"
+            },
+            "type": "object",
+            "title": "Scenario Runs"
+          },
           "rolling_days": {
             "anyOf": [
               {
@@ -1712,6 +1729,94 @@
             ],
             "title": "Demurrage Saving Optimistic Mln Rub"
           },
+          "cost_comparison_basis_ru": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Comparison Basis Ru"
+          },
+          "status_quo_total_cost_mln_rub": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Quo Total Cost Mln Rub"
+          },
+          "carrier_k1_saving_baseline_mln_rub": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carrier K1 Saving Baseline Mln Rub"
+          },
+          "carrier_k1_saving_optimistic_mln_rub": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carrier K1 Saving Optimistic Mln Rub"
+          },
+          "budget_k2_saving_baseline_mln_rub": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget K2 Saving Baseline Mln Rub"
+          },
+          "budget_k2_saving_optimistic_mln_rub": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget K2 Saving Optimistic Mln Rub"
+          },
+          "baseline_avia_flights_avoided_vs_status_quo": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Avia Flights Avoided Vs Status Quo"
+          },
+          "optimistic_avia_flights_avoided_vs_status_quo": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Optimistic Avia Flights Avoided Vs Status Quo"
+          },
           "provenance": {
             "type": "string",
             "enum": [
@@ -1814,12 +1919,10 @@
           },
           "saved_vessel_days": {
             "type": "number",
-            "minimum": 0.0,
             "title": "Saved Vessel Days"
           },
           "demurrage_saving_mln_rub": {
             "type": "number",
-            "minimum": 0.0,
             "title": "Demurrage Saving Mln Rub"
           },
           "fleet_load_factor_pct": {
@@ -5978,6 +6081,9 @@
               "additionalProperties": {
                 "anyOf": [
                   {
+                    "type": "boolean"
+                  },
+                  {
                     "type": "string"
                   },
                   {
@@ -5997,6 +6103,9 @@
             "items": {
               "additionalProperties": {
                 "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
                   {
                     "type": "string"
                   },
@@ -6866,6 +6975,97 @@
         ],
         "title": "SeasonCurvePoint"
       },
+      "SeasonRunSummary": {
+        "properties": {
+          "switch_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Switch Date"
+          },
+          "total_cost_mln_rub": {
+            "type": "number",
+            "title": "Total Cost Mln Rub"
+          },
+          "freight_cost_mln_rub": {
+            "type": "number",
+            "title": "Freight Cost Mln Rub"
+          },
+          "demurrage_cost_mln_rub": {
+            "type": "number",
+            "title": "Demurrage Cost Mln Rub"
+          },
+          "unmet_penalty_mln_rub": {
+            "type": "number",
+            "title": "Unmet Penalty Mln Rub"
+          },
+          "river_tons": {
+            "type": "number",
+            "title": "River Tons"
+          },
+          "lighterage_tons": {
+            "type": "number",
+            "title": "Lighterage Tons"
+          },
+          "winter_road_tons": {
+            "type": "number",
+            "title": "Winter Road Tons"
+          },
+          "aviation_tons": {
+            "type": "number",
+            "title": "Aviation Tons"
+          },
+          "aviation_flights": {
+            "type": "integer",
+            "title": "Aviation Flights"
+          },
+          "unmet_tons": {
+            "type": "number",
+            "title": "Unmet Tons"
+          },
+          "failed_trips_loaded": {
+            "type": "integer",
+            "title": "Failed Trips Loaded"
+          },
+          "failed_trips_empty_return": {
+            "type": "integer",
+            "title": "Failed Trips Empty Return"
+          },
+          "idle_vessel_days": {
+            "type": "number",
+            "title": "Idle Vessel Days"
+          },
+          "cat1_timely_pre_freeze_pct": {
+            "type": "number",
+            "title": "Cat1 Timely Pre Freeze Pct"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "total_cost_mln_rub",
+          "freight_cost_mln_rub",
+          "demurrage_cost_mln_rub",
+          "unmet_penalty_mln_rub",
+          "river_tons",
+          "lighterage_tons",
+          "winter_road_tons",
+          "aviation_tons",
+          "aviation_flights",
+          "unmet_tons",
+          "failed_trips_loaded",
+          "failed_trips_empty_return",
+          "idle_vessel_days",
+          "cat1_timely_pre_freeze_pct"
+        ],
+        "title": "SeasonRunSummary",
+        "description": "One daily season simulation (status quo or scenario) on actual 2026 depths."
+      },
       "SeasonalOutlook": {
         "properties": {
           "issued_at": {
@@ -7579,6 +7779,116 @@
         },
         "type": "object",
         "title": "SolverDiagnostics"
+      },
+      "StatusQuo2026": {
+        "properties": {
+          "switch_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Switch Date"
+          },
+          "total_cost_mln_rub": {
+            "type": "number",
+            "title": "Total Cost Mln Rub"
+          },
+          "freight_cost_mln_rub": {
+            "type": "number",
+            "title": "Freight Cost Mln Rub"
+          },
+          "demurrage_cost_mln_rub": {
+            "type": "number",
+            "title": "Demurrage Cost Mln Rub"
+          },
+          "unmet_penalty_mln_rub": {
+            "type": "number",
+            "title": "Unmet Penalty Mln Rub"
+          },
+          "river_tons": {
+            "type": "number",
+            "title": "River Tons"
+          },
+          "lighterage_tons": {
+            "type": "number",
+            "title": "Lighterage Tons"
+          },
+          "winter_road_tons": {
+            "type": "number",
+            "title": "Winter Road Tons"
+          },
+          "aviation_tons": {
+            "type": "number",
+            "title": "Aviation Tons"
+          },
+          "aviation_flights": {
+            "type": "integer",
+            "title": "Aviation Flights"
+          },
+          "unmet_tons": {
+            "type": "number",
+            "title": "Unmet Tons"
+          },
+          "failed_trips_loaded": {
+            "type": "integer",
+            "title": "Failed Trips Loaded"
+          },
+          "failed_trips_empty_return": {
+            "type": "integer",
+            "title": "Failed Trips Empty Return"
+          },
+          "idle_vessel_days": {
+            "type": "number",
+            "title": "Idle Vessel Days"
+          },
+          "cat1_timely_pre_freeze_pct": {
+            "type": "number",
+            "title": "Cat1 Timely Pre Freeze Pct"
+          },
+          "label_ru": {
+            "type": "string",
+            "title": "Label Ru"
+          },
+          "calibration_vs_fact_ru": {
+            "type": "string",
+            "title": "Calibration Vs Fact Ru"
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "total_cost_mln_rub",
+          "freight_cost_mln_rub",
+          "demurrage_cost_mln_rub",
+          "unmet_penalty_mln_rub",
+          "river_tons",
+          "lighterage_tons",
+          "winter_road_tons",
+          "aviation_tons",
+          "aviation_flights",
+          "unmet_tons",
+          "failed_trips_loaded",
+          "failed_trips_empty_return",
+          "idle_vessel_days",
+          "cat1_timely_pre_freeze_pct",
+          "label_ru",
+          "calibration_vs_fact_ru",
+          "provenance"
+        ],
+        "title": "StatusQuo2026"
       },
       "StressKpiSnapshot": {
         "properties": {

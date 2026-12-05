@@ -780,6 +780,7 @@ export function ArcticMap({
   const [projectionMode, setProjectionMode] = useState<"globe" | "mercator">(introEnabled ? "globe" : "mercator");
   const modeSwitchRef = useRef<HTMLDivElement | null>(null);
   const hudDockRef = useRef<HTMLDivElement | null>(null);
+  const hudTlRef = useRef<HTMLDivElement | null>(null);
   const modeIndicatorRef = useSlidingIndicator(modeSwitchRef, mapMode, "data-mode", { padX: 0, fullHeight: true, radius: 6 });
   const [fallbackView, setFallbackView] = useState<"basin" | "globe">("basin");
   const [hoveredBeacon, setHoveredBeacon] = useState<{ rid: string; name: string; x: number; y: number } | null>(null);
@@ -1862,14 +1863,19 @@ export function ArcticMap({
     if (map && map.getZoom() < 3.8) flyToRegion();
   }, [mapLayer, loaded]);
 
-  // Islands stacked above the dock (KPI pill on phones) follow its real height
+  // Islands stacked next to the dock (KPI pill) and under the top-left island (legend popover
+  // on phones) follow their real heights
   useEffect(() => {
-    const el = hudDockRef.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
+    const dock = hudDockRef.current;
+    const tl = hudTlRef.current;
+    if (!dock || !tl || typeof ResizeObserver === "undefined") return;
+    const root = document.documentElement.style;
     const ro = new ResizeObserver(() => {
-      document.documentElement.style.setProperty("--hud-dock-h", `${Math.round(el.offsetHeight)}px`);
+      root.setProperty("--hud-dock-h", `${Math.round(dock.offsetHeight)}px`);
+      root.setProperty("--hud-tl-h", `${Math.round(tl.offsetHeight)}px`);
     });
-    ro.observe(el);
+    ro.observe(dock);
+    ro.observe(tl);
     return () => ro.disconnect();
   }, []);
 
@@ -2385,7 +2391,7 @@ export function ArcticMap({
       )}
 
       {/* Top-left island: basin switcher + analytical layer segment */}
-      <div className="hud-island hud-tl floatingSurface">
+      <div ref={hudTlRef} className="hud-island hud-tl floatingSurface">
         <div className="hud-seg" role="group" aria-label="Выбор региона">
           {regions.map((r) => (
             <button

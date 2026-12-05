@@ -1070,8 +1070,12 @@
     transform: translateY(calc(100% + var(--hud-gap) * 2));
   }
   .legend-popover {
+    /* the top-left island spans the width here: open below it so the basin switch stays usable */
+    top: calc(var(--hud-gap) * 2 + var(--hud-tl-h, 44px));
     right: calc(var(--hud-gap) * 2 + var(--hud-control));
     width: min(248px, calc(100vw - var(--hud-gap) * 4 - var(--hud-control)));
+    max-height: calc(100dvh - var(--hud-tl-h, 44px) - var(--hud-dock-h, 150px) - var(--hud-gap) * 5);
+    overflow-y: auto;
   }
   .pm-row {
     grid-template-columns: 112px repeat(15, minmax(0, 1fr));

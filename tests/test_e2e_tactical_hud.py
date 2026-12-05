@@ -145,6 +145,17 @@ def test_hud_islands_and_collapsed_inspector(hud_browser: Browser, hud_server_ur
     assert page.locator(".legend-card").count() == 0
     page.locator('[data-testid="map-legend-btn"]').click()
     page.locator(".legend-popover .legend-items").wait_for(state="visible", timeout=5000)
+    page.wait_for_timeout(250)
+    pop_box = page.locator(".legend-popover").bounding_box()
+    tl_box = page.locator(".hud-tl").bounding_box()
+    assert pop_box and tl_box
+    overlaps = not (
+        pop_box["x"] >= tl_box["x"] + tl_box["width"]
+        or pop_box["x"] + pop_box["width"] <= tl_box["x"]
+        or pop_box["y"] >= tl_box["y"] + tl_box["height"]
+    )
+    assert not overlaps, f"legend popover covers the basin switch: {pop_box} vs {tl_box}"
+    page.locator('button[data-region="evenkia_2026"]').click(trial=True, timeout=3000)
     page.locator('[data-testid="map-legend-btn"]').click()
     assert page.locator(".legend-card").count() == 0
 

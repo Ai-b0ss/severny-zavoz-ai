@@ -96,14 +96,23 @@ export function App() {
   /* ---------------------------------------------------------------- data */
 
   const regionsQuery = useQuery({ queryKey: ["regions", "all"], queryFn: () => api.regions("all") });
+  const healthQuery = useQuery({ queryKey: ["health"], queryFn: () => api.health(), staleTime: 300_000, retry: false });
   const regions = regionsQuery.data ?? [];
+  const opsStorageReady = healthQuery.data?.ops_storage_ready ?? null;
 
   const ids = RIVER_REGION_IDS;
   const forecastQs = useQueries({ queries: ids.map((rid) => ({ queryKey: ["ops-forecast", rid], queryFn: () => api.forecast(rid, 0, "all") })) });
   const scrubberQs = useQueries({ queries: ids.map((rid) => ({ queryKey: ["ops-scrubber", rid], queryFn: () => api.forecastScrubber(rid), staleTime: 300_000 })) });
   const planQs = useQueries({ queries: ids.map((rid) => ({ queryKey: ["ops-plan", rid], queryFn: () => api.reroute(rid, DEFAULT_REQUEST, "all"), staleTime: 300_000 })) });
   const compareQs = useQueries({ queries: ids.map((rid) => ({ queryKey: ["ops-compare", rid], queryFn: () => api.compare2026(rid), staleTime: 300_000 })) });
-  const journalQs = useQueries({ queries: ids.map((rid) => ({ queryKey: ["ops-journal", rid], queryFn: () => api.getHitlJournal(rid) })) });
+  const journalQs = useQueries({
+    queries: ids.map((rid) => ({
+      queryKey: ["ops-journal", rid],
+      queryFn: () => api.getHitlJournal(rid),
+      enabled: opsStorageReady === true,
+      retry: false,
+    })),
+  });
   const provenanceQuery = useQuery({ queryKey: ["provenance"], queryFn: () => api.getProvenance(), staleTime: 300_000, retry: false });
 
   const bundles = useMemo<Record<string, RegionBundle>>(() => {
@@ -149,6 +158,13 @@ export function App() {
   useEffect(() => {
     writeUrlState({ view, tab, region: filter, date });
   }, [view, tab, filter, date]);
+
+  useEffect(() => {
+    document.title =
+      view === "geo"
+        ? "Геоинформационный центр — Северный завоз AI"
+        : `${HQ_TAB_META[tab].label} · Оперативный штаб — Северный завоз AI`;
+  }, [view, tab]);
 
   useEffect(() => saveAlertStates(alertStates), [alertStates]);
   useEffect(() => saveJournal(journal), [journal]);
@@ -314,6 +330,7 @@ export function App() {
     regions,
     bundles,
     provenance: provenanceQuery.data,
+    opsStorageReady,
     filter,
     setFilter,
     date: effectiveDate,

@@ -8,12 +8,20 @@ function dateLabel(date?: string | null): string {
   return date ? `${date.slice(8, 10)}.${date.slice(5, 7)}` : "—";
 }
 
+const SOURCE_LABEL_RU: Record<string, string> = {
+  FACT_2026: "Факт 2026",
+  FACT_SENTINEL2_STAC: "Факт ДЗЗ",
+  FACT_SENTINEL1_SAR: "Факт ДЗЗ",
+  MODEL: "Модель",
+  ASSUMPTION: "Допущение",
+  CLIMATOLOGY: "Климатология",
+};
+
 function sourceBadge(source: string): ReactElement {
   const provenance = source === "CLIMATOLOGY" ? "ASSUMPTION" : source;
-  const label =
-    source === "CLIMATOLOGY" ? "КЛИМАТОЛОГИЯ" : source === "MODEL" ? "МОДЕЛЬ" : source;
+  const label = SOURCE_LABEL_RU[source] ?? source;
   return (
-    <span className={`badge badge-${provenance}`} title="Происхождение данных">
+    <span className={`prov-tag prov-${provenance}`} title={`Источник: ${label}`}>
       {label}
     </span>
   );

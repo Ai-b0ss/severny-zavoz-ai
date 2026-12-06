@@ -9,7 +9,7 @@ import {
   type RerouteAction,
 } from "../../api/client";
 import { useOps } from "../../ops/context";
-import { RIVERS, fmtNum, newId, nodeMatchesFilter } from "../../ops/model";
+import { RIVERS, fmtNum, newId, nodeMatchesFilter, sloStatusRu } from "../../ops/model";
 import { MEASURE_RU, groupByTransport, type CargoOnlyGroup, type TransportGroup } from "../../ops/transport";
 import { DecisionPassport411 } from "../DecisionPassport411";
 import { BorderBeam } from "../fx/Effects";
@@ -28,11 +28,11 @@ const GOALS: Array<{ id: Goal; label: string; strategy: string; hint: string }> 
 
 type MeasureKey = "reallocate" | "load" | "lighterage" | "aviation" | "winter";
 const MEASURES: Array<{ id: MeasureKey; label: string; hint: string }> = [
-  { id: "reallocate", label: "Перераспределение судов", hint: "REALLOCATE_VESSEL" },
-  { id: "load", label: "Изменение загрузки", hint: "PARTIAL_LOAD — частичная загрузка судна под осадку на перекате" },
-  { id: "lighterage", label: "Перевалка на баржи", hint: "LIGHTERAGE — лихтеровка / паузка" },
-  { id: "aviation", label: "Авиадоставка", hint: "AVIATION_LAST_RESORT" },
-  { id: "winter", label: "Зимники", hint: "WINTER_ROAD" },
+  { id: "reallocate", label: "Перераспределение судов", hint: "Перенаправление судов между участками бассейна" },
+  { id: "load", label: "Изменение загрузки", hint: "Частичная загрузка судна под фактическую осадку на перекате" },
+  { id: "lighterage", label: "Перевалка на баржи", hint: "Лихтеровка и паузка на мелкосидящие баржи" },
+  { id: "aviation", label: "Авиадоставка", hint: "Экстренный авиамост Ан-26 (крайняя мера)" },
+  { id: "winter", label: "Зимники", hint: "Доставка по автозимнику после ледостава" },
 ];
 
 interface RunResult {
@@ -64,6 +64,7 @@ export function OptimizationTab() {
   const [allowed, setAllowed] = useState<Record<MeasureKey, boolean>>({ reallocate: true, load: true, lighterage: true, aviation: true, winter: true });
   const [result, setResult] = useState<RunResult | null>(null);
   const [quote, setQuote] = useState<HitlQuoteResponse | null>(null);
+  const [localAcceptOpen, setLocalAcceptOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [confirmRed, setConfirmRed] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
@@ -71,6 +72,7 @@ export function OptimizationTab() {
   useEffect(() => {
     setResult(null);
     setQuote(null);
+    setLocalAcceptOpen(false);
     setDecision(null);
   }, [regionId]);
 
@@ -98,6 +100,7 @@ export function OptimizationTab() {
     onSuccess: (r) => {
       setResult(r);
       setQuote(null);
+      setLocalAcceptOpen(false);
       setDecision(null);
       ops.addJournal({
         kind: "run",
@@ -134,9 +137,42 @@ export function OptimizationTab() {
       }),
     onSuccess: (q) => {
       setQuote(q);
+      setLocalAcceptOpen(false);
       setConfirmRed(false);
     },
+    onError: (err) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/503|PostgreSQL|storage_unavailable|OPS_DATABASE_URL/i.test(msg)) {
+        setLocalAcceptOpen(true);
+        setRejectOpen(false);
+      }
+    },
   });
+  const handleAcceptClick = () => {
+    setRejectOpen(false);
+    if (ops.opsStorageReady !== true) {
+      setLocalAcceptOpen(true);
+      return;
+    }
+    quoteMut.mutate();
+  };
+  const commitLocalAccept = () => {
+    if (!chosen) return;
+    const localId = `loc-${newId().slice(0, 8)}`;
+    setDecision(`Решение зафиксировано в локальном журнале (${localId}), автономный Shadow Mode — без записи во ФГИС.`);
+    ops.addJournal({
+      kind: "decision",
+      regionId,
+      title: `Рекомендация принята: ${goalSpec.label}`,
+      detail: `Стратегия ${chosen.label_ru}; SLO 411-ФЗ ${sloStatusRu(chosen.slo_411fz_status)}${reason.trim() ? `; ${reason.trim()}` : ""}`,
+    });
+    if (optimizationTarget?.alertId) {
+      const a = ops.alerts.find((x) => x.id === optimizationTarget.alertId);
+      if (a) ops.setAlertStatus(a, "decided", `Принята рекомендация «${goalSpec.label}»`);
+    }
+    setLocalAcceptOpen(false);
+    setReason("");
+  };
   const commitMut = useMutation({
     mutationFn: () => {
       if (!quote || !chosen) throw new Error("Нет котировки");
@@ -158,7 +194,7 @@ export function OptimizationTab() {
         kind: "decision",
         regionId,
         title: `Рекомендация принята: ${goalSpec.label}`,
-        detail: `Стратегия ${chosen?.label_ru}; коммит ${res.commit_id}; SLO 411-ФЗ ${res.slo_411fz_status}`,
+        detail: `Стратегия ${chosen?.label_ru}; коммит ${res.commit_id}; SLO 411-ФЗ ${sloStatusRu(res.slo_411fz_status)}`,
       });
       if (optimizationTarget?.alertId) {
         const a = ops.alerts.find((x) => x.id === optimizationTarget.alertId);
@@ -262,7 +298,7 @@ export function OptimizationTab() {
                 title={`Рекомендация: ${goalSpec.label}`}
                 sub={`Стратегия портфеля: ${chosen.label_ru}`}
                 testId="opt-result"
-                action={<span className={`slo slo-${chosen.slo_411fz_status}`}>SLO 411-ФЗ: {chosen.slo_411fz_status}</span>}
+                action={<span className={`slo slo-${chosen.slo_411fz_status}`}>SLO 411-ФЗ: {sloStatusRu(chosen.slo_411fz_status)}</span>}
               >
                 <p>{chosen.hypothesis_ru}</p>
                 <p className="muted">{chosen.tradeoff_ru}</p>
@@ -299,20 +335,44 @@ export function OptimizationTab() {
                     <Check size={14} aria-hidden="true" /> {decision}
                   </p>
                 )}
-                {!quote ? (
+                {!quote && !localAcceptOpen ? (
                   <div className="btn-row">
-                    <button type="button" className="ui-btn ui-btn-primary" onClick={() => quoteMut.mutate()} disabled={quoteMut.isPending} data-testid="opt-accept">
+                    <button type="button" className="ui-btn ui-btn-primary" onClick={handleAcceptClick} disabled={quoteMut.isPending} data-testid="opt-accept">
                       <Check size={14} aria-hidden="true" /> {quoteMut.isPending ? "Котировка…" : "Принять"}
                     </button>
                     <button type="button" className="ui-btn" onClick={() => setRejectOpen((v) => !v)} aria-expanded={rejectOpen} data-testid="opt-reject">
                       <X size={14} aria-hidden="true" /> Отклонить
                     </button>
                   </div>
-                ) : (
+                ) : localAcceptOpen ? (
+                  <div className="quote" data-testid="opt-quote">
+                    <p>
+                      Подтверждение решения (автономный Shadow Mode): Δ {fmtNum(chosen.delta_cost_mln_rub, 1)} млн ₽, авиарейсы{" "}
+                      {fmtNum(chosen.delta_aviation_flights ?? 0)}, SLO 411-ФЗ <b>{sloStatusRu(chosen.slo_411fz_status)}</b>.
+                    </p>
+                    <p className="muted small">
+                      Серверное хранилище LATCH (PostgreSQL) в локальном автономном режиме не подключено — решение фиксируется в локальном журнале браузера без записи во ФГИС.
+                    </p>
+                    <textarea
+                      className="ui-textarea"
+                      placeholder="Комментарий диспетчера (необязательно)"
+                      value={reason}
+                      onChange={(e) => setReason(e.target.value)}
+                    />
+                    <div className="btn-row">
+                      <button type="button" className="ui-btn ui-btn-primary" onClick={commitLocalAccept} data-testid="opt-commit">
+                        Подтвердить и записать
+                      </button>
+                      <button type="button" className="ui-btn" onClick={() => setLocalAcceptOpen(false)}>
+                        Отмена
+                      </button>
+                    </div>
+                  </div>
+                ) : quote ? (
                   <div className="quote" data-testid="opt-quote">
                     <p>
                       Котировка LATCH: Δ {fmtNum(quote.delta_cost_mln_rub, 1)} млн ₽, авиарейсы {fmtNum(quote.delta_aviation_flights)}, SLO 411-ФЗ{" "}
-                      <b>{quote.slo_411fz_status}</b>, уровень <b>{quote.risk_tier === "red" ? "красный" : "зелёный"}</b>.
+                      <b>{sloStatusRu(quote.slo_411fz_status)}</b>, уровень <b>{quote.risk_tier === "red" ? "красный" : "зелёный"}</b>.
                     </p>
                     {quote.price_of_override_ru && <p className="muted small">{quote.price_of_override_ru}</p>}
                     {redQuote && (
@@ -338,8 +398,8 @@ export function OptimizationTab() {
                       </button>
                     </div>
                   </div>
-                )}
-                {rejectOpen && !quote && (
+                ) : null}
+                {rejectOpen && !quote && !localAcceptOpen && (
                   <div className="quote">
                     <textarea
                       className="ui-textarea"
@@ -353,7 +413,7 @@ export function OptimizationTab() {
                     </button>
                   </div>
                 )}
-                {(quoteMut.isError || commitMut.isError) && (
+                {((quoteMut.isError && !localAcceptOpen) || commitMut.isError) && (
                   <ErrorNote text={((quoteMut.error ?? commitMut.error) as Error | null)?.message ?? "Ошибка LATCH"} />
                 )}
               </Card>

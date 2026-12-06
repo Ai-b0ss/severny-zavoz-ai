@@ -1403,12 +1403,19 @@ export function ArcticMap({
     sarMarkersRef.current = [];
     if (!map || !loaded || mapLayer !== "sar_shoals" || !sarShoals?.features?.length) return;
 
+    const sarProvLabel = (p: string) => (p === "FACT_SENTINEL1_SAR" ? "Факт ДЗЗ (Sentinel-1 SAR)" : p === "FACT_2026" ? "Факт 2026" : p);
+    const rankedAreas = sarShoals.features
+      .map((f) => normalizeSarProps(f.properties).areaKm2 ?? 0)
+      .sort((a, b) => b - a);
+    const primaryCutoff = rankedAreas[Math.min(2, Math.max(0, rankedAreas.length - 1))] ?? 0;
+
     sarShoals.features.forEach((feat) => {
       const c = polygonCentroid(feat.geometry);
       if (!c) return;
       const sar = normalizeSarProps(feat.properties);
+      const isPrimary = (sar.areaKm2 ?? 0) >= primaryCutoff && primaryCutoff > 0;
       const el = document.createElement("div");
-      el.className = "sar-shoal-marker";
+      el.className = `sar-shoal-marker${isPrimary ? " is-primary" : ""}`;
       el.setAttribute("data-testid", "sar-shoal-marker");
       el.setAttribute("data-sar-provenance", sar.provenance);
       el.innerHTML = `
@@ -1422,7 +1429,7 @@ export function ArcticMap({
       const popup = new maplibregl.Popup({ offset: 14, closeOnClick: false }).setHTML(`
         <div class="map-popup-body">
           <div class="map-popup-title">${escapeHtml(sar.name)}</div>
-          <div class="map-popup-meta">${escapeHtml(sar.sensor)} · ${escapeHtml(sar.provenance)}</div>
+          <div class="map-popup-meta">${escapeHtml(sar.sensor)} · ${escapeHtml(sarProvLabel(sar.provenance))}</div>
           ${sar.river ? `<div>Река: <strong>${escapeHtml(sar.river)}</strong> · Орбита: <strong class="mono">${escapeHtml(sar.orbitDate)}</strong></div>` : `<div>Орбита: <strong class="mono">${escapeHtml(sar.orbitDate)}</strong></div>`}
           <div>Площадь отмели: <strong class="mono">${escapeHtml(fmtSarArea(sar.areaKm2))}</strong> · <strong class="mono">${escapeHtml(fmtSarSignal(sar))}</strong></div>
           <div>Облачность S2 в тот же день: <strong class="mono">${escapeHtml(cloud)}</strong> — радар её пробивает</div>
@@ -2033,7 +2040,7 @@ export function ArcticMap({
       if (noData) {
         return `
         <div style="min-width:200px">
-          <div style="font-weight:600;font-size:13px;margin-bottom:4px">${escapeHtml(n.node_name)}</div>
+          <div style="font-weight:600;font-size:13px;margin-bottom:4px;padding-right:18px">${escapeHtml(n.node_name)}</div>
           <div>Нет данных за выбранную дату — статус не определён.</div>
         </div>`;
       }
@@ -2042,7 +2049,7 @@ export function ArcticMap({
         : "Гидропост AllRivers + GloFAS";
       return `
         <div style="min-width:225px">
-          <div style="font-weight:600;font-size:13px;margin-bottom:4px">${escapeHtml(n.node_name)}</div>
+          <div style="font-weight:600;font-size:13px;margin-bottom:4px;padding-right:18px">${escapeHtml(n.node_name)}</div>
           <div style="font-size:11px;opacity:0.78;margin-bottom:7px">${escapeHtml(hydroLabel)}</div>
           <div>Перекат: <strong>${escapeHtml(n.limiting_shoal)}</strong></div>
           <div>Глубина (${escapeHtml(periodLabel)}): <strong style="font-family:var(--font-mono)">${escapeHtml(liveDepth)} см</strong>${depthDelta !== 0 ? ` <span style="opacity:0.8">(${depthDelta > 0 ? `+${depthDelta}` : depthDelta} см стресс)</span>` : ""}</div>
@@ -2190,7 +2197,11 @@ export function ArcticMap({
       const el = document.createElement("button");
       el.type = "button";
       el.className = `alert-pin risk-${lead.severity}`;
-      el.textContent = "!";
+      const glyph = document.createElement("span");
+      glyph.className = "alert-pin-glyph";
+      glyph.setAttribute("aria-hidden", "true");
+      glyph.textContent = "!";
+      el.appendChild(glyph);
       el.setAttribute("data-testid", "map-alert-pin");
       el.setAttribute("data-alert-id", lead.id);
       el.setAttribute("aria-label", `Алерт: ${lead.title}${pins.length > 1 ? ` и ещё ${pins.length - 1}` : ""}`);
@@ -2769,7 +2780,9 @@ export function ArcticMap({
               <>
                 <div className="map-sar-head">
                   <strong>{hoveredSar.name}</strong>
-                  <span className="badge badge-sar mono">{hoveredSar.provenance}</span>
+                  <span className="prov-tag prov-FACT_SENTINEL2_STAC" data-sar-provenance={hoveredSar.provenance}>
+                    {hoveredSar.provenance === "FACT_SENTINEL1_SAR" ? "Факт ДЗЗ (SAR)" : hoveredSar.provenance}
+                  </span>
                 </div>
                 <div className="map-sar-meta mono">
                   <span>{hoveredSar.sensor}</span>
@@ -2789,9 +2802,11 @@ export function ArcticMap({
               <div className="map-sar-summary-line">
                 <Radio size={13} className="map-sar-icon" aria-hidden="true" />
                 <span>
-                  <strong>Sentinel-1 SAR (VV/VH):</strong> {sarLoading ? "загрузка…" : `${sarCount} отмелей · наведите на полигон`}
+                  <strong>Sentinel-1 SAR (VV/VH):</strong> {sarLoading ? "загрузка…" : `${sarCount} отмелей · наведите на маркер`}
                 </span>
-                <span className="badge badge-sar mono">FACT_SENTINEL1_SAR</span>
+                <span className="prov-tag prov-FACT_SENTINEL2_STAC" data-sar-provenance="FACT_SENTINEL1_SAR">
+                  Факт ДЗЗ (SAR)
+                </span>
               </div>
             )}
           </div>

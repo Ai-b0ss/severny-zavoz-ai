@@ -1,5 +1,5 @@
 import { useOps } from "../../ops/context";
-import { fmtNum, regionIdsFor } from "../../ops/model";
+import { fmtNum, humanizeProvenanceNotes, regionIdsFor } from "../../ops/model";
 import { Legend, PairedBars, SwatchBox, type PairedMetric } from "./Charts";
 import { Card, ErrorNote, HqHeader, ProvTag, Skeleton } from "./ui";
 
@@ -86,7 +86,7 @@ export function RetroTab() {
                   <ProvTag p={fm?.provenance ?? "MODEL"} />
                 </span>
               </div>
-              <p className="muted small">{was.provenance_notes}</p>
+              <p className="muted small">{humanizeProvenanceNotes(was.provenance_notes)}</p>
             </div>
           </Card>
         );

@@ -82,7 +82,7 @@ export function AlertsTab() {
         header: "Период",
         accessorFn: (a) => a.validFrom ?? "",
         cell: ({ row }) => (
-          <span className="tnum">
+          <span className="tnum cell-nowrap">
             {fmtDate(row.original.validFrom)} — {fmtDate(row.original.validTo)}
           </span>
         ),
@@ -163,7 +163,7 @@ export function AlertsTab() {
           </button>
         ))}
       </div>
-      <Card title="Реестр алертов" sub="Прогнозные — риск узлов ML; логистические — отказы солвера и недовоз; технические — sensor_health. «Решение принято» ≠ «Устранён».">
+      <Card title="Реестр алертов" sub="Прогнозные — риск узлов ML; логистические — отказы солвера и недовоз; технические — контроль датчиков. «Решение принято» ≠ «Устранён».">
         <DataTable
           testId="alerts-table"
           data={rows}

@@ -387,6 +387,31 @@ def test_overview_kpis_alerts_and_map_fly(browser: Browser, server_url: str) -> 
     page.context.close()
 
 
+def test_hq_date_calendar(browser: Browser, server_url: str) -> None:
+    page, watch = _open(browser, server_url, 1440, 900, "?view=hq&tab=overview&region=yana&date=2026-08-14")
+    page.wait_for_selector('[data-testid="tab-overview"]', timeout=15000)
+    chip = page.locator('[data-testid="hq-date"]')
+    assert "14 августа 2026" in chip.inner_text()
+    chip.click()
+    cal = page.locator('[data-testid="date-picker"]')
+    cal.wait_for(state="visible", timeout=5000)
+    assert "Август 2026" in page.locator('[data-testid="date-picker-month"]').inner_text()
+    page.get_by_role("button", name="Следующий месяц").click()
+    assert "Сентябрь 2026" in page.locator('[data-testid="date-picker-month"]').inner_text()
+    page.locator('[data-date="2026-09-10"]').click()
+    assert cal.count() == 0, "the calendar closes after a pick"
+    assert "10 сентября 2026" in chip.inner_text()
+    assert _query(page)["date"] == "2026-09-10"
+    # Escape closes without changing the date
+    chip.click()
+    cal.wait_for(state="visible", timeout=5000)
+    page.keyboard.press("Escape")
+    assert cal.count() == 0
+    assert _query(page)["date"] == "2026-09-10"
+    watch.assert_clean()
+    page.context.close()
+
+
 def test_optimization_before_after_and_reject_journal(browser: Browser, server_url: str) -> None:
     page, watch = _open(browser, server_url, 1440, 900, "?view=hq&tab=optimization&region=yana")
     page.wait_for_selector('[data-testid="opt-run"]', timeout=20000)

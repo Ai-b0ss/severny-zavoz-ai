@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Play, ShieldAlert, X } from "lucide-react";
 import {
   api,
+  isStorageUnavailableError,
   type HitlQuoteResponse,
   type ParetoPortfolioResponse,
   type ParetoStrategy,
@@ -33,11 +34,11 @@ const GOALS: Array<{ id: Goal; label: string; strategy: string; hint: string }> 
 
 type MeasureKey = "reallocate" | "load" | "lighterage" | "aviation" | "winter";
 const MEASURES: Array<{ id: MeasureKey; label: string; hint: string }> = [
-  { id: "reallocate", label: "Перераспределение судов", hint: "REALLOCATE_VESSEL" },
-  { id: "load", label: "Изменение загрузки", hint: "PARTIAL_LOAD — частичная загрузка судна под осадку на перекате" },
-  { id: "lighterage", label: "Перевалка на баржи", hint: "LIGHTERAGE — лихтеровка / паузка" },
-  { id: "aviation", label: "Авиадоставка", hint: "AVIATION_LAST_RESORT" },
-  { id: "winter", label: "Зимники", hint: "WINTER_ROAD" },
+  { id: "reallocate", label: "Перераспределение судов", hint: "Перенаправление судов между участками бассейна" },
+  { id: "load", label: "Изменение загрузки", hint: "Частичная загрузка судна под фактическую осадку на перекате" },
+  { id: "lighterage", label: "Перевалка на баржи", hint: "Лихтеровка и паузка на мелкосидящие баржи" },
+  { id: "aviation", label: "Авиадоставка", hint: "Экстренный авиамост Ан-26 (крайняя мера)" },
+  { id: "winter", label: "Зимники", hint: "Доставка по автозимнику после ледостава" },
 ];
 
 /** Goal of the form → objective of the HQ server optimiser. */
@@ -74,6 +75,7 @@ export function OptimizationTab() {
   const [allowed, setAllowed] = useState<Record<MeasureKey, boolean>>({ reallocate: true, load: true, lighterage: true, aviation: true, winter: true });
   const [result, setResult] = useState<RunResult | null>(null);
   const [quote, setQuote] = useState<HitlQuoteResponse | null>(null);
+  const [localAcceptOpen, setLocalAcceptOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [confirmRed, setConfirmRed] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
@@ -81,6 +83,7 @@ export function OptimizationTab() {
   useEffect(() => {
     setResult(null);
     setQuote(null);
+    setLocalAcceptOpen(false);
     setDecision(null);
   }, [regionId]);
 
@@ -133,6 +136,7 @@ export function OptimizationTab() {
     onSuccess: (r) => {
       setResult(r);
       setQuote(null);
+      setLocalAcceptOpen(false);
       setDecision(null);
       if (r.serverPlanId) {
         ops.server.refresh();
@@ -172,10 +176,43 @@ export function OptimizationTab() {
         allow_winter_road: result?.allowWinter ?? allowed.winter,
       }),
     onSuccess: (q) => {
+      if (ops.opsStorageReady === null) ops.reportOpsStorageReady(true);
       setQuote(q);
+      setLocalAcceptOpen(false);
       setConfirmRed(false);
     },
+    onError: (err) => {
+      if (isStorageUnavailableError(err)) {
+        ops.reportOpsStorageReady(false);
+        setLocalAcceptOpen(true);
+        setRejectOpen(false);
+      }
+    },
   });
+  const handleAcceptClick = () => {
+    setRejectOpen(false);
+    if (ops.opsStorageReady === false) {
+      setLocalAcceptOpen(true);
+      return;
+    }
+    quoteMut.mutate();
+  };
+  const commitLocalAccept = () => {
+    if (!chosen) return;
+    setDecision("Решение записано в журнал действий. В государственные системы ничего не отправляется.");
+    ops.addJournal({
+      kind: "decision",
+      regionId,
+      title: `Рекомендация принята: ${goalSpec.label}`,
+      detail: `Стратегия ${chosen.label_ru}; требования 411-ФЗ — ${SLO_RU[chosen.slo_411fz_status] ?? chosen.slo_411fz_status}${reason.trim() ? `; ${reason.trim()}` : ""}`,
+    });
+    if (optimizationTarget?.alertId) {
+      const a = ops.alerts.find((x) => x.id === optimizationTarget.alertId);
+      if (a) ops.setAlertStatus(a, "decided", `Принята рекомендация «${goalSpec.label}»`);
+    }
+    setLocalAcceptOpen(false);
+    setReason("");
+  };
   const commitMut = useMutation({
     mutationFn: () => {
       if (!quote || !chosen) throw new Error("Нет котировки");
@@ -338,16 +375,41 @@ export function OptimizationTab() {
                     <Check size={14} aria-hidden="true" /> {decision}
                   </p>
                 )}
-                {!quote ? (
+                {!quote && !localAcceptOpen ? (
                   <div className="btn-row">
-                    <button type="button" className="ui-btn ui-btn-primary" onClick={() => quoteMut.mutate()} disabled={quoteMut.isPending} data-testid="opt-accept">
+                    <button type="button" className="ui-btn ui-btn-primary" onClick={handleAcceptClick} disabled={quoteMut.isPending} data-testid="opt-accept">
                       <Check size={14} aria-hidden="true" /> {quoteMut.isPending ? "Оценка…" : "Принять"}
                     </button>
                     <button type="button" className="ui-btn" onClick={() => setRejectOpen((v) => !v)} aria-expanded={rejectOpen} data-testid="opt-reject">
                       <X size={14} aria-hidden="true" /> Отклонить
                     </button>
                   </div>
-                ) : (
+                ) : localAcceptOpen ? (
+                  <div className="quote" data-testid="opt-quote">
+                    <p>
+                      Подтверждение решения: бюджет {fmtNum(chosen.delta_cost_mln_rub, 1)} млн ₽, авиарейсы{" "}
+                      {fmtNum(chosen.delta_aviation_flights ?? 0)}, требования 411-ФЗ —{" "}
+                      <b>{SLO_RU[chosen.slo_411fz_status] ?? chosen.slo_411fz_status}</b>.
+                    </p>
+                    <p className="muted small">
+                      Серверное хранилище в локальном автономном режиме не подключено — решение фиксируется в локальном журнале браузера без записи во ФГИС.
+                    </p>
+                    <textarea
+                      className="ui-textarea"
+                      placeholder="Комментарий диспетчера (необязательно)"
+                      value={reason}
+                      onChange={(e) => setReason(e.target.value)}
+                    />
+                    <div className="btn-row">
+                      <button type="button" className="ui-btn ui-btn-primary" onClick={commitLocalAccept} data-testid="opt-commit">
+                        Подтвердить и записать
+                      </button>
+                      <button type="button" className="ui-btn" onClick={() => setLocalAcceptOpen(false)}>
+                        Отмена
+                      </button>
+                    </div>
+                  </div>
+                ) : quote ? (
                   <div className="quote" data-testid="opt-quote">
                     <p>
                       Оценка решения: бюджет {fmtNum(quote.delta_cost_mln_rub, 1)} млн ₽, авиарейсы {fmtNum(quote.delta_aviation_flights)}, требования 411-ФЗ —{" "}
@@ -377,8 +439,8 @@ export function OptimizationTab() {
                       </button>
                     </div>
                   </div>
-                )}
-                {rejectOpen && !quote && (
+                ) : null}
+                {rejectOpen && !quote && !localAcceptOpen && (
                   <div className="quote">
                     <textarea
                       className="ui-textarea"
@@ -392,7 +454,7 @@ export function OptimizationTab() {
                     </button>
                   </div>
                 )}
-                {(quoteMut.isError || commitMut.isError) && (
+                {((quoteMut.isError && !localAcceptOpen) || commitMut.isError) && (
                   <ErrorNote text={((quoteMut.error ?? commitMut.error) as Error | null)?.message ?? "Не удалось записать решение"} />
                 )}
               </Card>

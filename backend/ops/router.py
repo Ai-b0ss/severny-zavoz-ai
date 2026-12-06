@@ -15,7 +15,16 @@ from pydantic import Field
 from backend.ops import alerts as alerts_svc
 from backend.ops import jobs as jobs_svc
 from backend.ops import planning, views
-from backend.ops.common import OpsError, clamp_limit, decode_cursor, encode_cursor, iso_utc, parse_2026_date, parse_date
+from backend.ops.common import (
+    OpsError,
+    clamp_limit,
+    decode_cursor_fields,
+    encode_cursor,
+    iso_date,
+    iso_utc,
+    parse_2026_date,
+    parse_date,
+)
 from backend.ops.db import transaction
 from backend.ops.refdata import build_observations, build_reference
 from backend.ops.schemas import (
@@ -41,6 +50,7 @@ from backend.ops.schemas import (
     RecommendationDTO,
     RecommendationListResponse,
     RegionReference,
+    StoredForecastDTO,
     StoredPlanDTO,
     TrainingJobRequest,
 )
@@ -186,13 +196,13 @@ def build_router(
         """Сведения и метрики версии модели (split/горизонт/источник — в metrics)."""
         return jobs_svc.get_model_version(version)
 
-    @r.get("/ops/forecasts/{forecast_id}")
+    @r.get("/ops/forecasts/{forecast_id}", response_model=StoredForecastDTO)
     def get_forecast_by_id(forecast_id: str) -> dict[str, Any]:
         """Неизменяемый прогноз, сохранённый job forecast_inference."""
         row = get_forecast(forecast_id)
         if row is None:
             raise OpsError(404, "forecast_not_found", f"Прогноз '{forecast_id[:64]}' не найден")
-        return {"forecast_id": row["forecast_id"], "region_id": row["region_id"], "issue_date": row["issue_date"].isoformat(),
+        return {"forecast_id": row["forecast_id"], "region_id": row["region_id"], "issue_date": iso_date(row["issue_date"]),
                 "water_drop_cm": row["water_drop_cm"], "model_version": row["model_version"],
                 "data_version": row["data_version"], "computed_at": iso_utc(row["computed_at"]), "job_id": row["job_id"],
                 "forecast": row["payload"], "provenance": "MODEL"}
@@ -239,6 +249,8 @@ def build_router(
         as_of = parse_2026_date(as_of_date, "as_of_date")
         d_from = parse_date(date_from, "from")
         d_to = parse_date(date_to, "to")
+        if d_from is not None and d_to is not None and d_to < d_from:
+            raise OpsError(422, "invalid_date_range", "to раньше from")
         where, params = ["TRUE"], []
         if d_from is not None:
             where.append("occurred_at >= %s::date")
@@ -258,7 +270,7 @@ def build_router(
         if related_id:
             where.append("EXISTS (SELECT 1 FROM jsonb_each_text(related) j WHERE j.value = %s)")
             params.append(related_id)
-        cur = decode_cursor(cursor)
+        cur = decode_cursor_fields(cursor, ("t", "id"), datetime_keys=("t",))
         if cur:
             where.append("(occurred_at, event_id) < (%s::timestamptz, %s)")
             params += [cur["t"], cur["id"]]

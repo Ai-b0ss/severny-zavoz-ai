@@ -70,7 +70,13 @@ from backend.dropin_region import (
     set_cached_dynamic_sensitivity,
     unregister_dynamic_region,
 )
-from backend.stress_test import StressTestRequest, StressTestResponse, run_stress_test
+from backend.stress_test import (
+    RegionStressTestRequest,
+    StressTestRequest,
+    StressTestResponse,
+    invalidate_stress_caches,
+    run_stress_test,
+)
 from backend.whatif_agent import WhatIfAgentRequest, WhatIfAgentResponse, run_whatif_agent
 from ml.forecast_model import (
     ALERT_THRESHOLD,
@@ -111,7 +117,12 @@ from solver.optimizer import (
 from solver.models import Objective
 from backend.ops import bootstrap as ops_bootstrap
 from backend.ops.common import OpsError, active_model_version as _ops_model_version, data_version as _ops_data_version
-from backend.ops.db import StorageUnavailable, database_url as _ops_database_url, truncate_all_for_tests
+from backend.ops.db import (
+    StorageUnavailable,
+    database_url as _ops_database_url,
+    is_available as _ops_db_available,
+    truncate_all_for_tests,
+)
 from backend.ops.hitl import commit_quote as _ops_commit_quote, create_quote as _ops_create_quote
 from backend.ops import store as ops_store
 
@@ -332,6 +343,7 @@ class HealthResponse(BaseModel):
     regions_loaded: int = Field(ge=0)
     geo_files_ready: bool
     frontend_ready: bool
+    ops_storage_ready: bool = False
     precomputed_loaded: bool = False
     precomputed_sha256: str | None = None
     precomputed_regions: list[str] = Field(default_factory=list)
@@ -1022,7 +1034,7 @@ class _Sprint4RequestFields(BaseModel):
 
     as_of_date: str | None = Field(default=None, description="Дата выпуска прогноза/решения YYYY-MM-DD")
     objective: Objective | None = Field(default=None)
-    max_budget_increase_pct: float | None = Field(default=None, ge=0.0, le=500.0)
+    max_budget_increase_pct: float | None = Field(default=None, ge=0.0, le=500.0, allow_inf_nan=False)
     allow_aviation: bool = Field(default=True)
     allow_partial_load: bool = Field(default=True)
     allow_reallocation: bool = Field(default=True)
@@ -1058,8 +1070,8 @@ class HitlQuoteRequest(_Sprint4RequestFields):
 
     @model_validator(mode="after")
     def _validate_caps(self) -> "HitlQuoteRequest":
-        # Reuse RerouteRequest validation for excluded_actions & node_caps
-        RerouteRequest(
+        # Reuse RerouteRequest validation & normalization for excluded_actions, node_caps & Sprint 4B fields
+        validated = RerouteRequest(
             as_of_date=self.as_of_date,
             water_drop_cm=self.water_drop_cm,
             early_warning_days=self.early_warning_days,
@@ -1067,9 +1079,17 @@ class HitlQuoteRequest(_Sprint4RequestFields):
             allow_lighterage=self.allow_lighterage,
             allow_winter_road=self.allow_winter_road,
             scenario=self.scenario,
+            objective=self.objective,
+            max_budget_increase_pct=self.max_budget_increase_pct,
+            allow_aviation=self.allow_aviation,
+            allow_partial_load=self.allow_partial_load,
+            allow_reallocation=self.allow_reallocation,
             excluded_actions=self.excluded_actions,
             node_caps=self.node_caps,
         )
+        self.as_of_date = validated.as_of_date
+        self.excluded_actions = validated.excluded_actions
+        self.node_caps = validated.node_caps
         return self
 
 
@@ -1185,7 +1205,7 @@ class ParetoPortfolioRequest(_Sprint4RequestFields):
 
     @model_validator(mode="after")
     def _validate_caps(self) -> "ParetoPortfolioRequest":
-        RerouteRequest(
+        validated = RerouteRequest(
             as_of_date=self.as_of_date,
             water_drop_cm=self.water_drop_cm,
             early_warning_days=self.early_warning_days,
@@ -1193,9 +1213,17 @@ class ParetoPortfolioRequest(_Sprint4RequestFields):
             allow_lighterage=self.allow_lighterage,
             allow_winter_road=self.allow_winter_road,
             scenario=self.scenario,
+            objective=self.objective,
+            max_budget_increase_pct=self.max_budget_increase_pct,
+            allow_aviation=self.allow_aviation,
+            allow_partial_load=self.allow_partial_load,
+            allow_reallocation=self.allow_reallocation,
             excluded_actions=self.excluded_actions,
             node_caps=self.node_caps,
         )
+        self.as_of_date = validated.as_of_date
+        self.excluded_actions = validated.excluded_actions
+        self.node_caps = validated.node_caps
         return self
 
 
@@ -1342,6 +1370,37 @@ async def _unhandled_exception_handler(_request: Request, _exc: Exception) -> JS
     )
 
 
+def canonicalize_openapi_spec(spec: dict[str, Any]) -> dict[str, Any]:
+    """Normalize Pydantic/FastAPI minor-version OpenAPI noise without dropping constraints.
+
+    Pydantic >= 2.12 emits explicit ``"additionalProperties": true`` (the JSON Schema
+    default) on untyped ``type: "object"`` nodes (``dict[str, Any]``) and adds optional
+    ``ctx`` / ``input`` properties to the built-in ``ValidationError`` schema. Stripping
+    only those version-dependent defaults keeps ``docs/api/openapi.json`` parity checks
+    stable across Pydantic 2.10 (requirements pin) and Pydantic 2.12 (Python 3.13 host).
+    """
+
+    def _walk(node: Any) -> Any:
+        if isinstance(node, dict):
+            is_untyped_obj = node.get("type") == "object" and "properties" not in node
+            out: dict[str, Any] = {}
+            for k, v in node.items():
+                if k == "additionalProperties" and v is True and is_untyped_obj:
+                    continue
+                out[k] = _walk(v)
+            return out
+        if isinstance(node, list):
+            return [_walk(x) for x in node]
+        return node
+
+    normalized: dict[str, Any] = _walk(spec)
+    val_err = normalized.get("components", {}).get("schemas", {}).get("ValidationError")
+    if isinstance(val_err, dict) and isinstance(val_err.get("properties"), dict):
+        val_err["properties"].pop("ctx", None)
+        val_err["properties"].pop("input", None)
+    return normalized
+
+
 # ---------------------------------------------------------------------------
 # Sprint 4B: Оперативный штаб и Геоинформационный центр (/api/ops, PostgreSQL)
 # ---------------------------------------------------------------------------
@@ -1353,6 +1412,22 @@ def _ops_list_regions() -> list[dict[str, Any]]:
 def _ops_on_model_published() -> None:
     with _COMPUTE_CACHE_LOCK:
         _COMPUTE_CACHE.clear()
+    try:
+        from ml.forecast_model import clear_forecast_caches
+
+        clear_forecast_caches()
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        from solver.rolling import clear_rolling_cache
+
+        clear_rolling_cache()
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        invalidate_stress_caches()
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _include_ops_router() -> None:
@@ -1700,25 +1775,29 @@ def _find_non_finite_paths(obj: Any, path: str = "$", depth: int = 0, out: list[
     return out
 
 
-_SCRUBBER_CACHE_KEY: tuple[int, int] | None = None
-_SCRUBBER_CACHE: dict[str, Any] | None = None
+_SCRUBBER_CACHE_LOCK = threading.Lock()
+_SCRUBBER_CACHE_STATE: tuple[tuple[str, int, int], dict[str, Any]] | None = None
 
 
 def _load_scrubber_payload() -> dict[str, Any] | None:
-    global _SCRUBBER_CACHE_KEY, _SCRUBBER_CACHE
+    global _SCRUBBER_CACHE_STATE
     if not SCRUBBER_PATH.is_file():
         return None
     try:
         st = SCRUBBER_PATH.stat()
-        key = (st.st_mtime_ns, st.st_size)
-        if _SCRUBBER_CACHE is not None and _SCRUBBER_CACHE_KEY == key:
-            return _SCRUBBER_CACHE
-        parsed = json.loads(SCRUBBER_PATH.read_text(encoding="utf-8"))
-        if not isinstance(parsed, dict) or not isinstance(parsed.get("regions"), dict):
-            return None
-        _SCRUBBER_CACHE_KEY = key
-        _SCRUBBER_CACHE = parsed
-        return parsed
+        key = (str(SCRUBBER_PATH), st.st_mtime_ns, st.st_size)
+        state = _SCRUBBER_CACHE_STATE
+        if state is not None and state[0] == key:
+            return state[1]
+        with _SCRUBBER_CACHE_LOCK:
+            state = _SCRUBBER_CACHE_STATE
+            if state is not None and state[0] == key:
+                return state[1]
+            parsed = json.loads(SCRUBBER_PATH.read_text(encoding="utf-8"))
+            if not isinstance(parsed, dict) or not isinstance(parsed.get("regions"), dict):
+                return None
+            _SCRUBBER_CACHE_STATE = (key, parsed)
+            return parsed
     except (OSError, json.JSONDecodeError):
         return None
 
@@ -2041,6 +2120,7 @@ def health() -> HealthResponse:
         regions_loaded=len(regs),
         geo_files_ready=geo_ready,
         frontend_ready=frontend_ready,
+        ops_storage_ready=bool(_ops_db_available()),
         precomputed_loaded=bool(pre["available"] and pre["valid_json"]),
         precomputed_sha256=pre["sha256"],
         precomputed_regions=pre["regions"],
@@ -2100,6 +2180,7 @@ def list_regions(
 @app.get(
     "/api/regions/template/kolyma_2026",
     response_model=DropInRegionPayload,
+    response_model_exclude_none=True,
     responses={200: {"description": "Готовый синтетический JSON-шаблон 3-го региона (Колымский бассейн)"}},
 )
 def get_kolyma_template() -> dict[str, Any]:
@@ -2220,6 +2301,43 @@ def post_stress_test(req: StressTestRequest) -> StressTestResponse:
     """Live interactive HiGHS MILP stress-test («Сломай наш план») across built-in & dynamic basins."""
     region = _get(req.region_id)
     return run_stress_test(region, req)
+
+
+@app.post(
+    "/api/regions/{region_id}/stress-test",
+    response_model=StressTestResponse,
+    responses={
+        404: {"model": ErrorResponse, "description": "Регион не найден"},
+        422: {
+            "model": ErrorResponse,
+            "description": "Некорректные параметры стресс-теста или несовпадение region_id",
+        },
+    },
+)
+def post_region_stress_test(
+    region_id: str,
+    req: RegionStressTestRequest | None = None,
+) -> StressTestResponse:
+    """Path-scoped compatible alias for POST /api/stress-test («Сломай наш план»)."""
+    payload = req or RegionStressTestRequest()
+    if payload.region_id is not None and payload.region_id != region_id:
+        raise HTTPException(
+            status_code=422,
+            detail=f"region_id в теле запроса ('{payload.region_id}') не совпадает с region_id в пути ('{region_id}')",
+        )
+    region = _get(region_id)
+    full_req = StressTestRequest(
+        region_id=region_id,
+        depth_shift_cm=payload.depth_shift_cm,
+        freeze_shift_days=payload.freeze_shift_days,
+        aviation_tariff_pct=payload.aviation_tariff_pct,
+        wind_speed_ms=payload.wind_speed_ms,
+        wind_direction_deg=payload.wind_direction_deg,
+        fuel_shortage_pct=payload.fuel_shortage_pct,
+        vessel_breakdown_count=payload.vessel_breakdown_count,
+        scenario=payload.scenario,
+    )
+    return run_stress_test(region, full_req)
 
 
 def _resolve_baseline_plan_for_agent(region_id: str, scenario: str = "baseline") -> ReroutePlan:
@@ -3068,6 +3186,25 @@ def _validate_simulate_region_payload(region: dict[str, Any]) -> None:
         for opt_draft in ("draft_empty_cm", "draft_hull_cm"):
             if fitem.get(opt_draft) is not None:
                 _validate_finite_range(fitem[opt_draft], f"fleet[{idx}].{opt_draft}", min_val=0.0, max_val=10000.0)
+        if is_river_fleet:
+            empty_d = float(fitem.get("draft_empty_cm") or 0.0)
+            loaded_d = float(fitem["draft_loaded_cm"])
+            if loaded_d <= empty_d:
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        f"Поле fleet[{idx}].draft_loaded_cm ({loaded_d}) должно быть строго больше "
+                        f"draft_empty_cm ({empty_d})"
+                    ),
+                )
+            if fitem.get("draft_hull_cm") is not None and float(fitem["draft_hull_cm"]) <= empty_d:
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        f"Поле fleet[{idx}].draft_hull_cm ({fitem['draft_hull_cm']}) должно быть строго больше "
+                        f"draft_empty_cm ({empty_d})"
+                    ),
+                )
         if fitem.get("max_seasonal_capacity_tons") is not None:
             _validate_finite_range(
                 fitem["max_seasonal_capacity_tons"],
@@ -3098,6 +3235,15 @@ def _validate_simulate_region_payload(region: dict[str, Any]) -> None:
         )
 
 
+def _strip_none_dict_keys(obj: Any) -> Any:
+    """Recursively drop keys whose value is None from nested dicts while preserving lists."""
+    if isinstance(obj, dict):
+        return {k: _strip_none_dict_keys(v) for k, v in obj.items() if v is not None}
+    if isinstance(obj, list):
+        return [_strip_none_dict_keys(item) for item in obj]
+    return obj
+
+
 @app.post(
     "/api/simulate-region",
     response_model=SimulateRegionResponse,
@@ -3109,8 +3255,13 @@ def post_simulate_region(payload: SimulateRegionRequest) -> SimulateRegionRespon
     if not isinstance(region, dict):
         raise HTTPException(status_code=422, detail="Поле region должно быть JSON-объектом")
     _validate_simulate_region_payload(region)
+    region = _strip_none_dict_keys(region)
     try:
-        fc = build_region_forecast(region, water_drop_cm=payload.request.water_drop_cm)
+        fc = build_region_forecast(
+            region,
+            water_drop_cm=payload.request.water_drop_cm,
+            as_of_date=payload.request.as_of_date,
+        )
         plan = solve_reroute(
             region,
             payload.request,
@@ -3163,9 +3314,7 @@ def get_export_contract(
         scenario=scenario,
     )
     # Forecast summary is issued on the plan's own decision date (disruption − early_warning_days).
-    fc = _cached_region_forecast(
-        region_id, region, req.water_drop_cm, _solver_decision_date(region, req).isoformat()
-    )
+    fc = _request_forecast(region_id, region, req)
     pl = _cached_reroute_plan(region_id, region, req, with_counterfactuals=True)
     return {
         "contract_version": CONTRACT_VERSION,

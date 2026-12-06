@@ -186,6 +186,16 @@ export function ForecastTab() {
   /** Only the metrics the model actually reports: an empty row is never shown. */
   const metricRows = useMemo(() => {
     const pick = (...v: Array<number | null | undefined>) => v.find((x) => x != null && Number.isFinite(x)) ?? null;
+    const glofasCov = metrics?.coverage_by_quantile?.glofas_test_2026;
+    const glofasP10P90 =
+      glofasCov && Number.isFinite(glofasCov["0.9"]) && Number.isFinite(glofasCov["0.1"])
+        ? glofasCov["0.9"] - glofasCov["0.1"]
+        : null;
+    const covP10P90 = pick(test?.coverage_p10_p90, metrics?.coverage_p10_p90, glofasP10P90);
+    const covLabel =
+      glofasP10P90 != null && test?.coverage_p10_p90 == null && metrics?.coverage_p10_p90 == null
+        ? "Покрытие интервала p10–p90 (GloFAS)"
+        : "Покрытие интервала p10–p90";
     const rows: Array<{ label: string; value: number | null; fmt: (v: number) => string; hint?: string }> = [
       { label: "Средняя ошибка глубины (MAE), тест 2026", value: pick(test?.mae_depth_cm, metrics?.mae_depth_cm), fmt: (v) => `${fmtNum(v, 1)} см` },
       { label: "Ошибка наивного прогноза «как вчера»", value: pick(test?.naive_persistence_mae_depth_cm_overall), fmt: (v) => `${fmtNum(v, 1)} см`, hint: "MAE модели-ориентира persistence на тех же днях" },
@@ -193,8 +203,9 @@ export function ForecastTab() {
       { label: "Точность сигнала срыва (ROC-AUC)", value: pick(test?.roc_auc_disruption, metrics?.roc_auc_disruption), fmt: (v) => fmtNum(v, 3) },
       { label: "PR-AUC сигнала срыва", value: pick(test?.pr_auc_disruption, metrics?.pr_auc_disruption), fmt: (v) => fmtNum(v, 3) },
       { label: "Калибровка вероятностей (Brier)", value: pick(test?.brier_score, metrics?.brier_score), fmt: (v) => fmtNum(v, 3), hint: "Чем ближе к 0, тем лучше" },
-      { label: "Покрытие интервала p10–p90", value: pick(test?.coverage_p10_p90, metrics?.coverage_p10_p90), fmt: (v) => `${fmtNum(v * 100, 1)}%` },
+      { label: covLabel, value: covP10P90, fmt: (v) => `${fmtNum(v * 100, 1)}%` },
       { label: "NSE глубины", value: pick(test?.nse_depth, metrics?.nse_depth), fmt: (v) => fmtNum(v, 3) },
+      { label: "Опасный пропуск (тест 2026)", value: pick(metrics?.dangerous_miss_rate), fmt: (v) => `${fmtNum(v * 100, 1)}%` },
     ];
     return rows.filter((r) => r.value != null);
   }, [test, metrics]);

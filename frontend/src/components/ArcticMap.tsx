@@ -959,7 +959,7 @@ export function ArcticMap({
     const totalTons = Math.max(1, riverTons + lighterageTons + winterRoadTons + aviationTons);
     return {
       source: flowSnapshot?.source ?? "baseline",
-      labelRu: flowSnapshot?.labelRu ?? "Штатный план MILP",
+      labelRu: flowSnapshot?.labelRu ?? "Штатный план системы",
       isLiveOverride: Boolean(flowSnapshot?.isLiveOverride),
       depthShiftCm: flowSnapshot?.depthShiftCm ?? 0,
       riverTons,
@@ -1501,12 +1501,18 @@ export function ArcticMap({
     sarMarkersRef.current = [];
     if (!map || !loaded || mapLayer !== "sar_shoals" || !sarShoals?.features?.length) return;
 
+    const rankedAreas = sarShoals.features
+      .map((f) => normalizeSarProps(f.properties).areaKm2 ?? 0)
+      .sort((a, b) => b - a);
+    const primaryCutoff = rankedAreas[Math.min(2, Math.max(0, rankedAreas.length - 1))] ?? 0;
+
     sarShoals.features.forEach((feat) => {
       const c = polygonCentroid(feat.geometry);
       if (!c) return;
       const sar = normalizeSarProps(feat.properties);
+      const isPrimary = (sar.areaKm2 ?? 0) >= primaryCutoff && primaryCutoff > 0;
       const el = document.createElement("div");
-      el.className = "sar-shoal-marker";
+      el.className = `sar-shoal-marker${isPrimary ? " is-primary" : ""}`;
       el.setAttribute("data-testid", "sar-shoal-marker");
       el.setAttribute("data-sar-provenance", sar.provenance);
       el.innerHTML = `
@@ -2023,6 +2029,23 @@ export function ArcticMap({
     };
   }, [loaded, projectionMode, webglUnavailable]);
 
+  // Place names (rivers, ports, rifts) appear together with the flat 2D map, never on the globe
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !loaded) return;
+    const apply = () => {
+      for (const id of ["place-river-labels", "place-port-labels", "place-shoal-labels", "place-port-dots"]) {
+        if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", projectionMode === "mercator" ? "visible" : "none");
+      }
+    };
+    apply();
+    // The place layers are added once the label font is ready: catch them as they arrive
+    map.on("styledata", apply);
+    return () => {
+      map.off("styledata", apply);
+    };
+  }, [loaded, projectionMode]);
+
   // Horizon label culling on the globe: labels facing away from the camera or
   // without enough pixel budget fade out; overlapping survivors yield to the riskier node.
   useEffect(() => {
@@ -2069,24 +2092,10 @@ export function ArcticMap({
         c.el.classList.toggle("is-culled", !visible);
       }
     };
-    // Flat map: every node dot stays, but a label that would overlap a riskier neighbour's
-    // label (or its «!» pin) folds away; hover still opens the full card.
+    // Flat map: every node keeps its label even when it overlaps a neighbour (the riskier node
+    // sits on top, see the marker z-order); nothing folds away.
     const declutterFlat = () => {
-      const items = markersRef.current
-        .map((m) => {
-          const el = m.getElement();
-          const pill = el.querySelector<HTMLElement>(".shoal-pill");
-          return { el, pt: map.project(m.getLngLat()), w: (pill?.offsetWidth ?? 120) + 14, importance: Number(el.dataset.importance ?? "0.5") };
-        })
-        .sort((a, b) => b.importance - a.importance);
-      const placed: { x0: number; x1: number; y0: number; y1: number }[] = [];
-      for (const it of items) {
-        const box = { x0: it.pt.x - NODE_DOT_RADIUS - 4, x1: it.pt.x + it.w, y0: it.pt.y - 12, y1: it.pt.y + 12 };
-        const hit = placed.some((p) => box.x0 < p.x1 && box.x1 > p.x0 && box.y0 < p.y1 && box.y1 > p.y0);
-        it.el.classList.toggle("is-label-folded", hit);
-        if (!hit) placed.push(box);
-        else placed.push({ x0: it.pt.x - 8, x1: it.pt.x + 8, y0: it.pt.y - 8, y1: it.pt.y + 8 });
-      }
+      for (const m of markersRef.current) m.getElement().classList.remove("is-label-folded");
     };
     const request = () => {
       if (!raf) raf = requestAnimationFrame(cull);
@@ -2336,7 +2345,11 @@ export function ArcticMap({
       const el = document.createElement("button");
       el.type = "button";
       el.className = `alert-pin risk-${lead.severity}`;
-      el.textContent = "!";
+      const glyph = document.createElement("span");
+      glyph.className = "alert-pin-glyph";
+      glyph.setAttribute("aria-hidden", "true");
+      glyph.textContent = "!";
+      el.appendChild(glyph);
       el.setAttribute("data-testid", "map-alert-pin");
       el.setAttribute("data-alert-id", lead.id);
       el.setAttribute("aria-label", `Угроза: ${lead.title}${pins.length > 1 ? ` и ещё ${pins.length - 1}` : ""}`);

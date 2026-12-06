@@ -6,6 +6,7 @@ import os
 import sys
 import tempfile
 from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -32,6 +33,21 @@ def _load_regions() -> dict[str, dict]:
 def _forecast_chunk_worker(args: tuple[dict, list[str]]) -> list[tuple[str, dict]]:
     region, dates_iso = args
     return [(iso, build_region_forecast(region, water_drop_cm=0, as_of_date=iso)) for iso in dates_iso]
+
+
+def _select_warm_workers(work_item_count: int) -> int:
+    """Choose worker pool size safely: cap <= 4 on Windows to avoid spawn MemoryError."""
+    if work_item_count <= 1:
+        return max(1, work_item_count)
+    env_override = os.environ.get("PRECOMPUTE_WORKERS", "").strip()
+    if env_override:
+        try:
+            return max(1, min(work_item_count, int(env_override)))
+        except ValueError:
+            pass
+    platform_cap = 4 if (os.name == "nt" or sys.platform == "win32") else 12
+    cpu_bound = min(platform_cap, os.cpu_count() or 2)
+    return min(work_item_count, max(1, cpu_bound))
 
 
 def _warm_all_forecasts_parallel(
@@ -64,10 +80,34 @@ def _warm_all_forecasts_parallel(
             work_items.append((region, dates[i : i + step]))
     if not work_items:
         return
-    workers = min(len(work_items), max(2, min(12, os.cpu_count() or 2)))
-    with ProcessPoolExecutor(max_workers=workers) as pool:
-        for (region, _), results in zip(work_items, pool.map(_forecast_chunk_worker, work_items)):
+    workers = _select_warm_workers(len(work_items))
+    if workers <= 1:
+        for item in work_items:
+            region, _ = item
             rkey, sigs = region_meta[region["region_id"]]
+            results = _forecast_chunk_worker(item)
+            with _rolling._ROLLING_LOCK:
+                for iso, fc in results:
+                    _rolling._ROLLING_FORECAST_CACHE[(rkey, iso, sigs)] = fc
+        return
+    try:
+        with ProcessPoolExecutor(max_workers=workers) as pool:
+            for (region, _), results in zip(work_items, pool.map(_forecast_chunk_worker, work_items)):
+                rkey, sigs = region_meta[region["region_id"]]
+                with _rolling._ROLLING_LOCK:
+                    for iso, fc in results:
+                        _rolling._ROLLING_FORECAST_CACHE[(rkey, iso, sigs)] = fc
+    except (MemoryError, OSError, PermissionError, BrokenProcessPool):
+        for region, dates_iso in work_items:
+            rkey, sigs = region_meta[region["region_id"]]
+            missing = [
+                iso
+                for iso in dates_iso
+                if (rkey, iso, sigs) not in _rolling._ROLLING_FORECAST_CACHE
+            ]
+            if not missing:
+                continue
+            results = _forecast_chunk_worker((region, missing))
             with _rolling._ROLLING_LOCK:
                 for iso, fc in results:
                     _rolling._ROLLING_FORECAST_CACHE[(rkey, iso, sigs)] = fc
@@ -229,10 +269,11 @@ def main(argv: list[str] | None = None) -> int:
     _atomic_write_utf8_lf(scrubber_path, scrubber_text)
 
     if not args.skip_openapi:
-        from backend.main import app
+        from backend.main import app, canonicalize_openapi_spec
 
         api_path = ROOT / "docs" / "api" / "openapi.json"
-        api_text = json.dumps(app.openapi(), ensure_ascii=False, indent=2) + "\n"
+        app.openapi_schema = None
+        api_text = json.dumps(canonicalize_openapi_spec(app.openapi()), ensure_ascii=False, indent=2) + "\n"
         _atomic_write_utf8_lf(api_path, api_text)
         print(
             f"[OK] data/precomputed_2026.json, data/forecast_scrubber_2026.json "

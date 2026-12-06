@@ -1,6 +1,6 @@
-# CONTRACT.md — Открытый контракт данных и REST API (v3.0)
+# CONTRACT.md — Открытый контракт данных и REST API (схема `2.0.0`, ядро ML v3 + HiGHS LP)
 
-> **Статус:** синхронизировано с `solver/models.py`, `backend/main.py` и автогенерируемой спецификацией [`docs/api/openapi.json`](docs/api/openapi.json) (`OpenAPI 3.1`, `32` маршрута, `0` пустых схем).  
+> **Статус:** синхронизировано с `solver/models.py`, `backend/main.py`, `backend/ops/router.py` и автогенерируемой спецификацией [`docs/api/openapi.json`](docs/api/openapi.json) (`OpenAPI 3.1`, `52` пути / `55` операций, `0` пустых схем, `contract_version = 2.0.0`).  
 > **Архитектурное позиционирование:** **внешняя оболочка, органично дополняющая существующую ФГИС «Северный завоз»** в **режиме параллельного расчёта (советчик диспетчера / Shadow Mode)** без прямой записи во ФГИС (`fgis_write_back = false`) и без обработки персональных данных (`pdn_152fz_processed = false`, 152-ФЗ).
 
 ---
@@ -26,9 +26,9 @@
 | **Вход 2. Путевые бюллетени РЕЧ-22** | Фактические глубины (`exact` и цензурированные `>N см`), уровни, официальные декадные прогнозы и ветер на барах | `CSV` (`data/inputs/lena_bulletins/`) | Ежедневно в навигацию | ФБУ «АЛБВВП» (открытые сводки РЕЧ-22 «север») |
 | **Вход 3. Спутниковый ДЗЗ (Sentinel-2 / Sentinel-1 SAR)** | Сцены Sentinel-2B L2A (`47WNM`), маска MNDWI + SCL + `common_valid`, 1 444 створа, отмели `6,10 км²` + всепогодный Sentinel-1 SAR RTC | `STAC JSON` + `GeoJSON` + `PNG` (`data/sentinel_evenkia_2026.json`) | Каждые 5–10 сут (opt-in `apply_dzz_assimilation`) | Copernicus / Microsoft Planetary Computer STAC |
 | **Вход 4. Конфиг региона, план 411-ФЗ и флот** | Узлы, сегменты маршрута (`route[]`), спрос по кат. 1–2 (411-ФЗ), флот (осадки, UKC +15 см, TPC, даты готовности), тарифы | `JSON` (`data/regions_2026.json`, 0 ПДн) | При старте сезона + по изменению графика | Диспетчерская ПАО «ЛОРП» / АО «ЕРП», поставщики ТЭР, ЕМО «Росатом Арктика», РЖД |
-| **Выход 1. Прогноз глубин и льда (1–14 сут)** | Ежедневные квантили `p01 ≤ p02 ≤ p05 ≤ p10 ≤ p50` (`p90 = null`), `quantile_calibration`, якорь `FACT_2026`/`ASSUMPTION`, вероятностный ледостав `ice_closure_prob/curve`, метрики `metrics_report.json` / `serving_eval_2026.json` | REST `JSON` (`OpenAPI 3.1`), `GeoJSON (RFC 7946)` | Ежедневно + по запросу | Главный диспетчер (Экран 1), ГИС-слои |
-| **Выход 2. План HiGHS LP и доказательство решений** | Меры (`ACCELERATE_RIVER`, `PARTIAL_LOAD`, `LIGHTERAGE`, `REALLOCATE_VESSEL`, `WINTER_ROAD`, `AVIATION_LAST_RESORT`, `DEFERRED`, `UNMET_DEMAND`), `passage_checks`, `explain_basis`, LP-теневые цены, `rejected_measures[]`, относительные `±20%` шоки, 4 контрфактуала, ветровой/негидрологический стресс-тест | REST `JSON` (`POST /reroute`, `POST /stress-test`, `POST /counterfactuals`, `GET /sensitivity`) | По триггеру **`P(disruption) >= 0.45`** или вручную | Главный диспетчер флота (Экраны 2–3) |
-| **Выход 3. Внешний пакет обмена и Паспорт 411-ФЗ** | Валидируемый JSON-пакет с тегами `provenance`, таблица мер для Excel/штаба (12 колонок), печатный A4 «Паспорт штабного решения 411-ФЗ» с SHA-256 | `JSON Schema 2020-12`, `CSV UTF-8 BOM` (`datapackage.json`), A4 Print/PDF | По триггеру риска / еженедельная сводка | Региональный координатор 411-ФЗ / внешняя шина без write-back во ФГИС (Экран 4) |
+| **Выход 1. Прогноз глубин и льда (1–14 сут)** | Ежедневные квантили `p01 ≤ p02 ≤ p05 ≤ p10 ≤ p50` (`p90 = null`), `quantile_calibration`, якорь `FACT_2026`/`ASSUMPTION`, вероятностный ледостав `ice_closure_prob/curve`, метрики `metrics_report.json` / `serving_eval_2026.json` | REST `JSON` (`OpenAPI 3.1`), `GeoJSON (RFC 7946)` | Ежедневно + по запросу | Главный диспетчер (Геоинформационный центр / Оперативный штаб → ML-прогнозы) |
+| **Выход 2. План HiGHS LP и доказательство решений** | Меры (`ACCELERATE_RIVER`, `PARTIAL_LOAD`, `LIGHTERAGE`, `REALLOCATE_VESSEL`, `WINTER_ROAD`, `AVIATION_LAST_RESORT`, `DEFERRED`, `UNMET_DEMAND`), `passage_checks`, `explain_basis`, LP-теневые цены, `rejected_measures[]`, относительные `±20%` шоки, 4 контрфактуала, ветровой/негидрологический стресс-тест | REST `JSON` (`POST /api/regions/{id}/reroute`, `POST /api/regions/{id}/pareto`, `POST /api/stress-test`, `POST /api/whatif-agent`, `POST /api/regions/{id}/counterfactuals`, `GET /api/regions/{id}/sensitivity`) | По триггеру **`P(disruption) >= 0.45`** или вручную | Главный диспетчер флота (Оперативный штаб → Оптимизация / Ретроспектива) |
+| **Выход 3. Внешний пакет обмена и Паспорт 411-ФЗ** | Валидируемый JSON-пакет с тегами `provenance`, таблица мер для Excel/штаба (12 колонок), печатный A4 «Паспорт штабного решения 411-ФЗ» с SHA-256 | `JSON Schema 2020-12`, `CSV UTF-8 BOM` (`datapackage.json`), A4 Print/PDF | По триггеру риска / еженедельная сводка | Региональный координатор 411-ФЗ / внешняя шина без write-back во ФГИС (Оптимизация / Журнал действий) |
 
 ---
 
@@ -44,7 +44,7 @@
 | `status_quo_2026` | — | **«Статус-кво 2026»** — та же ежедневная симуляция LP без прогноза глубины (инерция «глубина как сегодня») | `MODEL` |
 | `baseline` (`baseline_scenario`) | `14` | **«Осторожный (14 сут)»** — ежедневная причинная симуляция ML v3 с квантилем риска Ньюсвендора $\tau^* = \mathrm{clip}(c_u / (3c_u + c_{\text{dem}}), 0.10, 0.35)$ (`0,3218` Якутия, `0,2576` Эвенкия) поверх откалиброванных `p01–p10` и `p50` | `MODEL` |
 | Стресс-тест (`−20%` эффекта / `+20%` TCO) | `14` | **«Стресс (−20% эффекта, TCO 12,0 млн ₽)»** — консервативная экономическая проверка в контуре `≤ 14 суток` | `MODEL / ASSUMPTION` |
-| Ветровой и негидрологический стресс (`POST /stress-test`) | `14` | Сгонный ветер на барах (Яна/Индигирка до `120 см`, 0 см для внутренних рек), дефицит топлива (`0–60%`), поломки судов (`0–10`) | `MODEL` |
+| Ветровой и негидрологический стресс (`POST /api/stress-test`) | `14` | Сгонный ветер на барах (Яна/Индигирка до `120 см`, 0 см для внутренних рек), дефицит топлива (`0–60%`), поломки судов (`0–10`) | `MODEL` |
 
 - **Разграничение разового плана и ежедневной ретроспективы:**
   - В разовом плане (`POST /reroute`, `explain_basis = decision_point_plan`) проход внутри 14-суточного горизонта проверяется по откалиброванному `p10` (остаточный риск учитывается в цене как ожидаемый простой), а перенос партии за горизонт 14 сут маркируется мерой **`DEFERRED`** («Отложено»).
@@ -52,26 +52,36 @@
 
 ---
 
-## 4. Полный каталог REST API (`backend/main.py`)
+## 4. Каталог базовых REST API (`backend/main.py`)
+
+Ниже перечислены базовые и аналитические маршруты (`33` пути; доменные маршруты Оперативного штаба Sprint 4B — еще `19` путей — вынесены в §6; всего в `docs/api/openapi.json` — **`52` пути / `55` HTTP-операций**).
 
 | Метод и путь | Назначение | Ключевые поля / коды |
 | :--- | :--- | :--- |
-| `GET /api/health` | Статус сервиса, число регионов, SHA-256 предрасчёта | `status`, `regions_loaded`, `precomputed_sha256` (HTTP `200`/`503`) |
+| `GET /api/health` | Статус сервиса, число регионов, готовность Ops БД (`ops_storage_ready`), SHA-256 предрасчёта | `status`, `regions_loaded`, `ops_storage_ready`, `precomputed_sha256` (HTTP `200`/`503`) |
+| `GET /api/provenance` | Справочник тегов достоверности (`FACT_2026`, `FACT_SENTINEL2_STAC`, `FACT_SENTINEL1_SAR`, `MODEL`, `ASSUMPTION`) | Словарь описаний и метаданных источников |
 | `GET /api/regions` | Реестр подключённых субъектов РФ без хардкода | `region_id`, `region_name`, `sentinel_available`, `total_arctic_fleet_vessels`, `affected_vessels_count` |
 | `GET /api/regions/{region_id}/geo` | Геометрия коридоров, узлов и перекатов | `GeoJSON FeatureCollection (RFC 7946)` (HTTP `404` для неизвестного ID) |
-| `GET /api/regions/{region_id}/forecast` | ML v3 прогноз (`1–14` сут, `p01–p10, p50`, `quantile_calibration`), вероятностный ледостав `ice_model`, опциональная ДЗЗ-ассимиляция | Query `water_drop_cm`, `as_of_date`, `apply_dzz_assimilation`; `days[]`, `route[]`, `freeze_up_forecast`, `ice_closure_curve`, `metrics` |
-| `POST /api/regions/{region_id}/reroute` | Разовый 14-суточный план HiGHS LP с проверкой осадки + UKC `15 см`, `PARTIAL_LOAD`, `DEFERRED`, ветровым сгоном и негидрологическими факторами | `scenario_label_ru`, `explain_basis`, `summary` (`deferred_tons`, `cat1_timely_pre_freeze_pct`), `passage_checks`, `shadow_prices[]`, `rejected_measures[]`, `robustness` (`±20%`) |
-| `POST /api/regions/{region_id}/stress-test` | Интерактивный стресс-тест: ветровой сгон на барах (`wind_speed_ms`, `wind_direction_deg`), дефицит топлива (`fuel_shortage_pct`), поломки судов (`vessel_breakdown_count`) | `max_wind_setdown_cm`, `water_fleet_capacity_factor`, `motorized_fuel_capacity_factor`, `deferred_tons`, `shoal_profile[]`, `status_badge` |
+| `GET /api/regions/{region_id}/forecast` | ML v3 прогноз (`1–14` сут, `p01–p10, p50`, `quantile_calibration`), вероятностный ледостав `ice_model` | Query `water_drop_cm`, `as_of_date`, `season`; `days[]`, `route[]`, `freeze_up_forecast`, `ice_closure_curve`, `metrics` (opt-in ДЗЗ-ассимиляция `apply_dzz_assimilation` доступна в ML Python API) |
+| `GET /api/regions/{region_id}/forecast-scrubber` | Предрасчитанная шкала прогнозов на сезон `2026-06-01 .. 2026-10-15` для таймлайна карты | `dates[]`, `as_of_date`, `nodes{}` (`data/forecast_scrubber_2026.json`) |
+| `GET /api/plan/{region_id}` | Предрасчитанный базовый план региона на дату решения | `summary`, `actions[]`, `passage_checks` |
+| `POST /api/regions/{region_id}/reroute` | Разовый 14-суточный план HiGHS LP с проверкой осадки + UKC `15 см`, `PARTIAL_LOAD`, `DEFERRED`, ветровым сгоном, негидрологическими факторами и целями `objective` | `scenario_label_ru`, `explain_basis`, `summary` (`deferred_tons`, `cat1_timely_pre_freeze_pct`), `passage_checks`, `shadow_prices[]`, `rejected_measures[]`, `robustness` (`±20%`) |
+| `POST /api/stress-test` *(+ алиас `POST /api/regions/{region_id}/stress-test`)* | Интерактивный стресс-тест по `region_id` (в JSON-теле или в пути): сдвиг глубины, ледостава, тарифов, ветровой сгон на барах (`wind_speed_ms`, `wind_direction_deg`), дефицит топлива (`fuel_shortage_pct`), поломки судов (`vessel_breakdown_count`) | `max_wind_setdown_cm`, `water_fleet_capacity_factor`, `motorized_fuel_capacity_factor`, `deferred_tons`, `shoal_profile[]`, `status_badge` |
+| `POST /api/whatif-agent` | Нейросимволический What-If советчик (LLM tool calling или 100% офлайн детерминированный NLU при `OFFLINE_MODE=1` → строго HiGHS LP, fail-closed отказ на ФГИС write-back) | `status`, `selected_tool`, `parsed_params`, `coe_verified`, `fgis_write_back = false` |
+| `GET` / `POST /api/mcp` | Встроенный stateless MCP JSON-RPC 2.0 сервер (5 read-only аналитических инструментов поверх прогноза и LP) | `protocol`, `tools_count = 5`, `jsonrpc`, `result` / `error` (`-32602` на `NaN`/`Inf`), `fgis_write_back = false` |
+| `POST /api/regions/{region_id}/pareto` | Парето-фронт стратегий (`portfolio_mode = legacy_scenarios \| objectives`) | `strategies[]`, `recommended_strategy_id`, `compute_ms`, `fgis_write_back = false` |
+| `POST /api/regions/{region_id}/hitl/quote` · `/commit` · `GET /hitl/journal` | Двухшаговый LATCH-протокол подтверждения решений диспетчером (`plan_sha256`, `Red-Confirm` гейт, журнал в PostgreSQL) | `quote_id`, `plan_sha256`, `red_gate_required`, `commit_id`, `entries[]` |
 | `POST /api/regions/{region_id}/counterfactuals` | Контрфактуальный расчёт вклада 4 рычагов (`no_lighterage`, `no_expedite`, `no_winter_deferral`, `no_storm`) для разового плана на дату решения | Дельта стоимости, авиарейсов и недовоза при сохранении баланса масс |
 | `GET /api/regions/{region_id}/compare-2026` | Причинная 14-суточная ретроспектива 2026: **Статус-кво 2026** vs **ML v3 + Ньюсвендор $\tau^*$** (и справочный `as_was_2026`) | `primary_horizon_days = 14`, `rolling_risk_quantile`, `status_quo_2026`, `baseline_scenario`, `scenario_runs`, `deltas`, `rolling_days`, `failed_trips` |
 | `GET /api/regions/{region_id}/sensitivity` | 2D-матрица чувствительности **Прогноз → Солвер** (`water_drop_cm × early_warning_days`, `p50 = 7,47–11,82 мс`) и асимметрия ошибки прогноза (`−45..+30 см`) | `grid[]`, `forecast_bias_sensitivity[]`, `latency_p50_ms`, `latency_p95_ms` |
 | `POST /api/simulate-region` | Сквозной расчёт произвольного 3-го невиданного региона без правки кода (прогноз + LP + контрфактуалы) | Произвольный JSON-конфиг региона → `forecast`, `reroute`, `counterfactuals` (HTTP `422` на невалидную схему) |
+| `GET /api/regions/template/kolyma_2026` · `POST /api/regions/drop-in` · `DELETE /api/regions/drop-in/{region_id}` | Динамическое подключение/удаление нового арктического бассейна (эталон `kolyma_2026`) без правки кода | Полный JSON-шаблон, загрузка в реестр в рантайме, валидация `NaN`/`Inf` |
 | `GET /api/regions/{region_id}/export-contract` | Полный внешний JSON-контракт обмена в режиме параллельного расчёта | `fgis_write_back = false`, `pdn_152fz_processed = false`, `shadow_prices`, `rejected_measures`, `robustness`, `SHADOW_MODE_ROADMAP` |
 | `GET /api/regions/{region_id}/export-csv` | Штабная таблица мер корректировки для Excel | 12 колонок, `CSV UTF-8 BOM`, схема [`docs/contracts/datapackage.json`](docs/contracts/datapackage.json) |
 | `POST /api/validate-contract` | Fail-closed валидатор контракта (типы, границы, ИБ-флаги, `groundings_count == 0`, `mandate_guard_passed`, `provenance`) | `valid`, `errors[]` (блокирует `fgis_write_back=true`, `pdn_152fz_processed=true`, провал `MandateGuard`) |
-| `GET /api/sentinel/{region_id}` | Артефакт ДЗЗ Sentinel-2B L2A STAC (HTTP `200` для Эвенкии, `404` для Якутии/неизвестных) | `high_water`, `low_water`, `delta` (`−24,78%` / `−25,91%` / `6,10 км²` валовых отмелей при `5,83 км²` нетто), `FACT_SENTINEL2_STAC` |
-| `GET /api/sentinel/{region_id}/image` | Композитное 3-панельное изображение Sentinel-2B (`1920×1040` PNG) | Локальный офлайн-файл `docs/assets/sentinel_evenkia_compare.png` (HTTP `404` без ДЗЗ) |
-| `GET /` | Офлайн React 19 SPA (`frontend/static_app/`) | 0 внешних CDN URL |
+| `GET /api/sentinel/{region_id}` · `/image` · `/shoals` *(+ legacy `/api/sentinel/evenkia_2026{,/image}`)* | Артефакты ДЗЗ: HTTP `200` для Эвенкии (`Sentinel-2B L2A` `47WNM` + `Sentinel-1 SAR`) и Якутии (`Sentinel-1 SAR RTC`, 25 отмелей `6,64 км²`), HTTP `404` для неизвестных/неподключённых регионов; PNG-снимки и полигоны отмелей | `high_water`, `low_water`, `delta` (`−24,78%` / `−25,91%` / `6,10 км²` валовых отмелей при `5,83 км²` нетто), `sar_radar`, `FACT_SENTINEL2_STAC` / `FACT_SENTINEL1_SAR` |
+| `GET /api/regions/{region_id}/shoals-sar` | Всепогодные полигоны отмелей радара Sentinel-1 SAR RTC (`RFC 7946 GeoJSON`, пустой фолбэк `available=false` для новых регионов) | `FeatureCollection`, `FACT_SENTINEL1_SAR` (`13` полигонов Эвенкия / `25` полигонов Якутия) |
+| `GET /` | Офлайн React 19 SPA (`frontend/static_app/`) — Геоинформационный центр + Оперативный штаб | 0 внешних CDN URL |
 
 ---
 

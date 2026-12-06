@@ -26,7 +26,7 @@ MATERIALIZED_PATH = ROOT_DIR / "data" / "ops_materialized_2026.json"
 SCHEMA_VERSION = "1.0"
 
 _LOCK = threading.Lock()
-_CACHE: tuple[tuple[int, int], dict[str, Any]] | None = None
+_CACHE: tuple[tuple[str, int, int], dict[str, Any]] | None = None
 
 
 def risk_level_from_probability(prob: float | None) -> str:
@@ -48,7 +48,7 @@ def load_materialized() -> dict[str, Any] | None:
         st = MATERIALIZED_PATH.stat()
     except OSError:
         return None
-    key = (st.st_mtime_ns, st.st_size)
+    key = (str(MATERIALIZED_PATH), st.st_mtime_ns, st.st_size)
     cached = _CACHE
     if cached is not None and cached[0] == key:
         return cached[1]
@@ -179,7 +179,7 @@ def build_region_materialized(region: dict[str, Any], scrubber_dates: list[str])
         final_state = daily["scenario"][final_key]
         fleet = {f["type"]: f for f in region["fleet"]}
         for sh in final_state.delivered:
-            cap = float(fleet[sh.mode]["capacity_tons"])
+            cap = max(1.0, float(fleet[sh.mode]["capacity_tons"]))
             trips.append(
                 {
                     "node_id": sh.node_id,

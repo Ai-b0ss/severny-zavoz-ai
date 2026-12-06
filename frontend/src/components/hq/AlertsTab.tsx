@@ -80,7 +80,7 @@ export function AlertsTab() {
         header: "Период",
         accessorFn: (a) => a.validFrom ?? "",
         cell: ({ row }) => (
-          <span className="tnum">
+          <span className="tnum cell-nowrap">
             {fmtDate(row.original.validFrom)} — {fmtDate(row.original.validTo)}
           </span>
         ),

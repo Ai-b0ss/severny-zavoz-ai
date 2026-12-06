@@ -360,8 +360,21 @@ class AuditListResponse(Page):
 
 
 # ---------------------------------------------------------------------------
-# Plans, comparison, recommendations
+# Forecasts, plans, comparison, recommendations
 # ---------------------------------------------------------------------------
+
+class StoredForecastDTO(BaseModel):
+    forecast_id: str
+    region_id: str
+    issue_date: str
+    water_drop_cm: int
+    model_version: str | None = None
+    data_version: str
+    computed_at: str
+    job_id: str | None = None
+    forecast: dict[str, Any]
+    provenance: str = "MODEL"
+
 
 class StoredPlanDTO(BaseModel):
     plan_id: str

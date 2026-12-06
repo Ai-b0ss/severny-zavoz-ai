@@ -1,4 +1,4 @@
-"""Wave 1 Red-Team Hardening & Regression Test Suite.
+"""Backend, Solver, ML, MCP & Offline-Startup Security Hardening Test Suite.
 
 Verifies all P0/P1 backend, solver, ML, What-If, Drop-In, MCP, and offline-startup fixes:
 1. RerouteRequest cache key & has_opt_in_overrides include wind/fuel/breakdown (no cache poisoning),

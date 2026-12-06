@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import copy
 import uuid
 from datetime import date
 from typing import Any
@@ -148,7 +149,7 @@ def save_plan(
 ) -> tuple[str, bool]:
     """Сохраняет неизменяемый план. Повтор того же расчёта (запрос+версии) возвращает прежний plan_id."""
     pid = plan_id_for(region_id, request, model_version, data_ver, forecast_issue_date, kind)
-    stored = dict(plan)
+    stored = copy.deepcopy(plan)
     stored["plan_id"] = pid
     for i, action in enumerate(stored.get("actions") or []):
         action["action_id"] = action_id_for(pid, i)

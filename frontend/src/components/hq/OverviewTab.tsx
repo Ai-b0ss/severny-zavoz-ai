@@ -66,7 +66,7 @@ export function OverviewTab() {
     const tonsAtRisk = atRisk.reduce((a, s) => a + (s.n.demand_cat1_tons ?? 0) + (s.n.demand_cat2_tons ?? 0), 0);
     const popAtRisk = atRisk.reduce((a, s) => a + (s.n.population ?? 0), 0);
 
-    // Plan of the system (MILP) per node set
+    // Plan of the system (HiGHS LP) per node set
     const nodeIds = new Set(catalog.map(({ n }) => n.node_id));
     const actions = list.flatMap((b) => (b.plan?.actions ?? []).filter((a) => nodeIds.has(a.node_id)));
     const unmet = actions.filter((a) => (a.measure_type as string) === "UNMET_DEMAND").reduce((a, x) => a + x.tons, 0);
@@ -102,7 +102,7 @@ export function OverviewTab() {
     }
     by.river = Math.max(0, demand - unmet - by.lighterage - by.winter - by.aviation);
 
-    // Area: cumulative share of the plan by lead time of the MILP measures (days from the run date)
+    // Area: cumulative share of the plan by lead time of the LP measures (days from the run date)
     const corrective = actions.filter((a) => (a.measure_type as string) !== "UNMET_DEMAND");
     const correctiveTons = corrective.reduce((a, x) => a + x.tons, 0);
     const base = Math.max(0, demand - unmet - correctiveTons);
@@ -223,8 +223,8 @@ export function OverviewTab() {
             unit="млн ₽"
             prov="MODEL"
             tone={m.saving != null && m.saving > 0 ? "good" : undefined}
-            sub={basinName ? `К факту 2026 · ${basinName}` : `К факту 2026 · ${list.length} бассейна`}
-            hint="Снижение затрат плана системы относительно фактической навигации 2026 (базовый сценарий)"
+            sub={basinName ? `К статус-кво 2026 · ${basinName}` : `К статус-кво 2026 · ${list.length} бассейна`}
+            hint="Снижение затрат плана системы относительно статус-кво 2026 (базовый сценарий)"
           />
         </GlowingEffect>
         <GlowingEffect testId="kpi-critical-alerts" className="kpi-clickable">
@@ -406,7 +406,7 @@ export function OverviewTab() {
 
       <Card
         title="Последние рекомендации оптимизатора"
-        sub="Расчёт оптимизатора по данным навигации 2026: «До» — как прошёл сезон, «После» — план системы"
+        sub="Расчёт оптимизатора по данным навигации 2026: «До» — сезон без прогноза глубин, «После» — план системы"
         testId="overview-recos"
         action={
           <button type="button" className="ui-btn ui-btn-sm" onClick={() => ops.setTab("optimization")}>
@@ -419,13 +419,19 @@ export function OverviewTab() {
             const region = regions.find((r) => r.region_id === b.regionId);
             const nodeIds = new Set((region?.nodes ?? []).filter((n) => nodeMatchesFilter(n.river, filter)).map((n) => n.node_id));
             const grouped = groupByTransport((b.plan?.actions ?? []).filter((a) => nodeIds.has(a.node_id)), region);
+            const sq = b.compare?.status_quo_2026;
             const was = b.compare?.as_was_2026;
-            const s = b.plan?.summary;
+            const s = b.compare?.baseline_scenario?.summary ?? b.plan?.summary;
+            const fm = b.compare?.baseline_scenario?.fleet_metrics;
+            const afterIdle =
+              sq?.idle_vessel_days != null && fm?.saved_vessel_days != null
+                ? Math.max(0, sq.idle_vessel_days - fm.saved_vessel_days)
+                : null;
             const rows: Array<{ id: string; label: string; before: number | null; after: number | null; unit: string; digits: number; delta: (d: number, after: number) => string }> = [
               {
                 id: "cost",
                 label: "Затраты",
-                before: was?.estimated_total_cost_mln_rub ?? null,
+                before: sq?.total_cost_mln_rub ?? was?.estimated_total_cost_mln_rub ?? null,
                 after: s?.total_cost_mln_rub ?? null,
                 unit: "млн ₽",
                 digits: 1,
@@ -434,24 +440,34 @@ export function OverviewTab() {
               {
                 id: "avia",
                 label: "Авиарейсы",
-                before: was?.emergency_aviation_flights ?? null,
+                before: sq?.aviation_flights ?? was?.emergency_aviation_flights ?? null,
                 after: s?.aviation_flights_count ?? null,
                 unit: "",
                 digits: 0,
                 delta: (d) => `${signed(d)} ${plural(d, ["авиарейс", "авиарейса", "авиарейсов"])}`,
               },
-              {
-                id: "unmet",
-                label: "Недовоз",
-                before: was?.shortfall_tons ?? null,
-                after: s ? s.unmet_tons ?? 0 : null,
-                unit: "т",
-                digits: 0,
-                delta: (d, after) => (after === 0 ? "0 т недовоза" : `${signed(d)} т`),
-              },
+              sq?.idle_vessel_days != null
+                ? {
+                    id: "idle",
+                    label: "Простои",
+                    before: sq.idle_vessel_days,
+                    after: afterIdle,
+                    unit: "судо-сут",
+                    digits: 1,
+                    delta: (d) => `${signed(d, 1)} судо-сут`,
+                  }
+                : {
+                    id: "unmet",
+                    label: "Недовоз",
+                    before: was?.shortfall_tons ?? null,
+                    after: s ? s.unmet_tons ?? 0 : null,
+                    unit: "т",
+                    digits: 0,
+                    delta: (d, after) => (after === 0 ? "0 т недовоза" : `${signed(d)} т`),
+                  },
             ];
             return (
-              <div key={b.regionId} className="reco">
+              <div key={b.regionId} className="reco" data-testid={`overview-reco-${b.regionId}`}>
                 <div className="reco-head">
                   <strong>{region?.short_name ?? b.regionId}</strong>
                   {b.plan?.solver_status && (
@@ -466,7 +482,7 @@ export function OverviewTab() {
                       <th scope="col">
                         <span className="sr-only">Показатель</span>
                       </th>
-                      <th scope="col">До · факт 2026</th>
+                      <th scope="col">До · статус-кво 2026</th>
                       <th scope="col">После · план системы</th>
                       <th scope="col">Изменение</th>
                     </tr>

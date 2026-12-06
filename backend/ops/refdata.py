@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import json
+import math
 from datetime import date, timedelta
 from functools import lru_cache
 from typing import Any
@@ -58,8 +59,15 @@ def _level_posts_cached(path: str, _sha: str | None) -> dict[str, list[tuple[dat
             for row in csv.DictReader(handle):
                 if not row.get("level_cm") or row.get("qc_flag"):
                     continue
+                try:
+                    lvl = float(row["level_cm"])
+                    dt = date.fromisoformat(row["date"])
+                except (TypeError, ValueError):
+                    continue
+                if not math.isfinite(lvl):
+                    continue
                 key = f"post:{row['river']}:{row['post']}"
-                out.setdefault(key, []).append((date.fromisoformat(row["date"]), float(row["level_cm"]), row.get("source_file") or ""))
+                out.setdefault(key, []).append((dt, lvl, row.get("source_file") or ""))
     except OSError:
         return {}
     return {k: sorted(v) for k, v in out.items()}
@@ -283,12 +291,14 @@ def build_observations(
 
         key = (str(seg.get("bulletin_river") or seg["river"]), str(seg.get("bulletin_section") or ""))
         for d, v in _get_bulletin_depths().get(key, ()):
-            if d_from <= d <= cutoff:
-                points.append({"date": d.isoformat(), "value": float(v), "source": "РЕЧ-22 (мин. точный замер перекатов участка)",
+            fv = float(v)
+            if d_from <= d <= cutoff and math.isfinite(fv):
+                points.append({"date": d.isoformat(), "value": fv, "source": "РЕЧ-22 (мин. точный замер перекатов участка)",
                                "provenance": "FACT_2026", "quality": "measured", "observed_at": None})
         for d, v in _get_bulletin_censored().get(key, ()):
-            if d_from <= d <= cutoff:
-                points.append({"date": d.isoformat(), "value": float(v), "source": "РЕЧ-22 (только «глубже N см»)",
+            fv = float(v)
+            if d_from <= d <= cutoff and math.isfinite(fv):
+                points.append({"date": d.isoformat(), "value": fv, "source": "РЕЧ-22 (только «глубже N см»)",
                                "provenance": "FACT_2026", "quality": "lower_bound", "observed_at": None})
         if not seg.get("bulletin_section"):
             notes.append("Для участка нет раздела бюллетеня РЕЧ-22: прямые замеры глубины отсутствуют")
@@ -321,7 +331,13 @@ def build_observations(
                     d = date.fromisoformat(row["date"])
                     if d < d_from or d > cutoff or not row.get("river_discharge_m3s"):
                         continue
-                    points.append({"date": d.isoformat(), "value": float(row["river_discharge_m3s"]),
+                    try:
+                        val = float(row["river_discharge_m3s"])
+                    except (TypeError, ValueError):
+                        continue
+                    if not math.isfinite(val):
+                        continue
+                    points.append({"date": d.isoformat(), "value": val,
                                    "source": "GloFAS v4 consolidated", "provenance": "REANALYSIS_GLOFAS_V4",
                                    "quality": "model_reanalysis", "observed_at": None})
         except OSError:

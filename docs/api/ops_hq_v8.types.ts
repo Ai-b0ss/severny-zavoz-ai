@@ -931,6 +931,19 @@ export interface SolverDiagnostics {
   provenance?: "FACT_2026" | "MODEL" | "ASSUMPTION";
 }
 
+export interface StoredForecastDTO {
+  forecast_id: string;
+  region_id: string;
+  issue_date: string;
+  water_drop_cm: number;
+  model_version?: string | null;
+  data_version: string;
+  computed_at: string;
+  job_id?: string | null;
+  forecast: Record<string, unknown>;
+  provenance?: string;
+}
+
 export interface StoredPlanDTO {
   plan_id: string;
   region_id: string;

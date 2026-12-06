@@ -1284,3 +1284,8 @@
   outline: 2px solid var(--ui-accent);
   outline-offset: 1px;
 }
+
+/* Map text appears with the flat 2D map only: on the globe the nodes are dots without labels */
+.map-stage[data-projection="globe"] .shoal-pill {
+  display: none;
+}

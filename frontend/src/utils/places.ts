@@ -35,8 +35,9 @@ export function placeLayers(): maplibregl.LayerSpecification[] {
     "text-font": LABEL_FONT,
     "text-max-width": 14,
     "text-padding": 6,
-    "text-allow-overlap": false,
-    "text-ignore-placement": false,
+    // Labels never drop out when they overlap: the dispatcher always sees every name
+    "text-allow-overlap": true,
+    "text-ignore-placement": true,
   };
   // Thick, slightly soft halo: the labels sit on busy satellite imagery
   const halo = { "text-halo-width": 2, "text-halo-blur": 0.4 };

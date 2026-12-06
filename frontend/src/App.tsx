@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { MotionConfig, motion } from "motion/react";
-import { api, cleanNodeShort, type RerouteRequest } from "./api/client";
+import { api, cleanNodeShort, setCachedOpsStorageReady, type RerouteRequest } from "./api/client";
 import { OpsApiError, opsApi, type ServerAlert, type ServerAlertStatus } from "./api/ops";
 import { ArcticMap, type MapAlertPin, type MapCompareMode, type MapControls, type MapFlowSnapshot, type MapLayerMode } from "./components/ArcticMap";
 import { GeoBrief, GeoLegend, GeoTimeline, GeoTopBar, type RiverBrief } from "./components/geo/GeoOverlay";
@@ -105,6 +105,10 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : e ? String(e) 
 export function App() {
   const initial = useRef(readUrlState()).current;
   const [view, setView] = useState<View>(initial.view);
+  const [geoMounted, setGeoMounted] = useState<boolean>(initial.view === "geo");
+  useEffect(() => {
+    if (view === "geo") setGeoMounted(true);
+  }, [view]);
   const [tab, setTabState] = useState<HqTab>(initial.tab);
   const [filter, setFilterState] = useState<RiverFilter>(initial.region);
   const [date, setDateState] = useState<string | null>(initial.date);
@@ -133,8 +137,17 @@ export function App() {
 
   /* ---------------------------------------------------------------- data */
 
+  const [storageProbe, setStorageProbe] = useState<boolean | null>(null);
   const regionsQuery = useQuery({ queryKey: ["regions", "all"], queryFn: () => api.regions("all") });
+  const healthQuery = useQuery({ queryKey: ["health"], queryFn: () => api.health(), staleTime: 300_000, retry: false });
   const regions = regionsQuery.data ?? [];
+  const healthStorageReady =
+    typeof healthQuery.data?.ops_storage_ready === "boolean" ? healthQuery.data.ops_storage_ready : null;
+  const opsStorageReady = healthStorageReady ?? storageProbe;
+  const reportOpsStorageReady = useCallback((ready: boolean) => {
+    setCachedOpsStorageReady(ready);
+    setStorageProbe(ready);
+  }, []);
 
   const ids = RIVER_REGION_IDS;
   const forecastQs = useQueries({ queries: ids.map((rid) => ({ queryKey: ["ops-forecast", rid], queryFn: () => api.forecast(rid, 0, "all") })) });
@@ -142,10 +155,16 @@ export function App() {
   const planQs = useQueries({ queries: ids.map((rid) => ({ queryKey: ["ops-plan", rid], queryFn: () => api.reroute(rid, DEFAULT_REQUEST, "all"), staleTime: 300_000 })) });
   const compareQs = useQueries({ queries: ids.map((rid) => ({ queryKey: ["ops-compare", rid], queryFn: () => api.compare2026(rid), staleTime: 300_000 })) });
   const queryClient = useQueryClient();
-  // HQ server storage (PostgreSQL): the unified audit journal doubles as the availability probe.
-  // Without a database it answers 503 once and the app keeps its offline behaviour.
-  const auditQuery = useQuery({ queryKey: ["ops-audit"], queryFn: () => opsApi.audit(200), retry: false, staleTime: 15_000, refetchInterval: (q) => (q.state.status === "success" ? 30_000 : false) });
-  const serverReady = auditQuery.isSuccess;
+  // HQ server storage (PostgreSQL): gated on /api/health ops_storage_ready so standalone offline mode emits 0 HTTP 503s.
+  const auditQuery = useQuery({
+    queryKey: ["ops-audit"],
+    queryFn: () => opsApi.audit(200),
+    enabled: opsStorageReady === true,
+    retry: false,
+    staleTime: 15_000,
+    refetchInterval: (q) => (q.state.status === "success" ? 30_000 : false),
+  });
+  const serverReady = opsStorageReady === true && auditQuery.isSuccess;
   const provenanceQuery = useQuery({ queryKey: ["provenance"], queryFn: () => api.getProvenance(), staleTime: 300_000, retry: false });
 
   const bundles = useMemo<Record<string, RegionBundle>>(() => {
@@ -191,6 +210,13 @@ export function App() {
   useEffect(() => {
     writeUrlState({ view, tab, region: filter, date });
   }, [view, tab, filter, date]);
+
+  useEffect(() => {
+    document.title =
+      view === "geo"
+        ? "Геоинформационный центр — Северный завоз AI"
+        : `${HQ_TAB_META[tab].label} · Оперативный штаб — Северный завоз AI`;
+  }, [view, tab]);
 
   useEffect(() => saveAlertStates(localAlertStates), [localAlertStates]);
   useEffect(() => saveJournal(journal), [journal]);
@@ -289,7 +315,7 @@ export function App() {
 
   // Camera commands run after the map has taken the new region/visibility (child effects first)
   useEffect(() => {
-    if (!pendingFly || view !== "geo") return;
+    if (!pendingFly || view !== "geo" || !geoMounted) return;
     const t = window.setTimeout(() => {
       const ctl = mapControls.current;
       if (!ctl) return;
@@ -298,7 +324,7 @@ export function App() {
       setPendingFly(null);
     }, 80);
     return () => window.clearTimeout(t);
-  }, [pendingFly, view, mapRegion]);
+  }, [pendingFly, view, geoMounted, mapRegion]);
 
   const toggleTheme = useCallback(() => {
     const next = theme === "light" ? "dark" : "light";
@@ -450,6 +476,8 @@ export function App() {
     regions,
     bundles,
     provenance: provenanceQuery.data,
+    opsStorageReady,
+    reportOpsStorageReady,
     filter,
     setFilter,
     date: effectiveDate,
@@ -493,47 +521,49 @@ export function App() {
         />
         <main className="app-main">
           <section className="geo-view shell hud-shell" aria-label="Геоинформационный центр" aria-hidden={view !== "geo"} inert={view !== "geo" ? true : undefined}>
-            <ArcticMap
-              regions={regions}
-              currentRegion={mapRegion}
-              onSelectRegion={(rid) => {
-                setMapRegion(rid);
-                const first = RIVERS.find((r) => r.regionId === rid);
-                if (first && riverByKey(filter)?.regionId !== rid) setFilterState(first.key);
-              }}
-              forecast={mapBundle?.forecast ?? null}
-              selectedNodeId={selectedNodeId}
-              onSelectNode={(n) => setSelectedNodeId(n.node_id)}
-              horizonDay={mapParams.horizonDay}
-              overlayRight={0}
-              mapMode={mapMode}
-              seasonFilter="all"
-              seasonIndex={mapParams.seasonIndex}
-              theme={theme}
-              onToggleTheme={toggleTheme}
-              onProjectionChange={setProjection}
-              allowLighterage
-              allowWinterRoad
-              flowSnapshot={flowSnapshot}
-              factAviationFlights={mapBundle?.compare?.as_was_2026.emergency_aviation_flights ?? null}
-              active={view === "geo"}
-              noData={mapParams.noData}
-              nodeRisk={nodeRisk}
-              alertPins={alertPins}
-              onAlertOpen={(id) => {
-                setFocusAlertId(id);
-                setTab("alerts");
-              }}
-              onNodeOpen={(n) => {
-                const spec = RIVERS.find((r) => r.river === n.river);
-                if (spec) setFilterState(spec.key);
-                setSelectedNodeId(n.node_id);
-                setFocusNodeId(n.node_id);
-                setTab("forecast");
-              }}
-              layer={mapLayer}
-              controlRef={mapControls}
-            />
+            {geoMounted && (
+              <ArcticMap
+                regions={regions}
+                currentRegion={mapRegion}
+                onSelectRegion={(rid) => {
+                  setMapRegion(rid);
+                  const first = RIVERS.find((r) => r.regionId === rid);
+                  if (first && riverByKey(filter)?.regionId !== rid) setFilterState(first.key);
+                }}
+                forecast={mapBundle?.forecast ?? null}
+                selectedNodeId={selectedNodeId}
+                onSelectNode={(n) => setSelectedNodeId(n.node_id)}
+                horizonDay={mapParams.horizonDay}
+                overlayRight={0}
+                mapMode={mapMode}
+                seasonFilter="all"
+                seasonIndex={mapParams.seasonIndex}
+                theme={theme}
+                onToggleTheme={toggleTheme}
+                onProjectionChange={setProjection}
+                allowLighterage
+                allowWinterRoad
+                flowSnapshot={flowSnapshot}
+                factAviationFlights={mapBundle?.compare?.as_was_2026.emergency_aviation_flights ?? null}
+                active={view === "geo"}
+                noData={mapParams.noData}
+                nodeRisk={nodeRisk}
+                alertPins={alertPins}
+                onAlertOpen={(id) => {
+                  setFocusAlertId(id);
+                  setTab("alerts");
+                }}
+                onNodeOpen={(n) => {
+                  const spec = RIVERS.find((r) => r.river === n.river);
+                  if (spec) setFilterState(spec.key);
+                  setSelectedNodeId(n.node_id);
+                  setFocusNodeId(n.node_id);
+                  setTab("forecast");
+                }}
+                layer={mapLayer}
+                controlRef={mapControls}
+              />
+            )}
             <GeoTopBar
               projection={projection}
               onProjection={(p) => (p === "globe" ? mapControls.current?.showGlobe() : mapControls.current?.showBasin())}

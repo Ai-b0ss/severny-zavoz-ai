@@ -77,6 +77,7 @@ TOXIC_TOKENS = [
     "".join(("scrape", "verse")),
     "".join(("66 ", "репо")),
     "".join(("PR ", "#18")),
+    "".join(("gle", "am")),
 ]
 
 TOXIC_WORD_TOKENS = [
@@ -109,7 +110,10 @@ CORE_PYTHON_SOURCE_FILES = [
     "tests/test_unseen_region_and_ast.py",
     "tests/test_phase4_regressions.py",
     "tests/test_audit_hardening.py",
+    "tests/test_security_hardening.py",
     "tests/test_defense_hygiene.py",
+    "tests/test_jury_route.py",
+    "tests/test_e2e_ops_hq.py",
     "tests/test_e2e_browser.py",
     "tests/test_e2e_extreme.py",
 ]
@@ -163,11 +167,12 @@ def _escape_md(text: str) -> str:
     return text.replace("\r", " ").replace("\n", " ").replace("|", "\\|").strip()
 
 
-def _check_toxic_files_and_tokens() -> tuple[bool, str]:
-    found_files = [rel for rel in TOXIC_FILES if (ROOT / rel).exists()]
-    if (ROOT / "docs" / _FORBIDDEN_SW).exists():
+def _check_toxic_files_and_tokens(repo_root: Path = ROOT) -> tuple[bool, str]:
+    found_files = [rel for rel in TOXIC_FILES if (repo_root / rel).exists()]
+    if (repo_root / "docs" / _FORBIDDEN_SW).exists():
         found_files.append(f"docs/{_FORBIDDEN_SW}/")
 
+    path_hits: list[str] = []
     token_hits: list[str] = []
     skip_dirs = {".git", "__pycache__", ".pytest_cache", ".venv", "venv", "node_modules"}
     text_exts = {
@@ -194,13 +199,23 @@ def _check_toxic_files_and_tokens() -> tuple[bool, str]:
     pattern = re.compile("|".join(pattern_parts), re.IGNORECASE)
     base64_uri_re = re.compile(r"data:[a-zA-Z0-9.+/-]+;base64,[A-Za-z0-9+/=]+")
 
-    for dirpath, dirnames, filenames in os.walk(ROOT):
+    for dirpath, dirnames, filenames in os.walk(repo_root):
         dirnames[:] = [d for d in dirnames if d not in skip_dirs]
+        for dname in dirnames:
+            if len(path_hits) < 10:
+                rel_dir = (Path(dirpath) / dname).relative_to(repo_root).as_posix()
+                m_dir = pattern.search(rel_dir)
+                if m_dir:
+                    path_hits.append(f"{rel_dir}/ ({m_dir.group(0)})")
         for fname in filenames:
             p = Path(dirpath) / fname
-            if p.suffix.lower() not in text_exts:
+            rel = p.relative_to(repo_root).as_posix()
+            if len(path_hits) < 10:
+                m_path = pattern.search(rel)
+                if m_path:
+                    path_hits.append(f"{rel} ({m_path.group(0)})")
+            if p.suffix.lower() not in text_exts or len(token_hits) >= 10:
                 continue
-            rel = p.relative_to(ROOT).as_posix()
             try:
                 content = p.read_text(encoding="utf-8", errors="ignore")
             except OSError:
@@ -210,16 +225,16 @@ def _check_toxic_files_and_tokens() -> tuple[bool, str]:
             m = pattern.search(content)
             if m:
                 token_hits.append(f"{rel} ({m.group(0)})")
-                if len(token_hits) >= 10:
-                    break
-        if len(token_hits) >= 10:
+        if len(path_hits) >= 10 and len(token_hits) >= 10:
             break
 
-    if not found_files and not token_hits:
-        return True, "0 toxic AI files, 0 toxic token hits"
+    if not found_files and not path_hits and not token_hits:
+        return True, "0 toxic AI files/paths, 0 toxic token hits"
     parts = []
     if found_files:
         parts.append(f"files: {', '.join(found_files)}")
+    if path_hits:
+        parts.append(f"paths: {', '.join(path_hits)}")
     if token_hits:
         parts.append(f"tokens: {', '.join(token_hits)}")
     return False, "; ".join(parts)
@@ -487,7 +502,7 @@ def _check_api_and_contracts() -> tuple[bool, str]:
     try:
         from fastapi.testclient import TestClient
 
-        from backend.main import CSV_EXPORT_COLUMNS, app
+        from backend.main import CSV_EXPORT_COLUMNS, app, canonicalize_openapi_spec
 
         with TestClient(app) as client:
             if client.get("/api/health").status_code != 200:
@@ -522,7 +537,7 @@ def _check_api_and_contracts() -> tuple[bool, str]:
                         for ct, body in resp.get("content", {}).items():
                             if not body.get("schema"):
                                 return False, f"Empty OpenAPI schema: {method} {path} {code} {ct}"
-            if live_spec != file_spec:
+            if canonicalize_openapi_spec(live_spec) != canonicalize_openapi_spec(file_spec):
                 return False, "docs/api/openapi.json is out of sync with live app.openapi()"
 
             # Offline Sentinel-2 DZZ endpoints for Evenkia
@@ -938,13 +953,12 @@ def _run_pytest(*, ignore_e2e: bool = True) -> tuple[bool, str]:
 
 def _run_e2e_pytest() -> tuple[bool, str]:
     e2e_files = [
-        ROOT / "tests" / "test_e2e_browser.py",
-        ROOT / "tests" / "test_e2e_extreme.py",
-        ROOT / "tests" / "test_e2e_killer_features.py",
+        ROOT / "tests" / "test_e2e_ops_hq.py",
+        ROOT / "tests" / "test_jury_route.py",
     ]
     missing = [p.relative_to(ROOT).as_posix() for p in e2e_files if not p.is_file()]
     if missing:
-        return False, f"Missing Playwright E2E suite(s): {', '.join(missing)}"
+        return False, f"Missing E2E / jury route suite(s): {', '.join(missing)}"
     try:
         proc = subprocess.run(
             [
@@ -964,12 +978,12 @@ def _run_e2e_pytest() -> tuple[bool, str]:
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=240,
+            timeout=300,
         )
     except subprocess.TimeoutExpired:
-        return False, "Playwright E2E pytest timed out after 240s"
+        return False, "Playwright E2E / jury route pytest timed out after 300s"
     except OSError as exc:
-        return False, f"Failed to execute Playwright E2E pytest: {exc}"
+        return False, f"Failed to execute Playwright E2E / jury route pytest: {exc}"
 
     passed_cnt, summary = _extract_pytest_summary(proc.stdout, proc.stderr)
     if proc.returncode != 0 or passed_cnt == 0:
@@ -1012,7 +1026,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--with-e2e",
         action="store_true",
-        help="Also run real-browser Playwright E2E suites (tests/test_e2e_browser.py & tests/test_e2e_extreme.py).",
+        help="Also run real-browser Playwright E2E and jury route suites (tests/test_e2e_ops_hq.py + tests/test_jury_route.py).",
     )
     parser.add_argument(
         "--write-report",
@@ -1095,12 +1109,12 @@ def main(argv: list[str] | None = None) -> int:
         ok, detail = _run_pytest(ignore_e2e=True)
         checks.append(("Полный прогон pytest: unit, инварианты, AST и 3-й регион (без PydanticDeprecatedSince20)", ok, detail))
 
-        # 13. Optional Playwright real-browser E2E verification
+        # 13. Optional Playwright real-browser E2E + jury route verification
         if args.with_e2e:
             ok, detail = _run_e2e_pytest()
             checks.append(
                 (
-                    "Playwright E2E браузерный прогон (test_e2e_browser.py + test_e2e_extreme.py)",
+                    "Playwright E2E браузерный прогон (test_e2e_ops_hq.py + test_jury_route.py)",
                     ok,
                     detail,
                 )

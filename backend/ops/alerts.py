@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import re
 from datetime import date, timedelta
 from typing import Any
 
@@ -22,8 +23,9 @@ except ImportError:  # pragma: no cover
 from backend.ops.common import (
     OpsError,
     clamp_limit,
-    decode_cursor,
+    decode_cursor_fields,
     encode_cursor,
+    finite_or_none,
     iso_date,
     iso_utc,
     now_utc,
@@ -162,7 +164,9 @@ def ingest_forecast(conn: psycopg.Connection, region: dict[str, Any], fc: dict[s
         nid = str(fn["node_id"])
         if nid not in nodes:
             continue
-        p = float(fn.get("disruption_probability", 0.0))
+        p = finite_or_none(fn.get("disruption_probability"))
+        if p is None:
+            p = 0.0
         if p >= thr:
             row = conn.execute(
                 "SELECT alert_id, first_as_of_date FROM alerts WHERE type='forecast' AND episode_key=%s "
@@ -173,7 +177,13 @@ def ingest_forecast(conn: psycopg.Connection, region: dict[str, Any], fc: dict[s
             worst = None
             route = fn.get("route") or []
             if route:
-                seg = max(route, key=lambda s: max((float(x.get("p_below_std_draft", 0)) for x in s.get("days", [])), default=0))
+                seg = max(
+                    route,
+                    key=lambda s: max(
+                        (finite_or_none(x.get("p_below_std_draft")) or 0.0 for x in s.get("days", [])),
+                        default=0.0,
+                    ),
+                )
                 worst = {"segment_id": seg["segment_id"]}
             out.append(
                 _upsert_episode_alert(
@@ -201,7 +211,12 @@ def ingest_forecast(conn: psycopg.Connection, region: dict[str, Any], fc: dict[s
                     sh.get("summary_ru") or "Сигнал CUSUM раннего падения по ряду наблюдений",
                     region["region_id"], node["river"], nid, float(node["lat"]), float(node["lon"]),
                     trig, iso, now_utc(), "sensor_health.cusum (ML v3)", forecast_id, f"{region['region_id']}|{nid}|cusum",
-                    jsonb({"cusum_drop_stat": sh.get("cusum_drop_stat"), "data_health_score": sh.get("data_health_score")}),
+                    jsonb(
+                        {
+                            "cusum_drop_stat": finite_or_none(sh.get("cusum_drop_stat")),
+                            "data_health_score": finite_or_none(sh.get("data_health_score")),
+                        }
+                    ),
                 ),
             )
             conn.execute(
@@ -366,7 +381,14 @@ def list_alerts(
     as_of = parse_2026_date(as_of_date, "as_of_date")
     if river is not None and region is not None:
         validate_scope(region, river=river)
-    cur = decode_cursor(cursor)
+    cur = decode_cursor_fields(cursor, ("o", "id"))
+    if cur is not None and cur["o"] != "0000":
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", cur["o"]):
+            raise OpsError(422, "invalid_cursor", "Некорректная дата в cursor ('o')")
+        try:
+            cur["o"] = date.fromisoformat(cur["o"]).isoformat()
+        except ValueError as exc:
+            raise OpsError(422, "invalid_cursor", "Некорректная дата в cursor ('o')") from exc
     where = ["TRUE"]
     params: list[Any] = []
     if region_id:
@@ -383,7 +405,7 @@ def list_alerts(
         params.append(as_of)
     if cur:
         where.append("(COALESCE(first_as_of_date::text, '0000'), alert_id) > (%s, %s)")
-        params.extend([str(cur.get("o")), str(cur.get("id"))])
+        params.extend([cur["o"], cur["id"]])
     sql = (f"SELECT *, COALESCE(first_as_of_date::text, '0000') AS sort_key FROM alerts WHERE {' AND '.join(where)} "
            "ORDER BY sort_key, alert_id LIMIT %s")
     items: list[dict[str, Any]] = []
@@ -473,17 +495,18 @@ def patch_alert(alert_id: str, body: Any) -> dict[str, Any]:
                                "resolved требует evidence_ref (новый прогноз/план/job) или confirm_resolution=true")
         new_version = r["version"] + 1
         effective = eff or r["first_as_of_date"]
+        actor = (body.actor or "").strip() or "demo-operator"
         conn.execute(
             "INSERT INTO alert_history (alert_id, from_status, to_status, version, actor, reason, effective_as_of_date, "
             "decision_ref, occurred_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-            (alert_id, current, body.status, new_version, body.actor, reason, effective,
+            (alert_id, current, body.status, new_version, actor, reason, effective,
              body.decision_ref or body.evidence_ref, now_utc()),
         )
         conn.execute("UPDATE alerts SET status=%s, version=%s WHERE alert_id=%s", (body.status, new_version, alert_id))
         add_audit(
             conn,
             event_type="alert_status_changed",
-            actor=f"{body.actor} (демо, не аутентифицирован)",
+            actor=f"{actor} (демо, не аутентифицирован)",
             as_of_date=effective,
             region_id=r["region_id"],
             related={"alert_id": alert_id, "decision_ref": body.decision_ref, "evidence_ref": body.evidence_ref},

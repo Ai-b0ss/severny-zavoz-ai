@@ -20,6 +20,7 @@ import csv
 import hashlib
 import json
 import math
+import threading
 from collections import defaultdict
 from datetime import date, timedelta
 from functools import lru_cache
@@ -42,6 +43,7 @@ from ml.bundle import (
     predict_below_probability_from_quantiles,
     predict_daily_quantiles,
     predict_daily_quantiles_batch,
+    predict_daily_quantiles_multi_point,
     predict_freeze_up_for_river,
     rating_for_date,
 )
@@ -286,6 +288,8 @@ def _open_water_q_median(
     return open_water_q_reference(ps, cutoff_year=cutoff_year)
 
 
+_ML_CACHE_LOCK = threading.RLock()
+_MAX_POINT_PRED_CACHE = 16384
 _POINT_PRED_CACHE: dict[tuple[Any, ...], np.ndarray] = {}
 
 
@@ -298,15 +302,67 @@ def _predict_point_cached(
     role: str,
 ) -> np.ndarray:
     key = (point_id, as_of_str, point_sig, bundle_sig, river, role)
-    cached = _POINT_PRED_CACHE.get(key)
+    with _ML_CACHE_LOCK:
+        cached = _POINT_PRED_CACHE.get(key)
     if cached is not None:
         return cached
     bundle, _ = _load_bundle_cached(bundle_sig)
     ps = _load_point_series_cached(point_id, point_sig, river, role)
     idx = ps.index_for(as_of_str)
     pred = predict_daily_quantiles(bundle, point_id, idx, ps)
-    _POINT_PRED_CACHE[key] = pred
+    with _ML_CACHE_LOCK:
+        if len(_POINT_PRED_CACHE) >= _MAX_POINT_PRED_CACHE:
+            _POINT_PRED_CACHE.clear()
+        _POINT_PRED_CACHE[key] = pred
     return pred
+
+
+def _prefetch_multi_point_predictions(
+    dates_by_point: dict[str, list[str]],
+    point_series_map: dict[str, PointSeries],
+    point_sig_map: dict[str, tuple[str, int, int]],
+    bundle: dict[str, Any],
+    bundle_sig: tuple[str, int, int],
+) -> None:
+    batch_items: list[tuple[str, PointSeries, np.ndarray]] = []
+    meta: list[tuple[str, list[str], tuple[str, int, int], str, str]] = []
+    for point_id, as_of_dates in dates_by_point.items():
+        ps = point_series_map.get(point_id)
+        point_sig = point_sig_map.get(point_id)
+        if ps is None or point_sig is None:
+            continue
+        missing_isos: list[str] = []
+        missing_indices: list[int] = []
+        seen_isos: set[str] = set()
+        for iso in as_of_dates:
+            if iso in seen_isos:
+                continue
+            seen_isos.add(iso)
+            key = (point_id, iso, point_sig, bundle_sig, ps.river, ps.role)
+            with _ML_CACHE_LOCK:
+                if key in _POINT_PRED_CACHE:
+                    continue
+            try:
+                u_idx = ps.index_for(iso)
+            except ValueError:
+                continue
+            q_u = float(ps.q[u_idx])
+            if not np.isfinite(q_u) or q_u <= 0.0:
+                continue
+            missing_isos.append(iso)
+            missing_indices.append(u_idx)
+        if missing_indices:
+            batch_items.append((point_id, ps, np.asarray(missing_indices, dtype=int)))
+            meta.append((point_id, missing_isos, point_sig, ps.river, ps.role))
+    if not batch_items:
+        return
+    preds_list = predict_daily_quantiles_multi_point(bundle, batch_items)
+    with _ML_CACHE_LOCK:
+        if len(_POINT_PRED_CACHE) >= _MAX_POINT_PRED_CACHE:
+            _POINT_PRED_CACHE.clear()
+        for (point_id, missing_isos, point_sig, river, role), preds in zip(meta, preds_list):
+            for iso, pred in zip(missing_isos, preds):
+                _POINT_PRED_CACHE[(point_id, iso, point_sig, bundle_sig, river, role)] = pred
 
 
 def _prefetch_point_predictions(
@@ -325,8 +381,9 @@ def _prefetch_point_predictions(
             continue
         seen_isos.add(iso)
         key = (point_id, iso, point_sig, bundle_sig, ps.river, ps.role)
-        if key in _POINT_PRED_CACHE:
-            continue
+        with _ML_CACHE_LOCK:
+            if key in _POINT_PRED_CACHE:
+                continue
         try:
             u_idx = ps.index_for(iso)
         except ValueError:
@@ -339,8 +396,11 @@ def _prefetch_point_predictions(
     if not missing_indices:
         return
     preds = predict_daily_quantiles_batch(bundle, point_id, np.asarray(missing_indices, dtype=int), ps)
-    for iso, pred in zip(missing_isos, preds):
-        _POINT_PRED_CACHE[(point_id, iso, point_sig, bundle_sig, ps.river, ps.role)] = pred
+    with _ML_CACHE_LOCK:
+        if len(_POINT_PRED_CACHE) >= _MAX_POINT_PRED_CACHE:
+            _POINT_PRED_CACHE.clear()
+        for iso, pred in zip(missing_isos, preds):
+            _POINT_PRED_CACHE[(point_id, iso, point_sig, bundle_sig, ps.river, ps.role)] = pred
 
 
 @lru_cache(maxsize=64)
@@ -439,8 +499,9 @@ def clear_forecast_caches() -> None:
     _load_bulletin_depths_cached.cache_clear()
     _load_bulletin_censored_cached.cache_clear()
     _open_water_q_median.cache_clear()
-    _POINT_PRED_CACHE.clear()
-    _ONLINE_RAW_DEPTH_CACHE.clear()
+    with _ML_CACHE_LOCK:
+        _POINT_PRED_CACHE.clear()
+        _ONLINE_RAW_DEPTH_CACHE.clear()
 
 
 _ONLINE_RAW_DEPTH_CACHE: dict[
@@ -518,6 +579,12 @@ def _online_calibration_residuals(
     )
     synth_bias_by_day: dict[date, float] = {}
 
+    facts_by_seg: dict[str, list[tuple[date, float]]] = {}
+    missing_dates_by_pid: dict[str, list[str]] = defaultdict(list)
+    as_of_iso_str = as_of_dt.isoformat()
+    for pid in point_series_map:
+        missing_dates_by_pid[pid].append(as_of_iso_str)
+
     for seg in unique_segs:
         seg_id = str(seg["segment_id"])
         has_bulletin = bool(seg.get("bulletin_river") and seg.get("bulletin_section"))
@@ -536,6 +603,32 @@ def _online_calibration_residuals(
             while day <= as_of_dt:
                 facts_up_to_t.append((day, synthetic_truth(seg_node[seg_id], seg_id, day)))
                 day += timedelta(days=1)
+        facts_by_seg[seg_id] = facts_up_to_t
+        if not facts_up_to_t:
+            continue
+        pid = str(seg["point_id"])
+        if pid not in point_series_map or pid not in point_sig_map:
+            continue
+        for target_dt, _ in facts_up_to_t:
+            for h in range(1, H_DAYS + 1):
+                u_dt = target_dt - timedelta(days=h)
+                if u_dt < season_start or u_dt >= as_of_dt:
+                    continue
+                u_iso = u_dt.isoformat()
+                if (seg_id, u_iso, region_key) not in _ONLINE_RAW_DEPTH_CACHE:
+                    missing_dates_by_pid[pid].append(u_iso)
+
+    if missing_dates_by_pid:
+        _prefetch_multi_point_predictions(
+            missing_dates_by_pid, point_series_map, point_sig_map, bundle, bundle_sig
+        )
+
+    for seg in unique_segs:
+        seg_id = str(seg["segment_id"])
+        has_bulletin = bool(seg.get("bulletin_river") and seg.get("bulletin_section"))
+        b_river = str(seg.get("bulletin_river") or "")
+        b_section = str(seg.get("bulletin_section") or "")
+        facts_up_to_t = facts_by_seg.get(seg_id) or []
         if not facts_up_to_t:
             continue
         seg_kind = str(seg.get("kind", "shoal"))
@@ -547,19 +640,6 @@ def _online_calibration_residuals(
             continue
         raw_rating_entry = (bundle.get("ratings") or {}).get(seg_id)
 
-        # Батч-прогрев предсказаний по недостающим датам сегмента (1 вызов HistGBR вместо десятков)
-        missing_u_isos: list[str] = []
-        for target_dt, _ in facts_up_to_t:
-            for h in range(1, H_DAYS + 1):
-                u_dt = target_dt - timedelta(days=h)
-                if u_dt < season_start or u_dt >= as_of_dt:
-                    continue
-                u_iso = u_dt.isoformat()
-                if (seg_id, u_iso, region_key) not in _ONLINE_RAW_DEPTH_CACHE:
-                    missing_u_isos.append(u_iso)
-        if missing_u_isos:
-            _prefetch_point_predictions(pid, missing_u_isos, ps, ps_sig, bundle, bundle_sig)
-
         for target_dt, fact_cm in facts_up_to_t:
             for h in range(1, H_DAYS + 1):
                 u_dt = target_dt - timedelta(days=h)
@@ -567,7 +647,8 @@ def _online_calibration_residuals(
                     continue
                 u_iso = u_dt.isoformat()
                 cache_key = (seg_id, u_iso, region_key)
-                cached = _ONLINE_RAW_DEPTH_CACHE.get(cache_key)
+                with _ML_CACHE_LOCK:
+                    cached = _ONLINE_RAW_DEPTH_CACHE.get(cache_key)
                 if cached is None:
                     try:
                         u_idx = ps.index_for(u_iso)
@@ -652,9 +733,10 @@ def _online_calibration_residuals(
                         raw_mat[hh_idx, 1] = rd_u[_IDX_P02]
                         raw_mat[hh_idx, 2] = rd_u[_IDX_P05]
                         raw_mat[hh_idx, 3] = rd_u[_IDX_P10]
-                    if len(_ONLINE_RAW_DEPTH_CACHE) >= 8192:
-                        _ONLINE_RAW_DEPTH_CACHE.clear()
-                    _ONLINE_RAW_DEPTH_CACHE[cache_key] = (phase_u, anchor_kind_u, raw_mat)
+                    with _ML_CACHE_LOCK:
+                        if len(_ONLINE_RAW_DEPTH_CACHE) >= 8192:
+                            _ONLINE_RAW_DEPTH_CACHE.clear()
+                        _ONLINE_RAW_DEPTH_CACHE[cache_key] = (phase_u, anchor_kind_u, raw_mat)
                     cached = (phase_u, anchor_kind_u, raw_mat)
 
                 phase_u, anchor_kind_u, raw_mat = cached
@@ -1578,8 +1660,17 @@ def build_region_forecast(
         )
         if apply_online_calibration else {}
     )
+    if not apply_online_calibration:
+        _prefetch_multi_point_predictions(
+            {pid: [as_of_str] for pid in point_series_map},
+            point_series_map,
+            point_sig_map,
+            bundle,
+            bundle_sig,
+        )
 
     nodes_out: list[dict[str, Any]] = []
+    online_shifts_cache: dict[tuple[str, str, str, str, str, str], tuple[Any, str]] = {}
     w_risk_num = 0.0
     w_risk_den = 0.0
     unweighted_risks: list[float] = []
@@ -1708,10 +1799,17 @@ def build_region_forecast(
                 else:
                     raw_d = anchor_depth * np.exp(b_val * lq)
                 bkt = horizon_bucket_key(h)
-                online_shifts, calibration_level, _ = compute_online_depth_shifts(
-                    online_residuals, seg_id, str(seg.get("kind", "shoal")), ps.river, str(region["region_id"]),
-                    bkt, anchor_kind_today, as_of_dt, phase=phase_today,
-                )
+                seg_kind_str = str(seg.get("kind", "shoal"))
+                shift_key = (seg_id, seg_kind_str, ps.river, bkt, anchor_kind_today, phase_today)
+                cached_shift = online_shifts_cache.get(shift_key)
+                if cached_shift is None:
+                    online_shifts, calibration_level, _ = compute_online_depth_shifts(
+                        online_residuals, seg_id, seg_kind_str, ps.river, str(region["region_id"]),
+                        bkt, anchor_kind_today, as_of_dt, phase=phase_today,
+                    )
+                    online_shifts_cache[shift_key] = (online_shifts, calibration_level)
+                else:
+                    online_shifts, calibration_level = cached_shift
                 cal_d = apply_depth_calibration(
                     bundle, raw_d, h, as_of_str, region_kind, water_drop_cm=0.0
                 )

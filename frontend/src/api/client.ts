@@ -21,6 +21,7 @@ export interface HealthResponse {
   precomputed_sha256?: string | null;
   precomputed_regions?: string[];
   model_bundle_sha256?: string | null;
+  ops_storage_ready?: boolean;
   applicability_boundaries_ru?: string[];
 }
 
@@ -200,6 +201,9 @@ export interface ForecastMetrics {
   pinball_p50?: number | null;
   pinball_p90?: number | null;
   ece_disruption?: number | null;
+  dangerous_miss_rate?: number | null;
+  false_alarm_rate?: number | null;
+  coverage_by_quantile?: Record<string, Record<string, number>> | null;
   data_sources: string[];
   planned_integrations?: string[];
   val_2025?: ValidationSplitMetrics | null;
@@ -1336,11 +1340,57 @@ export interface DropInDeleteResponse {
   remaining_dynamic_regions: string[];
 }
 
-async function parseErrorDetail(r: Response): Promise<string> {
+export class ApiError extends Error {
+  status: number;
+  errorCode?: string;
+
+  constructor(message: string, status: number, errorCode?: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.errorCode = errorCode;
+  }
+}
+
+export function isStorageUnavailableError(err: unknown): boolean {
+  if (err instanceof ApiError) {
+    if (err.status === 503 || err.errorCode === "storage_unavailable") return true;
+  }
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  return /503|PostgreSQL|storage_unavailable|OPS_DATABASE_URL/i.test(msg);
+}
+
+let cachedOpsStorageReady: boolean | null = null;
+let pendingHealthProbe: Promise<boolean | null> | null = null;
+
+export function getCachedOpsStorageReady(): boolean | null {
+  return cachedOpsStorageReady;
+}
+
+export function setCachedOpsStorageReady(ready: boolean | null): void {
+  cachedOpsStorageReady = ready;
+}
+
+export async function resolveOpsStorageReady(): Promise<boolean | null> {
+  if (cachedOpsStorageReady !== null) return cachedOpsStorageReady;
+  if (!pendingHealthProbe) {
+    pendingHealthProbe = api
+      .health()
+      .then((h) => (typeof h.ops_storage_ready === "boolean" ? h.ops_storage_ready : null))
+      .catch(() => null)
+      .finally(() => {
+        pendingHealthProbe = null;
+      });
+  }
+  return pendingHealthProbe;
+}
+
+async function parseErrorResponse(r: Response): Promise<{ detail: string; errorCode?: string }> {
   try {
-    const body = (await r.json()) as { detail?: unknown };
+    const body = (await r.json()) as { detail?: unknown; error_code?: unknown };
+    const errorCode = typeof body?.error_code === "string" ? body.error_code : undefined;
     if (typeof body?.detail === "string" && body.detail.trim()) {
-      return body.detail.trim();
+      return { detail: body.detail.trim(), errorCode };
     }
     if (Array.isArray(body?.detail)) {
       const parts = body.detail
@@ -1354,17 +1404,21 @@ async function parseErrorDetail(r: Response): Promise<string> {
           return "";
         })
         .filter(Boolean);
-      if (parts.length > 0) return parts.slice(0, 4).join("; ");
+      if (parts.length > 0) return { detail: parts.slice(0, 4).join("; "), errorCode };
     }
+    if (errorCode) return { detail: `HTTP ${r.status}`, errorCode };
   } catch {
     /* ignore */
   }
-  return `HTTP ${r.status}`;
+  return { detail: `HTTP ${r.status}` };
 }
 
 async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   const r = await fetch(url, { signal });
-  if (!r.ok) throw new Error(await parseErrorDetail(r));
+  if (!r.ok) {
+    const { detail, errorCode } = await parseErrorResponse(r);
+    throw new ApiError(detail, r.status, errorCode);
+  }
   return r.json() as Promise<T>;
 }
 
@@ -1375,18 +1429,30 @@ async function postJson<T>(url: string, body: unknown, signal?: AbortSignal): Pr
     body: JSON.stringify(body),
     signal,
   });
-  if (!r.ok) throw new Error(await parseErrorDetail(r));
+  if (!r.ok) {
+    const { detail, errorCode } = await parseErrorResponse(r);
+    throw new ApiError(detail, r.status, errorCode);
+  }
   return r.json() as Promise<T>;
 }
 
 async function deleteJson<T>(url: string): Promise<T> {
   const r = await fetch(url, { method: "DELETE" });
-  if (!r.ok) throw new Error(await parseErrorDetail(r));
+  if (!r.ok) {
+    const { detail, errorCode } = await parseErrorResponse(r);
+    throw new ApiError(detail, r.status, errorCode);
+  }
   return r.json() as Promise<T>;
 }
 
 export const api = {
-  health: () => getJson<HealthResponse>("/api/health"),
+  health: async () => {
+    const data = await getJson<HealthResponse>("/api/health");
+    if (typeof data.ops_storage_ready === "boolean") {
+      cachedOpsStorageReady = data.ops_storage_ready;
+    }
+    return data;
+  },
   regions: (season: SeasonFilter = "all") =>
     getJson<RegionItem[]>(`/api/regions?season=${season}`),
   geo: (rid: string, season: SeasonFilter = "all") =>

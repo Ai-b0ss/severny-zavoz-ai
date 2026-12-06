@@ -346,9 +346,16 @@ export function PairedBars({ metrics, labelA, labelB }: { metrics: PairedMetric[
           );
         };
         const delta = m.a != null && m.b != null ? m.b - m.a : null;
-        const good = delta != null && (m.better === "lower" ? delta < 0 : delta > 0);
+        const good = delta != null && delta !== 0 && (m.better === "lower" ? delta < 0 : delta > 0);
+        const bad = delta != null && delta !== 0 && !good;
         return (
-          <figure key={m.id} className="pb-card" data-testid={`retro-metric-${m.id}`}>
+          <figure
+            key={m.id}
+            className="pb-card"
+            data-testid={`retro-metric-${m.id}`}
+            data-value-a={m.a ?? ""}
+            data-value-b={m.b ?? ""}
+          >
             <figcaption>
               <span>{m.label}</span>
               <span className="pb-unit">{m.unit}</span>
@@ -357,7 +364,7 @@ export function PairedBars({ metrics, labelA, labelB }: { metrics: PairedMetric[
               {bar(m.a, "is-a", labelA, m.provenanceA)}
               {bar(m.b, "is-b", labelB, m.provenanceB)}
             </div>
-            <div className={`pb-delta tnum ${delta == null ? "" : good ? "is-good" : "is-bad"}`}>
+            <div className={`pb-delta tnum ${good ? "is-good" : bad ? "is-bad" : ""}`}>
               {delta == null ? "Сравнение недоступно" : `Разница ${delta > 0 ? "+" : delta < 0 ? "−" : ""}${m.format(Math.abs(delta))} ${m.unit}`}
             </div>
           </figure>

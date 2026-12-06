@@ -15,11 +15,11 @@
                     ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
 │  Автономный модуль СППР (on-premise, 100% офлайн-кэш)                   │
-│  1. Walk-forward ML-прогноз (Ridge+HistGBR / LogReg+HistGBC, ml/)       │
-│     → глубины p02/p05/p10/p50/p90, ледостав/зимник, SensorHealth/CUSUM  │
-│  2. HiGHS MILP-солвер + детерминированный фолбэк (solver/)              │
+│  1. ML v3 прогноз (pure-sklearn HistGBR, 28 створов, РЕЧ-22, ml/)       │
+│     → глубины p01–p10, p50 (строго 1–14 сут), вероятностный ледостав    │
+│  2. Единый HiGHS LP-солвер + Ньюсвендор τ* (solver/)                    │
 │     → осадка в грузу и порожнего возврата + UKC +15 см + TPC, 411-ФЗ,   │
-│       LP-теневые цены (₽/см, ₽/т), rejected_measures[], MandateGuard    │
+│       PARTIAL_LOAD / DEFERRED, LP-теневые цены, rejected_measures[]     │
 └───────────────────┬──────────────────────────────────┬──────────────────┘
                     │                                  │
     Оперативный контур (JSON / React 19 UI)   Координационный контур (CSV UTF-8 BOM / OpenAPI 3.1 / A4 Паспорт)
@@ -48,11 +48,13 @@
 - `GET /api/regions` — реестр подключённых регионов (`yakutia_2026`, `evenkia_2026`) без хардкода.
 - `GET /api/regions/{region_id}/geo` — геометрия узлов и перекатов (`GeoJSON`, HTTP 404 для неизвестного региона).
 - `GET /api/regions/{region_id}/forecast?water_drop_cm=0` — прогноз глубин (`p02/p05/p10/p50/p90`), окон прохода, ледостава/зимника, `sensor_health`/CUSUM, риска срыва (`alert_threshold = 0.45`) и метрик ML.
-- `POST /api/regions/{region_id}/reroute` — расчёт плана корректировки логистики на **HiGHS MILP (`scipy.optimize.milp`)** с детерминированным фолбэком, LP-теневыми ценами, `rejected_measures[]`, `robustness (±20%)`, `cat1_timely_pre_freeze_pct` и `solver_diagnostics`.
-- `POST /api/regions/{region_id}/counterfactuals` — расчёт 4 контрфактических сценариев по единому движку MILP-солвера.
+- `POST /api/regions/{region_id}/reroute` — расчёт плана корректировки логистики на **едином HiGHS LP (`scipy.optimize.linprog`)** с целями `objective`, `PARTIAL_LOAD`, `DEFERRED`, LP-теневыми ценами, `rejected_measures[]`, `robustness (±20%)`, `cat1_timely_pre_freeze_pct` и `solver_diagnostics`.
+- `POST /api/regions/{region_id}/counterfactuals` — расчёт 4 контрфактических сценариев по единому движку HiGHS LP-солвера.
 - `GET /api/regions/{region_id}/compare-2026` — причинное ретроспективное сравнение «Статус-кво 2026 / ML v3 + Ньюсвендор (14 сут)» строго в рабочем горизонте `≤ 14 сут` (`baseline` = «Осторожный 14 сут»).
 - `GET /api/regions/{region_id}/sensitivity` — 2D-анализ чувствительности **Прогноз → Солвер** (`water_drop_cm × early_warning_days`, `p50 = 7,47–11,82 мс`) и асимметрии ошибки прогноза (`−45..+30 см`).
-- `POST /api/regions/{region_id}/stress-test` — интерактивный стресс-тест ветрового сгона на барах (до `120 см`), дефицита топлива и поломок судов.
+- `POST /api/stress-test` — интерактивный стресс-тест по `region_id`: ветровой сгон на барах (до `120 см`), дефицит топлива (`0–60%`) и поломки судов (`0–10`).
+- `POST /api/whatif-agent` и `GET / POST /api/mcp` — нейросимволический What-If советчик (LLM tool calling / офлайн NLU → HiGHS LP) и read-only MCP JSON-RPC 2.0 сервер.
+- **Контур Оперативного штаба (Sprint 4B, PostgreSQL):** `/api/ops/*`, `/api/alerts`, `/api/jobs`, `/api/ml/models`, `/api/recommendations`, `/hitl/*` — подробно в [`CONTRACT.md`](../CONTRACT.md) §6 и [`docs/api/OPS_HQ_V8_HANDOFF.md`](api/OPS_HQ_V8_HANDOFF.md) (всего в [`docs/api/openapi.json`](api/openapi.json) — `51` путь / `54` операции).
 - `POST /api/simulate-region` — сквозной расчёт произвольного 3-го невиданного региона без правки кода (HTTP `422` на невалидную схему).
 - `GET /api/regions/{region_id}/export-contract` — полный внешний JSON-контракт обмена (включая диагностику MILP, теневые цены, отклонённые меры, относительные ±20% тарифные шоки, метаданные Sentinel-2 и дорожную карту пилота 2027).
 - `GET /api/regions/{region_id}/export-csv` — выгрузка плана корректировки в `CSV UTF-8 BOM` (12 колонок, схема: `docs/contracts/datapackage.json`).

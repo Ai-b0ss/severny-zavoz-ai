@@ -580,6 +580,75 @@
         }
       }
     },
+    "/api/regions/{region_id}/operational-risk": {
+      "get": {
+        "summary": "Get Region Operational Risk",
+        "description": "Строго причинный расчёт готовности автозимников (10/20/30 т) и 14-сут штормового риска лихтеровки.",
+        "operationId": "get_region_operational_risk_api_regions__region_id__operational_risk_get",
+        "parameters": [
+          {
+            "name": "region_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Region Id"
+            }
+          },
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Дата расчёта YYYY-MM-DD (по умолчанию — текущая дата прогноза региона)",
+              "title": "As Of Date"
+            },
+            "description": "Дата расчёта YYYY-MM-DD (по умолчанию — текущая дата прогноза региона)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "title": "Response Get Region Operational Risk Api Regions  Region Id  Operational Risk Get"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Регион не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/regions/{region_id}/forecast": {
       "get": {
         "summary": "Get Forecast",
@@ -8162,6 +8231,28 @@
               }
             ],
             "title": "Predicted Dead Gap Days"
+          },
+          "ice_road_readiness": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ice Road Readiness"
+          },
+          "storm_downtime_risk": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Storm Downtime Risk"
           },
           "ice_calendar_method": {
             "anyOf": [

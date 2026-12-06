@@ -2014,6 +2014,68 @@ def build_region_forecast(
         ice_closure_calibration = fb_ice["ice_closure_calibration"]
         ice_cal_method = freeze_fc["proxy"]
 
+    # Строго причинные операционные модели: готовность автозимников (10/20/30 т) и штормовой риск лихтеровки.
+    ice_road_readiness: dict[str, Any] | None = None
+    storm_downtime_risk: dict[str, Any] | None = None
+    pred_winter_open: str | None = None
+    pred_dead_gap: int | None = None
+    if point_series_map:
+        from ml.ice_road_model import predict_ice_road_readiness
+        from ml.storm_risk import predict_storm_downtime_risk
+
+        bar_pids: list[str] = []
+        non_bar_pids: list[str] = []
+        for _n in raw_nodes:
+            for _s in _n.get("route", []):
+                _pid = str(_s.get("point_id") or "")
+                if _pid not in point_series_map:
+                    continue
+                if str(_s.get("kind", "")) == "bar":
+                    if _pid not in bar_pids:
+                        bar_pids.append(_pid)
+                elif _pid not in non_bar_pids:
+                    non_bar_pids.append(_pid)
+        ice_pid = non_bar_pids[0] if non_bar_pids else sorted(point_series_map)[0]
+        try:
+            ice_road_readiness = predict_ice_road_readiness(
+                ice_pid, as_of_dt, freeze_up_date=effective_freeze, ps=point_series_map[ice_pid]
+            )
+            o30 = (ice_road_readiness.get("opening_dates") or {}).get("30t") or {}
+            pred_winter_open = o30.get("p50_date")
+            pred_dead_gap = o30.get("gap_after_freeze_days")
+        except ValueError:
+            ice_road_readiness = None
+
+        storm_pids = bar_pids or [ice_pid]
+        storm_by_point: dict[str, dict[str, Any]] = {}
+        for _spid in storm_pids:
+            try:
+                storm_by_point[_spid] = predict_storm_downtime_risk(
+                    _spid, as_of_dt, horizon_days=H_DAYS, ps=point_series_map[_spid]
+                )
+            except ValueError:
+                continue
+        if storm_by_point:
+            primary_storm_pid = max(
+                storm_by_point,
+                key=lambda k: (
+                    float(storm_by_point[k].get("expected_storm_days_14d", 0.0)),
+                    float(storm_by_point[k].get("max_storm_prob_14d", 0.0)),
+                ),
+            )
+            storm_downtime_risk = dict(storm_by_point[primary_storm_pid])
+            storm_downtime_risk["by_point"] = {
+                k: {
+                    "point_id": v["point_id"],
+                    "river": v["river"],
+                    "observed_wind_ms": v["observed_wind_ms"],
+                    "observed_gust_ms": v["observed_gust_ms"],
+                    "expected_storm_days_14d": v["expected_storm_days_14d"],
+                    "max_storm_prob_14d": v["max_storm_prob_14d"],
+                }
+                for k, v in storm_by_point.items()
+            }
+
     result: dict[str, Any] = {
         "region_id": region["region_id"],
         "region_name": region["name"],
@@ -2028,8 +2090,10 @@ def build_region_forecast(
         "dead_gap_days": effective_gap,
         "predicted_breakup_date": None,
         "predicted_freeze_up_date": freeze_fc["p50"],
-        "predicted_winter_road_open_date": None,
-        "predicted_dead_gap_days": None,
+        "predicted_winter_road_open_date": pred_winter_open,
+        "predicted_dead_gap_days": pred_dead_gap,
+        "ice_road_readiness": ice_road_readiness,
+        "storm_downtime_risk": storm_downtime_risk,
         "probabilistic_freeze_up_date": prob_freeze_up_date,
         "ice_closure_prob": ice_closure_prob,
         "ice_closure_curve": ice_closure_curve,

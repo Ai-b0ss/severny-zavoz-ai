@@ -618,6 +618,8 @@ class ForecastResponse(BaseModel):
     predicted_freeze_up_date: str | None = None
     predicted_winter_road_open_date: str | None = None
     predicted_dead_gap_days: int | None = None
+    ice_road_readiness: dict[str, Any] | None = None
+    storm_downtime_risk: dict[str, Any] | None = None
     ice_calendar_method: str | None = None
     freeze_up_error_days: int | None = None
     winter_road_error_days: int | None = None
@@ -2461,6 +2463,85 @@ def get_region_shoals_sar(region_id: str) -> dict[str, Any]:
         ),
         "provenance": "MODEL",
         "features": [],
+    }
+
+
+@app.get(
+    "/api/regions/{region_id}/operational-risk",
+    responses={404: {"model": ErrorResponse, "description": "Регион не найден"}},
+)
+def get_region_operational_risk(
+    region_id: str,
+    as_of_date: str | None = Query(
+        default=None,
+        description="Дата расчёта YYYY-MM-DD (по умолчанию — текущая дата прогноза региона)",
+    ),
+) -> dict[str, Any]:
+    """Строго причинный расчёт готовности автозимников (10/20/30 т) и 14-сут штормового риска лихтеровки."""
+    from ml.ice_road_model import predict_ice_road_readiness
+    from ml.storm_risk import predict_storm_downtime_risk
+
+    region = _get(region_id)
+    hist = region.get("historical_2026") or {}
+    eff_as_of = as_of_date or str(hist.get("default_as_of_date") or hist.get("disruption_date") or "2026-08-20")
+    freeze_dt = hist.get("freeze_up_date")
+
+    bar_pids: list[str] = []
+    non_bar_pids: list[str] = []
+    for n in region.get("nodes", []):
+        for s in n.get("route", []):
+            pid = str(s.get("point_id") or "")
+            if not pid:
+                continue
+            if str(s.get("kind", "")) == "bar":
+                if pid not in bar_pids:
+                    bar_pids.append(pid)
+            elif pid not in non_bar_pids:
+                non_bar_pids.append(pid)
+
+    ice_road: dict[str, Any] | None = None
+    if non_bar_pids or bar_pids:
+        ice_pid = non_bar_pids[0] if non_bar_pids else bar_pids[0]
+        try:
+            ice_road = predict_ice_road_readiness(ice_pid, eff_as_of, freeze_up_date=freeze_dt)
+        except (ValueError, FileNotFoundError):
+            ice_road = None
+
+    storm_by_point: dict[str, dict[str, Any]] = {}
+    for spid in (bar_pids or non_bar_pids[:1]):
+        try:
+            storm_by_point[spid] = predict_storm_downtime_risk(spid, eff_as_of)
+        except (ValueError, FileNotFoundError):
+            continue
+
+    storm_risk: dict[str, Any] | None = None
+    if storm_by_point:
+        primary_pid = max(
+            storm_by_point,
+            key=lambda k: (
+                float(storm_by_point[k].get("expected_storm_days_14d", 0.0)),
+                float(storm_by_point[k].get("max_storm_prob_14d", 0.0)),
+            ),
+        )
+        storm_risk = dict(storm_by_point[primary_pid])
+        storm_risk["by_point"] = {
+            k: {
+                "point_id": v["point_id"],
+                "river": v["river"],
+                "observed_wind_ms": v["observed_wind_ms"],
+                "observed_gust_ms": v["observed_gust_ms"],
+                "expected_storm_days_14d": v["expected_storm_days_14d"],
+                "max_storm_prob_14d": v["max_storm_prob_14d"],
+            }
+            for k, v in storm_by_point.items()
+        }
+
+    return {
+        "region_id": region_id,
+        "as_of_date": eff_as_of,
+        "ice_road_readiness": ice_road,
+        "storm_downtime_risk": storm_risk,
+        "provenance": "MODEL",
     }
 
 

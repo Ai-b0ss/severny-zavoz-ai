@@ -38,8 +38,170 @@
       "dead_gap_days": 107,
       "predicted_breakup_date": null,
       "predicted_freeze_up_date": "2026-10-09",
-      "predicted_winter_road_open_date": null,
-      "predicted_dead_gap_days": null,
+      "predicted_winter_road_open_date": "2026-12-04",
+      "predicted_dead_gap_days": 55,
+      "ice_road_readiness": {
+        "point_id": "yana_uedey",
+        "river": "Яна",
+        "as_of_date": "2026-08-14",
+        "winter_season_start": "2026-10-01",
+        "observed_days_in_winter": 0,
+        "observed_fdd": 0.0,
+        "observed_ice_cm": 0.0,
+        "climatology_years": 30,
+        "opening_dates": {
+          "10t": {
+            "required_ice_cm": 40.0,
+            "p10_date": "2026-10-28",
+            "p50_date": "2026-11-03",
+            "p90_date": "2026-11-11",
+            "climatology_p50_date": "2026-11-03",
+            "delay_vs_climatology_days": 0.0,
+            "prob_ready_by_dec15": 1.0,
+            "prob_ready_by_jan01": 1.0,
+            "gap_after_freeze_days": 24
+          },
+          "20t": {
+            "required_ice_cm": 55.0,
+            "p10_date": "2026-11-12",
+            "p50_date": "2026-11-19",
+            "p90_date": "2026-11-23",
+            "climatology_p50_date": "2026-11-19",
+            "delay_vs_climatology_days": 0.0,
+            "prob_ready_by_dec15": 1.0,
+            "prob_ready_by_jan01": 1.0,
+            "gap_after_freeze_days": 40
+          },
+          "30t": {
+            "required_ice_cm": 70.0,
+            "p10_date": "2026-11-27",
+            "p50_date": "2026-12-04",
+            "p90_date": "2026-12-13",
+            "climatology_p50_date": "2026-12-04",
+            "delay_vs_climatology_days": 0.0,
+            "prob_ready_by_dec15": 1.0,
+            "prob_ready_by_jan01": 1.0,
+            "gap_after_freeze_days": 55
+          }
+        },
+        "provenance": "MODEL"
+      },
+      "storm_downtime_risk": {
+        "point_id": "indigirka_bar",
+        "river": "Индигирка",
+        "as_of_date": "2026-08-14",
+        "observed_wind_ms": 9.69,
+        "observed_gust_ms": 13.5,
+        "wind_threshold_ms": 11.0,
+        "gust_threshold_ms": 16.0,
+        "expected_storm_days_14d": 1.29,
+        "max_storm_prob_14d": 0.2107,
+        "days": [
+          {
+            "date": "2026-08-15",
+            "h": 1,
+            "prob_storm_downtime": 0.2107,
+            "climatology_prob": 0.0667
+          },
+          {
+            "date": "2026-08-16",
+            "h": 2,
+            "prob_storm_downtime": 0.1444,
+            "climatology_prob": 0.0644
+          },
+          {
+            "date": "2026-08-17",
+            "h": 3,
+            "prob_storm_downtime": 0.1121,
+            "climatology_prob": 0.0689
+          },
+          {
+            "date": "2026-08-18",
+            "h": 4,
+            "prob_storm_downtime": 0.0947,
+            "climatology_prob": 0.0711
+          },
+          {
+            "date": "2026-08-19",
+            "h": 5,
+            "prob_storm_downtime": 0.0862,
+            "climatology_prob": 0.0733
+          },
+          {
+            "date": "2026-08-20",
+            "h": 6,
+            "prob_storm_downtime": 0.0782,
+            "climatology_prob": 0.0711
+          },
+          {
+            "date": "2026-08-21",
+            "h": 7,
+            "prob_storm_downtime": 0.075,
+            "climatology_prob": 0.0711
+          },
+          {
+            "date": "2026-08-22",
+            "h": 8,
+            "prob_storm_downtime": 0.0733,
+            "climatology_prob": 0.0711
+          },
+          {
+            "date": "2026-08-23",
+            "h": 9,
+            "prob_storm_downtime": 0.0723,
+            "climatology_prob": 0.0711
+          },
+          {
+            "date": "2026-08-24",
+            "h": 10,
+            "prob_storm_downtime": 0.074,
+            "climatology_prob": 0.0733
+          },
+          {
+            "date": "2026-08-25",
+            "h": 11,
+            "prob_storm_downtime": 0.0715,
+            "climatology_prob": 0.0711
+          },
+          {
+            "date": "2026-08-26",
+            "h": 12,
+            "prob_storm_downtime": 0.0691,
+            "climatology_prob": 0.0689
+          },
+          {
+            "date": "2026-08-27",
+            "h": 13,
+            "prob_storm_downtime": 0.0646,
+            "climatology_prob": 0.0644
+          },
+          {
+            "date": "2026-08-28",
+            "h": 14,
+            "prob_storm_downtime": 0.0645,
+            "climatology_prob": 0.0644
+          }
+        ],
+        "provenance": "MODEL",
+        "by_point": {
+          "yana_bar": {
+            "point_id": "yana_bar",
+            "river": "Яна",
+            "observed_wind_ms": 4.4,
+            "observed_gust_ms": 7.2,
+            "expected_storm_days_14d": 0.85,
+            "max_storm_prob_14d": 0.0711
+          },
+          "indigirka_bar": {
+            "point_id": "indigirka_bar",
+            "river": "Индигирка",
+            "observed_wind_ms": 9.69,
+            "observed_gust_ms": 13.5,
+            "expected_storm_days_14d": 1.29,
+            "max_storm_prob_14d": 0.2107
+          }
+        }
+      },
       "probabilistic_freeze_up_date": "2026-10-05",
       "ice_closure_prob": {
         "7d": 0.0001,
@@ -18948,8 +19110,162 @@
       "dead_gap_days": 36,
       "predicted_breakup_date": null,
       "predicted_freeze_up_date": "2026-10-17",
-      "predicted_winter_road_open_date": null,
-      "predicted_dead_gap_days": null,
+      "predicted_winter_road_open_date": "2027-01-01",
+      "predicted_dead_gap_days": 67,
+      "ice_road_readiness": {
+        "point_id": "evenkia_bolshoy_porog",
+        "river": "Нижняя Тунгуска",
+        "as_of_date": "2026-07-17",
+        "winter_season_start": "2026-10-01",
+        "observed_days_in_winter": 0,
+        "observed_fdd": 0.0,
+        "observed_ice_cm": 0.0,
+        "climatology_years": 30,
+        "opening_dates": {
+          "10t": {
+            "required_ice_cm": 40.0,
+            "p10_date": "2026-11-05",
+            "p50_date": "2026-11-15",
+            "p90_date": "2026-11-24",
+            "climatology_p50_date": "2026-11-15",
+            "delay_vs_climatology_days": 0.0,
+            "prob_ready_by_dec15": 1.0,
+            "prob_ready_by_jan01": 1.0,
+            "gap_after_freeze_days": 20
+          },
+          "20t": {
+            "required_ice_cm": 55.0,
+            "p10_date": "2026-11-21",
+            "p50_date": "2026-12-03",
+            "p90_date": "2026-12-19",
+            "climatology_p50_date": "2026-12-03",
+            "delay_vs_climatology_days": 0.0,
+            "prob_ready_by_dec15": 0.8667,
+            "prob_ready_by_jan01": 0.9667,
+            "gap_after_freeze_days": 38
+          },
+          "30t": {
+            "required_ice_cm": 70.0,
+            "p10_date": "2026-12-07",
+            "p50_date": "2027-01-01",
+            "p90_date": "2027-01-14",
+            "climatology_p50_date": "2027-01-01",
+            "delay_vs_climatology_days": 0.0,
+            "prob_ready_by_dec15": 0.2,
+            "prob_ready_by_jan01": 0.5,
+            "gap_after_freeze_days": 67
+          }
+        },
+        "provenance": "MODEL"
+      },
+      "storm_downtime_risk": {
+        "point_id": "evenkia_bolshoy_porog",
+        "river": "Нижняя Тунгуска",
+        "as_of_date": "2026-07-17",
+        "observed_wind_ms": 3.61,
+        "observed_gust_ms": 7.3,
+        "wind_threshold_ms": 11.0,
+        "gust_threshold_ms": 16.0,
+        "expected_storm_days_14d": 0.29,
+        "max_storm_prob_14d": 0.0263,
+        "days": [
+          {
+            "date": "2026-07-18",
+            "h": 1,
+            "prob_storm_downtime": 0.0263,
+            "climatology_prob": 0.0133
+          },
+          {
+            "date": "2026-07-19",
+            "h": 2,
+            "prob_storm_downtime": 0.022,
+            "climatology_prob": 0.0156
+          },
+          {
+            "date": "2026-07-20",
+            "h": 3,
+            "prob_storm_downtime": 0.0191,
+            "climatology_prob": 0.0156
+          },
+          {
+            "date": "2026-07-21",
+            "h": 4,
+            "prob_storm_downtime": 0.0175,
+            "climatology_prob": 0.0156
+          },
+          {
+            "date": "2026-07-22",
+            "h": 5,
+            "prob_storm_downtime": 0.0187,
+            "climatology_prob": 0.0178
+          },
+          {
+            "date": "2026-07-23",
+            "h": 6,
+            "prob_storm_downtime": 0.0205,
+            "climatology_prob": 0.02
+          },
+          {
+            "date": "2026-07-24",
+            "h": 7,
+            "prob_storm_downtime": 0.0203,
+            "climatology_prob": 0.02
+          },
+          {
+            "date": "2026-07-25",
+            "h": 8,
+            "prob_storm_downtime": 0.0245,
+            "climatology_prob": 0.0244
+          },
+          {
+            "date": "2026-07-26",
+            "h": 9,
+            "prob_storm_downtime": 0.0223,
+            "climatology_prob": 0.0222
+          },
+          {
+            "date": "2026-07-27",
+            "h": 10,
+            "prob_storm_downtime": 0.0223,
+            "climatology_prob": 0.0222
+          },
+          {
+            "date": "2026-07-28",
+            "h": 11,
+            "prob_storm_downtime": 0.02,
+            "climatology_prob": 0.02
+          },
+          {
+            "date": "2026-07-29",
+            "h": 12,
+            "prob_storm_downtime": 0.02,
+            "climatology_prob": 0.02
+          },
+          {
+            "date": "2026-07-30",
+            "h": 13,
+            "prob_storm_downtime": 0.02,
+            "climatology_prob": 0.02
+          },
+          {
+            "date": "2026-07-31",
+            "h": 14,
+            "prob_storm_downtime": 0.02,
+            "climatology_prob": 0.02
+          }
+        ],
+        "provenance": "MODEL",
+        "by_point": {
+          "evenkia_bolshoy_porog": {
+            "point_id": "evenkia_bolshoy_porog",
+            "river": "Нижняя Тунгуска",
+            "observed_wind_ms": 3.61,
+            "observed_gust_ms": 7.3,
+            "expected_storm_days_14d": 0.29,
+            "max_storm_prob_14d": 0.0263
+          }
+        }
+      },
       "probabilistic_freeze_up_date": "2026-10-03",
       "ice_closure_prob": {
         "7d": 0.0,

@@ -52,7 +52,8 @@ _Z_P10 = _STD_NORM.inv_cdf(0.10)
 _Z_P25 = _STD_NORM.inv_cdf(0.25)
 # Безразмерные коэффициенты продолжения (DP continuation value) для скользящего горизонта (allow_defer=False):
 # опционная стоимость ожидания более глубокой воды при запасе дней и приоритет узлов с более ранним закрытием (EDF).
-ROLLING_WAIT_BETA = 1.7
+ROLLING_WAIT_BETA = 1.5
+ROLLING_TREND_GAMMA = 1.0
 ROLLING_EDF_ALPHA = 1.5
 ROLLING_CAT1_PROTECT_SHARE = 0.8
 
@@ -916,7 +917,13 @@ def optimize(
                     for _c in (1, 2)
                 )
                 days_needed_full = node_rem_dem / max(1.0, vessels_cnt * capacity / max(1.0, cycle_days))
-                for p in feasible:
+                max_f_from_idx: list[float] = [0.0] * len(feasible)
+                if feasible:
+                    running_max_f = 0.0
+                    for _idx in range(len(feasible) - 1, -1, -1):
+                        max_f_from_idx[_idx] = running_max_f
+                        running_max_f = max(running_max_f, feasible[_idx]["fraction"])
+                for _p_idx, p in enumerate(feasible):
                     current = p["date"]
                     fraction = p["fraction"]
                     # Флот как поток судо-суток: рейс узла n с загрузкой f занимает судно на цикл
@@ -932,8 +939,11 @@ def optimize(
                     dp_cont = 0.0
                     if apply_rolling_dp:
                         slack_ratio = max(0.0, min(1.0, (p["days_left"] - days_needed_full) / float(DAILY_HORIZON_DAYS)))
+                        future_upside = max(0.0, max_f_from_idx[_p_idx] - fraction)
                         if mode == "RIVER_STANDARD":
-                            opt_wait = ROLLING_WAIT_BETA * slack_ratio * tariff * (1.0 - fraction)
+                            opt_wait = slack_ratio * tariff * (
+                                ROLLING_WAIT_BETA * (1.0 - fraction) + ROLLING_TREND_GAMMA * future_upside
+                            )
                         else:
                             opt_wait = ROLLING_WAIT_BETA * 0.5 * slack_ratio * max(0.0, tariff - std_river_tariff)
                         edf_cost = (

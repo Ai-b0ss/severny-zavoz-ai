@@ -1365,3 +1365,67 @@ def test_ml_data_health_nan_cusum_and_safe_region_id_and_thread_safe_caches() ->
 
     assert hasattr(ml_forecast_model, "_ML_CACHE_LOCK")
     assert ml_forecast_model._MAX_POINT_PRED_CACHE >= 1024
+
+
+def test_kolyma_template_and_optional_nulls_simulate_region_roundtrip() -> None:
+    def _contains_none_value(obj: Any) -> bool:
+        if isinstance(obj, dict):
+            return any(v is None or _contains_none_value(v) for v in obj.values())
+        if isinstance(obj, list):
+            return any(_contains_none_value(item) for item in obj)
+        return False
+
+    with TestClient(backend_main.app) as client:
+        # 1. GET template omits None values and round-trips cleanly into POST /api/simulate-region
+        r_tpl = client.get("/api/regions/template/kolyma_2026")
+        assert r_tpl.status_code == 200, r_tpl.text
+        tpl = r_tpl.json()
+        assert not _contains_none_value(tpl)
+
+        r_sim = client.post("/api/simulate-region", json={"region": tpl})
+        assert r_sim.status_code == 200, r_sim.text
+        sim_body = r_sim.json()
+        assert sim_body["region_id"] == "kolyma_2026"
+        assert sim_body["plan"]["summary"]["groundings_count"] == 0
+        assert sim_body["plan"]["summary"]["cat1_completion_pct"] == 100.0
+
+        # 2. Explicit None on optional fields across fleet / nodes / historical / constraints -> 200
+        tpl_with_nulls = copy.deepcopy(tpl)
+        for fitem in tpl_with_nulls["fleet"]:
+            if fitem["type"] != "AVIATION_AN26":
+                fitem["cost_per_flight_rub"] = None
+                fitem["max_daily_flights"] = None
+            if fitem["type"] in ("RIVER_STANDARD", "LIGHTERAGE_BARGE", "WINTER_ROAD"):
+                fitem["max_seasonal_capacity_tons"] = None
+            if fitem["type"] in ("WINTER_ROAD", "AVIATION_AN26"):
+                fitem["draft_hull_cm"] = None
+        tpl_with_nulls["fleet"][-1]["max_daily_flights"] = None
+        tpl_with_nulls["historical_2026"]["storm_date"] = None
+        tpl_with_nulls["nodes"][0]["fact_2026_min_depth_cm"] = None
+        tpl_with_nulls["nodes"][0]["delivered_fact_tons"] = None
+        tpl_with_nulls["navigation_constraints"] = None
+
+        r_opt = client.post("/api/simulate-region", json={"region": tpl_with_nulls})
+        assert r_opt.status_code == 200, r_opt.text
+        opt_body = r_opt.json()
+        assert opt_body["region_id"] == "kolyma_2026"
+        assert opt_body["plan"]["summary"]["groundings_count"] == 0
+
+        # 3. Required field set to None must still fail validation with 422
+        tpl_bad = copy.deepcopy(tpl)
+        tpl_bad["nodes"][0]["demand_cat1_tons"] = None
+        r_bad = client.post("/api/simulate-region", json={"region": tpl_bad})
+        assert r_bad.status_code == 422
+
+    # 4. Direct solver call with None optional fleet fields (lp_engine + explain robustness)
+    direct_reg = _minimal_region_payload("direct_null_fleet_2026")
+    for fitem in direct_reg["fleet"]:
+        if fitem["type"] != "AVIATION_AN26":
+            fitem["cost_per_flight_rub"] = None
+        if fitem["type"] == "LIGHTERAGE_BARGE":
+            fitem["max_seasonal_capacity_tons"] = None
+    fc = build_region_forecast(direct_reg, water_drop_cm=0)
+    plan = solve_reroute(direct_reg, RerouteRequest(), forecast=fc, with_counterfactuals=True)
+    assert plan.summary.groundings_count == 0
+    assert plan.robustness is not None
+    assert plan.robustness.scenarios_tested == 4

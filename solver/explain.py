@@ -352,9 +352,9 @@ def compute_robustness(
             fc = dict(f)
             ftype = str(fc.get("type", ""))
             mult = mode_multipliers.get(ftype, 1.0)
-            if "tariff_rub_per_ton" in fc and mult != 1.0:
+            if fc.get("tariff_rub_per_ton") is not None and mult != 1.0:
                 fc["tariff_rub_per_ton"] = round(float(fc["tariff_rub_per_ton"]) * mult, 2)
-            if "cost_per_flight_rub" in fc and mult != 1.0:
+            if fc.get("cost_per_flight_rub") is not None and mult != 1.0:
                 fc["cost_per_flight_rub"] = round(float(fc["cost_per_flight_rub"]) * mult, 2)
             new_fleet.append(fc)
         reg_copy["fleet"] = new_fleet

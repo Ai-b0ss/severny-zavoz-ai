@@ -86,8 +86,8 @@
       <input type="range" id="flightCost" min="1.00" max="3.00" step="0.01" value="1.36" />
     </div>
     <div class="field">
-      <div class="field-head"><span>Прочая разница К2 (фрахт/зимник) <span class="tag t-model">MODEL</span></span><strong id="vExtra">-0,7 млн ₽</strong></div>
-      <input type="range" id="extra" min="-20" max="100" step="0.1" value="-0.7" />
+      <div class="field-head"><span>Прочая разница К2 (фрахт/зимник) <span class="tag t-model">MODEL</span></span><strong id="vExtra">-0,69 млн ₽</strong></div>
+      <input type="range" id="extra" min="-20" max="100" step="0.01" value="-0.69" />
     </div>
     <div class="field">
       <div class="field-head"><span>Частота маловодных сезонов (Expected Value) <span class="tag t-assump">ASSUMPTION</span></span><strong id="vFreq">1 раз в 3 года</strong></div>
@@ -131,7 +131,7 @@
 
 <script>
 const presets = {
-  lorp_14d:    { vessels: 25, days: 8.76, rate: 247, tco: 10.0, flights: 9, flightCost: 1.36, extra: -0.7, freq: 3 },
+  lorp_14d:    { vessels: 25, days: 8.76, rate: 247, tco: 10.0, flights: 9, flightCost: 1.36, extra: -0.69, freq: 3 },
   lorp_stress: { vessels: 25, days: 7.01, rate: 247, tco: 12.0, flights: 7, flightCost: 1.36, extra: -0.3, freq: 3 },
   erp_14d:     { vessels: 12, days: 4.46, rate: 210, tco: 10.0, flights: 0, flightCost: 2.50, extra: 29.9, freq: 3 },
   erp_stress:  { vessels: 12, days: 3.57, rate: 210, tco: 12.0, flights: 0, flightCost: 2.50, extra: 23.9, freq: 3 },

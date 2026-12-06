@@ -376,6 +376,13 @@ ONLINE_LOWER_QUANTILES: tuple[tuple[int, float], ...] = (
     (2, 0.05),
     (3, 0.10),
 )
+ONLINE_CALIBRATED_QUANTILES: tuple[tuple[int, float], ...] = (
+    (0, 0.01),
+    (1, 0.02),
+    (2, 0.05),
+    (3, 0.10),
+    (4, 0.25),
+)
 
 
 def hydrograph_phase_at_index(ps: PointSeries, as_of_idx: int) -> str:
@@ -470,7 +477,13 @@ def compute_online_depth_shifts(
         if sum(weights) ** 2 / sum(w * w for w in weights) < ONLINE_CALIBRATION_MIN_EFFECTIVE_PAIRS:
             return None
         out = np.zeros(len(ALL_QUANTILES), dtype=float)
-        for col, (q_idx, tau) in enumerate(ONLINE_LOWER_QUANTILES):
+        n_cols = len(rows[0][1])
+        q_specs = (
+            ONLINE_CALIBRATED_QUANTILES
+            if n_cols >= len(ONLINE_CALIBRATED_QUANTILES)
+            else ONLINE_LOWER_QUANTILES
+        )
+        for col, (q_idx, tau) in enumerate(q_specs):
             out[q_idx] = _weighted_lower_quantile([(err[col], w) for (_, err), w in zip(rows, weights)], tau)
         return out
 
@@ -501,17 +514,20 @@ def apply_online_depth_calibration(
     shifts_cm: np.ndarray | None,
     water_drop_cm: float = 0.0,
 ) -> np.ndarray:
-    """Применяет причинный сдвиг нижних квантилей глубины (p01..p10), затем сгон и порядок квантилей.
+    """Применяет причинный сдвиг нижних квантилей глубины (p01..p25), затем сгон и порядок квантилей.
 
-    Сдвиг двусторонний, но нижний квантиль не поднимается выше p50.
+    Сдвиг двусторонний, но нижние квантили не поднимаются выше p50 (медиана сохраняется без смещения).
     """
     values = np.asarray(raw_depth_cm, dtype=float).copy()
     if shifts_cm is not None:
         s = np.asarray(shifts_cm, dtype=float)
-        p50 = float(values[ALL_QUANTILES.index(0.5)])
-        for q_idx, _ in ONLINE_LOWER_QUANTILES:
-            values[q_idx] = min(p50, values[q_idx] + float(s[q_idx]))
-        for (q_lo, _), (q_hi, _) in zip(ONLINE_LOWER_QUANTILES[::-1][1:], ONLINE_LOWER_QUANTILES[::-1]):
+        idx_p50 = ALL_QUANTILES.index(0.5)
+        p50 = float(values[idx_p50])
+        for q_idx, _ in ONLINE_CALIBRATED_QUANTILES:
+            if abs(float(s[q_idx])) > 1e-12:
+                values[q_idx] = min(p50, values[q_idx] + float(s[q_idx]))
+        lower_chain = [q_idx for q_idx, _ in ONLINE_CALIBRATED_QUANTILES] + [idx_p50]
+        for q_lo, q_hi in zip(lower_chain[::-1][1:], lower_chain[::-1]):
             values[q_lo] = min(values[q_lo], values[q_hi])
     values -= float(water_drop_cm)
     values = np.maximum(0.0, values)

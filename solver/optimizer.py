@@ -306,7 +306,7 @@ def _apply_wind_setdown_to_route_forecast(
                         tl[-1][tk] = max(0, int(tl[-1][tk]) - ws_cm)
         for seg in fn.get("route", []):
             for row in seg.get("days", []):
-                for k in ("depth_p50_cm", "depth_p10_cm", "depth_p05_cm", "depth_p02_cm", "depth_p01_cm"):
+                for k in ("depth_p75_cm", "depth_p50_cm", "depth_p25_cm", "depth_p10_cm", "depth_p05_cm", "depth_p02_cm", "depth_p01_cm"):
                     if row.get(k) is not None:
                         row[k] = round(max(0.0, float(row[k]) - ws_cm), 2)
     return out, ws_map
@@ -366,7 +366,7 @@ def _apply_calm_to_route_forecast(
             # Норма — свойство участка (R2 #2), узловая — только запасной вариант.
             norm = seg_norms.get(str(seg.get("segment_id")), node_norm)
             for row in seg.get("days", []):
-                for k in ("depth_p50_cm", "depth_p10_cm", "depth_p05_cm", "depth_p02_cm", "depth_p01_cm"):
+                for k in ("depth_p75_cm", "depth_p50_cm", "depth_p25_cm", "depth_p10_cm", "depth_p05_cm", "depth_p02_cm", "depth_p01_cm"):
                     if row.get(k) is not None and float(row[k]) < norm:
                         row[k] = round(float(row[k]) + recovery * (norm - float(row[k])), 2)
     return out

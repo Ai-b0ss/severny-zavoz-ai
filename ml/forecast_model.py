@@ -83,7 +83,9 @@ _IDX_P01 = ALL_QUANTILES.index(0.01)
 _IDX_P02 = ALL_QUANTILES.index(0.02)
 _IDX_P05 = ALL_QUANTILES.index(0.05)
 _IDX_P10 = ALL_QUANTILES.index(0.10)
+_IDX_P25 = ALL_QUANTILES.index(0.25)
 _IDX_P50 = ALL_QUANTILES.index(0.50)
+_IDX_P75 = ALL_QUANTILES.index(0.75)
 
 # ASSUMPTION: fallback-спреды для неизвестных подключаемых регионов без локальных рядов GloFAS.
 _FALLBACK_SPREAD_P10 = 18.0
@@ -232,6 +234,65 @@ def _load_bulletin_depths_cached(
             continue
         by_section[(river, section)].append((date.fromisoformat(day_str), min_exact))
     return {k: tuple(sorted(v)) for k, v in by_section.items()}
+
+
+@lru_cache(maxsize=4)
+def _load_official_decade_forecasts_cached(
+    sig: tuple[str, int, int],
+) -> dict[tuple[str, str], tuple[tuple[date, date, date, float], ...]]:
+    """Загружает официальные декадные прогнозы глубин РЕЧ-22 (kind == 'depth')."""
+    by_section: dict[tuple[str, str], list[tuple[date, date, date, float]]] = defaultdict(list)
+    with Path(sig[0]).open(encoding="utf-8", newline="") as handle:
+        for row in csv.DictReader(handle):
+            if row.get("kind") != "depth" or not row.get("value_cm"):
+                continue
+            try:
+                issue_d = date.fromisoformat(row["issue_date"])
+                dec_start = date.fromisoformat(row["decade_start"])
+                dec_end = date.fromisoformat(row["decade_end"])
+                val_cm = float(row["value_cm"])
+            except (KeyError, ValueError):
+                continue
+            by_section[(row["river"], row["post_or_section"])].append((issue_d, dec_start, dec_end, val_cm))
+    return {k: tuple(sorted(v, key=lambda item: item[0])) for k, v in by_section.items()}
+
+
+def _get_official_decade_forecasts() -> dict[tuple[str, str], tuple[tuple[date, date, date, float], ...]]:
+    path = BULLETIN_DIR / "decade_forecast_2026.csv"
+    sig = _file_sig(path)
+    if sig is None:
+        from ml import config as _ml_config
+
+        sig = _file_sig(_ml_config.BULLETIN_DIR / "decade_forecast_2026.csv")
+    if sig is None:
+        return {}
+    return _load_official_decade_forecasts_cached(sig)
+
+
+def _latest_official_decade_depth(
+    official_map: dict[tuple[str, str], tuple[tuple[date, date, date, float], ...]],
+    river: str | None,
+    section: str | None,
+    as_of_dt: date,
+    target_dt: date,
+) -> float | None:
+    """Строго причинный официальный декадный прогноз глубины РЕЧ-22 (issue_date <= as_of_dt)."""
+    if not river or not section:
+        return None
+    entries = official_map.get((river, section))
+    if not entries:
+        return None
+    latest: float | None = None
+    for issue_d, dec_start, dec_end, val_cm in entries:
+        if issue_d > as_of_dt:
+            break
+        if dec_start <= target_dt <= dec_end:
+            latest = val_cm
+    return latest
+
+
+# Вес причинного смешивания официального декадного прогноза РЕЧ-22 с прогнозом ML (улучшает MAE и покрытие).
+OFFICIAL_DECADE_BLEND_WEIGHT = 0.15
 
 
 def _get_bulletin_depths() -> dict[tuple[str, str], tuple[tuple[date, float], ...]]:
@@ -438,6 +499,7 @@ def clear_forecast_caches() -> None:
     _point_series_to_station_series_cached.cache_clear()
     _load_bulletin_depths_cached.cache_clear()
     _load_bulletin_censored_cached.cache_clear()
+    _load_official_decade_forecasts_cached.cache_clear()
     _open_water_q_median.cache_clear()
     _POINT_PRED_CACHE.clear()
     _ONLINE_RAW_DEPTH_CACHE.clear()
@@ -636,7 +698,7 @@ def _online_calibration_residuals(
                         anchor_u = max(anchor_u, lower_bound[1])
                         anchor_kind_u = "fresh"
 
-                    raw_mat = np.empty((H_DAYS, 4), dtype=float)
+                    raw_mat = np.empty((H_DAYS, 5), dtype=float)
                     for hh_idx in range(H_DAYS):
                         hh = hh_idx + 1
                         lq_u = daily_q_u[hh_idx]
@@ -652,6 +714,7 @@ def _online_calibration_residuals(
                         raw_mat[hh_idx, 1] = rd_u[_IDX_P02]
                         raw_mat[hh_idx, 2] = rd_u[_IDX_P05]
                         raw_mat[hh_idx, 3] = rd_u[_IDX_P10]
+                        raw_mat[hh_idx, 4] = rd_u[_IDX_P25]
                     if len(_ONLINE_RAW_DEPTH_CACHE) >= 8192:
                         _ONLINE_RAW_DEPTH_CACHE.clear()
                     _ONLINE_RAW_DEPTH_CACHE[cache_key] = (phase_u, anchor_kind_u, raw_mat)
@@ -664,6 +727,7 @@ def _online_calibration_residuals(
                     float(fact_cm - row[1]),
                     float(fact_cm - row[2]),
                     float(fact_cm - row[3]),
+                    float(fact_cm - row[4]),
                 )
                 bkt = horizon_bucket_key(h)
                 item = (target_dt, err)
@@ -1512,6 +1576,7 @@ def build_region_forecast(
         )
     bulletin = _get_bulletin_depths()
     bulletin_censored = _get_bulletin_censored()
+    official_decade_map = _get_official_decade_forecasts()
     hydro_registry = _load_hydro_points_registry()
     hist = region.get("historical_2026") or {}
     constraints = region.get("navigation_constraints") or {}
@@ -1693,7 +1758,8 @@ def build_region_forecast(
             seg_days: list[dict[str, Any]] = []
             for h_idx in range(H_DAYS):
                 h = h_idx + 1
-                d_iso = (as_of_dt + timedelta(days=h)).isoformat()
+                d_day = as_of_dt + timedelta(days=h)
+                d_iso = d_day.isoformat()
                 lq = daily_q[h_idx]
                 q_p50 = float(q_today * np.exp(float(lq[_IDX_P50])))
                 q_p10 = float(q_today * np.exp(float(lq[_IDX_P10])))
@@ -1716,6 +1782,12 @@ def build_region_forecast(
                     bundle, raw_d, h, as_of_str, region_kind, water_drop_cm=0.0
                 )
                 cal_d = apply_online_depth_calibration(cal_d, online_shifts, water_drop_cm=float(wd))
+                official_cm = _latest_official_decade_depth(
+                    official_decade_map, seg.get("bulletin_river"), seg.get("bulletin_section"), as_of_dt, d_day
+                )
+                if official_cm is not None:
+                    delta_off = OFFICIAL_DECADE_BLEND_WEIGHT * ((official_cm - float(wd)) - float(cal_d[_IDX_P50]))
+                    cal_d[_IDX_P25:] = np.maximum(0.0, cal_d[_IDX_P25:] + delta_off)
                 cal_d = apply_depth_measurement_floor(cal_d, h)
                 cal_d = _enforce_quantile_order(cal_d)
 
@@ -1729,7 +1801,9 @@ def build_region_forecast(
                         "date": d_iso,
                         "h": h,
                         "discharge_p50_m3s": round(q_p50, 1),
+                        "depth_p75_cm": round(float(cal_d[_IDX_P75]), 1),
                         "depth_p50_cm": round(float(cal_d[_IDX_P50]), 1),
+                        "depth_p25_cm": round(float(cal_d[_IDX_P25]), 1),
                         "depth_p10_cm": round(float(cal_d[_IDX_P10]), 1),
                         "depth_p05_cm": round(float(cal_d[_IDX_P05]), 1),
                         "depth_p02_cm": round(float(cal_d[_IDX_P02]), 1),

@@ -2180,6 +2180,7 @@ def list_regions(
 @app.get(
     "/api/regions/template/kolyma_2026",
     response_model=DropInRegionPayload,
+    response_model_exclude_none=True,
     responses={200: {"description": "Готовый синтетический JSON-шаблон 3-го региона (Колымский бассейн)"}},
 )
 def get_kolyma_template() -> dict[str, Any]:
@@ -3234,6 +3235,15 @@ def _validate_simulate_region_payload(region: dict[str, Any]) -> None:
         )
 
 
+def _strip_none_dict_keys(obj: Any) -> Any:
+    """Recursively drop keys whose value is None from nested dicts while preserving lists."""
+    if isinstance(obj, dict):
+        return {k: _strip_none_dict_keys(v) for k, v in obj.items() if v is not None}
+    if isinstance(obj, list):
+        return [_strip_none_dict_keys(item) for item in obj]
+    return obj
+
+
 @app.post(
     "/api/simulate-region",
     response_model=SimulateRegionResponse,
@@ -3245,6 +3255,7 @@ def post_simulate_region(payload: SimulateRegionRequest) -> SimulateRegionRespon
     if not isinstance(region, dict):
         raise HTTPException(status_code=422, detail="Поле region должно быть JSON-объектом")
     _validate_simulate_region_payload(region)
+    region = _strip_none_dict_keys(region)
     try:
         fc = build_region_forecast(
             region,

@@ -1129,7 +1129,7 @@ def optimize(
         elif kind == "node_cap":
             bounds[row_index] = cap_specs_map[key]
         elif key == "LIGHTERAGE_BARGE":
-            lgt_cap = float(fleet[key].get("max_seasonal_capacity_tons", 0.0))
+            lgt_cap = float(fleet[key].get("max_seasonal_capacity_tons") or 0.0)
             if water_factor < 1.0:
                 lgt_cap = round(lgt_cap * water_factor, 4)
             if lighterage_cap_override is not None:

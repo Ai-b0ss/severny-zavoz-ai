@@ -293,6 +293,11 @@ def _latest_official_decade_depth(
 
 # Вес причинного смешивания официального декадного прогноза РЕЧ-22 с прогнозом ML (улучшает MAE и покрытие).
 OFFICIAL_DECADE_BLEND_WEIGHT = 0.15
+# Причинный AR(1) возврат к равновесной глубине для морских баров (kind == 'bar'):
+# ветровые сгоны/нагоны затухают за 2–3 суток (alpha=0.7), поэтому на горизонте h глубина тяготеет к прошлому среднему бара.
+BAR_MEAN_REVERSION_ALPHA = 0.7
+BAR_MEAN_REVERSION_WINDOW_OBS = 21
+BAR_MEAN_REVERSION_MIN_OBS = 3
 
 
 def _get_bulletin_depths() -> dict[tuple[str, str], tuple[tuple[date, float], ...]]:
@@ -1755,6 +1760,12 @@ def build_region_forecast(
 
             anchor_kind_today = anchor_kind_for_method(anchor_method)
             phase_today = hydrograph_phase_at_index(ps, idx)
+            bar_causal_mean_cm: float | None = None
+            if str(seg.get("kind", "")) == "bar":
+                bar_obs = bulletin.get((seg.get("bulletin_river") or "", seg.get("bulletin_section") or ""), ())
+                past_bar_vals = [v for dt_obs, v in bar_obs if dt_obs <= as_of_dt and dt_obs.year == as_of_dt.year]
+                if len(past_bar_vals) >= BAR_MEAN_REVERSION_MIN_OBS:
+                    bar_causal_mean_cm = float(np.mean(past_bar_vals[-BAR_MEAN_REVERSION_WINDOW_OBS:]))
             seg_days: list[dict[str, Any]] = []
             for h_idx in range(H_DAYS):
                 h = h_idx + 1
@@ -1788,6 +1799,11 @@ def build_region_forecast(
                 if official_cm is not None:
                     delta_off = OFFICIAL_DECADE_BLEND_WEIGHT * ((official_cm - float(wd)) - float(cal_d[_IDX_P50]))
                     cal_d[_IDX_P25:] = np.maximum(0.0, cal_d[_IDX_P25:] + delta_off)
+                if bar_causal_mean_cm is not None:
+                    w_bar = BAR_MEAN_REVERSION_ALPHA ** h
+                    bar_eq_cm = bar_causal_mean_cm - float(wd)
+                    delta_bar = (w_bar * float(cal_d[_IDX_P50]) + (1.0 - w_bar) * bar_eq_cm) - float(cal_d[_IDX_P50])
+                    cal_d[_IDX_P25:] = np.maximum(0.0, cal_d[_IDX_P25:] + delta_bar)
                 cal_d = apply_depth_measurement_floor(cal_d, h)
                 cal_d = _enforce_quantile_order(cal_d)
 

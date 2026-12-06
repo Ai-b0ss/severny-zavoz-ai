@@ -51,8 +51,7 @@ export function SideNav({
         </span>
         {!collapsed && (
           <span className="sidenav-brand">
-            <strong>Северный завоз AI</strong>
-            <small>Навигация 2026</small>
+            <strong>Северный завоз</strong>
           </span>
         )}
         <button

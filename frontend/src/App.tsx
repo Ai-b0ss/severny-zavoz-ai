@@ -539,7 +539,6 @@ export function App() {
               onRiver={onRiver}
               projection={projection}
               onProjection={(p) => (p === "globe" ? mapControls.current?.showGlobe() : mapControls.current?.showBasin())}
-              onOpenHq={() => setView("hq")}
               riverStatus={riverStatus}
             />
             <GeoBrief date={effectiveDate} filter={filter} onRiver={onRiver} riverStatus={riverStatus} brief={riverBrief} />

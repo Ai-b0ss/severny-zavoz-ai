@@ -1,11 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   CalendarClock,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
-  LayoutDashboard,
   Plane,
   Ship,
   Truck,
@@ -54,22 +53,16 @@ export function GeoTopBar({
   onRiver,
   projection,
   onProjection,
-  onOpenHq,
   riverStatus,
 }: {
   filter: RiverFilter;
   onRiver: (k: RiverKey) => void;
   projection: "globe" | "mercator";
   onProjection: (p: "globe" | "mercator") => void;
-  onOpenHq: () => void;
   riverStatus: Record<RiverKey, RiskStatus>;
 }) {
   return (
     <div className="geo-topbar" role="toolbar" aria-label="Панель Геоинформационного центра">
-      <button type="button" className="ui-btn ui-btn-primary" onClick={onOpenHq} data-testid="open-hq-btn">
-        <LayoutDashboard size={15} aria-hidden="true" />
-        <span>Оперативный штаб</span>
-      </button>
       <div className="ui-seg" role="group" aria-label="Проекция карты">
         {(
           [
@@ -146,28 +139,13 @@ export function GeoBrief({
   brief: Record<RiverKey, RiverBrief>;
 }) {
   const [open, setOpen] = useState(() => typeof window === "undefined" || window.innerWidth > 640);
-  const ref = useRef<HTMLElement | null>(null);
-  // Map hover chips and override cards stack under the brief, never on top of it
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const root = document.documentElement.style;
-    const sync = () => root.setProperty("--geo-brief-h", el.offsetHeight ? `${Math.round(el.offsetHeight) + 8}px` : "0px");
-    const ro = new ResizeObserver(sync);
-    ro.observe(el);
-    sync();
-    return () => {
-      ro.disconnect();
-      root.removeProperty("--geo-brief-h");
-    };
-  }, []);
   const attention = RIVERS.filter((r) => ["warn", "high", "critical"].includes(riverStatus[r.key])).length;
   const summary =
     attention === 0
       ? "Все реки в норме"
       : `${attention} из ${RIVERS.length} ${attention === 1 ? "реки требует" : "рек требуют"} внимания`;
   return (
-    <section ref={ref} className={`geo-brief ui-card ${open ? "is-open" : ""}`} aria-label="Обстановка на реках" data-testid="geo-brief">
+    <section className={`geo-brief ui-card ${open ? "is-open" : ""}`} aria-label="Обстановка на реках" data-testid="geo-brief">
       <button type="button" className="geo-brief-head" onClick={() => setOpen((v) => !v)} aria-expanded={open} data-testid="geo-brief-toggle">
         <span className="geo-brief-titles">
           <span className="geo-brief-title">Реки под наблюдением</span>

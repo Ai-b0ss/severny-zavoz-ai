@@ -785,8 +785,8 @@
 /* ---------- start brief: rivers under watch ---------- */
 .geo-brief {
   position: absolute;
-  top: 64px;
-  left: 14px;
+  top: 14px;
+  right: 72px;
   z-index: 12;
   width: 340px;
   padding: 4px 0;
@@ -1090,7 +1090,7 @@
 }
 /* Hover chip / override cards of the map stack under the river brief */
 .app-shell .geo-view .hud-left-stack {
-  top: calc(64px + var(--geo-brief-h, 0px));
+  top: 64px;
 }
 
 /* ---------- Server plan recommendations (Оптимизация) ---------- */
@@ -1133,3 +1133,18 @@
 .srv-rec-status.is-accepted { background: color-mix(in srgb, var(--risk-ok) 16%, transparent); color: var(--risk-ok); }
 .srv-rec-status.is-rejected { background: color-mix(in srgb, var(--risk-critical) 12%, transparent); color: var(--risk-critical); }
 .srv-rec .quote { display: grid; gap: 8px; }
+
+/* River brief sits on the right; below 1000 px it drops under the top bar so the two never meet */
+@media (max-width: 1000px) {
+  .geo-brief { top: 64px; }
+}
+
+/* Side menu: the icon never gives up its width to a long label, the label always fits */
+.sidenav-item > svg {
+  flex: none;
+}
+.sidenav-item > span:not(.sidenav-count) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

@@ -37,8 +37,8 @@
 
 /* ==================== SIDE NAV ==================== */
 .sidenav {
-  flex: 0 0 248px;
-  width: 248px;
+  flex: 0 0 296px;
+  width: 296px;
   display: flex;
   flex-direction: column;
   gap: 4px;

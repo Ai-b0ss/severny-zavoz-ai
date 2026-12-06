@@ -169,7 +169,8 @@ def test_geo_center_chrome_timeline_and_rivers(browser: Browser, server_url: str
     # The old right inspector and top layer block are gone; the new chrome is present
     assert page.locator(".panel-dock").count() == 0
     assert page.locator(".hud-dock").count() == 0
-    for sel in ('[data-testid="open-hq-btn"]', '[data-testid="projection-3D"]', '[data-testid="projection-2D"]',
+    assert page.locator('[data-testid="open-hq-btn"]').count() == 0, "HQ is reached from the side menu only"
+    for sel in ('[data-testid="projection-3D"]', '[data-testid="projection-2D"]',
                 '[data-testid="map-zoom-in"]', '[data-testid="map-zoom-out"]', '[data-testid="map-theme-toggle"]',
                 '[data-testid="geo-legend"]', '[data-testid="geo-timeline"]'):
         box = page.locator(sel).bounding_box()
@@ -187,6 +188,9 @@ def test_geo_center_chrome_timeline_and_rivers(browser: Browser, server_url: str
     if vw > 640:
         assert brief.is_visible()
         assert page.locator('[data-testid^="brief-river-"]').count() == 3
+        # The river brief sits on the right half of the map
+        bb = brief.bounding_box()
+        assert bb and bb["x"] > vw / 2, f"river brief must be on the right: {bb}"
     else:
         assert not brief.is_visible()
     page.locator('[data-testid="timeline-toggle"]').click()
@@ -287,8 +291,8 @@ def test_hq_seven_tabs_nav_and_url_state(browser: Browser, server_url: str, view
     page.locator('[data-testid="sidenav-toggle"]').click()
     assert (nav.get_attribute("data-collapsed") == "false") == expanded
 
-    # Geo → HQ from the map top bar
-    page.locator('[data-testid="open-hq-btn"]').click()
+    # Geo → HQ from the side menu
+    page.locator('[data-testid="nav-hq"]').click()
     page.wait_for_selector('[data-testid="tab-overview"]', timeout=15000)
     assert _query(page)["view"] == "hq"
 

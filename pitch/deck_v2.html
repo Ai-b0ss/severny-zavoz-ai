@@ -874,7 +874,7 @@
           </div>
           <ul style="gap:16px;">
             <li style="font-size:19px;"><strong>График перекатов без посадок на мель:</strong> автоматический запас воды <strong>+15 см под килем</strong> для гружёного хода и гарантированного возврата.</li>
-            <li style="font-size:19px;"><strong>What-If советчик на русском без галлюцинаций:</strong> вопрос <em>«Вода −30 см, баржа +5 дней»</em> переводит нейросеть, а <strong>все тонны и рубли считает строго HiGHS MILP</strong>.</li>
+            <li style="font-size:19px;"><strong>What-If советчик на русском без галлюцинаций:</strong> вопрос <em>«Вода −30 см, баржа +5 дней»</em> переводит нейросеть, а <strong>все тонны и рубли считает строго HiGHS LP</strong>.</li>
             <li style="font-size:19px;"><strong>Защита от усталости:</strong> красный экран подтверждения срабатывает только на критических решениях.</li>
           </ul>
           <div style="padding-top:18px; border-top:1px solid var(--line); display:flex; flex-direction:column; gap:14px;">
@@ -930,9 +930,9 @@
         <div class="pipe-col">
           <div class="pipe-num">01 · ДАННЫЕ</div>
           <div class="pipe-title">Гео + Ряды + ДЗЗ</div>
-          <div class="pipe-metric">11 лет + STAC</div>
+          <div class="pipe-metric">31 год + STAC</div>
           <ul style="gap:16px;">
-            <li>Ряды GloFAS и ERA5 (2015–2026, 0 пропусков) + промеры АЛБВВП.</li>
+            <li>Ряды GloFAS и ERA5 (1996–2026, 28 створов) + бюллетени РЕЧ-22 АЛБВВП.</li>
             <li>Спутники ESA Sentinel-2B и всепогодный радар Sentinel-1 SAR.</li>
             <li>График подходов судов ЕМО «Росатом» и реестр партий 411-ФЗ.</li>
           </ul>
@@ -1066,19 +1066,19 @@
     </div>
   </section>
 
-  <!-- ==================== SLIDE 7: HIGHS MILP + LIVE UI ==================== -->
+  <!-- ==================== SLIDE 7: HIGHS LP + LIVE UI ==================== -->
   <section class="slide">
-    <div class="t1-top">  <div class="t1-brand"><svg width="42" height="24" viewBox="0 0 42 24" fill="none" xmlns="http://www.w3.org/2000/svg" style="flex-shrink:0;"><rect x="0" y="3" width="16" height="3.2" fill="#0B0D11"/><rect x="6.4" y="3" width="3.2" height="18" fill="#0B0D11"/><path d="M21 7.2L26.2 3H29.6V21H26.1V7.4L22.5 10.2L21 7.2Z" fill="#00AAE6"/><rect x="34" y="9.8" width="8" height="2.4" rx="1" fill="#00AAE6"/><rect x="36.8" y="7" width="2.4" height="8" rx="1" fill="#00AAE6"/></svg><span>Северный завоз AI</span></div>  <div class="t1-section">Оптимизатор HiGHS MILP и живой интерфейс</div>  <div class="t1-page">07 / 12</div></div>
+    <div class="t1-top">  <div class="t1-brand"><svg width="42" height="24" viewBox="0 0 42 24" fill="none" xmlns="http://www.w3.org/2000/svg" style="flex-shrink:0;"><rect x="0" y="3" width="16" height="3.2" fill="#0B0D11"/><rect x="6.4" y="3" width="3.2" height="18" fill="#0B0D11"/><path d="M21 7.2L26.2 3H29.6V21H26.1V7.4L22.5 10.2L21 7.2Z" fill="#00AAE6"/><rect x="34" y="9.8" width="8" height="2.4" rx="1" fill="#00AAE6"/><rect x="36.8" y="7" width="2.4" height="8" rx="1" fill="#00AAE6"/></svg><span>Северный завоз AI</span></div>  <div class="t1-section">Оптимизатор HiGHS LP и живой интерфейс</div>  <div class="t1-page">07 / 12</div></div>
 
     <div class="body">
-      <h2>Каждый рубль и каждый рейс объяснимы: HiGHS MILP проверяет физику осадки и приоритет 411-ФЗ</h2>
+      <h2>Каждый рубль и каждый рейс объяснимы: HiGHS LP проверяет физику осадки и приоритет 411-ФЗ</h2>
 
       <div class="grid-2-36" style="flex:1; align-items:stretch;">
         <div style="display:flex; flex-direction:column; justify-content:space-between; gap:20px;">
           <div class="panel ok-tint">
             <div class="stat-label" style="color:var(--ok);">Жёсткая физика осадки</div>
             <div class="stat-num md ok">0 мелей</div>
-            <div class="stat-sub" style="color:var(--ink-2);">Запас под килем <strong>+15 см УКЦ</strong>, гружёный ход по p50+ТПС, возврат по p05, баланс массы Δ=0,0 т.</div>
+            <div class="stat-sub" style="color:var(--ink-2);">Запас под килем <strong>+15 см УКЦ</strong>, проход внутри 14 сут по откалиброванному p10 и Ньюсвендору τ*, баланс массы Δ=0,0 т.</div>
           </div>
 
           <div class="panel cyan-tint">
@@ -1101,7 +1101,7 @@
             <span class="badge b-cyan">CPU · ~11,8 мс</span>
           </div>
           <div style="flex:1; display:flex; align-items:center; justify-content:center; min-height:0;">
-            <img class="media-img" src="screens/crops/screen3_crop.png" alt="HiGHS MILP UI" style="max-height:635px;" />
+            <img class="media-img" src="screens/crops/screen3_crop.png" alt="HiGHS LP UI" style="max-height:635px;" />
           </div>
           <div class="grid-3" style="gap:12px;">
             <div style="background:#ECFDF5; color:#047857; border-radius:8px; padding:9px 12px; font-size:14.5px; font-weight:700;">✓ 90,9% 1-й кат. до льда</div>
@@ -1229,7 +1229,7 @@
                 </tr>
               </thead>
               <tbody>
-                <tr><td><span class='dot' style='background:#0B0D11;'></span><strong>Разработка и настройка</strong><span class='td-sub'>~1 800 ч: ML, HiGHS MILP, 1С/ЭДО, УКЭП</span></td><td class='num nowrap'><strong>4,5 млн ₽</strong></td><td class='num nowrap' style='color:var(--muted);'>45%</td></tr><tr><td><span class='dot' style='background:#00AAE6;'></span><strong>Локальные серверы CPU</strong><span class='td-sub'>2× CPU-узла (GPU не нужен), СЗИ, 187-ФЗ</span></td><td class='num nowrap'><strong>1,8 млн ₽</strong></td><td class='num nowrap' style='color:var(--muted);'>18%</td></tr><tr><td><span class='dot' style='background:#0062FF;'></span><strong>Данные и космоснимки</strong><span class='td-sub'>Росгидромет / АЛБВВП + 15–20 сцен 2,5 м/пикс</span></td><td class='num nowrap'><strong>1,7 млн ₽</strong></td><td class='num nowrap' style='color:var(--muted);'>17%</td></tr><tr><td><span class='dot' style='background:#10B981;'></span><strong>Сопровождение навигации</strong><span class='td-sub'>Июнь–сентябрь 2027, обучение 2 смен</span></td><td class='num nowrap'><strong>2,0 млн ₽</strong></td><td class='num nowrap' style='color:var(--muted);'>20%</td></tr>
+                <tr><td><span class='dot' style='background:#0B0D11;'></span><strong>Разработка и настройка</strong><span class='td-sub'>~1 800 ч: ML v3, HiGHS LP, 1С/ЭДО, УКЭП</span></td><td class='num nowrap'><strong>4,5 млн ₽</strong></td><td class='num nowrap' style='color:var(--muted);'>45%</td></tr><tr><td><span class='dot' style='background:#00AAE6;'></span><strong>Локальные серверы CPU</strong><span class='td-sub'>2× CPU-узла (GPU не нужен), СЗИ, 187-ФЗ</span></td><td class='num nowrap'><strong>1,8 млн ₽</strong></td><td class='num nowrap' style='color:var(--muted);'>18%</td></tr><tr><td><span class='dot' style='background:#0062FF;'></span><strong>Данные и космоснимки</strong><span class='td-sub'>Росгидромет / АЛБВВП + 15–20 сцен 2,5 м/пикс</span></td><td class='num nowrap'><strong>1,7 млн ₽</strong></td><td class='num nowrap' style='color:var(--muted);'>17%</td></tr><tr><td><span class='dot' style='background:#10B981;'></span><strong>Сопровождение навигации</strong><span class='td-sub'>Июнь–сентябрь 2027, обучение 2 смен</span></td><td class='num nowrap'><strong>2,0 млн ₽</strong></td><td class='num nowrap' style='color:var(--muted);'>20%</td></tr>
                 <tr>
                   <td><strong>ИТОГО (коридор 8–12 млн ₽)</strong></td>
                   <td class="num nowrap"><strong>10,0 млн ₽</strong></td>
@@ -1354,7 +1354,7 @@
               <li><strong>Shadow Mode (без записи во ФГИС):</strong> ноль риска повредить госреестры; экспорт сводки <code>CSV / JSON / OpenAPI 3.1</code>.</li>
               <li><strong>Ноль персональных данных:</strong> работаем только с партиями грузов и гидропостами — 152-ФЗ и ФСТЭК № 21 не затрагиваются.</li>
               <li><strong>100% автономность:</strong> работает без интернета и внешних CDN при обрыве связи в Арктике.</li>
-              <li><strong>Автоматический контроль качества:</strong> эмбарго 225 сут, AST-проверка без хардкода, единый приёмочный гейт.</li>
+              <li><strong>Автоматический контроль качества:</strong> тест мутацией будущего (0 утечек), AST-проверка без хардкода, единый приёмочный гейт.</li>
             </ul>
           </div>
           <div style="padding-top:16px; border-top:1px solid var(--line); font-family:var(--font-mono); font-size:14.5px; font-weight:700; color:var(--ink);">
@@ -1369,7 +1369,7 @@
               <div class="stat-num md cyan-deep">95% vs 34%</div>
               <p style="font-size:16.5px; margin-top:10px;">Точность нейросимволики против чистых LLM (0% на сложных задачах; −99% энергии).</p>
             </div>
-            <div style="font-size:15.5px; font-weight:700; color:var(--ink); padding-top:12px; border-top:1px solid rgba(0,170,230,0.22);">→ Считает строго HiGHS MILP</div>
+            <div style="font-size:15.5px; font-weight:700; color:var(--ink); padding-top:12px; border-top:1px solid rgba(0,170,230,0.22);">→ Считает строго HiGHS LP</div>
           </div>
 
           <div class="panel" style="background:#FFF1F2; display:flex; flex-direction:column; justify-content:space-between;">
@@ -1417,7 +1417,7 @@
             <span class="badge b-ok">CPU-only · без GPU</span>
           </div>
           <h3>Якорный пилот в ПАО «ЛОРП» (1 бассейн)</h3>
-          <p style="font-size:17px;">2× CPU-сервера в контуре заказчика (HiGHS MILP + GBDT + детерминированный ДЗЗ + офлайн NLU), калибровка на промерах АЛБВВП, серверный HITL под УКЭП, экспорт 1С/ЭДО, точечные снимки 2,5 м/пикс. Go: AUC ≥ 0,85, 0 мелей.</p>
+          <p style="font-size:17px;">2× CPU-сервера в контуре заказчика (HiGHS LP + HistGBR + детерминированный ДЗЗ + офлайн NLU), калибровка на промерах АЛБВВП, серверный HITL под УКЭП, экспорт 1С/ЭДО, точечные снимки 2,5 м/пикс. Go: AUC ≥ 0,85, 0 мелей.</p>
         </div>
 
         <div class="panel cyan-tint">
@@ -1467,13 +1467,13 @@
             </tr>
             <tr>
               <td><strong>Гидрология и ДЗЗ</strong></td>
-              <td>Ridge + HistGBR · Sentinel-2B / S1</td>
+              <td>ML v3 HistGBR (28 створов) · Sentinel-2B / S1</td>
               <td><strong>Mistral Timestral</strong> / <strong>TimesFM-3</strong> · <strong>Ai2 OlmoEarth v1.2</strong> / <strong>HiRO-ACEv2</strong> / <strong>SatWeave / PARDIG</strong></td>
             </tr>
             <tr>
               <td><strong>Оптимизация и Платформа</strong></td>
-              <td>HiGHS MILP (CPU) · FastAPI + React</td>
-              <td><strong>HiGHS MILP + FastScheduler</strong> · <strong>YTsaurus Flow</strong>, <strong>Yandex Stackland</strong>, <strong>AIRI MAESTRO</strong>, <strong>NVIDIA OpenShell</strong></td>
+              <td>HiGHS LP (CPU) · FastAPI + React</td>
+              <td><strong>HiGHS LP + FastScheduler</strong> · <strong>YTsaurus Flow</strong>, <strong>Yandex Stackland</strong>, <strong>AIRI MAESTRO</strong>, <strong>NVIDIA OpenShell</strong></td>
             </tr>
           </tbody>
         </table>
@@ -1513,13 +1513,13 @@
             <h3 style="margin-bottom:16px; font-size:24px;">3 причины запустить Пилот 2027 с командой #3 «АйТам»</h3>
             <ul style="gap:16px;">
               <li style="font-size:19.5px;"><strong>Окупается внутри P&amp;L ЛОРП</strong> без рубля из бюджета и экономит сотни миллионов на Ан-26.</li>
-              <li style="font-size:19.5px;"><strong>Ноль галлюцинаций и 100% офлайн:</strong> считает HiGHS MILP, ДЗЗ на CPU, готовность к 187-ФЗ КИИ.</li>
+              <li style="font-size:19.5px;"><strong>Ноль галлюцинаций и 100% офлайн:</strong> считает HiGHS LP, ДЗЗ на CPU, готовность к 187-ФЗ КИИ.</li>
               <li style="font-size:19.5px;"><strong>Готовый отраслевой модуль для портфеля ГК Т1:</strong> тиражируется на 19 регионов северного завоза без правки кода (прямо сейчас покажем 3-й регион Колыма).</li>
             </ul>
           </div>
 
           <div style="display:grid; grid-template-columns:repeat(4,1fr); gap:16px; padding-top:16px; border-top:1px solid var(--line-dark);">
-            <div><strong style="color:#FFFFFF; font-size:16.5px;">Игорь · Тимлид</strong><div class="stat-sub" style="margin-top:4px;">Архитектура, ИБ, MILP</div></div>
+            <div><strong style="color:#FFFFFF; font-size:16.5px;">Игорь · Тимлид</strong><div class="stat-sub" style="margin-top:4px;">Продукт, экономика, 411-ФЗ, ИБ</div></div>
             <div><strong style="color:#FFFFFF; font-size:16.5px;">Артём · ML / OR</strong><div class="stat-sub" style="margin-top:4px;">Прогноз H/P, солвер</div></div>
             <div><strong style="color:#FFFFFF; font-size:16.5px;">Семён · Фронтенд</strong><div class="stat-sub" style="margin-top:4px;">React 19, карта, демо</div></div>
             <div><strong style="color:#FFFFFF; font-size:16.5px;">Ярослав · ДЗЗ / Бизнес</strong><div class="stat-sub" style="margin-top:4px;">Sentinel-2/S1, TCO/ROI</div></div>
@@ -1544,7 +1544,7 @@
 
           <div style="font-size:15.5px; color:#CBD5E1; line-height:1.5;">
             <strong style="color:#FFFFFF;">Живое демо (40 сек):</strong><br/>
-            Стресс −30 см → What-If → <span class="mono" style="color:var(--t1-cyan);">kolyma_2026</span><br/>
+            3D/2D ГИС + ДЗЗ → Штаб HiGHS LP → API <span class="mono" style="color:var(--t1-cyan);">kolyma_2026</span><br/>
             <span class="mono" style="font-size:13.5px; color:#94A3B8; display:inline-block; margin-top:8px;">github.com/Ai-b0ss/severny-zavoz-ai</span>
           </div>
         </div>

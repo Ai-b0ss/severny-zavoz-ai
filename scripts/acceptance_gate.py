@@ -958,7 +958,7 @@ def _run_e2e_pytest() -> tuple[bool, str]:
     ]
     missing = [p.relative_to(ROOT).as_posix() for p in e2e_files if not p.is_file()]
     if missing:
-        return False, f"Missing Playwright E2E suite(s): {', '.join(missing)}"
+        return False, f"Missing E2E / jury route suite(s): {', '.join(missing)}"
     try:
         proc = subprocess.run(
             [
@@ -981,9 +981,9 @@ def _run_e2e_pytest() -> tuple[bool, str]:
             timeout=300,
         )
     except subprocess.TimeoutExpired:
-        return False, "Playwright E2E pytest timed out after 300s"
+        return False, "Playwright E2E / jury route pytest timed out after 300s"
     except OSError as exc:
-        return False, f"Failed to execute Playwright E2E pytest: {exc}"
+        return False, f"Failed to execute Playwright E2E / jury route pytest: {exc}"
 
     passed_cnt, summary = _extract_pytest_summary(proc.stdout, proc.stderr)
     if proc.returncode != 0 or passed_cnt == 0:
@@ -1109,7 +1109,7 @@ def main(argv: list[str] | None = None) -> int:
         ok, detail = _run_pytest(ignore_e2e=True)
         checks.append(("Полный прогон pytest: unit, инварианты, AST и 3-й регион (без PydanticDeprecatedSince20)", ok, detail))
 
-        # 13. Optional Playwright real-browser E2E verification
+        # 13. Optional Playwright real-browser E2E + jury route verification
         if args.with_e2e:
             ok, detail = _run_e2e_pytest()
             checks.append(

@@ -926,6 +926,17 @@ export function ArcticMap({
   const [hoveredSar, setHoveredSar] = useState<NormalizedSarShoal | null>(null);
   const introEnabled = useRef(!prefersReducedMotion()).current;
   const introPendingRef = useRef(introEnabled);
+  const introTimerRef = useRef<number | null>(null);
+  const pendingCameraCmdRef = useRef<
+    { kind: "bounds"; bounds: [[number, number], [number, number]] } | { kind: "point"; lon: number; lat: number; zoom: number } | null
+  >(null);
+  const cancelIntro = () => {
+    introPendingRef.current = false;
+    if (introTimerRef.current !== null) {
+      window.clearTimeout(introTimerRef.current);
+      introTimerRef.current = null;
+    }
+  };
   const [projectionMode, setProjectionMode] = useState<"globe" | "mercator">(introEnabled ? "globe" : "mercator");
   const hudLeftStackRef = useRef<HTMLDivElement | null>(null);
   const nodeRiskRef = useRef(nodeRisk);
@@ -1875,6 +1886,7 @@ export function ArcticMap({
 
   /** Descend to the active basin (globe → tactical mercator when coming from the overview). */
   const flyToRegion = (opts: { intro?: boolean } = {}) => {
+    if (!opts.intro) cancelIntro();
     const map = mapRef.current;
     if (!map) return;
     const cam = resolvedCamera;
@@ -1926,11 +1938,26 @@ export function ArcticMap({
     });
     const map = mapRef.current;
     if (!map || !loaded) return;
+    if (pendingCameraCmdRef.current) {
+      const cmd = pendingCameraCmdRef.current;
+      pendingCameraCmdRef.current = null;
+      if (cmd.kind === "bounds") flyToBounds(cmd.bounds);
+      else flyToPoint(cmd.lon, cmd.lat, cmd.zoom);
+      return;
+    }
     if (introPendingRef.current) {
       // Hero entry: hold the Arctic globe for a beat, then descend into the basin
       introPendingRef.current = false;
-      const t = window.setTimeout(() => flyToRegion({ intro: true }), 450);
-      return () => window.clearTimeout(t);
+      introTimerRef.current = window.setTimeout(() => {
+        introTimerRef.current = null;
+        flyToRegion({ intro: true });
+      }, 450);
+      return () => {
+        if (introTimerRef.current !== null) {
+          window.clearTimeout(introTimerRef.current);
+          introTimerRef.current = null;
+        }
+      };
     }
     flyToRegion();
   }, [currentRegion, loaded, camKey]);
@@ -2131,10 +2158,13 @@ export function ArcticMap({
     return () => ro.disconnect();
   }, []);
 
+  const prevOverlayRightRef = useRef(0);
   // The map always fills the viewport; the inspector only shifts the camera's visual centre
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !loaded) return;
+    if (prevOverlayRightRef.current === overlayRight) return;
+    prevOverlayRightRef.current = overlayRight;
     map.easeTo({
       padding: { top: 0, bottom: 0, left: 0, right: overlayRight },
       duration: prefersReducedMotion() ? 0 : 320,
@@ -2407,7 +2437,25 @@ export function ArcticMap({
     }
   }, [active, loaded]);
 
+  const flyToGlobe = () => {
+    cancelIntro();
+    pendingCameraCmdRef.current = null;
+    if (webglUnavailable) {
+      setFallbackView("globe");
+      return;
+    }
+    const map = mapRef.current;
+    if (!map) return;
+    const target = { ...GLOBE_CAMERA };
+    if (prefersReducedMotion()) {
+      map.jumpTo(target);
+    } else {
+      map.flyTo({ ...target, curve: GLOBE_DESCENT.curve, duration: 900, easing: smoothstep, essential: true });
+    }
+  };
+
   const handleGlobeOverview = () => {
+    cancelIntro();
     if (webglUnavailable) {
       setFallbackView((v) => (v === "globe" ? "basin" : "globe"));
       return;
@@ -2418,12 +2466,7 @@ export function ArcticMap({
       flyToRegion();
       return;
     }
-    const target = { ...GLOBE_CAMERA };
-    if (prefersReducedMotion()) {
-      map.jumpTo(target);
-    } else {
-      map.flyTo({ ...target, curve: GLOBE_DESCENT.curve, duration: 900, easing: smoothstep, essential: true });
-    }
+    flyToGlobe();
   };
 
   const handleZoomIn = () => {
@@ -2443,12 +2486,17 @@ export function ArcticMap({
   };
 
   const flyToBounds = (bounds: [[number, number], [number, number]]) => {
+    cancelIntro();
     if (webglUnavailable) {
       setFallbackView("basin");
       return;
     }
     const map = mapRef.current;
-    if (!map) return;
+    if (!map || !loadedRef.current) {
+      pendingCameraCmdRef.current = { kind: "bounds", bounds };
+      return;
+    }
+    pendingCameraCmdRef.current = null;
     const padding = { top: 96, bottom: 150, left: 72, right: 72 };
     const duration = prefersReducedMotion() ? 0 : map.getZoom() < GLOBE_FLAT_ZOOM ? GLOBE_DESCENT.duration : 1100;
     // Land straight on the sharp basin imagery: never frame a river wider than z6.2
@@ -2468,16 +2516,29 @@ export function ArcticMap({
     map.fitBounds(bounds, { padding, maxZoom: 7.2, pitch: 18, bearing: 0, duration, easing: smoothstep, essential: true });
   };
   const flyToPoint = (lon: number, lat: number, zoom = 6.4) => {
+    cancelIntro();
     if (webglUnavailable) {
       setFallbackView("basin");
       return;
     }
     const map = mapRef.current;
-    if (!map) return;
+    if (!map || !loadedRef.current) {
+      pendingCameraCmdRef.current = { kind: "point", lon, lat, zoom };
+      return;
+    }
+    pendingCameraCmdRef.current = null;
     if (prefersReducedMotion()) {
       map.jumpTo({ center: [lon, lat], zoom, pitch: 24 });
     } else {
-      map.flyTo({ center: [lon, lat], zoom, pitch: 24, speed: 1.1, curve: 1.4, easing: smoothstep, essential: true });
+      const fromGlobe = map.getZoom() < GLOBE_FLAT_ZOOM;
+      map.flyTo({
+        center: [lon, lat],
+        zoom,
+        pitch: 24,
+        ...(fromGlobe ? { duration: GLOBE_DESCENT.duration, curve: GLOBE_DESCENT.curve } : { speed: 1.1, curve: 1.4 }),
+        easing: smoothstep,
+        essential: true,
+      });
     }
   };
 
@@ -2569,10 +2630,15 @@ export function ArcticMap({
       flyToBounds,
       flyToPoint,
       showGlobe: () => {
-        if (projectionAttr !== "globe") handleGlobeOverview();
+        flyToGlobe();
       },
       showBasin: () => {
-        if (projectionAttr === "globe") handleGlobeOverview();
+        cancelIntro();
+        if (webglUnavailable) {
+          setFallbackView("basin");
+          return;
+        }
+        flyToRegion();
       },
       zoomIn: handleZoomIn,
       zoomOut: handleZoomOut,

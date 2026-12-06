@@ -4057,6 +4057,7 @@ textarea:focus-visible,
 }
 /* MapLibre writes inline opacity for globe occlusion, so hide via visibility */
 .map-stage[data-projection="globe"] .sar-shoal-marker,
+.map-stage[data-projection="globe"] .alert-pin,
 .map-stage[data-projection="globe"] .maplibregl-popup {
   visibility: hidden;
   pointer-events: none;

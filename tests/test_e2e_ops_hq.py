@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -74,12 +75,14 @@ def server_url() -> Iterator[str]:
 
 @pytest.fixture(scope="module")
 def browser() -> Iterator[Browser]:
-    args = ["--use-gl=angle", "--use-angle=swiftshader", "--enable-webgl", "--ignore-gpu-blocklist", "--no-sandbox", "--disable-dev-shm-usage"]
+    args = ["--enable-webgl", "--ignore-gpu-blocklist", "--no-sandbox", "--disable-dev-shm-usage"]
+    if sys.platform != "win32":
+        args = ["--use-gl=angle", "--use-angle=swiftshader", *args]
     with sync_playwright() as p:
         b = None
         for attempt in (
-            lambda: p.chromium.launch(headless=True, args=args),
             lambda: p.chromium.launch(channel="chrome", headless=True, args=args),
+            lambda: p.chromium.launch(headless=True, args=args),
             lambda: p.chromium.launch(channel="msedge", headless=True, args=args),
         ):
             try:
@@ -117,15 +120,16 @@ def _open(browser: Browser, url: str, width: int, height: int, query: str = "") 
     watch = _Watch()
     base = urllib.parse.urlparse(url)
 
-    def guard(route: Any) -> None:
-        req = urllib.parse.urlparse(route.request.url)
-        if req.scheme in {"data", "blob", "about"} or req.netloc == base.netloc:
-            route.continue_()
-            return
+    external_re = re.compile(
+        rf"^(?!https?://{re.escape(base.netloc)}(?:/|$)|data:|blob:|about:)",
+        re.IGNORECASE,
+    )
+
+    def block_external(route: Any) -> None:
         watch.external.append(route.request.url)
         route.abort("blockedbyclient")
 
-    ctx.route("**/*", guard)
+    ctx.route(external_re, block_external)
     page = ctx.new_page()
     page.on("console", lambda m: watch.console_errors.append(m.text) if m.type == "error" else None)
     page.on("pageerror", lambda e: watch.page_errors.append(str(e)))
@@ -358,6 +362,7 @@ def test_overview_kpis_alerts_and_map_fly(browser: Browser, server_url: str) -> 
     page.wait_for_function("() => new URLSearchParams(location.search).get('tab') === 'alerts'", timeout=5000)
     page.locator('[data-testid="nav-tab-overview"]').click()
     page.wait_for_selector('[data-testid="kpi-plan-fact"]', timeout=10000)
+    page.wait_for_selector('[data-testid="transport-load-icon"]', timeout=25000)
     assert page.locator('[data-testid="transport-load-icon"]').count() >= 2
     saving_kpi_text = page.locator('[data-testid="kpi-saving"]').inner_text()
     assert "К статус-кво 2026" in saving_kpi_text

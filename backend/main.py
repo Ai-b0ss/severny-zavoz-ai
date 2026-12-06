@@ -1985,6 +1985,22 @@ def _explicit_forecast_for_request(region_id: str, region: dict[str, Any], req: 
     return _cached_region_forecast(region_id, region, req.water_drop_cm, req.as_of_date)
 
 
+_REROUTE_INFLIGHT_GUARD = threading.Lock()
+_REROUTE_INFLIGHT_LOCKS: dict[Any, threading.Lock] = {}
+
+
+def _reroute_key_lock(key: Any) -> threading.Lock:
+    with _REROUTE_INFLIGHT_GUARD:
+        lock = _REROUTE_INFLIGHT_LOCKS.get(key)
+        if lock is None:
+            if len(_REROUTE_INFLIGHT_LOCKS) >= 256:
+                for stale_key in [k for k, lk in _REROUTE_INFLIGHT_LOCKS.items() if not lk.locked()]:
+                    _REROUTE_INFLIGHT_LOCKS.pop(stale_key, None)
+            lock = threading.Lock()
+            _REROUTE_INFLIGHT_LOCKS[key] = lock
+        return lock
+
+
 def _cached_reroute_plan(
     region_id: str,
     region: dict[str, Any],
@@ -1999,24 +2015,28 @@ def _cached_reroute_plan(
     hit, val = _compute_cache_get(key)
     if hit:
         return val
-    fc = _explicit_forecast_for_request(region_id, region, req)
-    plan = solve_reroute(region, req, forecast=fc, with_counterfactuals=with_counterfactuals)
-    _compute_cache_set(key, plan)
-    if with_counterfactuals:
-        cf_key = ("counterfactuals", ver, reg_key, region_id, req_key)
-        _compute_cache_set(
-            cf_key,
-            CounterfactualReport(
-                region_id=plan.region_id,
-                scenario=plan.scenario,
-                base_summary=plan.summary,
-                fleet_metrics=plan.fleet_metrics,
-                levers=list(plan.counterfactuals),
-                shadow_prices=list(plan.shadow_prices),
-                provenance="MODEL",
-            ),
-        )
-    return plan.model_copy(deep=True)
+    with _reroute_key_lock(key):
+        hit, val = _compute_cache_get(key)
+        if hit:
+            return val
+        fc = _explicit_forecast_for_request(region_id, region, req)
+        plan = solve_reroute(region, req, forecast=fc, with_counterfactuals=with_counterfactuals)
+        _compute_cache_set(key, plan)
+        if with_counterfactuals:
+            cf_key = ("counterfactuals", ver, reg_key, region_id, req_key)
+            _compute_cache_set(
+                cf_key,
+                CounterfactualReport(
+                    region_id=plan.region_id,
+                    scenario=plan.scenario,
+                    base_summary=plan.summary,
+                    fleet_metrics=plan.fleet_metrics,
+                    levers=list(plan.counterfactuals),
+                    shadow_prices=list(plan.shadow_prices),
+                    provenance="MODEL",
+                ),
+            )
+        return plan.model_copy(deep=True)
 
 
 def _cached_counterfactuals(region_id: str, region: dict[str, Any], req: RerouteRequest) -> CounterfactualReport:

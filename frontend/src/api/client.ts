@@ -1079,6 +1079,8 @@ export type HitlRiskTier = "green" | "red";
 export type Slo411Status = "PASS" | "WARN" | "BREACH";
 
 export interface HitlQuoteRequest {
+  /** Decision / forecast issue date YYYY-MM-DD (the date selected in the UI). */
+  as_of_date?: string | null;
   scenario?: "baseline" | "optimistic";
   water_drop_cm?: number;
   early_warning_days?: number;
@@ -1176,6 +1178,8 @@ export interface HitlJournalResponse {
 }
 
 export interface ParetoPortfolioRequest {
+  /** Decision / forecast issue date YYYY-MM-DD (the date selected in the UI). */
+  as_of_date?: string | null;
   scenario?: "baseline" | "optimistic";
   water_drop_cm?: number;
   early_warning_days?: number;

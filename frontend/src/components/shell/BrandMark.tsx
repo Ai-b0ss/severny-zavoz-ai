@@ -13,7 +13,7 @@ export function BrandMark({ size = 32, className = "" }: { size?: number; classN
       height={size}
       viewBox="0 0 32 32"
       role="img"
-      aria-label="Северный завоз AI"
+      aria-label="Северный завоз"
       xmlns="http://www.w3.org/2000/svg"
     >
       <defs>

@@ -66,7 +66,7 @@ export function AlertsTab() {
       { id: "kind", header: "Тип", accessorFn: (a) => ALERT_KIND_RU[a.kind] },
       {
         id: "title",
-        header: "Алерт",
+        header: "Угроза",
         accessorFn: (a) => `${a.title} ${a.nodeName ?? ""} ${a.river ?? ""}`,
         cell: ({ row }) => (
           <div className="cell-title">
@@ -95,7 +95,7 @@ export function AlertsTab() {
             <select
               className="ui-select"
               value={cur}
-              aria-label="Статус алерта"
+              aria-label="Статус угрозы"
               data-testid="alert-status-select"
               onChange={(e) => ops.setAlertStatus(row.original, e.target.value as AlertLifecycle)}
             >
@@ -145,9 +145,9 @@ export function AlertsTab() {
 
   return (
     <div className="hq-page" data-testid="tab-alerts">
-      <HqHeader title="Центр алертов" />
+      <HqHeader title="Центр угроз" />
       {ops.server.error && <ErrorNote text={ops.server.error} onRetry={ops.server.refresh} />}
-      <div className="life-strip" aria-label="Жизненный цикл алертов">
+      <div className="life-strip" aria-label="Жизненный цикл угроз">
         {ALERT_LIFECYCLE.map((s, i) => (
           <button
             key={s}
@@ -162,17 +162,17 @@ export function AlertsTab() {
           </button>
         ))}
       </div>
-      <Card title="Реестр алертов" sub="Прогнозные — риск срыва навигации по прогнозу глубины; логистические — отклонённые меры и недовоз; технические — качество данных гидропостов. «Решение принято» ≠ «Устранён».">
+      <Card title="Реестр угроз" sub="Прогнозные — риск срыва навигации по прогнозу глубины; логистические — отклонённые меры и недовоз; технические — качество данных гидропостов. «Решение принято» ещё не значит «Устранена».">
         <DataTable
           testId="alerts-table"
           data={rows}
           columns={columns}
           getRowId={(a) => a.id}
-          searchPlaceholder="Поиск по алертам"
-          empty="Алертов по фильтрам нет"
+          searchPlaceholder="Поиск по угрозам"
+          empty="Угроз по фильтрам нет"
           toolbar={
             <>
-              <select className="ui-select" value={kind} onChange={(e) => setKind(e.target.value as AlertKind | "all")} aria-label="Тип алерта">
+              <select className="ui-select" value={kind} onChange={(e) => setKind(e.target.value as AlertKind | "all")} aria-label="Тип угрозы">
                 <option value="all">Все типы</option>
                 <option value="forecast">Прогнозные</option>
                 <option value="logistics">Логистические</option>

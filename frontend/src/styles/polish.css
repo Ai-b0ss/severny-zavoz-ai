@@ -785,10 +785,10 @@
 /* ---------- start brief: rivers under watch ---------- */
 .geo-brief {
   position: absolute;
-  top: 64px;
+  top: 14px;
   left: 14px;
   z-index: 12;
-  width: 340px;
+  width: 372px;
   padding: 4px 0;
   box-shadow: var(--ui-shadow);
   font-size: 15px;
@@ -893,16 +893,58 @@
   color: var(--ui-muted);
 }
 /* Phones: the top bar's river chips (with status dots) are the quick jump; the map keeps the room */
+/* River switch inside the brief: three equal parts across the card */
+.geo-brief .geo-rivers {
+  display: flex;
+  margin: 2px 12px 8px;
+  background: var(--ui-hover);
+  border: 1px solid var(--ui-border);
+}
+.geo-brief .geo-rivers .ui-seg-btn {
+  flex: 1 1 auto;
+  justify-content: center;
+  gap: 6px;
+  padding-inline: 8px;
+  white-space: nowrap;
+}
+.geo-brief .geo-rivers .ui-seg-btn.is-active {
+  background: var(--ui-accent);
+  color: var(--ui-surface);
+}
+/* Phones: the brief shrinks to the river switch alone, under the 3D/2D row */
 @media (max-width: 640px) {
   .geo-brief {
+    top: 10px;
+    left: 10px;
+    width: auto;
+    right: 62px;
+    max-width: none;
+    padding: 0;
+  }
+  .geo-brief-head,
+  .geo-brief-list,
+  .geo-brief-hint {
     display: none;
   }
+  .geo-brief .geo-rivers {
+    margin: 0;
+    border: 0;
+    background: none;
+  }
+  .geo-brief .geo-rivers .ui-seg-btn {
+    font-size: 13.5px;
+    padding-inline: 4px;
+    gap: 4px;
+  }
+  .geo-brief .rv-long { display: none; }
+  .geo-brief .rv-short { display: inline; }
 }
+.rv-short { display: none; }
 
-/* ---------- node labels on the map: Inter 13.5 px, firm halo ---------- */
+/* ---------- node labels on the map: Inter 18 px, firm halo ---------- */
 .map-stage .shoal-pill {
   gap: 6px;
-  font: 600 15.5px/1.1 var(--font-sans);
+  font: 600 18px/1.1 var(--font-sans);
   letter-spacing: 0;
   text-shadow:
     0 0 2px var(--map-label-halo),
@@ -911,7 +953,7 @@
     0 1px 3px var(--map-label-halo);
 }
 .map-stage .shoal-depth {
-  font: 600 15px/1.1 var(--font-sans);
+  font: 600 17px/1.1 var(--font-sans);
   font-variant-numeric: tabular-nums;
 }
 .map-stage .shoal-depth[hidden] {
@@ -1090,7 +1132,7 @@
 }
 /* Hover chip / override cards of the map stack under the river brief */
 .app-shell .geo-view .hud-left-stack {
-  top: calc(64px + var(--geo-brief-h, 0px));
+  top: calc(14px + var(--geo-brief-h, 0px));
 }
 
 /* ---------- Server plan recommendations (Оптимизация) ---------- */
@@ -1133,3 +1175,152 @@
 .srv-rec-status.is-accepted { background: color-mix(in srgb, var(--risk-ok) 16%, transparent); color: var(--risk-ok); }
 .srv-rec-status.is-rejected { background: color-mix(in srgb, var(--risk-critical) 12%, transparent); color: var(--risk-critical); }
 .srv-rec .quote { display: grid; gap: 8px; }
+
+/* Side menu: the icon never gives up its width to a long label, the label always fits */
+.sidenav-item > svg {
+  flex: none;
+}
+.sidenav-item > span:not(.sidenav-count) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 3D/2D: a vertical switch right under the zoom / theme stack (same width, same corner radius) */
+.app-shell .geo-view .geo-topbar {
+  top: calc(14px + 116px + 8px);
+  right: 14px;
+  left: auto;
+  flex-direction: column;
+  align-items: stretch;
+}
+.app-shell .geo-view .geo-topbar .ui-seg {
+  flex-direction: column;
+  width: 40px;
+  padding: 3px;
+  border-radius: 12px;
+}
+.app-shell .geo-view .geo-topbar .ui-seg-btn {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  justify-content: center;
+}
+@media (max-width: 640px) {
+  .app-shell .geo-view .geo-topbar {
+    top: calc(10px + 116px + 8px);
+    right: 10px;
+  }
+}
+
+/* ---------- HQ date chip with a month calendar ---------- */
+.date-picker {
+  position: relative;
+}
+.date-picker .hq-date {
+  gap: 8px;
+  color: var(--ui-text);
+  font-family: var(--ui-font);
+  cursor: pointer;
+}
+.date-picker .hq-date:hover {
+  background: var(--ui-hover);
+}
+.date-picker .hq-date svg {
+  color: var(--ui-muted);
+}
+.date-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  width: 316px;
+  padding: 12px;
+  box-shadow: var(--ui-shadow);
+}
+.date-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 16px;
+}
+.date-pop-head .ui-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.date-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+.date-wd {
+  padding: 4px 0 6px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--ui-muted);
+}
+.date-day {
+  height: 38px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ui-text);
+  font: 500 15px/1 var(--ui-font);
+  cursor: pointer;
+}
+.date-day:hover:not(:disabled) {
+  background: var(--ui-hover);
+}
+.date-day.is-selected {
+  background: var(--ui-accent);
+  color: var(--ui-surface);
+}
+.date-day:disabled {
+  color: var(--ui-faint);
+  cursor: default;
+}
+.date-day:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 1px;
+}
+
+/* Map text appears with the flat 2D map only: on the globe the nodes are dots without labels */
+.map-stage[data-projection="globe"] .shoal-pill {
+  display: none;
+}
+
+/* ---------- HQ: larger type everywhere (cards, tables, charts) ----------
+   The whole HQ page scales up as one piece on wide screens, so the free space goes to legible
+   text; charts measure their own width, so their axes and labels grow with it. */
+@media (min-width: 1100px) {
+  .hq-view .hq-page {
+    zoom: 1.12;
+  }
+}
+@media (min-width: 1680px) {
+  .hq-view .hq-page {
+    zoom: 1.22;
+    max-width: 1480px;
+  }
+}
+/* Chart text: one step larger than the rest of the small print */
+.chart .tick {
+  font-size: 14px;
+}
+.chart .ref-label,
+.fc-chart .fc-asof-label {
+  font-size: 14px;
+}
+.chart-legend {
+  font-size: 15px;
+}
+.chart-tip {
+  font-size: 15px;
+}
+.donut-value {
+  font-size: 24px;
+}
+.donut-label {
+  font-size: 14px;
+}

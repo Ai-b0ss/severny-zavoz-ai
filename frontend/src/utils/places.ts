@@ -35,8 +35,9 @@ export function placeLayers(): maplibregl.LayerSpecification[] {
     "text-font": LABEL_FONT,
     "text-max-width": 14,
     "text-padding": 6,
-    "text-allow-overlap": false,
-    "text-ignore-placement": false,
+    // Labels never drop out when they overlap: the dispatcher always sees every name
+    "text-allow-overlap": true,
+    "text-ignore-placement": true,
   };
   // Thick, slightly soft halo: the labels sit on busy satellite imagery
   const halo = { "text-halo-width": 2, "text-halo-blur": 0.4 };
@@ -75,7 +76,7 @@ export function placeLayers(): maplibregl.LayerSpecification[] {
       layout: {
         ...text,
         "text-field": ["get", "label"],
-        "text-size": ["interpolate", ["linear"], ["zoom"], 3.9, 14.5, 9, 15.5],
+        "text-size": ["interpolate", ["linear"], ["zoom"], 3.9, 16, 9, 17],
         "text-variable-anchor": ["top", "bottom", "left", "right"],
         "text-radial-offset": 1.05,
         "symbol-sort-key": ["get", "rank"],
@@ -103,7 +104,7 @@ export function placeLayers(): maplibregl.LayerSpecification[] {
       source: PLACE_SOURCE,
       filter: ["==", ["get", "role"], "mask"],
       // Covers the dot, the label pill and the «!» pin above it, with a little air around
-      layout: { "icon-image": MASK_IMAGE, "icon-anchor": "left", "icon-offset": [-18, -17], "icon-allow-overlap": true, "icon-padding": 2 },
+      layout: { "icon-image": MASK_IMAGE, "icon-anchor": "left", "icon-offset": [-18, -19], "icon-allow-overlap": true, "icon-padding": 2 },
     },
   ];
 }
@@ -111,9 +112,9 @@ export function placeLayers(): maplibregl.LayerSpecification[] {
 /** Registers the mask image and waits for the label font before the first glyph is rasterised. */
 export async function preparePlaceLabels(map: maplibregl.Map): Promise<void> {
   if (!map.hasImage(MASK_IMAGE)) {
-    // Footprint of a node marker at 13.5 px: dot + name + depth, plus the alert pin above
+    // Footprint of a node marker at 18 px: dot + name + depth, plus the alert pin above
     // (from 40 px above the point to 10 px below it, so a port label can still sit right under the dot)
-    map.addImage(MASK_IMAGE, { width: 250, height: 56, data: new Uint8Array(250 * 56 * 4) });
+    map.addImage(MASK_IMAGE, { width: 300, height: 62, data: new Uint8Array(300 * 62 * 4) });
   }
   try {
     await document.fonts?.load('600 24px "Inter Variable"', "Нижняя Тунгуска");

@@ -224,7 +224,7 @@ export function OverviewTab() {
             prov="MODEL"
             tone={m.saving != null && m.saving > 0 ? "good" : undefined}
             sub={basinName ? `К статус-кво 2026 · ${basinName}` : `К статус-кво 2026 · ${list.length} бассейна`}
-            hint="Снижение затрат плана системы относительно статус-кво 2026 (горизонт ≤14 сут, базовый сценарий)"
+            hint="Снижение затрат плана системы относительно статус-кво 2026 (базовый сценарий)"
           />
         </GlowingEffect>
         <GlowingEffect testId="kpi-critical-alerts" className="kpi-clickable">
@@ -232,7 +232,7 @@ export function OverviewTab() {
             type="button"
             className="kpi-link"
             onClick={() => ops.setTab("alerts")}
-            aria-label={`Угрозы навигации: ${m.critical} критических из ${m.openAlerts.length}. Открыть центр алертов`}
+            aria-label={`Угрозы навигации: ${m.critical} критических из ${m.openAlerts.length}. Открыть центр угроз`}
           >
             <Kpi
               label="Угрозы навигации"
@@ -241,7 +241,7 @@ export function OverviewTab() {
               tone={m.critical > 0 ? "critical" : undefined}
               extra={
                 <span className="kpi-link-hint">
-                  Центр алертов
+                  Центр угроз
                 </span>
               }
               sub={`Всего открыто: ${m.openAlerts.length}`}
@@ -359,12 +359,12 @@ export function OverviewTab() {
           testId="overview-attention"
           action={
             <button type="button" className="ui-btn ui-btn-sm" onClick={() => ops.setTab("alerts")}>
-              <Bell size={13} aria-hidden="true" /> Центр алертов
+              <Bell size={13} aria-hidden="true" /> Центр угроз
             </button>
           }
         >
           {attention.length === 0 ? (
-            <p className="muted">{unknownDate ? "Нет данных за выбранную дату." : "Открытых алертов на выбранную дату нет."}</p>
+            <p className="muted">{unknownDate ? "Нет данных за выбранную дату." : "Открытых угроз на выбранную дату нет."}</p>
           ) : (
             <ul className="attn-list">
               {attention.map((a) => (
@@ -388,7 +388,7 @@ export function OverviewTab() {
                     <button
                       type="button"
                       className="ui-btn ui-btn-sm"
-                      title="Открыть в Центре алертов"
+                      title="Открыть в Центре угроз"
                       onClick={() => {
                         ops.setFocusAlertId(a.id);
                         ops.setTab("alerts");
@@ -406,7 +406,7 @@ export function OverviewTab() {
 
       <Card
         title="Последние рекомендации оптимизатора"
-        sub="Расчёт оптимизатора по данным навигации 2026: «До» — статус-кво 2026 (без прогноза), «После» — план системы (≤14 сут)"
+        sub="Расчёт оптимизатора по данным навигации 2026: «До» — сезон без прогноза глубин, «После» — план системы"
         testId="overview-recos"
         action={
           <button type="button" className="ui-btn ui-btn-sm" onClick={() => ops.setTab("optimization")}>

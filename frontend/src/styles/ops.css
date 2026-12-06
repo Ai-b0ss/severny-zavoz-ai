@@ -37,8 +37,8 @@
 
 /* ==================== SIDE NAV ==================== */
 .sidenav {
-  flex: 0 0 248px;
-  width: 248px;
+  flex: 0 0 296px;
+  width: 296px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -394,6 +394,7 @@
   z-index: 12;
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   flex-wrap: wrap;
   gap: 8px;
   pointer-events: none;
@@ -1921,10 +1922,6 @@
   }
   .geo-topbar .ui-btn span {
     display: none;
-  }
-  .geo-topbar .geo-rivers {
-    order: 3;
-    max-width: calc(100vw - 52px - 20px - 48px);
   }
   .app-shell .geo-view .map-controls-tr.hud-stack {
     top: 10px;

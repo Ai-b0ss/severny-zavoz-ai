@@ -260,7 +260,7 @@ export function App() {
               });
             }
           } catch (e) {
-            setServerError(e instanceof OpsApiError && e.code === "version_conflict" ? "Алерт уже изменён другим диспетчером, данные обновлены" : errText(e));
+            setServerError(e instanceof OpsApiError && e.code === "version_conflict" ? "Угрозу уже изменил другой диспетчер, данные обновлены" : errText(e));
           } finally {
             refreshServerRef.current();
           }
@@ -273,8 +273,8 @@ export function App() {
         const at = new Date().toISOString();
         return { ...prev, [alert.id]: { status, history: [...(cur?.history ?? []), { at, status, note }] } };
       });
-      const labels: Record<AlertLifecycle, string> = { detected: "Обнаружен", reviewed: "Рассмотрен", decided: "Решение принято", resolved: "Устранён" };
-      addJournal({ kind: "alert", regionId: alert.regionId, title: `Статус алерта: «${labels[status]}»`, detail: `${alert.title}${note ? ` · ${note}` : ""}` });
+      const labels: Record<AlertLifecycle, string> = { detected: "Обнаружена", reviewed: "Рассмотрена", decided: "Решение принято", resolved: "Устранена" };
+      addJournal({ kind: "alert", regionId: alert.regionId, title: `Статус угрозы: «${labels[status]}»`, detail: `${alert.title}${note ? ` · ${note}` : ""}` });
     },
     [addJournal]
   );
@@ -565,12 +565,8 @@ export function App() {
               />
             )}
             <GeoTopBar
-              filter={filter}
-              onRiver={onRiver}
               projection={projection}
               onProjection={(p) => (p === "globe" ? mapControls.current?.showGlobe() : mapControls.current?.showBasin())}
-              onOpenHq={() => setView("hq")}
-              riverStatus={riverStatus}
             />
             <GeoBrief date={effectiveDate} filter={filter} onRiver={onRiver} riverStatus={riverStatus} brief={riverBrief} />
             <div className="geo-bottom">

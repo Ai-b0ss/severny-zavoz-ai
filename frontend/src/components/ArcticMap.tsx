@@ -959,7 +959,7 @@ export function ArcticMap({
     const totalTons = Math.max(1, riverTons + lighterageTons + winterRoadTons + aviationTons);
     return {
       source: flowSnapshot?.source ?? "baseline",
-      labelRu: flowSnapshot?.labelRu ?? "Штатный план HiGHS LP",
+      labelRu: flowSnapshot?.labelRu ?? "Штатный план системы",
       isLiveOverride: Boolean(flowSnapshot?.isLiveOverride),
       depthShiftCm: flowSnapshot?.depthShiftCm ?? 0,
       riverTons,
@@ -1258,7 +1258,7 @@ export function ArcticMap({
           if (topFeat.layer?.id === "sar-shoals-fill") {
             const sar = normalizeSarProps(props);
             setHoveredSar(sar);
-            setHoverText(`SAR VV/VH · ${sar.name} · ${fmtSarArea(sar.areaKm2)} · ${fmtSarSignal(sar)}`);
+            setHoverText(`${sar.name} · ${fmtSarArea(sar.areaKm2)} · ${fmtSarSignal(sar)}`);
             return;
           }
           setHoveredSar(null);
@@ -1517,7 +1517,7 @@ export function ArcticMap({
       el.setAttribute("data-sar-provenance", sar.provenance);
       el.innerHTML = `
         <span class="sar-marker-dot"></span>
-        <span class="sar-marker-tag">SAR ${escapeHtml(fmtSarArea(sar.areaKm2))}</span>
+        <span class="sar-marker-tag">${escapeHtml(fmtSarArea(sar.areaKm2))}</span>
       `;
       el.addEventListener("mouseenter", () => setHoveredSar(sar));
       el.addEventListener("mouseleave", () => setHoveredSar(null));
@@ -1526,10 +1526,9 @@ export function ArcticMap({
       const popup = new maplibregl.Popup({ offset: 14, closeOnClick: false }).setHTML(`
         <div class="map-popup-body">
           <div class="map-popup-title">${escapeHtml(sar.name)}</div>
-          <div class="map-popup-meta">${escapeHtml(sar.sensor)}</div>
           ${sar.river ? `<div>Река: <strong>${escapeHtml(sar.river)}</strong> · Орбита: <strong class="mono">${escapeHtml(sar.orbitDate)}</strong></div>` : `<div>Орбита: <strong class="mono">${escapeHtml(sar.orbitDate)}</strong></div>`}
           <div>Площадь отмели: <strong class="mono">${escapeHtml(fmtSarArea(sar.areaKm2))}</strong> · <strong class="mono">${escapeHtml(fmtSarSignal(sar))}</strong></div>
-          <div>Облачность S2 в тот же день: <strong class="mono">${escapeHtml(cloud)}</strong> — радар её пробивает</div>
+          <div>Облачность в тот же день: <strong class="mono">${escapeHtml(cloud)}</strong>, радарный снимок её не замечает</div>
           ${sar.summary ? `<div class="map-popup-note">${escapeHtml(sar.summary)}</div>` : ""}
         </div>
       `);
@@ -1886,7 +1885,7 @@ export function ArcticMap({
     if (cam.bounds) {
       // Leave room for the river brief on the left and the compact timeline bar at the bottom
       const wide = map.getContainer().clientWidth > 900;
-      const padding = { top: 82, bottom: 80, left: wide ? 380 : 48, right: wide ? 84 : 48 };
+      const padding = { top: 82, bottom: 80, left: wide ? 410 : 48, right: wide ? 84 : 48 };
       const fit = map.cameraForBounds(cam.bounds, { padding, maxZoom: 6.75, bearing: cam.bearing });
       const sw = cam.bounds[0];
       const ne = cam.bounds[1];
@@ -2030,6 +2029,23 @@ export function ArcticMap({
     };
   }, [loaded, projectionMode, webglUnavailable]);
 
+  // Place names (rivers, ports, rifts) appear together with the flat 2D map, never on the globe
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !loaded) return;
+    const apply = () => {
+      for (const id of ["place-river-labels", "place-port-labels", "place-shoal-labels", "place-port-dots"]) {
+        if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", projectionMode === "mercator" ? "visible" : "none");
+      }
+    };
+    apply();
+    // The place layers are added once the label font is ready: catch them as they arrive
+    map.on("styledata", apply);
+    return () => {
+      map.off("styledata", apply);
+    };
+  }, [loaded, projectionMode]);
+
   // Horizon label culling on the globe: labels facing away from the camera or
   // without enough pixel budget fade out; overlapping survivors yield to the riskier node.
   useEffect(() => {
@@ -2076,24 +2092,10 @@ export function ArcticMap({
         c.el.classList.toggle("is-culled", !visible);
       }
     };
-    // Flat map: every node dot stays, but a label that would overlap a riskier neighbour's
-    // label (or its «!» pin) folds away; hover still opens the full card.
+    // Flat map: every node keeps its label even when it overlaps a neighbour (the riskier node
+    // sits on top, see the marker z-order); nothing folds away.
     const declutterFlat = () => {
-      const items = markersRef.current
-        .map((m) => {
-          const el = m.getElement();
-          const pill = el.querySelector<HTMLElement>(".shoal-pill");
-          return { el, pt: map.project(m.getLngLat()), w: (pill?.offsetWidth ?? 120) + 14, importance: Number(el.dataset.importance ?? "0.5") };
-        })
-        .sort((a, b) => b.importance - a.importance);
-      const placed: { x0: number; x1: number; y0: number; y1: number }[] = [];
-      for (const it of items) {
-        const box = { x0: it.pt.x - NODE_DOT_RADIUS - 4, x1: it.pt.x + it.w, y0: it.pt.y - 12, y1: it.pt.y + 12 };
-        const hit = placed.some((p) => box.x0 < p.x1 && box.x1 > p.x0 && box.y0 < p.y1 && box.y1 > p.y0);
-        it.el.classList.toggle("is-label-folded", hit);
-        if (!hit) placed.push(box);
-        else placed.push({ x0: it.pt.x - 8, x1: it.pt.x + 8, y0: it.pt.y - 8, y1: it.pt.y + 8 });
-      }
+      for (const m of markersRef.current) m.getElement().classList.remove("is-label-folded");
     };
     const request = () => {
       if (!raf) raf = requestAnimationFrame(cull);
@@ -2350,7 +2352,7 @@ export function ArcticMap({
       el.appendChild(glyph);
       el.setAttribute("data-testid", "map-alert-pin");
       el.setAttribute("data-alert-id", lead.id);
-      el.setAttribute("aria-label", `Алерт: ${lead.title}${pins.length > 1 ? ` и ещё ${pins.length - 1}` : ""}`);
+      el.setAttribute("aria-label", `Угроза: ${lead.title}${pins.length > 1 ? ` и ещё ${pins.length - 1}` : ""}`);
       el.title = lead.title;
 
       const box = document.createElement("div");
@@ -2376,7 +2378,7 @@ export function ArcticMap({
       if (pins.length > 3) {
         const more = document.createElement("div");
         more.className = "alert-pop-more";
-        more.textContent = `Ещё ${pins.length - 3} в Центре алертов`;
+        more.textContent = `Ещё ${pins.length - 3} в Центре угроз`;
         box.append(more);
       }
       const popup = new maplibregl.Popup({ offset: 16, closeOnClick: true, maxWidth: "300px", className: "alert-popup" }).setDOMContent(box);
@@ -2936,16 +2938,14 @@ export function ArcticMap({
                   <strong>{hoveredSar.name}</strong>
                 </div>
                 <div className="map-sar-meta mono">
-                  <span>{hoveredSar.sensor}</span>
-                  <span>· {hoveredSar.orbitDate}</span>
+                  <span>Снимок {hoveredSar.orbitDate}</span>
                 </div>
                 <div className="map-sar-grid mono">
                   <span>Площадь: <strong>{fmtSarArea(hoveredSar.areaKm2)}</strong></span>
                   <span><strong>{fmtSarSignal(hoveredSar)}</strong></span>
                   <span>
-                    Облачность S2: <strong>{hoveredSar.cloudPct !== null ? `${Math.round(hoveredSar.cloudPct)}%` : "—"}</strong>
+                    Облачность: <strong>{hoveredSar.cloudPct !== null ? `${Math.round(hoveredSar.cloudPct)}%` : "—"}</strong>
                   </span>
-                  <span>{hoveredSar.detector}</span>
                 </div>
                 {hoveredSar.summary && <div className="map-sar-desc">{hoveredSar.summary}</div>}
               </>
@@ -2953,9 +2953,8 @@ export function ArcticMap({
               <div className="map-sar-summary-line">
                 <Radio size={13} className="map-sar-icon" aria-hidden="true" />
                 <span>
-                  <strong>Sentinel-1 SAR (VV/VH):</strong> {sarLoading ? "загрузка…" : `${sarCount} отмелей · наведите на полигон`}
+                  <strong>Отмели по радарным снимкам:</strong> {sarLoading ? "загрузка…" : `${sarCount} · наведите на отмель`}
                 </span>
-                <span className="badge badge-sar mono">FACT_SENTINEL1_SAR</span>
               </div>
             )}
           </div>

@@ -16,7 +16,7 @@ import { BrandMark } from "./BrandMark";
 
 export const HQ_TAB_META: Record<HqTab, { label: string; icon: LucideIcon }> = {
   overview: { label: "Обзор", icon: LayoutDashboard },
-  alerts: { label: "Центр алертов", icon: Bell },
+  alerts: { label: "Центр угроз", icon: Bell },
   forecast: { label: "ML-прогнозы", icon: TrendingUp },
   optimization: { label: "Оптимизация", icon: SlidersHorizontal },
   monitoring: { label: "Мониторинг логистики", icon: Ship },
@@ -51,8 +51,7 @@ export function SideNav({
         </span>
         {!collapsed && (
           <span className="sidenav-brand">
-            <strong>Северный завоз AI</strong>
-            <small>Навигация 2026</small>
+            <strong>Северный завоз</strong>
           </span>
         )}
         <button
@@ -113,7 +112,7 @@ export function SideNav({
               <Icon size={17} aria-hidden="true" />
               {!collapsed && <span>{label}</span>}
               {t === "alerts" && openAlerts > 0 && (
-                <span className="sidenav-count tnum" aria-label={`${openAlerts} открытых алертов`}>
+                <span className="sidenav-count tnum" aria-label={`${openAlerts} открытых угроз`}>
                   {openAlerts}
                 </span>
               )}

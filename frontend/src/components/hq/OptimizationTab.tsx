@@ -199,8 +199,7 @@ export function OptimizationTab() {
   };
   const commitLocalAccept = () => {
     if (!chosen) return;
-    const localId = `loc-${newId().slice(0, 8)}`;
-    setDecision(`Решение зафиксировано в локальном журнале (${localId}), автономный Shadow Mode — в государственные системы ничего не отправляется.`);
+    setDecision("Решение записано в журнал действий. В государственные системы ничего не отправляется.");
     ops.addJournal({
       kind: "decision",
       regionId,
@@ -388,7 +387,7 @@ export function OptimizationTab() {
                 ) : localAcceptOpen ? (
                   <div className="quote" data-testid="opt-quote">
                     <p>
-                      Подтверждение решения (автономный Shadow Mode): бюджет {fmtNum(chosen.delta_cost_mln_rub, 1)} млн ₽, авиарейсы{" "}
+                      Подтверждение решения: бюджет {fmtNum(chosen.delta_cost_mln_rub, 1)} млн ₽, авиарейсы{" "}
                       {fmtNum(chosen.delta_aviation_flights ?? 0)}, требования 411-ФЗ —{" "}
                       <b>{SLO_RU[chosen.slo_411fz_status] ?? chosen.slo_411fz_status}</b>.
                     </p>
@@ -464,7 +463,7 @@ export function OptimizationTab() {
         </div>
       </div>
       {optimizationTarget?.nodeId && targetNode && (
-        <p className="muted small">Контекст: алерт по участку «{targetNode.node_name}».</p>
+        <p className="muted small">Контекст: угроза на участке «{targetNode.node_name}».</p>
       )}
       <FilterNote filterActive={filter !== "all"} actions={chosen?.actions ?? []} />
     </div>

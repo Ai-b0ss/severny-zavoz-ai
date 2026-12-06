@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { AlertTriangle, RefreshCw } from "lucide-react";
-import { RIVERS, fmtDateLong, type RiverFilter } from "../../ops/model";
+import { RIVERS, type RiverFilter } from "../../ops/model";
 import { useOps } from "../../ops/context";
+import { DatePicker } from "./DatePicker";
 
 export function Card({
   title,
@@ -62,15 +63,13 @@ export function RiverSelect({ value, onChange }: { value: RiverFilter; onChange:
 }
 
 export function HqHeader({ title, children }: { title: string; children?: ReactNode }) {
-  const { filter, setFilter, date } = useOps();
+  const { filter, setFilter, date, setDate } = useOps();
   return (
     <header className="hq-head">
       <h1>{title}</h1>
       <div className="hq-head-tools">
         <RiverSelect value={filter} onChange={setFilter} />
-        <span className="hq-date tnum" data-testid="hq-date">
-          {date ? fmtDateLong(date) : "дата не выбрана"}
-        </span>
+        <DatePicker value={date} onChange={setDate} />
         {children}
       </div>
     </header>

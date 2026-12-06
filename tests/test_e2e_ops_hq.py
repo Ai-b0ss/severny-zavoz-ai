@@ -160,7 +160,8 @@ def test_geo_center_chrome_timeline_and_rivers(browser: Browser, server_url: str
     # The old right inspector and top layer block are gone; the new chrome is present
     assert page.locator(".panel-dock").count() == 0
     assert page.locator(".hud-dock").count() == 0
-    for sel in ('[data-testid="open-hq-btn"]', '[data-testid="projection-3D"]', '[data-testid="projection-2D"]',
+    assert page.locator('[data-testid="open-hq-btn"]').count() == 0, "HQ is reached from the side menu only"
+    for sel in ('[data-testid="projection-3D"]', '[data-testid="projection-2D"]',
                 '[data-testid="map-zoom-in"]', '[data-testid="map-zoom-out"]', '[data-testid="map-theme-toggle"]',
                 '[data-testid="geo-legend"]', '[data-testid="geo-timeline"]'):
         box = page.locator(sel).bounding_box()
@@ -175,11 +176,30 @@ def test_geo_center_chrome_timeline_and_rivers(browser: Browser, server_url: str
     bar = timeline.bounding_box()
     assert bar and bar["height"] <= 48, f"collapsed timeline is too tall: {bar}"
     brief = page.locator('[data-testid="geo-brief"]')
+    # The river brief is on the left and carries the river switch; 3D/2D sits on the right
+    assert brief.is_visible()
+    bb = brief.bounding_box()
+    assert bb and bb["x"] < vw / 2, f"river brief must be on the left: {bb}"
+    assert brief.locator('[data-testid^="river-btn-"]').count() == 3
+    switch = brief.locator(".geo-rivers")
+    assert switch.evaluate("el => el.scrollWidth <= el.clientWidth + 1"), "river switch must fit the card"
+    # 3D/2D: a vertical switch right under the zoom / theme stack, aligned with it
+    p3 = page.locator('[data-testid="projection-3D"]').bounding_box()
+    p2 = page.locator('[data-testid="projection-2D"]').bounding_box()
+    zoom_out = page.locator('[data-testid="map-theme-toggle"]').bounding_box()
+    assert p3 and p2 and zoom_out
+    assert p2["y"] > p3["y"] and abs(p2["x"] - p3["x"]) < 1, "3D/2D must be stacked vertically"
+    assert p3["y"] > zoom_out["y"] + zoom_out["height"], "3D/2D sits under the map controls"
+    assert abs((p3["x"] + p3["width"] / 2) - (zoom_out["x"] + zoom_out["width"] / 2)) < 2, "3D/2D aligned with the controls"
+    # Wording: «угроза», never «алерт»
+    assert "алерт" not in page.locator('[data-testid="geo-brief"]').inner_text().lower()
     if vw > 640:
-        assert brief.is_visible()
         assert page.locator('[data-testid^="brief-river-"]').count() == 3
     else:
-        assert not brief.is_visible()
+        assert not page.locator('[data-testid^="brief-river-"]').first.is_visible()
+    # The legend shows statuses and the layer switch only
+    legend_text = page.locator('[data-testid="geo-legend"]').inner_text()
+    assert "Анализируемые реки" not in legend_text and "Алерт на выбранную дату" not in legend_text
     page.locator('[data-testid="timeline-toggle"]').click()
     assert timeline.get_attribute("data-expanded") == "true"
 
@@ -278,8 +298,8 @@ def test_hq_seven_tabs_nav_and_url_state(browser: Browser, server_url: str, view
     page.locator('[data-testid="sidenav-toggle"]').click()
     assert (nav.get_attribute("data-collapsed") == "false") == expanded
 
-    # Geo → HQ from the map top bar
-    page.locator('[data-testid="open-hq-btn"]').click()
+    # Geo → HQ from the side menu
+    page.locator('[data-testid="nav-hq"]').click()
     page.wait_for_selector('[data-testid="tab-overview"]', timeout=15000)
     assert _query(page)["view"] == "hq"
 
@@ -361,6 +381,31 @@ def test_overview_kpis_alerts_and_map_fly(browser: Browser, server_url: str) -> 
     pop.wait_for(state="visible", timeout=5000)
     pop.click()
     page.wait_for_function("() => new URLSearchParams(location.search).get('tab') === 'alerts'", timeout=5000)
+    watch.assert_clean()
+    page.context.close()
+
+
+def test_hq_date_calendar(browser: Browser, server_url: str) -> None:
+    page, watch = _open(browser, server_url, 1440, 900, "?view=hq&tab=overview&region=yana&date=2026-08-14")
+    page.wait_for_selector('[data-testid="tab-overview"]', timeout=15000)
+    chip = page.locator('[data-testid="hq-date"]')
+    assert "14 августа 2026" in chip.inner_text()
+    chip.click()
+    cal = page.locator('[data-testid="date-picker"]')
+    cal.wait_for(state="visible", timeout=5000)
+    assert "Август 2026" in page.locator('[data-testid="date-picker-month"]').inner_text()
+    page.get_by_role("button", name="Следующий месяц").click()
+    assert "Сентябрь 2026" in page.locator('[data-testid="date-picker-month"]').inner_text()
+    page.locator('[data-date="2026-09-10"]').click()
+    assert cal.count() == 0, "the calendar closes after a pick"
+    assert "10 сентября 2026" in chip.inner_text()
+    assert _query(page)["date"] == "2026-09-10"
+    # Escape closes without changing the date
+    chip.click()
+    cal.wait_for(state="visible", timeout=5000)
+    page.keyboard.press("Escape")
+    assert cal.count() == 0
+    assert _query(page)["date"] == "2026-09-10"
     watch.assert_clean()
     page.context.close()
 
@@ -508,10 +553,10 @@ def test_optimization_offline_accept_respects_health_storage_flag(browser: Brows
 
     page.locator('[data-testid="opt-accept"]').click()
     page.wait_for_selector('[data-testid="opt-quote"]', timeout=10000)
-    assert "автономный Shadow Mode" in page.locator('[data-testid="opt-quote"]').inner_text()
+    assert "Shadow Mode" not in page.locator('[data-testid="opt-quote"]').inner_text()
     page.locator('[data-testid="opt-commit"]').click()
     page.wait_for_selector('[data-testid="opt-decision-status"]', timeout=10000)
-    assert "локальном журнале" in page.locator('[data-testid="opt-decision-status"]').inner_text()
+    assert "журнал действий" in page.locator('[data-testid="opt-decision-status"]').inner_text()
 
     watch.assert_clean()
     page.context.close()

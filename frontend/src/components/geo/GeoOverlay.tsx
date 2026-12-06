@@ -5,11 +5,6 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
-  LayoutDashboard,
-  Plane,
-  Ship,
-  Truck,
-  Waves,
 } from "lucide-react";
 import type { MapCompareMode, MapLayerMode } from "../ArcticMap";
 import {
@@ -50,26 +45,14 @@ export function RiskBadge({ status, label }: { status: RiskStatus; label?: strin
 /* ------------------------------------------------------------ top bar */
 
 export function GeoTopBar({
-  filter,
-  onRiver,
   projection,
   onProjection,
-  onOpenHq,
-  riverStatus,
 }: {
-  filter: RiverFilter;
-  onRiver: (k: RiverKey) => void;
   projection: "globe" | "mercator";
   onProjection: (p: "globe" | "mercator") => void;
-  onOpenHq: () => void;
-  riverStatus: Record<RiverKey, RiskStatus>;
 }) {
   return (
     <div className="geo-topbar" role="toolbar" aria-label="Панель Геоинформационного центра">
-      <button type="button" className="ui-btn ui-btn-primary" onClick={onOpenHq} data-testid="open-hq-btn">
-        <LayoutDashboard size={15} aria-hidden="true" />
-        <span>Оперативный штаб</span>
-      </button>
       <div className="ui-seg" role="group" aria-label="Проекция карты">
         {(
           [
@@ -90,23 +73,50 @@ export function GeoTopBar({
           </button>
         ))}
       </div>
-      <div className="ui-seg geo-rivers" role="group" aria-label="Быстрый переход к реке">
-        {RIVERS.map((r) => (
-          <button
-            key={r.key}
-            type="button"
-            className={`ui-seg-btn ${filter === r.key ? "is-active" : ""}`}
-            aria-pressed={filter === r.key}
-            data-testid={`river-btn-${r.key}`}
-            data-region={r.regionId}
-            onClick={() => onRiver(r.key)}
-            title={`${r.label}: ${RISK_META[riverStatus[r.key]].label}`}
-          >
-            <RiskDot status={riverStatus[r.key]} size={8} />
-            {r.label}
-          </button>
-        ))}
-      </div>
+    </div>
+  );
+}
+
+/** «Нижняя Тунгуска» shortens to «Н. Тунгуска» on phones (CSS picks the form). */
+function RiverName({ label }: { label: string }) {
+  const [first, ...rest] = label.split(" ");
+  if (!rest.length) return <>{label}</>;
+  return (
+    <span>
+      <span className="rv-long">{first}</span>
+      <span className="rv-short">{first[0]}.</span> {rest.join(" ")}
+    </span>
+  );
+}
+
+/** Quick jump between the three rivers; lives in the river brief card. */
+function RiverSwitch({
+  filter,
+  onRiver,
+  riverStatus,
+}: {
+  filter: RiverFilter;
+  onRiver: (k: RiverKey) => void;
+  riverStatus: Record<RiverKey, RiskStatus>;
+}) {
+  return (
+    <div className="ui-seg geo-rivers" role="group" aria-label="Быстрый переход к реке">
+      {RIVERS.map((r) => (
+        <button
+          key={r.key}
+          type="button"
+          className={`ui-seg-btn ${filter === r.key ? "is-active" : ""}`}
+          aria-pressed={filter === r.key}
+          data-testid={`river-btn-${r.key}`}
+          data-region={r.regionId}
+          onClick={() => onRiver(r.key)}
+          title={`${r.label}: ${RISK_META[riverStatus[r.key]].label}`}
+          aria-label={r.label}
+        >
+          <RiskDot status={riverStatus[r.key]} size={8} />
+          <RiverName label={r.label} />
+        </button>
+      ))}
     </div>
   );
 }
@@ -123,9 +133,9 @@ export interface RiverBrief {
 const alertsWord = (n: number) => {
   const m10 = n % 10;
   const m100 = n % 100;
-  if (m10 === 1 && m100 !== 11) return "алерт";
-  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return "алерта";
-  return "алертов";
+  if (m10 === 1 && m100 !== 11) return "угроза";
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return "угрозы";
+  return "угроз";
 };
 
 /**
@@ -178,6 +188,7 @@ export function GeoBrief({
         </span>
         <ChevronUp size={14} className="geo-legend-chev" aria-hidden="true" />
       </button>
+      <RiverSwitch filter={filter} onRiver={onRiver} riverStatus={riverStatus} />
       {open && (
         <>
           <ul className="geo-brief-list">
@@ -236,32 +247,6 @@ export function GeoLegend({ layer, onLayer }: { layer: MapLayerMode; onLayer: (l
                 <span>{RISK_META[s].label}</span>
               </li>
             ))}
-          </ul>
-          <ul className="legend-list legend-list-2">
-            <li>
-              <span className="legend-river" aria-hidden="true" />
-              <span>Анализируемые реки: Яна, Н. Тунгуска, Индигирка</span>
-            </li>
-            <li>
-              <span className="alert-pin-static risk-critical" aria-hidden="true">
-                !
-              </span>
-              <span>Алерт на выбранную дату</span>
-            </li>
-            <li className="legend-fleet">
-              <span title="Речные суда">
-                <Ship size={14} aria-hidden="true" /> Суда
-              </span>
-              <span title="Баржи и лихтеры">
-                <Waves size={14} aria-hidden="true" /> Баржи
-              </span>
-              <span title="Автозимник">
-                <Truck size={14} aria-hidden="true" /> Авто
-              </span>
-              <span title="Авиамост Ан-26">
-                <Plane size={14} aria-hidden="true" /> Авиа
-              </span>
-            </li>
           </ul>
           <div className="ui-seg ui-seg-sm" role="group" aria-label="Слой карты" data-testid="map-layer-switcher">
             {(

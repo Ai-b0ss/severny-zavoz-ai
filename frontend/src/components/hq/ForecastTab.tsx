@@ -8,6 +8,8 @@ import {
   fmtDate,
   fmtDateShort,
   fmtNum,
+  fmtPct,
+  hydropostStatusRu,
   inRange,
   nodeStateAt,
   PERIOD_SPANS,
@@ -78,6 +80,24 @@ export function ForecastTab() {
   const metrics = b?.forecast?.metrics;
   const test = metrics?.test_2026 ?? null;
   const state = node && date ? nodeStateAt(node, sc, date) : null;
+  const maeDepth = test?.mae_depth_cm ?? metrics?.mae_depth_cm ?? null;
+  const rmseDepth = test?.rmse_depth_cm ?? metrics?.rmse_depth_cm ?? null;
+  const persistMae = test?.naive_persistence_mae_depth_cm_overall ?? null;
+  const rocAuc = test?.roc_auc_disruption ?? metrics?.roc_auc_disruption ?? null;
+  const prAuc = test?.pr_auc_disruption ?? metrics?.pr_auc_disruption ?? null;
+  const brier = test?.brier_score ?? metrics?.brier_score ?? null;
+  const glofasCov = metrics?.coverage_by_quantile?.glofas_test_2026;
+  const glofasP10P90 =
+    glofasCov && Number.isFinite(glofasCov["0.9"]) && Number.isFinite(glofasCov["0.1"])
+      ? glofasCov["0.9"] - glofasCov["0.1"]
+      : null;
+  const covP10P90 = test?.coverage_p10_p90 ?? metrics?.coverage_p10_p90 ?? glofasP10P90;
+  const nseDepth = test?.nse_depth ?? metrics?.nse_depth ?? null;
+  const pinballP10 = test?.pinball_p10 ?? metrics?.pinball_p10 ?? null;
+  const pinballP50 = test?.pinball_p50 ?? metrics?.pinball_p50 ?? null;
+  const dangerMiss = metrics?.dangerous_miss_rate ?? null;
+  const fmtUnit = (v: number | null | undefined, unit: string, digits = 2) =>
+    v == null || !Number.isFinite(v) ? "н/д" : `${fmtNum(v, digits)} ${unit}`;
 
   const refresh = async () => {
     setRefreshing(true);
@@ -86,7 +106,7 @@ export function ForecastTab() {
     try {
       await b.refetchForecast();
       setRefreshInfo(`Ответ модели получен за ${Math.round(performance.now() - t0)} мс · ${new Date().toLocaleTimeString("ru-RU")}`);
-      ops.addJournal({ kind: "run", regionId: river.regionId, title: "Обновление ML-прогноза", detail: `Инференс /forecast для бассейна ${b.region?.short_name ?? river.regionId}` });
+      ops.addJournal({ kind: "run", regionId: river.regionId, title: "Обновление ML-прогноза", detail: `Пересчёт прогноза для бассейна ${b.region?.short_name ?? river.regionId}` });
     } catch (e) {
       setRefreshError(e instanceof Error ? e.message : "Ошибка запроса прогноза");
     } finally {
@@ -125,7 +145,7 @@ export function ForecastTab() {
         <>
           <Card
             title={`Глубина на перекате: ${node.limiting_shoal}`}
-            sub={`Дата расчёта ${fmtDate(asOf)} · горизонт ${sc?.horizon_days ?? 14} сут · ${node.hydropost_status}`}
+            sub={`Дата расчёта ${fmtDate(asOf)} · горизонт ${sc?.horizon_days ?? 14} сут · ${hydropostStatusRu(node.hydropost_status)}`}
             testId="forecast-card"
             action={
               <div className="card-actions">
@@ -138,7 +158,7 @@ export function ForecastTab() {
               items={[
                 { label: "Факт (медиана периода)", swatch: <SwatchLine /> },
                 { label: "Прогноз p50", swatch: <SwatchLine dashed /> },
-                { label: "Интервал p05–p50", swatch: <SwatchBox color="rgba(63,63,70,0.16)" /> },
+                { label: "Интервал p05–p50", swatch: <SwatchBox color="var(--chart-band)" /> },
                 { label: "Порог проходимости", swatch: <SwatchLine color="var(--risk-critical)" /> },
               ]}
             />
@@ -163,17 +183,51 @@ export function ForecastTab() {
               <BorderBeam active={refreshing} />
               <dl className="metric-list">
                 <dt>MAE глубины (тест 2026)</dt>
-                <dd className="tnum">{fmtNum(test?.mae_depth_cm ?? metrics?.mae_depth_cm, 2)} см</dd>
-                <dt>RMSE глубины</dt>
-                <dd className="tnum">{fmtNum(test?.rmse_depth_cm ?? metrics?.rmse_depth_cm, 2)} см</dd>
+                <dd className="tnum">{fmtUnit(maeDepth, "см", 2)}</dd>
+                {rmseDepth != null ? (
+                  <>
+                    <dt>RMSE глубины</dt>
+                    <dd className="tnum">{fmtUnit(rmseDepth, "см", 2)}</dd>
+                  </>
+                ) : persistMae != null ? (
+                  <>
+                    <dt>Бейзлайн persistence</dt>
+                    <dd className="tnum">{fmtUnit(persistMae, "см", 2)}</dd>
+                  </>
+                ) : null}
                 <dt>ROC-AUC срыва</dt>
-                <dd className="tnum">{fmtNum(test?.roc_auc_disruption ?? metrics?.roc_auc_disruption, 3)}</dd>
+                <dd className="tnum">{fmtNum(rocAuc, 3)}</dd>
+                {prAuc != null && (
+                  <>
+                    <dt>PR-AUC срыва</dt>
+                    <dd className="tnum">{fmtNum(prAuc, 3)}</dd>
+                  </>
+                )}
                 <dt>Brier score</dt>
-                <dd className="tnum">{fmtNum(test?.brier_score ?? metrics?.brier_score, 3)}</dd>
-                <dt>Покрытие p10–p90</dt>
-                <dd className="tnum">{fmtNum((test?.coverage_p10_p90 ?? metrics?.coverage_p10_p90 ?? NaN) * 100, 1)}%</dd>
-                <dt>NSE глубины</dt>
-                <dd className="tnum">{fmtNum(test?.nse_depth ?? metrics?.nse_depth, 3)}</dd>
+                <dd className="tnum">{fmtNum(brier, 3)}</dd>
+                {covP10P90 != null && (
+                  <>
+                    <dt>{glofasP10P90 != null && test?.coverage_p10_p90 == null && metrics?.coverage_p10_p90 == null ? "Покрытие p10–p90 (GloFAS)" : "Покрытие p10–p90"}</dt>
+                    <dd className="tnum">{fmtPct(covP10P90 * 100, 1)}</dd>
+                  </>
+                )}
+                {nseDepth != null ? (
+                  <>
+                    <dt>NSE глубины</dt>
+                    <dd className="tnum">{fmtNum(nseDepth, 3)}</dd>
+                  </>
+                ) : pinballP10 != null && pinballP50 != null ? (
+                  <>
+                    <dt>Pinball p10 / p50</dt>
+                    <dd className="tnum">{`${fmtNum(pinballP10, 2)} / ${fmtNum(pinballP50, 2)} см`}</dd>
+                  </>
+                ) : null}
+                {dangerMiss != null && (
+                  <>
+                    <dt>Опасный пропуск (тест 2026)</dt>
+                    <dd className="tnum">{fmtPct(dangerMiss * 100, 1)}</dd>
+                  </>
+                )}
                 <dt>Модель (SHA-256)</dt>
                 <dd className="mono small">{(provenance?.model_bundle_sha256 ?? b.forecast.model_bundle_sha256 ?? "н/д").slice(0, 16)}</dd>
                 <dt>Последнее обновление</dt>

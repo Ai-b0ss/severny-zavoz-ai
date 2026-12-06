@@ -465,7 +465,12 @@ def _later_outlook(
 ) -> tuple[float, float, float]:
     """Загрузка, вероятности непрохода гружёным и порожним после горизонта по состоянию на 14-е сутки."""
     empty = float(vessel["draft_empty_cm"])
-    span = _vessel_hull_cm(vessel, ukc_cm) - empty
+    hull = _vessel_hull_cm(vessel, ukc_cm)
+    span = hull - empty
+    if span <= 0:
+        raise ValueError(
+            f"Осадка судна {vessel.get('type')} некорректна: draft_hull={hull} <= draft_empty={empty}"
+        )
     rows = [seg["days"][-1] for seg, _ in prepared_route]
     fraction = 1.0
     if permit_partial:
@@ -651,7 +656,14 @@ def optimize(
         first_offset = min(int(seg["transit_offset_days"]) for seg, _ in prepared_route)
         for mode in ("RIVER_STANDARD", "LIGHTERAGE_BARGE"):
             vessel = fleet[mode]
-            transit = int(node["river_transit_days"] if mode == "RIVER_STANDARD" else node["lighterage_transit_days"])
+            transit = max(
+                1,
+                int(
+                    node.get("river_transit_days", 10)
+                    if mode == "RIVER_STANDARD"
+                    else node.get("lighterage_transit_days", 14)
+                ),
+            )
             loading = int(vessel.get("loading_days") or DEFAULT_LOADING_DAYS)
             empty_req = required_empty_depth_cm(vessel, ukc_cm)
             min_loaded_req = required_depth_cm(vessel, minimum_load_fraction if permit_partial else 1.0, ukc_cm)
@@ -818,7 +830,14 @@ def optimize(
                 if not feasible and later is None:
                     continue
                 vessel = fleet[mode]
-                transit = int(node["river_transit_days"] if mode == "RIVER_STANDARD" else node["lighterage_transit_days"])
+                transit = max(
+                    1,
+                    int(
+                        node.get("river_transit_days", 10)
+                        if mode == "RIVER_STANDARD"
+                        else node.get("lighterage_transit_days", 14)
+                    ),
+                )
                 capacity = float(vessel["capacity_tons"])
                 loading = float(vessel.get("loading_days") or DEFAULT_LOADING_DAYS)
                 cycle_days = 2 * transit + loading
@@ -1084,12 +1103,15 @@ def optimize(
     if fuel_factor < 1.0:
         for nid in node_total_rem:
             upper_rows.append(("fuel_motor_cap", nid))
-    cap_specs: list[tuple[str, str, float]] = []
+    cap_specs_map: dict[tuple[str, str], float] = {}
     if node_caps:
         for nid, measures in node_caps.items():
             for m_key, cap_val in measures.items():
-                cap_specs.append((str(nid), str(m_key).strip().upper(), max(0.0, float(cap_val))))
-                upper_rows.append(("node_cap", (str(nid), str(m_key).strip().upper())))
+                ckey = (str(nid), str(m_key).strip().upper())
+                cval = max(0.0, float(cap_val))
+                cap_specs_map[ckey] = min(cap_specs_map[ckey], cval) if ckey in cap_specs_map else cval
+        for ckey in cap_specs_map:
+            upper_rows.append(("node_cap", ckey))
     upper_row_idx = {row: idx for idx, row in enumerate(upper_rows)}
     upper = lil_matrix((len(upper_rows), len(variables)), dtype=float)
     bounds = [0.0] * len(upper_rows)
@@ -1105,9 +1127,9 @@ def optimize(
         elif kind == "fuel_motor_cap":
             bounds[row_index] = max(cat1_surface_floor_by_node[key], round(node_total_rem[key] * fuel_factor, 4))
         elif kind == "node_cap":
-            bounds[row_index] = next(c for n_id, mk, c in cap_specs if (n_id, mk) == key)
+            bounds[row_index] = cap_specs_map[key]
         elif key == "LIGHTERAGE_BARGE":
-            lgt_cap = float(fleet[key].get("max_seasonal_capacity_tons", 0.0))
+            lgt_cap = float(fleet[key].get("max_seasonal_capacity_tons") or 0.0)
             if water_factor < 1.0:
                 lgt_cap = round(lgt_cap * water_factor, 4)
             if lighterage_cap_override is not None:
@@ -1126,7 +1148,7 @@ def optimize(
             bounds[row_index] = avia_season_tons
 
     for column, variable in enumerate(variables):
-        if cap_specs and variable["mode"] != "UNMET_DEMAND":
+        if cap_specs_map and variable["mode"] != "UNMET_DEMAND":
             meas = _var_measure(variable)
             meas_aliases = {meas, "ACCELERATE_RIVER"} if meas == "PARTIAL_LOAD" else {meas}
             for m_name in meas_aliases:
@@ -1468,11 +1490,18 @@ def _extract_lp_duals(
         "node_cat1_marginals": [],
     }
 
+    def _finite_nonneg(val: Any) -> float:
+        try:
+            f = float(val)
+        except (TypeError, ValueError):
+            return 0.0
+        return max(0.0, f) if math.isfinite(f) else 0.0
+
     if ineq_marginals is not None and ineq_residuals is not None:
         lgt_idx = upper_row_idx.get(("season", "LIGHTERAGE_BARGE"))
         if lgt_idx is not None:
-            sp = max(0.0, -float(ineq_marginals[lgt_idx]))
-            slack = max(0.0, float(ineq_residuals[lgt_idx]))
+            sp = _finite_nonneg(-float(ineq_marginals[lgt_idx]))
+            slack = _finite_nonneg(ineq_residuals[lgt_idx])
             duals["lighterage_fleet_capacity"] = {
                 "shadow_price_rub": sp,
                 "slack": slack,
@@ -1489,8 +1518,8 @@ def _extract_lp_duals(
         std_binding = False
         for row_idx, (kind, key) in enumerate(upper_rows):
             if kind == "daily" and key[0] == "RIVER_STANDARD":
-                sp = max(0.0, -float(ineq_marginals[row_idx]))
-                slack = max(0.0, float(ineq_residuals[row_idx]))
+                sp = _finite_nonneg(-float(ineq_marginals[row_idx]))
+                slack = _finite_nonneg(ineq_residuals[row_idx])
                 std_slack_min = min(std_slack_min, slack)
                 if slack <= 1e-4 or sp > 1e-3:
                     std_binding = True
@@ -1510,8 +1539,8 @@ def _extract_lp_duals(
     if upper_marginals is not None:
         for col_idx, var in enumerate(variables):
             if var["mode"] == "WINTER_ROAD" and var["category"] == 1 and var["upper"] is not None:
-                sp = max(0.0, -float(upper_marginals[col_idx]))
-                slack = max(0.0, float(var["upper"]) - float(result.x[col_idx]))
+                sp = _finite_nonneg(-float(upper_marginals[col_idx]))
+                slack = _finite_nonneg(float(var["upper"]) - float(result.x[col_idx]))
                 duals["dead_gap_411fz"].append(
                     {
                         "node_id": var["node"],
@@ -1525,7 +1554,7 @@ def _extract_lp_duals(
     if eq_marginals is not None:
         for idx, (nid, cat) in enumerate(row_keys):
             if cat == 1:
-                mc = max(0.0, float(eq_marginals[idx]))
+                mc = _finite_nonneg(eq_marginals[idx])
                 duals["node_cat1_marginals"].append(
                     {
                         "node_id": nid,

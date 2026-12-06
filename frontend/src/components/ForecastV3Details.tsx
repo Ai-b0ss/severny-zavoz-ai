@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
 import type { ForecastDay, ForecastNode, RegionForecast } from "../api/client";
+import { fmtDate } from "../ops/model";
 
 const QUANTILE_HELP =
   "p05: осторожная оценка глубины, хуже бывает в 5% случаев. p10: хуже бывает в 10% случаев. p50: середина прогноза.";
@@ -8,12 +9,29 @@ function dateLabel(date?: string | null): string {
   return date ? `${date.slice(8, 10)}.${date.slice(5, 7)}` : "—";
 }
 
+function humanizeFreezeProxy(proxy?: string | null): string {
+  if (!proxy) return "";
+  const m = /^FDD_since_September_(\d+)$/i.exec(proxy.trim());
+  if (m) {
+    return `Сумма отрицательных температур (FDD с сентября, порог −${m[1]} °C·сут)`;
+  }
+  return proxy.replace(/_/g, " ");
+}
+
+const SOURCE_LABEL_RU: Record<string, string> = {
+  FACT_2026: "Факт 2026",
+  FACT_SENTINEL2_STAC: "Факт ДЗЗ",
+  FACT_SENTINEL1_SAR: "Факт ДЗЗ",
+  MODEL: "Модель",
+  ASSUMPTION: "Допущение",
+  CLIMATOLOGY: "Климатология",
+};
+
 function sourceBadge(source: string): ReactElement {
   const provenance = source === "CLIMATOLOGY" ? "ASSUMPTION" : source;
-  const label =
-    source === "CLIMATOLOGY" ? "КЛИМАТОЛОГИЯ" : source === "MODEL" ? "МОДЕЛЬ" : source;
+  const label = SOURCE_LABEL_RU[source] ?? source;
   return (
-    <span className={`badge badge-${provenance}`} title="Происхождение данных">
+    <span className={`prov-tag prov-${provenance}`} title={`Источник: ${label}`}>
       {label}
     </span>
   );
@@ -32,12 +50,12 @@ function curvePath(
 
 function DailyCurve({ node }: { node: ForecastNode }): ReactElement {
   const days = node.days ?? [];
-  const width = 460;
-  const height = 220;
-  const left = 39;
-  const right = 12;
-  const top = 14;
-  const bottom = 36;
+  const width = 820;
+  const height = 230;
+  const left = 44;
+  const right = 18;
+  const top = 16;
+  const bottom = 32;
   const values = days.flatMap((day) => [
     day.depth_p01_cm,
     day.depth_p02_cm,
@@ -89,10 +107,10 @@ function DailyCurve({ node }: { node: ForecastNode }): ReactElement {
               stroke="var(--hairline)"
             />
             <text
-              x={left - 5}
-              y={y(tick) + 3}
+              x={left - 8}
+              y={y(tick) + 3.5}
               textAnchor="end"
-              fontSize="9"
+              fontSize="11"
               fill="var(--text-muted)"
             >
               {tick}
@@ -137,33 +155,35 @@ function DailyCurve({ node }: { node: ForecastNode }): ReactElement {
           strokeDasharray="6 3"
         />
         <text
-          x={width - right - 3}
-          y={y(node.required_loaded_draft_cm) - 4}
+          x={width - right - 4}
+          y={y(node.required_loaded_draft_cm) - 5}
           textAnchor="end"
-          fontSize="9"
+          fontSize="11"
           fill="var(--status-danger)"
+          style={{ paintOrder: "stroke", stroke: "var(--ui-surface)", strokeWidth: 3 }}
         >
-          Судно {node.required_loaded_draft_cm}
+          Судно {node.required_loaded_draft_cm} см
         </text>
         <text
-          x={width - right - 3}
-          y={y(node.lighterage_draft_cm) - 4}
+          x={width - right - 4}
+          y={y(node.lighterage_draft_cm) - 5}
           textAnchor="end"
-          fontSize="9"
+          fontSize="11"
           fill="var(--status-warning)"
+          style={{ paintOrder: "stroke", stroke: "var(--ui-surface)", strokeWidth: 3 }}
         >
-          Лихтер {node.lighterage_draft_cm}
+          Лихтер {node.lighterage_draft_cm} см
         </text>
         {days.map((day, index) => (
           <g key={day.date}>
             <circle
               cx={x(index)}
               cy={y(day.depth_p05_cm)}
-              r="3"
+              r="3.5"
               fill={day.passable_std_at_p05 ? "var(--status-success)" : "var(--status-danger)"}
             >
               <title>
-                {day.date}: p05 {day.depth_p05_cm} см; стандартное судно{" "}
+                {fmtDate(day.date)}: p05 {day.depth_p05_cm} см; стандартное судно{" "}
                 {day.passable_std_at_p05 ? "проходимо" : "не проходит"}; вероятность ниже осадки{" "}
                 {Math.round(day.p_below_std_draft * 100)}%
               </title>
@@ -171,9 +191,9 @@ function DailyCurve({ node }: { node: ForecastNode }): ReactElement {
             {index % 2 === 0 && (
               <text
                 x={x(index)}
-                y={height - 13}
+                y={height - 10}
                 textAnchor="middle"
-                fontSize="8"
+                fontSize="10.5"
                 fill="var(--text-muted)"
               >
                 {dateLabel(day.date)}
@@ -183,7 +203,7 @@ function DailyCurve({ node }: { node: ForecastNode }): ReactElement {
         ))}
       </svg>
       <div className="forecast-legend">
-        <span>🔵 p50</span>
+        <span className="p50">● p50</span>
         <span>Полоса p05–p10</span>
         <span>·· p01 / p02</span>
         <span className="ok">● Проходимо по p05</span>
@@ -214,10 +234,10 @@ export function ForecastV3Details({
             <h3 className="card-title">Прогноз ледостава</h3>
             {sourceBadge(freeze.provenance)}
           </div>
-          <div title="p10, p50, p90: ранняя, средняя и поздняя даты">
-            p10 {freeze.p10} · p50 {freeze.p50} · p90 {freeze.p90}
+          <div className="tnum" title="p10, p50, p90: ранняя, средняя и поздняя даты">
+            p10 {fmtDate(freeze.p10)} · p50 {fmtDate(freeze.p50)} · p90 {fmtDate(freeze.p90)}
           </div>
-          {freeze.proxy && <div className="card-sub">Метод: {freeze.proxy}</div>}
+          {freeze.proxy && <div className="card-sub">Метод: {humanizeFreezeProxy(freeze.proxy)}</div>}
         </div>
       )}
       {node.route && node.route.length > 0 && (
@@ -233,7 +253,7 @@ export function ForecastV3Details({
                 <span>Проход через {segment.transit_offset_days} сут после отправления</span>
                 {segment.anchor ? (
                   <span>
-                    Якорь {segment.anchor.date}: {segment.anchor.depth_cm} см
+                    Якорь {fmtDate(segment.anchor.date)}: {segment.anchor.depth_cm} см
                     {segment.anchor.method === "bulletin_carried" &&
                     segment.anchor.age_days != null
                       ? ` (перенесён, ${segment.anchor.age_days} сут)`
@@ -249,8 +269,8 @@ export function ForecastV3Details({
         </div>
       )}
       <div className="meta-line">
-        Выпуск {forecast.issued_at ?? forecast.as_of_date ?? "—"} ·{" "}
-        {forecast.model_version ?? "Версия модели не указана"}{" "}
+        Выпуск {fmtDate(forecast.issued_at ?? forecast.as_of_date)} ·{" "}
+        {forecast.model_version ? `модель ${forecast.model_version}` : "Версия модели не указана"}{" "}
         {forecast.scenario && sourceBadge(forecast.scenario.provenance)}
       </div>
     </div>

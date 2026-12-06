@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { MotionConfig, motion } from "motion/react";
-import { api, type RerouteRequest } from "./api/client";
+import { api, setCachedOpsStorageReady, type RerouteRequest } from "./api/client";
 import { ArcticMap, type MapAlertPin, type MapCompareMode, type MapControls, type MapFlowSnapshot, type MapLayerMode } from "./components/ArcticMap";
 import { GeoLegend, GeoTimeline, GeoTopBar } from "./components/geo/GeoOverlay";
 import { SideNav, HQ_TAB_META } from "./components/shell/SideNav";
@@ -95,15 +95,31 @@ export function App() {
 
   /* ---------------------------------------------------------------- data */
 
+  const [storageProbe, setStorageProbe] = useState<boolean | null>(null);
   const regionsQuery = useQuery({ queryKey: ["regions", "all"], queryFn: () => api.regions("all") });
+  const healthQuery = useQuery({ queryKey: ["health"], queryFn: () => api.health(), staleTime: 300_000, retry: false });
   const regions = regionsQuery.data ?? [];
+  const healthStorageReady =
+    typeof healthQuery.data?.ops_storage_ready === "boolean" ? healthQuery.data.ops_storage_ready : null;
+  const opsStorageReady = healthStorageReady ?? storageProbe;
+  const reportOpsStorageReady = useCallback((ready: boolean) => {
+    setCachedOpsStorageReady(ready);
+    setStorageProbe(ready);
+  }, []);
 
   const ids = RIVER_REGION_IDS;
   const forecastQs = useQueries({ queries: ids.map((rid) => ({ queryKey: ["ops-forecast", rid], queryFn: () => api.forecast(rid, 0, "all") })) });
   const scrubberQs = useQueries({ queries: ids.map((rid) => ({ queryKey: ["ops-scrubber", rid], queryFn: () => api.forecastScrubber(rid), staleTime: 300_000 })) });
   const planQs = useQueries({ queries: ids.map((rid) => ({ queryKey: ["ops-plan", rid], queryFn: () => api.reroute(rid, DEFAULT_REQUEST, "all"), staleTime: 300_000 })) });
   const compareQs = useQueries({ queries: ids.map((rid) => ({ queryKey: ["ops-compare", rid], queryFn: () => api.compare2026(rid), staleTime: 300_000 })) });
-  const journalQs = useQueries({ queries: ids.map((rid) => ({ queryKey: ["ops-journal", rid], queryFn: () => api.getHitlJournal(rid) })) });
+  const journalQs = useQueries({
+    queries: ids.map((rid) => ({
+      queryKey: ["ops-journal", rid],
+      queryFn: () => api.getHitlJournal(rid),
+      enabled: opsStorageReady === true,
+      retry: false,
+    })),
+  });
   const provenanceQuery = useQuery({ queryKey: ["provenance"], queryFn: () => api.getProvenance(), staleTime: 300_000, retry: false });
 
   const bundles = useMemo<Record<string, RegionBundle>>(() => {
@@ -149,6 +165,13 @@ export function App() {
   useEffect(() => {
     writeUrlState({ view, tab, region: filter, date });
   }, [view, tab, filter, date]);
+
+  useEffect(() => {
+    document.title =
+      view === "geo"
+        ? "Геоинформационный центр — Северный завоз AI"
+        : `${HQ_TAB_META[tab].label} · Оперативный штаб — Северный завоз AI`;
+  }, [view, tab]);
 
   useEffect(() => saveAlertStates(alertStates), [alertStates]);
   useEffect(() => saveJournal(journal), [journal]);
@@ -287,7 +310,7 @@ export function App() {
     return {
       source: "baseline",
       regionId: plan.region_id,
-      labelRu: "План системы (HiGHS MILP)",
+      labelRu: "План системы (HiGHS LP)",
       isLiveOverride: false,
       riverTons: Math.max(0, s.delivered_tons - s.lighterage_tons - s.winter_road_tons - s.aviation_tons - (s.deferred_tons ?? 0)),
       lighterageTons: s.lighterage_tons,
@@ -314,6 +337,8 @@ export function App() {
     regions,
     bundles,
     provenance: provenanceQuery.data,
+    opsStorageReady,
+    reportOpsStorageReady,
     filter,
     setFilter,
     date: effectiveDate,

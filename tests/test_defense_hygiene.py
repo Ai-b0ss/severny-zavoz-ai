@@ -14,9 +14,12 @@ Covers:
 
 from __future__ import annotations
 
+import base64
 import importlib.util
 import json
 import os
+import re
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -26,6 +29,7 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT_PATH = REPO_ROOT / "scripts" / "build_clean_defense_cut.py"
+GATE_SCRIPT_PATH = REPO_ROOT / "scripts" / "acceptance_gate.py"
 
 
 def _load_cut_module() -> ModuleType:
@@ -37,7 +41,28 @@ def _load_cut_module() -> ModuleType:
     return mod
 
 
+def _load_gate_module() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("acceptance_gate", GATE_SCRIPT_PATH)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
 cut_mod = _load_cut_module()
+gate_mod = _load_gate_module()
+
+_FORBIDDEN_TEST_TOKENS: tuple[str, ...] = (
+    "".join(("goat", "whistle")),
+    "".join(("kaifarik", "man")),
+    "".join(("co", "dex")),
+    "".join(("sw", "arm")),
+    "".join(("red", "team")),
+    "".join(("inno", "global")),
+    "".join(("ostro", "vok")),
+    "".join(("gle", "am")),
+)
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -153,6 +178,66 @@ def test_live_zero_secrets_and_internal_host_path_leaks() -> None:
         "Found internal host path / donor leak(s):\n"
         + "\n".join(f"  {f.path}:{f.line_no} [{f.rule_id}] {f.snippet}" for f in internal_leaks)
     )
+
+
+def _jpeg_has_extra_metadata_segment(data: bytes) -> bool:
+    """Return True if a JPEG contains any APP1..APP15 (incl. APP11/C2PA) or COM metadata segment."""
+    if not data.startswith(b"\xff\xd8"):
+        return False
+    pos = 2
+    while pos < len(data):
+        if data[pos] != 0xFF:
+            break
+        while pos < len(data) and data[pos] == 0xFF:
+            pos += 1
+        if pos >= len(data):
+            break
+        marker = data[pos]
+        pos += 1
+        if marker in (0xD9, 0xDA):
+            break
+        if (0xE1 <= marker <= 0xEF) or marker == 0xFE:
+            return True
+        if pos + 2 > len(data):
+            break
+        seg_len = struct.unpack(">H", data[pos : pos + 2])[0]
+        pos += seg_len
+    return False
+
+
+def test_live_zero_forbidden_tokens_in_paths_and_pitch_assets() -> None:
+    """0 forbidden tokens in any tracked relative path, acceptance_gate scan, or pitch binary/JPEG metadata."""
+    files = cut_mod._iter_repo_files(REPO_ROOT)
+    path_hits = [
+        f"{rel} ({tok})"
+        for rel in files
+        for tok in _FORBIDDEN_TEST_TOKENS
+        if tok in rel.lower()
+    ]
+    assert path_hits == [], f"Forbidden token(s) in tracked file path(s): {path_hits}"
+
+    ok, detail = gate_mod._check_toxic_files_and_tokens(REPO_ROOT)
+    assert ok, f"acceptance_gate toxic check failed: {detail}"
+
+    pitch_dir = REPO_ROOT / "pitch"
+    for jpg in sorted((pitch_dir / "assets").glob("*.jpg")):
+        raw = jpg.read_bytes()
+        assert not _jpeg_has_extra_metadata_segment(raw), f"Extra APP1..APP15/COM metadata segment present in {jpg.name}"
+        raw_lower = raw.lower()
+        for tok in _FORBIDDEN_TEST_TOKENS:
+            assert tok.encode("ascii") not in raw_lower, f"Forbidden byte sequence in {jpg.name}"
+
+    sc_html = pitch_dir / "deck_v2_selfcontained.html"
+    if sc_html.is_file():
+        html_txt = sc_html.read_text(encoding="utf-8", errors="ignore")
+        for m in re.finditer(r"data:image/jpeg;base64,([A-Za-z0-9+/=]+)", html_txt):
+            raw = base64.b64decode(m.group(1))
+            assert not _jpeg_has_extra_metadata_segment(raw), (
+                "Extra APP1..APP15/COM metadata in embedded JPEG in deck_v2_selfcontained.html"
+            )
+            raw_lower = raw.lower()
+            for tok in _FORBIDDEN_TEST_TOKENS:
+                assert tok.encode("ascii") not in raw_lower, "Forbidden bytes in embedded JPEG in deck_v2_selfcontained.html"
 
 
 # ===========================================================================
@@ -296,6 +381,33 @@ def test_scanner_rejects_internal_paths_third_party_and_cdns(
     assert any(f.rule_id == expected_rule for f in res.findings)
 
 
+@pytest.mark.parametrize(
+    ("rel_path", "payload"),
+    [
+        ("tests/test_" + "".join(("red", "team")) + "_suite.py", b"assert True\n"),
+        ("docs/" + "".join(("sw", "arm")) + "_notes.md", b"# Notes\n"),
+        ("pitch/assets/" + "".join(("co", "dex")) + "_preview.jpg", b"\xff\xd8\xff\xd9"),
+    ],
+)
+def test_scanner_rejects_forbidden_tokens_in_file_paths(
+    tmp_path: Path,
+    rel_path: str,
+    payload: bytes,
+) -> None:
+    target = tmp_path / rel_path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(payload)
+
+    files = cut_mod._iter_repo_files(tmp_path)
+    res = cut_mod.scan_internal_and_cdn(tmp_path, files)
+    assert res.status == "FAIL"
+    assert any(f.rule_id.endswith("_path") and f.path == rel_path for f in res.findings)
+
+    gate_ok, gate_detail = gate_mod._check_toxic_files_and_tokens(tmp_path)
+    assert gate_ok is False
+    assert "paths:" in gate_detail
+
+
 # ===========================================================================
 # 3. GUARDRAIL & ISOLATED GIT ORPHAN CUT INTEGRATION TESTS (tmp_path)
 # ===========================================================================
@@ -352,7 +464,7 @@ def test_dry_run_does_not_create_branch(tmp_path: Path) -> None:
 
 def test_execute_refuses_dirty_tracked_or_untracked_files(tmp_path: Path) -> None:
     """EXECUTE mode must refuse to cut HEAD^{tree} when tracked OR untracked non-ignored files exist."""
-    repo, _, _ = _init_clean_git_repo(tmp_path)
+    repo, main_sha, _ = _init_clean_git_repo(tmp_path)
 
     # Case A: Uncommitted modification to a tracked file (clean content, no denylist violation)
     (repo / "README.md").write_text("# Clean Defense Demo\n\nUpdated locally.\n", encoding="utf-8")
@@ -478,56 +590,4 @@ def test_script_refuses_branch_creation_when_denylist_fails(tmp_path: Path) -> N
         check=False,
     )
     assert ref_check.returncode != 0
-
-
-def test_execute_refuses_dirty_tracked_or_untracked_files(tmp_path: Path) -> None:
-    """EXECUTE mode must refuse to cut HEAD^{tree} when tracked OR untracked non-ignored files exist."""
-    repo, _, _ = _init_clean_git_repo(tmp_path)
-
-    # Case A: Uncommitted modification to a tracked file (clean content, no denylist violation)
-    (repo / "README.md").write_text("# Clean Defense Demo\n\nUpdated locally.\n", encoding="utf-8")
-
-    # --dry-run still succeeds as preview
-    dry_report = cut_mod.run_defense_cut(repo, dry_run=True, skip_pitch_check=True)
-    assert dry_report["exit_code"] == 0
-    assert dry_report["status"] == "READY_DRY_RUN"
-    assert dry_report["gates"]["git_plumbing"]["working_tree_clean"] is False
-
-    # EXECUTE mode must refuse
-    exec_report = cut_mod.run_defense_cut(repo, dry_run=False, skip_pitch_check=True)
-    assert exec_report["exit_code"] == 1
-    assert exec_report["status"] == "FAIL"
-    assert exec_report["orphan_commit"] is None
-    assert (
-        subprocess.run(
-            ["git", "-C", str(repo), "rev-parse", "--verify", "refs/heads/submission/v1.0-defense"],
-            capture_output=True,
-            text=True,
-            check=False,
-        ).returncode
-        != 0
-    )
-
-    # Commit Case A so tracked files are clean, then introduce Case B: untracked non-ignored file
-    _git(repo, "add", "README.md")
-    _git(repo, "commit", "-m", "Commit README update")
-    (repo / "frontend" / "static_app" / "untracked_bundle.js").write_text(
-        "console.log('clean');\n",
-        encoding="utf-8",
-    )
-
-    exec_untracked = cut_mod.run_defense_cut(repo, dry_run=False, skip_pitch_check=True)
-    assert exec_untracked["exit_code"] == 1
-    assert exec_untracked["status"] == "FAIL"
-    assert exec_untracked["orphan_commit"] is None
-    assert exec_untracked["gates"]["git_plumbing"]["working_tree_clean"] is False
-    assert (
-        subprocess.run(
-            ["git", "-C", str(repo), "rev-parse", "--verify", "refs/heads/submission/v1.0-defense"],
-            capture_output=True,
-            text=True,
-            check=False,
-        ).returncode
-        != 0
-    )
 

@@ -254,7 +254,11 @@ export function MonitoringTab() {
               <div className="alert-detail">
                 <p>{r.explanation_ru}</p>
                 <p className="muted small">
-                  {r.measure_label_ru} · глубина {fmtNum(r.physical_depth_cm ?? null)} см · осадка {fmtNum(r.required_draft_cm ?? null)} см · запас под килем {fmtNum(r.under_keel_clearance_cm ?? null)} см · <ProvTag p={r.provenance} />
+                  {r.measure_label_ru}
+                  {(r.required_draft_cm ?? 0) > 0
+                    ? ` · глубина ${fmtNum(r.physical_depth_cm ?? null)} см · осадка ${fmtNum(r.required_draft_cm ?? null)} см · запас под килем ${fmtNum(r.under_keel_clearance_cm ?? null)} см`
+                    : ""}{" "}
+                  · <ProvTag p={r.provenance} />
                 </p>
               </div>
             )}
@@ -270,7 +274,7 @@ export function MonitoringTab() {
               <div className="alert-detail">
                 <p>{r.name}</p>
                 <p className="muted small">
-                  Расчётный тип флота из данных региона (<ProvTag p={r.provenance} />). Фактические позиции судов (GPS/АИС) в прототип не поступают — показан модельный план рейсов.
+                  Расчётный тип флота из данных региона · <ProvTag p={r.provenance} />. Фактические позиции судов (GPS/АИС) в прототип не поступают — показан модельный план рейсов.
                 </p>
               </div>
             )}

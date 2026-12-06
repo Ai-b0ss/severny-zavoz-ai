@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useOps } from "../../ops/context";
-import { JOURNAL_KIND_RU, fmtDateTime, fmtNum, type JournalKind } from "../../ops/model";
+import { JOURNAL_KIND_RU, fmtDateTime, fmtNum, sloStatusRu, type JournalKind } from "../../ops/model";
 import { DataTable } from "./DataTable";
 import { Card, HqHeader } from "./ui";
 
@@ -30,7 +30,7 @@ export function JournalTab() {
         kind: "decision" as const,
         regionId: e.region_id,
         region: regionName(e.region_id),
-        title: `Коммит LATCH: ${e.risk_tier === "red" ? "красный" : "зелёный"} уровень, SLO 411-ФЗ ${e.slo_411fz_status}`,
+        title: `Коммит LATCH: ${e.risk_tier === "red" ? "красный" : "зелёный"} уровень, SLO 411-ФЗ ${sloStatusRu(e.slo_411fz_status)}`,
         detail: `${e.reason_text ?? "Без комментария"} · Δ ${fmtNum(e.delta_cost_mln_rub, 1)} млн ₽, авиарейсы ${fmtNum(e.delta_aviation_flights)} · ${e.approved_by ?? "—"}`,
         source: "LATCH API" as const,
       }))
@@ -55,7 +55,7 @@ export function JournalTab() {
   return (
     <div className="hq-page" data-testid="tab-journal">
       <HqHeader title="Журнал действий" />
-      <Card sub="Журнал LATCH сервера (/hitl/journal) и локальные действия штаба (сохраняются в браузере между перезагрузками)">
+      <Card sub="Серверный журнал LATCH и локальные действия штаба (сохраняются в браузере между перезагрузками)">
         <DataTable
           testId="journal-table"
           data={rows}

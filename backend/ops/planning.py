@@ -27,13 +27,14 @@ from backend.ops.common import (
     average_load_pct,
     clamp_limit,
     data_version,
-    decode_cursor,
+    decode_cursor_fields,
     display_profile,
     encode_cursor,
     iso_date,
     iso_utc,
     now_utc,
     parse_2026_date,
+    require_non_empty_key,
     short_hash,
     validate_scope,
 )
@@ -292,7 +293,7 @@ def build_comparison(region: dict[str, Any], base_row: dict[str, Any], prop_row:
         def lead(acts: list[dict[str, Any]]) -> float | None:
             moved = [a for a in acts if FLEET_TYPE_BY_MEASURE.get(a["measure_type"]) and float(a["tons"]) > 0]
             tot = sum(float(a["tons"]) for a in moved)
-            return sum(float(a["lead_time_days"]) * float(a["tons"]) for a in moved) / tot if tot > 0 else None
+            return sum(float(a.get("lead_time_days") or 0.0) * float(a["tons"]) for a in moved) / tot if tot > 0 else None
 
         lb, la = lead(sides["before"]), lead(sides["after"])
         deltas = {
@@ -559,7 +560,7 @@ def list_recommendations(
         if val:
             where.append(f"{col}=%s")
             params.append(val)
-    cur = decode_cursor(cursor)
+    cur = decode_cursor_fields(cursor, ("d", "t", "id"), date_keys=("d",), datetime_keys=("t",))
     if cur:
         where.append("(as_of_date, created_at, recommendation_id) < (%s::date, %s::timestamptz, %s)")
         params += [cur["d"], cur["t"], cur["id"]]
@@ -592,8 +593,9 @@ def decide_recommendation(rec_id: str, body: Any, resolve_region) -> dict[str, A
     from backend.ops.hitl import commit_quote, create_quote
 
     reason = (body.reason or "").strip() or None
-    ph = payload_hash({"rec": rec_id, "decision": body.decision, "reason": reason, "actor": body.actor})
-    idem = body.idempotency_key.strip()
+    actor = (body.actor or "").strip() or "demo-operator"
+    ph = payload_hash({"rec": rec_id, "decision": body.decision, "reason": reason, "actor": actor})
+    idem = require_non_empty_key(body.idempotency_key)
 
     # 1) Идемпотентный повтор?
     with transaction() as conn:
@@ -602,8 +604,15 @@ def decide_recommendation(rec_id: str, body: Any, resolve_region) -> dict[str, A
             if prev["payload_hash"] != ph:
                 raise OpsError(409, "idempotency_conflict", "Ключ идемпотентности уже использован для другого решения")
             r = conn.execute("SELECT * FROM recommendations WHERE recommendation_id=%s", (rec_id,)).fetchone()
-            return {"recommendation": _rec_to_dto(conn, r), "decision_id": prev["decision_id"], "idempotent_replay": True,
-                    "next_step_ru": None}
+            if r is None:
+                raise OpsError(404, "recommendation_not_found", f"Рекомендация '{rec_id[:64]}' не найдена")
+            return {
+                "recommendation": _rec_to_dto(conn, r),
+                "decision_id": prev["decision_id"],
+                "idempotent_replay": True,
+                "next_step_ru": None,
+                "commit_id": prev.get("commit_id"),
+            }
         r = conn.execute("SELECT * FROM recommendations WHERE recommendation_id=%s", (rec_id,)).fetchone()
         if r is None:
             raise OpsError(404, "recommendation_not_found", f"Рекомендация '{rec_id[:64]}' не найдена")
@@ -648,7 +657,7 @@ def decide_recommendation(rec_id: str, body: Any, resolve_region) -> dict[str, A
             quote_id=quote["quote_id"],
             expected_plan_sha256=quote["plan_sha256"],
             idempotency_key=f"rec:{idem}",
-            approved_by=body.actor,
+            approved_by=actor,
             reason_code="RECOMMENDATION_ACCEPTED" if is_red else None,
             reason_text=reason,
             confirm_red_override=bool(is_red),
@@ -659,27 +668,33 @@ def decide_recommendation(rec_id: str, body: Any, resolve_region) -> dict[str, A
         return {"recommendation": rec, "decision_id": resp["decision_id"], "idempotent_replay": bool(resp.get("idempotent_replay")),
                 "next_step_ru": f"План принят в журнал LATCH ({resp['commit_id']}, Shadow Mode, ФГИС не изменяется). "
                                 "Алерты не закрываются автоматически.",
-                "commit_id": resp["commit_id"], "quote_id": quote["quote_id"], "plan_sha256": resp["plan_sha256"]}
+                "commit_id": resp["commit_id"], "quote_id": resp.get("quote_id") or quote["quote_id"], "plan_sha256": resp["plan_sha256"]}
 
     with transaction() as conn:
         r = conn.execute("SELECT * FROM recommendations WHERE recommendation_id=%s FOR UPDATE", (rec_id,)).fetchone()
         prev = conn.execute("SELECT * FROM decisions WHERE idempotency_key=%s", (idem,)).fetchone()
         if prev is not None:
+            if prev["payload_hash"] != ph:
+                raise OpsError(409, "idempotency_conflict", "Ключ идемпотентности уже использован для другого решения")
+            if r is None:
+                raise OpsError(404, "recommendation_not_found", f"Рекомендация '{rec_id[:64]}' не найдена")
             return {"recommendation": _rec_to_dto(conn, r), "decision_id": prev["decision_id"], "idempotent_replay": True,
                     "next_step_ru": None}
+        if r is None:
+            raise OpsError(404, "recommendation_not_found", f"Рекомендация '{rec_id[:64]}' не найдена")
         if r["version"] != body.expected_version or r["status"] != "proposed":
             raise OpsError(409, "version_conflict", "Рекомендация изменена параллельно")
         decision_id = "dc-" + short_hash(rec_id, idem, length=20)
         conn.execute(
             "INSERT INTO decisions (decision_id, recommendation_id, decision, actor, reason, idempotency_key, payload_hash, "
             "commit_id, as_of_date, region_id, created_at) VALUES (%s,%s,'reject',%s,%s,%s,%s,NULL,%s,%s,%s)",
-            (decision_id, rec_id, body.actor, reason, idem, ph, r["as_of_date"], r["region_id"], now_utc()),
+            (decision_id, rec_id, actor, reason, idem, ph, r["as_of_date"], r["region_id"], now_utc()),
         )
         conn.execute("UPDATE recommendations SET status='rejected', version=version+1 WHERE recommendation_id=%s", (rec_id,))
         add_audit(
             conn,
             event_type="recommendation_rejected",
-            actor=f"{body.actor} (демо, не аутентифицирован)",
+            actor=f"{actor} (демо, не аутентифицирован)",
             as_of_date=r["as_of_date"],
             region_id=r["region_id"],
             related={"recommendation_id": rec_id, "plan_id": r["plan_id"], "decision_id": decision_id},

@@ -88,6 +88,12 @@ class StressTestRequest(BaseModel):
     scenario: Literal["baseline"] = Field(default="baseline")
 
 
+class RegionStressTestRequest(StressTestRequest):
+    """Request schema for path-scoped POST /api/regions/{region_id}/stress-test alias."""
+
+    region_id: str | None = Field(default=None, min_length=1, max_length=64)
+
+
 class StressKpiSnapshot(BaseModel):
     total_cost_rub: float = Field(ge=0.0)
     total_cost_mln_rub: float = Field(ge=0.0)
@@ -202,15 +208,17 @@ def _fmt_num(val: float, decimals: int = 0) -> str:
 
 
 def _region_fingerprint(region: dict[str, Any]) -> str:
-    canonical = json.dumps(region, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    canonical = json.dumps(region, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:24]
 
 
 def invalidate_stress_caches() -> None:
+    global _PRECOMPUTED_BASELINE_BY_KEY
     with _CACHE_LOCK:
         _FORECAST_CACHE.clear()
         _BASELINE_PLAN_CACHE.clear()
         _STATUS_QUO_COST_CACHE.clear()
+        _PRECOMPUTED_BASELINE_BY_KEY = None
 
 
 def _load_precomputed_baseline_map() -> dict[tuple[str, str], tuple[dict[str, Any] | None, float | None]]:
@@ -353,12 +361,12 @@ def _compute_as_was_2026_cost_mln(region: dict[str, Any]) -> float:
         a_c = round(float(hist["fact_emergency_aviation_cost_mln_rub"]), 1)
     else:
         a_c = round(
-            (float(hist.get("fact_emergency_aviation_tons", 0.0)) * float(aviation["tariff_rub_per_ton"]))
+            (float(hist.get("fact_emergency_aviation_tons") or 0.0) * float(aviation["tariff_rub_per_ton"]))
             / 1_000_000.0,
             1,
         )
     w_c = round(
-        (float(hist.get("fact_emergency_winter_road_tons", 0.0)) * float(winter_road["tariff_rub_per_ton"]))
+        (float(hist.get("fact_emergency_winter_road_tons") or 0.0) * float(winter_road["tariff_rub_per_ton"]))
         / 1_000_000.0,
         1,
     )
@@ -456,8 +464,13 @@ def _apply_perturbations(
     for freeze_forecast in (fc.get("freeze_up_forecast"), *(fc.get("freeze_up_by_river") or {}).values()):
         if isinstance(freeze_forecast, dict):
             for quantile in ("p10", "p50", "p90"):
-                baseline_day = date.fromisoformat(freeze_forecast[quantile])
-                freeze_forecast[quantile] = (baseline_day + timedelta(days=freeze_shift)).isoformat()
+                raw_day = freeze_forecast.get(quantile)
+                if isinstance(raw_day, str) and raw_day.strip():
+                    try:
+                        baseline_day = date.fromisoformat(raw_day.strip())
+                    except ValueError:
+                        continue
+                    freeze_forecast[quantile] = (baseline_day + timedelta(days=freeze_shift)).isoformat()
 
     # 1. Freeze-up date shift effects on navigation constraints, fleet throughput & river delivery
     nav_constraints = reg.setdefault("navigation_constraints", {})

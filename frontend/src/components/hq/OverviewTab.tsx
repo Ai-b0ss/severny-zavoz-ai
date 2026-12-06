@@ -10,6 +10,7 @@ import {
   nodeStateAt,
   regionIdsFor,
   riskRank,
+  solverStatusRu,
   worstRisk,
   type RiskStatus,
 } from "../../ops/model";
@@ -21,10 +22,10 @@ import { AreaChart, DonutChart, Legend, SwatchLine, type XYSeries } from "./Char
 import { Card, HqHeader, Kpi, Skeleton } from "./ui";
 
 const MODE_COLORS = {
-  river: "#27272A",
-  lighterage: "#71717A",
-  winter: "#A1A1AA",
-  aviation: "#D4D4D8",
+  river: "var(--chart-mode-river)",
+  lighterage: "var(--chart-mode-lighterage)",
+  winter: "var(--chart-mode-winter)",
+  aviation: "var(--chart-mode-aviation)",
   unmet: "var(--risk-critical)",
 };
 
@@ -52,7 +53,7 @@ export function OverviewTab() {
     const tonsAtRisk = atRisk.reduce((a, s) => a + (s.n.demand_cat1_tons ?? 0) + (s.n.demand_cat2_tons ?? 0), 0);
     const popAtRisk = atRisk.reduce((a, s) => a + (s.n.population ?? 0), 0);
 
-    // Plan of the system (MILP) per node set
+    // Plan of the system (LP) per node set
     const nodeIds = new Set(catalog.map(({ n }) => n.node_id));
     const actions = list.flatMap((b) => (b.plan?.actions ?? []).filter((a) => nodeIds.has(a.node_id)));
     const unmet = actions.filter((a) => (a.measure_type as string) === "UNMET_DEMAND").reduce((a, x) => a + x.tons, 0);
@@ -88,7 +89,7 @@ export function OverviewTab() {
     }
     by.river = Math.max(0, demand - unmet - by.lighterage - by.winter - by.aviation);
 
-    // Area: cumulative share of the plan by lead time of the MILP measures (days from the run date)
+    // Area: cumulative share of the plan by lead time of the LP measures (days from the run date)
     const corrective = actions.filter((a) => (a.measure_type as string) !== "UNMET_DEMAND");
     const correctiveTons = corrective.reduce((a, x) => a + x.tons, 0);
     const base = Math.max(0, demand - unmet - correctiveTons);
@@ -137,7 +138,7 @@ export function OverviewTab() {
   const unknownDate = m.known.length === 0;
   const regionProv = list.map((b) => b.region?.provenance).find(Boolean) ?? null;
   const singleAsOf = list.length === 1 ? list[0].scrubber?.as_of_date ?? null : null;
-  const series: XYSeries[] = [{ id: "fc", label: "Прогноз системы (MILP)", points: m.curve, variant: "area" }];
+  const series: XYSeries[] = [{ id: "fc", label: "Прогноз системы (HiGHS LP)", points: m.curve, variant: "area" }];
 
   const rivers = RIVERS.filter((r) => filter === "all" || r.key === filter).map((r) => {
     const b = bundles[r.regionId];
@@ -194,7 +195,7 @@ export function OverviewTab() {
           />
         </GlowingEffect>
         <GlowingEffect testId="kpi-saving">
-          <Kpi label="Ожидаемая экономия" value={fmtNum(m.saving, 1)} unit="млн ₽" prov="MODEL" sub="К факту 2026, базовый сценарий (по бассейнам)" />
+          <Kpi label="Ожидаемая экономия" value={fmtNum(m.saving, 1)} unit="млн ₽" prov="MODEL" sub="К статус-кво 2026, горизонт ≤14 сут" />
         </GlowingEffect>
         <GlowingEffect testId="kpi-fleet">
           <Kpi
@@ -206,7 +207,7 @@ export function OverviewTab() {
           />
         </GlowingEffect>
         <GlowingEffect testId="kpi-plan-forecast">
-          <Kpi label="Прогноз выполнения плана" value={fmtNum(m.planPct, 1)} unit="%" prov="MODEL" sub={m.unmet > 0 ? `Недовоз ${fmtNum(m.unmet)} т` : "План системы HiGHS MILP, горизонт 14 сут"} />
+          <Kpi label="Прогноз выполнения плана" value={fmtNum(m.planPct, 1)} unit="%" prov="MODEL" sub={m.unmet > 0 ? `Недовоз ${fmtNum(m.unmet)} т` : "План системы HiGHS LP, горизонт 14 сут"} />
         </GlowingEffect>
         <GlowingEffect testId="kpi-decisions">
           <Kpi label="Принятые решения" value={fmtNum(m.decisions)} unit="шт" sub="Журнал LATCH + решения диспетчера" />
@@ -331,7 +332,7 @@ export function OverviewTab() {
 
       <Card
         title="Последние рекомендации оптимизатора"
-        sub="«До» — факт 2026 (статус-кво), «После» — план системы; заливка силуэта = средняя загрузка рейса"
+        sub="«До» — статус-кво 2026, «После» — план системы (≤14 сут); заливка силуэта = средняя загрузка рейса"
         testId="overview-recos"
         action={
           <button type="button" className="ui-btn ui-btn-sm" onClick={() => ops.setTab("optimization")}>
@@ -344,24 +345,27 @@ export function OverviewTab() {
             const region = regions.find((r) => r.region_id === b.regionId);
             const nodeIds = new Set((region?.nodes ?? []).filter((n) => nodeMatchesFilter(n.river, filter)).map((n) => n.node_id));
             const grouped = groupByTransport((b.plan?.actions ?? []).filter((a) => nodeIds.has(a.node_id)), region);
+            const sq = b.compare?.status_quo_2026;
             const was = b.compare?.as_was_2026;
-            const s = b.plan?.summary;
+            const s = b.compare?.baseline_scenario?.summary ?? b.plan?.summary;
             return (
-              <div key={b.regionId} className="reco">
+              <div key={b.regionId} className="reco" data-testid={`overview-reco-${b.regionId}`}>
                 <div className="reco-head">
                   <strong>{region?.short_name ?? b.regionId}</strong>
-                  {b.plan?.solver_status && <span className="muted">HiGHS · {b.plan.solver_status}</span>}
+                  {b.plan?.solver_status && <span className="muted">HiGHS LP · {solverStatusRu(b.plan.solver_status)}</span>}
                 </div>
                 <div className="reco-ba">
                   <div className="reco-col">
-                    <span className="reco-cap">До · факт 2026</span>
+                    <span className="reco-cap">До · статус-кво 2026</span>
                     <dl>
                       <dt>Затраты</dt>
-                      <dd className="tnum">{fmtNum(was?.estimated_total_cost_mln_rub, 1)} млн ₽</dd>
+                      <dd className="tnum">{fmtNum(sq?.total_cost_mln_rub ?? was?.estimated_total_cost_mln_rub, 1)} млн ₽</dd>
                       <dt>Авиарейсы</dt>
-                      <dd className="tnum">{fmtNum(was?.emergency_aviation_flights)}</dd>
-                      <dt>Недовоз рекой</dt>
-                      <dd className="tnum">{fmtNum(was?.shortfall_tons)} т</dd>
+                      <dd className="tnum">{fmtNum(sq?.aviation_flights ?? was?.emergency_aviation_flights)}</dd>
+                      <dt>Простои</dt>
+                      <dd className="tnum">
+                        {sq?.idle_vessel_days != null ? `${fmtNum(sq.idle_vessel_days, 1)} судо-сут` : `${fmtNum(was?.shortfall_tons)} т`}
+                      </dd>
                     </dl>
                   </div>
                   <div className="reco-col">
@@ -381,7 +385,7 @@ export function OverviewTab() {
                     <TransportLoadIcon key={g.key} compact kind={g.kind} tons={g.tons} capacityTons={g.capacityTons} voyages={g.voyages} />
                   ))}
                 </div>
-                <span className="muted small">Источник: {regionProv ? "API /reroute, /compare-2026" : "н/д"}</span>
+                <span className="muted small">Источник: {regionProv ? "План оптимизатора HiGHS LP и ретроспектива 2026" : "н/д"}</span>
               </div>
             );
           })}

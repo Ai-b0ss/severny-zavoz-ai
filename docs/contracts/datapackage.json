@@ -43,6 +43,7 @@
               "required": true,
               "enum": [
                 "ACCELERATE_RIVER",
+                "PARTIAL_LOAD",
                 "LIGHTERAGE",
                 "REALLOCATE_VESSEL",
                 "WINTER_ROAD",
@@ -165,6 +166,7 @@
               "required": true,
               "enum": [
                 "ACCELERATE_RIVER",
+                "PARTIAL_LOAD",
                 "LIGHTERAGE",
                 "REALLOCATE_VESSEL",
                 "WINTER_ROAD",

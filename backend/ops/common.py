@@ -5,6 +5,7 @@ import base64
 import hashlib
 import json
 import math
+import re
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -48,15 +49,22 @@ def iso_date(value: date | str | None) -> str | None:
     return value.isoformat()
 
 
+_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_ISO_DATETIME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}")
+
+
 def parse_date(value: str | None, field: str, *, required: bool = False) -> date | None:
     if value is None or value == "":
         if required:
             raise OpsError(422, "invalid_date", f"Параметр {field} обязателен (YYYY-MM-DD)")
         return None
+    raw = str(value).strip()
+    if not _ISO_DATE_RE.fullmatch(raw):
+        raise OpsError(422, "invalid_date", f"Параметр {field}='{raw[:32]}' не является датой YYYY-MM-DD")
     try:
-        parsed = date.fromisoformat(str(value).strip())
+        parsed = date.fromisoformat(raw)
     except ValueError as exc:
-        raise OpsError(422, "invalid_date", f"Параметр {field}='{str(value)[:32]}' не является датой YYYY-MM-DD") from exc
+        raise OpsError(422, "invalid_date", f"Параметр {field}='{raw[:32]}' не является датой YYYY-MM-DD") from exc
     return parsed
 
 
@@ -106,6 +114,49 @@ def decode_cursor(cursor: str | None) -> dict[str, Any] | None:
         return data
     except Exception as exc:  # noqa: BLE001
         raise OpsError(422, "invalid_cursor", "Некорректный cursor пагинации") from exc
+
+
+def decode_cursor_fields(
+    cursor: str | None,
+    required_keys: tuple[str, ...],
+    *,
+    date_keys: tuple[str, ...] = (),
+    datetime_keys: tuple[str, ...] = (),
+) -> dict[str, str] | None:
+    """Декодирует курсор и валидирует обязательные строковые поля и ISO-даты/timestamps (422 вместо 500)."""
+    data = decode_cursor(cursor)
+    if data is None:
+        return None
+    out: dict[str, str] = {}
+    for key in required_keys:
+        raw = data.get(key)
+        if not isinstance(raw, str) or not raw.strip():
+            raise OpsError(422, "invalid_cursor", f"Некорректный cursor пагинации: отсутствует поле '{key}'")
+        val = raw.strip()
+        if key in date_keys:
+            if not _ISO_DATE_RE.fullmatch(val):
+                raise OpsError(422, "invalid_cursor", f"Некорректная дата в cursor ('{key}')")
+            try:
+                val = date.fromisoformat(val).isoformat()
+            except ValueError as exc:
+                raise OpsError(422, "invalid_cursor", f"Некорректная дата в cursor ('{key}')") from exc
+        if key in datetime_keys:
+            if not _ISO_DATETIME_RE.match(val):
+                raise OpsError(422, "invalid_cursor", f"Некорректная метка времени в cursor ('{key}')")
+            try:
+                parsed_dt = datetime.fromisoformat(val.replace("Z", "+00:00"))
+            except ValueError as exc:
+                raise OpsError(422, "invalid_cursor", f"Некорректная метка времени в cursor ('{key}')") from exc
+            val = iso_utc(parsed_dt) or val
+        out[key] = val
+    return out
+
+
+def require_non_empty_key(value: str, field: str = "idempotency_key") -> str:
+    cleaned = str(value).strip()
+    if not cleaned:
+        raise OpsError(422, "invalid_idempotency_key", f"Поле {field} не может состоять только из пробелов")
+    return cleaned
 
 
 def clamp_limit(limit: int | None) -> int:

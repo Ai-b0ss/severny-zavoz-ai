@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date
 import math
 from typing import Any, Literal
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator, model_serializer, model_validator
 
 Provenance = Literal["FACT_2026", "MODEL", "ASSUMPTION"]
 MeasureType = Literal[
@@ -27,6 +27,18 @@ WATER_VESSEL_MEASURES: tuple[str, ...] = (
 
 Slo411fzStatus = Literal["PASS", "WARN", "BREACH"]
 HitlRiskTier = Literal["green", "red"]
+Objective = Literal["max_delivery", "min_cost", "min_risk", "balanced"]
+
+# Новые (Sprint 4B) необязательные поля запроса: при значении по умолчанию не попадают в model_dump,
+# чтобы legacy-DTO, хэши и кэш-ключи старых клиентов не менялись.
+_SPRINT4_REQUEST_DEFAULTS: dict[str, Any] = {
+    "objective": None,
+    "max_budget_increase_pct": None,
+    "baseline_plan_id": None,
+    "allow_aviation": True,
+    "allow_partial_load": True,
+    "allow_reallocation": True,
+}
 
 
 class RerouteRequest(BaseModel):
@@ -44,6 +56,33 @@ class RerouteRequest(BaseModel):
     wind_direction_deg: float = Field(default=180.0, ge=0.0, lt=360.0)
     fuel_shortage_pct: float = Field(default=0.0, ge=0.0, le=80.0)
     vessel_breakdown_count: int = Field(default=0, ge=0, le=20)
+    # --- Sprint 4B (необязательные; отсутствие = legacy-поведение) ---
+    objective: Objective | None = Field(
+        default=None,
+        description="Цель оптимизации: max_delivery | min_cost | min_risk | balanced; null = legacy обобщённая стоимость",
+    )
+    max_budget_increase_pct: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=500.0,
+        allow_inf_nan=False,
+        description="Допустимый рост транспортных затрат к сопоставимой базе, %; null = без лимита",
+    )
+    baseline_plan_id: str | None = Field(
+        default=None,
+        max_length=64,
+        description="Сохранённый исходный план — база бюджета и сравнения «До/После»",
+    )
+    allow_aviation: bool = Field(default=True, description="Разрешить авиамост Ан-26")
+    allow_partial_load: bool = Field(default=True, description="Разрешить речные рейсы с недогрузом")
+    allow_reallocation: bool = Field(
+        default=True,
+        description="Переброска судов (REALLOCATE_VESSEL) в LP не моделируется: параметр не влияет на расчёт (capability=false)",
+    )
+
+    @property
+    def has_sprint4_fields(self) -> bool:
+        return any(getattr(self, k) != v for k, v in _SPRINT4_REQUEST_DEFAULTS.items())
 
     @model_validator(mode="after")
     def _validate_opt_in_overrides(self) -> "RerouteRequest":
@@ -85,6 +124,16 @@ class RerouteRequest(BaseModel):
             or self.vessel_breakdown_count > 0
         )
 
+    @model_serializer(mode="wrap")
+    def _drop_sprint4_defaults(self, handler):  # без аннотации: схема OpenAPI остаётся схемой модели
+        # Новые поля Sprint 4B в значениях по умолчанию не сериализуются (HTTP legacy-ответы не меняются).
+        data = handler(self)
+        if isinstance(data, dict):
+            for key, default in _SPRINT4_REQUEST_DEFAULTS.items():
+                if key in data and getattr(self, key) == default:
+                    data.pop(key, None)
+        return data
+
     def model_dump(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         data = super().model_dump(*args, **kwargs)
         if not self.excluded_actions:
@@ -101,6 +150,9 @@ class RerouteRequest(BaseModel):
             data.pop("fuel_shortage_pct", None)
         if self.vessel_breakdown_count == 0:
             data.pop("vessel_breakdown_count", None)
+        for key, default in _SPRINT4_REQUEST_DEFAULTS.items():
+            if data.get(key, default) == default:
+                data.pop(key, None)
         return data
 
     @field_validator("as_of_date")
@@ -311,6 +363,19 @@ class RerouteSummary(BaseModel):
     cat1_timely_pre_freeze_tons: float = Field(default=0.0, ge=0.0, allow_inf_nan=False)
     cat1_timely_pre_freeze_pct: float = Field(default=0.0, ge=0.0, le=100.0, allow_inf_nan=False)
     transport_cost_mln_rub: float = Field(default=0.0, ge=0.0, allow_inf_nan=False)
+    # Sprint 4B: явное разделение. delivered_tons (legacy) включает DEFERRED; committed_tons — нет.
+    committed_tons: float | None = Field(
+        default=None,
+        ge=0.0,
+        allow_inf_nan=False,
+        description="Тоннаж под конкретными мерами плана (доставлено до даты + рейсы/зимник/авиа), без DEFERRED и UNMET",
+    )
+    prior_delivered_tons: float | None = Field(
+        default=None,
+        ge=0.0,
+        allow_inf_nan=False,
+        description="Модельно доставлено до даты решения (статус-кво симуляция, не факт)",
+    )
     unmet_penalty_mln_rub: float = Field(default=0.0, ge=0.0, allow_inf_nan=False)
     risk_penalty_mln_rub: float = Field(default=0.0, ge=0.0, allow_inf_nan=False)
     total_cost_mln_rub: float = Field(ge=0.0, allow_inf_nan=False)
@@ -352,6 +417,50 @@ class ParetoStrategy(BaseModel):
     actions: list[RerouteAction] = Field(default_factory=list)
     shadow_price_highlights: list[ShadowPriceItem] = Field(default_factory=list)
     provenance: Provenance = "MODEL"
+    # Sprint 4B (portfolio_mode=objectives): цель, сохранённый план и результат цели.
+    objective: Objective | None = None
+    plan_id: str | None = None
+    objective_result: "ObjectiveResult | None" = None
+
+    @model_serializer(mode="wrap")
+    def _drop_unset_sprint4(self, handler):
+        data = handler(self)
+        if isinstance(data, dict):
+            for key in ("objective", "plan_id", "objective_result"):
+                if data.get(key, 0) is None:
+                    data.pop(key, None)
+        return data
+
+
+class BudgetInfo(BaseModel):
+    status: Literal["not_requested", "applied", "budget_basis_unavailable"]
+    max_budget_increase_pct: float | None = None
+    basis: Literal["saved_plan", "computed_legacy_baseline"] | None = None
+    basis_plan_id: str | None = None
+    base_transport_cost_mln_rub: float | None = None
+    limit_transport_cost_mln_rub: float | None = None
+    actual_transport_cost_mln_rub: float | None = None
+    within_limit: bool | None = None
+    binding: bool | None = None
+    reason_ru: str | None = None
+
+
+class ObjectiveResult(BaseModel):
+    objective: Objective | None = None
+    definition_ru: str
+    stages: list[dict[str, Any]] = Field(default_factory=list)
+    transport_cost_mln_rub: float = Field(allow_inf_nan=False)
+    expected_risk_mln_rub: float = Field(allow_inf_nan=False)
+    unmet_penalty_mln_rub: float = Field(allow_inf_nan=False)
+    generalized_cost_mln_rub: float = Field(allow_inf_nan=False)
+    unmet_tons_by_category: dict[str, float] = Field(default_factory=dict)
+    deferred_tons_by_category: dict[str, float] = Field(default_factory=dict)
+    late_tons_by_category: dict[str, float] = Field(default_factory=dict)
+    normalization: dict[str, Any] | None = None
+    budget: BudgetInfo
+    capabilities: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    ignored_parameters: list[str] = Field(default_factory=list)
+    provenance: Provenance = "MODEL"
 
 
 class ReroutePlan(BaseModel):
@@ -380,6 +489,20 @@ class ReroutePlan(BaseModel):
     actions: list[RerouteAction] = Field(default_factory=list)
     plan_sha256: str | None = Field(default=None)
     pareto_portfolio: list[ParetoStrategy] | None = Field(default=None)
+    # Sprint 4B: ссылки на сохранённый неизменяемый план и результат цели (null у legacy-расчёта без хранилища).
+    plan_id: str | None = Field(default=None)
+    objective_result: ObjectiveResult | None = Field(default=None)
+    forecast_issue_date: str | None = Field(default=None)
+    recommendation_ids: list[str] | None = Field(default=None)
+
+    @model_serializer(mode="wrap")
+    def _drop_unset_sprint4(self, handler):
+        data = handler(self)
+        if isinstance(data, dict):
+            for key in ("plan_id", "objective_result", "forecast_issue_date", "recommendation_ids"):
+                if data.get(key, 0) is None:
+                    data.pop(key, None)
+        return data
 
     def model_dump(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         data = super().model_dump(*args, **kwargs)
@@ -403,8 +526,18 @@ class ReroutePlan(BaseModel):
             data.pop("plan_sha256", None)
         if self.pareto_portfolio is None:
             data.pop("pareto_portfolio", None)
+        for key in ("plan_id", "objective_result", "forecast_issue_date", "recommendation_ids"):
+            if getattr(self, key) is None:
+                data.pop(key, None)
+        if isinstance(req_data, dict):
+            for key, default in _SPRINT4_REQUEST_DEFAULTS.items():
+                if req_data.get(key, default) == default:
+                    req_data.pop(key, None)
         return data
 
 
 def to_dict(model: BaseModel) -> dict:
     return model.model_dump()
+
+
+ParetoStrategy.model_rebuild()

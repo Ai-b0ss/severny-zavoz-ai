@@ -25,8 +25,6 @@ const SOURCE = "fleet-geo";
 const FRAME_MS = 33;
 /** Smooth, realistic cruise speeds in screen pixels per second. */
 const SPEED_PX: Record<VehicleKind, number> = { barge: 14, lighter: 10.5, truck: 16, plane: 38 };
-/** Port/runway dwell duration (seconds) for realistic turnaround instead of instant 180° flips. */
-const DWELL_SEC: Record<VehicleKind, number> = { barge: 2.2, lighter: 1.8, truck: 1.7, plane: 1.0 };
 /** Emergency sorties drawn for the archived "as it was in 2026" season. */
 const FACT_PLANES = 4;
 const MAX_PLANES = 4;
@@ -847,13 +845,6 @@ interface Vehicle {
   leg: Route;
   /** Odometer over the round trip: [0, length) outbound, [length, 2·length) homebound. */
   odo: number;
-  /** Remaining dwell seconds at port/runway turn-around (0 while cruising). */
-  dwell: number;
-  dwellTotal: number;
-  turnFrom: number;
-  turnTo: number;
-  /** Exponentially damped heading (degrees) so ships never twitch on river meanders. */
-  smoothBearing: number | null;
   /** True when a river vessel is stalled on anchorage near a shallow rift in Fact 2026. */
   stalled: boolean;
   stalledS: number;
@@ -867,27 +858,6 @@ function headingAt(route: Route, s: number, lookAhead: number, reverse: boolean)
   const b = pointOnRoute(route, s + lookAhead);
   const az = Math.atan2((b[0] - a[0]) * Math.cos(((a[1] + b[1]) / 2) * D2R), b[1] - a[1]) / D2R;
   return (az + (reverse ? 180 : 0) + 360) % 360;
-}
-
-function slerpAngle(from: number, to: number, t: number): number {
-  const smooth = t * t * (3 - 2 * t);
-  let diff = ((to - from + 540) % 360) - 180;
-  if (Math.abs(diff) > 179.5) diff = 180;
-  return (from + diff * smooth + 360) % 360;
-}
-
-function dampAngle(current: number, target: number, alpha: number): number {
-  const diff = ((target - current + 540) % 360) - 180;
-  return (current + diff * alpha + 360) % 360;
-}
-
-/** 3-point Gaussian centerline smoothing so vessels glide along the fairway instead of jerking on sharp meanders. */
-function fairwayPoint(route: Route, s: number, halfWindowKm: number): LngLat {
-  if (halfWindowKm <= 0.1 || route.length < halfWindowKm * 3) return pointOnRoute(route, s);
-  const c = pointOnRoute(route, s);
-  const a = pointOnRoute(route, s - halfWindowKm);
-  const b = pointOnRoute(route, s + halfWindowKm);
-  return [a[0] * 0.22 + c[0] * 0.56 + b[0] * 0.22, a[1] * 0.22 + c[1] * 0.56 + b[1] * 0.22];
 }
 
 export class FleetAnimator {
@@ -930,11 +900,6 @@ export class FleetAnimator {
           kind,
           leg,
           odo: keeps ? old.odo : phase * leg.length * 2,
-          dwell: keeps ? old.dwell : 0,
-          dwellTotal: keeps ? old.dwellTotal : DWELL_SEC[kind],
-          turnFrom: keeps ? old.turnFrom : 0,
-          turnTo: keeps ? old.turnTo : 0,
-          smoothBearing: keeps ? old.smoothBearing : null,
           stalled: false,
           stalledS: 0,
         };
@@ -967,11 +932,6 @@ export class FleetAnimator {
             kind: "barge",
             leg: bestLeg,
             odo: anchorS,
-            dwell: 0,
-            dwellTotal: 0,
-            turnFrom: 0,
-            turnTo: 0,
-            smoothBearing: null,
             stalled: true,
             stalledS: anchorS,
             riftName: node.name,
@@ -1029,8 +989,6 @@ export class FleetAnimator {
     for (const v of this.vehicles) {
       if (v.stalled) continue;
       const cycle = v.leg.length * 2;
-      v.dwell = 0;
-      v.smoothBearing = null;
       v.odo = (((v.odo + delta * cycle * DAY_SHARE) % cycle) + cycle) % cycle;
     }
     this.draw();
@@ -1069,64 +1027,12 @@ export class FleetAnimator {
     // Cap the step so a stalled tab never teleports the fleet
     const seconds = Math.min(elapsed, 120) / 1000;
     const kmPerPx = this.kmPerPixel(zoom);
-    const lookAheadBase = Math.max(0.5, kmPerPx * 10);
-    const lookAheadRiver = Math.max(1.8, kmPerPx * 22);
-    const rampKm = Math.max(6, kmPerPx * 28);
-
     for (const v of this.vehicles) {
       if (v.stalled) continue;
       const len = v.leg.length;
       if (len <= 0.1) continue;
-      const isWater = v.kind === "barge" || v.kind === "lighter";
-      const lookAhead = isWater ? lookAheadRiver : lookAheadBase;
-
-      // Port / runway turnaround dwell with smooth rotation
-      if (v.dwell > 0) {
-        v.dwell = Math.max(0, v.dwell - seconds);
-        const progress = v.dwellTotal > 0 ? 1 - v.dwell / v.dwellTotal : 1;
-        const turnT = Math.max(0, Math.min(1, (progress - 0.35) / 0.65));
-        v.smoothBearing = slerpAngle(v.turnFrom, v.turnTo, turnT);
-        continue;
-      }
-
-      const homebound = v.odo >= len;
-      const s = homebound ? len * 2 - v.odo : v.odo;
-      const distEnd = Math.min(s, len - s);
-      // Smoothly ease speed near port approaches
-      const ease = Math.min(1, Math.max(0.32, distEnd / rampKm));
-      // Fact-mode river vessels move cautiously
       const modeScale = this.ctx.mapMode === "fact" && v.kind === "barge" ? 0.65 : 1;
-      const step = SPEED_PX[v.kind] * kmPerPx * seconds * ease * modeScale;
-      const prevOdo = v.odo;
-      const nextOdo = prevOdo + step;
-
-      if (!homebound && nextOdo >= len) {
-        // Arrived at destination port → pause to unload and smoothly turn homebound
-        v.odo = len;
-        v.dwellTotal = DWELL_SEC[v.kind];
-        v.dwell = v.dwellTotal;
-        v.turnFrom = v.smoothBearing ?? headingAt(v.leg, len, lookAhead, false);
-        v.turnTo = headingAt(v.leg, len, lookAhead, true);
-      } else if (homebound && nextOdo >= len * 2) {
-        // Returned to base port → pause to load and smoothly turn outbound
-        v.odo = 0;
-        v.dwellTotal = DWELL_SEC[v.kind];
-        v.dwell = v.dwellTotal;
-        v.turnFrom = v.smoothBearing ?? headingAt(v.leg, 0, lookAhead, true);
-        v.turnTo = headingAt(v.leg, 0, lookAhead, false);
-      } else {
-        v.odo = nextOdo % (len * 2);
-        const newHomebound = v.odo >= len;
-        const newS = newHomebound ? len * 2 - v.odo : v.odo;
-        const target = headingAt(v.leg, newS, lookAhead, newHomebound);
-        if (v.smoothBearing === null) {
-          v.smoothBearing = target;
-        } else {
-          // Low-pass angular inertia: ships glide smoothly around meanders without wobbling
-          const rate = isWater ? 2.6 : 5.5;
-          v.smoothBearing = dampAngle(v.smoothBearing, target, 1 - Math.exp(-seconds * rate));
-        }
-      }
+      v.odo = (v.odo + SPEED_PX[v.kind] * kmPerPx * seconds * modeScale) % (len * 2);
     }
     this.draw();
   };
@@ -1143,24 +1049,15 @@ export class FleetAnimator {
       return `Простой флота (Факт 2026) · Ожидание глубины${place} · ${rate} тыс. ₽/судо-сут`;
     }
     if (v.kind === "barge") {
-      if (v.dwell > 0) {
-        return homebound
-          ? "Речное судно · Разгрузка груза 1-й кат. в порту · 411-ФЗ"
-          : "Речное судно · Погрузка ТЭР на базе · Проверка осадки 290 см";
-      }
       return homebound
         ? "Речное судно (порожний возврат) · Осадка 140 см (гарантия p05)"
         : "Речное судно (груз 1-й кат.) · Осадка 290 см (p50 + 15 см УКЦ)";
     }
     if (v.kind === "lighter") {
-      return v.dwell > 0
-        ? "Толкач + баржа-паузка · Перевалка груза на рейде переката"
-        : "Толкач + баржа-паузка · Осадка 190 см · Челночный проход мелководья";
+      return "Толкач + баржа-паузка · Осадка 190 см · Челночный проход мелководья";
     }
     if (v.kind === "truck") {
-      return v.dwell > 0
-        ? "Автозимник (бензовоз 6×6) · Слив топлива в пункте доставки"
-        : "Автозимник (бензовоз 6×6) · Дозавоз после ледостава · 411-ФЗ";
+      return "Автозимник (бензовоз 6×6) · Дозавоз после ледостава · 411-ФЗ";
     }
     if (this.ctx.mapMode === "fact") {
       const f = this.ctx.factFlights;
@@ -1182,21 +1079,16 @@ export class FleetAnimator {
       return;
     }
     this.cleared = false;
-    const kmPerPx = this.kmPerPixel(zoom);
-    const lookAheadBase = Math.max(0.5, kmPerPx * 10);
-    const lookAheadRiver = Math.max(1.8, kmPerPx * 22);
-    const fairwayHalfKm = Math.min(14, kmPerPx * 6);
+    const lookAhead = Math.max(0.25, this.kmPerPixel(zoom) * 9);
     for (let i = 0; i < this.vehicles.length; i++) {
       const v = this.vehicles[i];
       const feat = this.features[i];
       const props = feat.properties as { kind: VehicleKind; icon: SpriteName; bearing: number; tooltip: string };
-      const isWater = v.kind === "barge" || v.kind === "lighter";
-      const lookAhead = isWater ? lookAheadRiver : lookAheadBase;
 
       if (v.stalled) {
-        const pos = fairwayPoint(v.leg, v.stalledS, fairwayHalfKm);
+        const pos = pointOnRoute(v.leg, v.stalledS);
         props.icon = "river_vessel_stalled";
-        props.bearing = Math.round(headingAt(v.leg, v.stalledS, lookAhead, false) * 10) / 10;
+        props.bearing = Math.round(headingAt(v.leg, v.stalledS, lookAhead, false));
         props.tooltip = this.tooltipFor(v, false);
         feat.geometry.coordinates[0] = pos[0];
         feat.geometry.coordinates[1] = pos[1];
@@ -1205,19 +1097,15 @@ export class FleetAnimator {
 
       const homebound = v.odo >= v.leg.length;
       const s = homebound ? v.leg.length * 2 - v.odo : v.odo;
-      const pos = isWater ? fairwayPoint(v.leg, s, fairwayHalfKm) : pointOnRoute(v.leg, s);
+      const pos = pointOnRoute(v.leg, s);
 
       if (v.kind === "barge") {
-        props.icon = homebound && v.dwell === 0 ? "river_vessel_empty" : "river_vessel";
+        props.icon = homebound ? "river_vessel_empty" : "river_vessel";
       } else {
         props.icon = VEHICLE_ICON[v.kind];
       }
 
-      if (v.smoothBearing === null) {
-        v.smoothBearing = headingAt(v.leg, s, lookAhead, homebound);
-      }
-      props.bearing = Math.round(v.smoothBearing * 10) / 10;
-
+      props.bearing = Math.round(headingAt(v.leg, s, lookAhead, homebound));
       props.tooltip = this.tooltipFor(v, homebound);
       feat.geometry.coordinates[0] = pos[0];
       feat.geometry.coordinates[1] = pos[1];

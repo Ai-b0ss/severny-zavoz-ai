@@ -1890,9 +1890,9 @@ def execute_find_breaking_point_tool(
     """Tool 2 (Search as Code): Binary search over depth_shift_cm (<=8 HiGHS iterations, <35 ms solver)."""
     t_total = time.perf_counter()
     rid = str(region["region_id"])
-    max_flights = int(_clamp(int(max_aviation_flights), 1, 500))
-    freeze_days = int(_clamp(int(freeze_shift_days), -14, 14))
-    avia_pct = round(_clamp(float(aviation_tariff_pct), -20.0, 40.0), 1)
+    max_flights = int(round(_clamp(_safe_finite_float(max_aviation_flights, 40.0), 1.0, 500.0, default=40.0)))
+    freeze_days = int(round(_clamp(_safe_finite_float(freeze_shift_days, 0.0), -14.0, 14.0, default=0.0)))
+    avia_pct = round(_clamp(_safe_finite_float(aviation_tariff_pct, 0.0), -20.0, 40.0, default=0.0), 1)
 
     fp = _region_fingerprint(region)
     fc_base = _get_cached_baseline_forecast(region, fp)
@@ -2262,9 +2262,9 @@ def execute_explain_decision_tool(
     """Tool 3: Synthesize LP shadow prices, rejected measures, and ML forecast drivers."""
     t0 = time.perf_counter()
     rid = str(region["region_id"])
-    d_cm = round(_clamp(float(depth_shift_cm), -50.0, 30.0), 1)
-    f_days = int(_clamp(int(freeze_shift_days), -14, 14))
-    a_pct = round(_clamp(float(aviation_tariff_pct), -20.0, 40.0), 1)
+    d_cm = round(_clamp(_safe_finite_float(depth_shift_cm, 0.0), -50.0, 30.0, default=0.0), 1)
+    f_days = int(round(_clamp(_safe_finite_float(freeze_shift_days, 0.0), -14.0, 14.0, default=0.0)))
+    a_pct = round(_clamp(_safe_finite_float(aviation_tariff_pct, 0.0), -20.0, 40.0, default=0.0), 1)
 
     stress_req = StressTestRequest(
         region_id=rid,

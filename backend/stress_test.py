@@ -202,7 +202,7 @@ def _fmt_num(val: float, decimals: int = 0) -> str:
 
 
 def _region_fingerprint(region: dict[str, Any]) -> str:
-    canonical = json.dumps(region, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    canonical = json.dumps(region, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:24]
 
 
@@ -456,8 +456,10 @@ def _apply_perturbations(
     for freeze_forecast in (fc.get("freeze_up_forecast"), *(fc.get("freeze_up_by_river") or {}).values()):
         if isinstance(freeze_forecast, dict):
             for quantile in ("p10", "p50", "p90"):
-                baseline_day = date.fromisoformat(freeze_forecast[quantile])
-                freeze_forecast[quantile] = (baseline_day + timedelta(days=freeze_shift)).isoformat()
+                raw_day = freeze_forecast.get(quantile)
+                if isinstance(raw_day, str) and raw_day.strip():
+                    baseline_day = date.fromisoformat(raw_day.strip())
+                    freeze_forecast[quantile] = (baseline_day + timedelta(days=freeze_shift)).isoformat()
 
     # 1. Freeze-up date shift effects on navigation constraints, fleet throughput & river delivery
     nav_constraints = reg.setdefault("navigation_constraints", {})

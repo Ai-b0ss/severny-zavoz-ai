@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import copy
+from datetime import date
 import math
 import re
 import threading
@@ -121,9 +122,14 @@ class DropInHistorical(BaseModel):
     @field_validator("navigation_start_date", "freeze_up_date", "winter_road_open_date")
     @classmethod
     def _validate_iso_date(cls, val: str) -> str:
-        if not _ISO_DATE_RE.fullmatch(val.strip()):
+        s = val.strip()
+        if not _ISO_DATE_RE.fullmatch(s):
             raise ValueError(f"Дата '{val}' должна быть в формате YYYY-MM-DD")
-        return val.strip()
+        try:
+            date.fromisoformat(s)
+        except ValueError as exc:
+            raise ValueError(f"Некорректная календарная дата '{val}'") from exc
+        return s
 
     @field_validator("disruption_date", "storm_date")
     @classmethod
@@ -133,7 +139,22 @@ class DropInHistorical(BaseModel):
         s = str(val).strip()
         if not _ISO_DATE_RE.fullmatch(s):
             raise ValueError(f"Дата '{val}' должна быть в формате YYYY-MM-DD")
+        try:
+            date.fromisoformat(s)
+        except ValueError as exc:
+            raise ValueError(f"Некорректная календарная дата '{val}'") from exc
         return s
+
+    @model_validator(mode="after")
+    def _validate_chronology(self) -> "DropInHistorical":
+        nav = date.fromisoformat(self.navigation_start_date)
+        frz = date.fromisoformat(self.freeze_up_date)
+        win = date.fromisoformat(self.winter_road_open_date)
+        if frz < nav:
+            raise ValueError("freeze_up_date не может быть раньше navigation_start_date")
+        if win < frz:
+            raise ValueError("winter_road_open_date не может быть раньше freeze_up_date")
+        return self
 
 
 class DropInNode(BaseModel):
@@ -303,7 +324,11 @@ def build_geojson_for_region(region: dict[str, Any]) -> dict[str, Any]:
         coords = [[float(n["lon"]), float(n["lat"])] for n in ordered]
         if len(coords) == 1:
             lon0, lat0 = coords[0]
-            coords = [[round(lon0 - 0.8, 4), round(lat0 - 0.35, 4)], coords[0], [round(lon0 + 0.8, 4), round(lat0 + 0.35, 4)]]
+            lon_lo = round(max(-180.0, lon0 - 0.8), 4)
+            lon_hi = round(min(180.0, lon0 + 0.8), 4)
+            lat_lo = round(max(-90.0, lat0 - 0.35), 4)
+            lat_hi = round(min(90.0, lat0 + 0.35), 4)
+            coords = [[lon_lo, lat_lo], coords[0], [lon_hi, lat_hi]]
         features.append(
             {
                 "type": "Feature",

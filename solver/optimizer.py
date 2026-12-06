@@ -394,11 +394,18 @@ def _ensure_route_forecast(
 
     if forecast is None:
         try:
-            ml_fc = build_region_forecast(
-                region,
-                water_drop_cm=req.water_drop_cm,
-                as_of_date=decision.isoformat(),
-            )
+            from ml import forecast_model as _ml_fm
+
+            if req.water_drop_cm == 0 and build_region_forecast is _ml_fm.build_region_forecast:
+                from solver.rolling import cached_region_forecast
+
+                ml_fc = cached_region_forecast(region, decision.isoformat())
+            else:
+                ml_fc = build_region_forecast(
+                    region,
+                    water_drop_cm=req.water_drop_cm,
+                    as_of_date=decision.isoformat(),
+                )
             if _has_valid_route(ml_fc, region):
                 if not req.storm_disruption:
                     return _apply_calm_to_route_forecast(region, ml_fc)

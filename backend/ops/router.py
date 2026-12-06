@@ -15,7 +15,15 @@ from pydantic import Field
 from backend.ops import alerts as alerts_svc
 from backend.ops import jobs as jobs_svc
 from backend.ops import planning, views
-from backend.ops.common import OpsError, clamp_limit, decode_cursor, encode_cursor, iso_utc, parse_2026_date, parse_date
+from backend.ops.common import (
+    OpsError,
+    clamp_limit,
+    decode_cursor_fields,
+    encode_cursor,
+    iso_utc,
+    parse_2026_date,
+    parse_date,
+)
 from backend.ops.db import transaction
 from backend.ops.refdata import build_observations, build_reference
 from backend.ops.schemas import (
@@ -239,6 +247,8 @@ def build_router(
         as_of = parse_2026_date(as_of_date, "as_of_date")
         d_from = parse_date(date_from, "from")
         d_to = parse_date(date_to, "to")
+        if d_from is not None and d_to is not None and d_to < d_from:
+            raise OpsError(422, "invalid_date_range", "to раньше from")
         where, params = ["TRUE"], []
         if d_from is not None:
             where.append("occurred_at >= %s::date")
@@ -258,7 +268,7 @@ def build_router(
         if related_id:
             where.append("EXISTS (SELECT 1 FROM jsonb_each_text(related) j WHERE j.value = %s)")
             params.append(related_id)
-        cur = decode_cursor(cursor)
+        cur = decode_cursor_fields(cursor, ("t", "id"), datetime_keys=("t",))
         if cur:
             where.append("(occurred_at, event_id) < (%s::timestamptz, %s)")
             params += [cur["t"], cur["id"]]

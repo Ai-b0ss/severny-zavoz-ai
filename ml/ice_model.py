@@ -165,12 +165,21 @@ def _extract_thermal_state(series: StationSeries, idx: int) -> dict[str, float]:
     prev7_end = max(1, i0 - 6)
     prev7_start = max(0, i0 - 13)
 
-    temp_mean_7d = float(np.mean(temp[w7_start : i0 + 1]))
-    temp_min_7d = float(np.min(temp[w7_start : i0 + 1]))
-    temp_mean_14d = float(np.mean(temp[w14_start : i0 + 1]))
-    temp_prev_7d = float(np.mean(temp[prev7_start:prev7_end])) if prev7_end > prev7_start else temp_mean_7d
+    def _finite_mean(arr: np.ndarray, default: float = 0.0) -> float:
+        vals = arr[np.isfinite(arr)]
+        return float(np.mean(vals)) if vals.size else default
+
+    def _finite_min(arr: np.ndarray, default: float = 0.0) -> float:
+        vals = arr[np.isfinite(arr)]
+        return float(np.min(vals)) if vals.size else default
+
+    temp_mean_7d = _finite_mean(temp[w7_start : i0 + 1], 0.0)
+    temp_min_7d = _finite_min(temp[w7_start : i0 + 1], temp_mean_7d)
+    temp_mean_14d = _finite_mean(temp[w14_start : i0 + 1], temp_mean_7d)
+    temp_prev_7d = _finite_mean(temp[prev7_start:prev7_end], temp_mean_7d) if prev7_end > prev7_start else temp_mean_7d
     temp_delta_7d = temp_mean_7d - temp_prev_7d
-    fdd_raw = max(0.0, float(series.fdd[i0]))
+    raw_fdd = float(series.fdd[i0])
+    fdd_raw = max(0.0, raw_fdd) if math.isfinite(raw_fdd) else 0.0
     fdd_cum_h = fdd_raw / 100.0
 
     return {
@@ -709,8 +718,10 @@ def aggregate_region_ice_closure(station_preds: list[dict[str, Any]]) -> dict[st
     running_max = 0.0
     for item in curve:
         running_max = max(running_max, float(item["prob_ice_closure"]))
-        item["prob_ice_closure"] = round(running_max, 4)
-        prob_map[f"{item['horizon_days']}d"] = item["prob_ice_closure"]
+        clamped = round(running_max, 4)
+        item["prob_ice_closure"] = clamped
+        item["delta_vs_climatology"] = round(clamped - float(item["climatology_prob"]), 4)
+        prob_map[f"{item['horizon_days']}d"] = clamped
 
     exp_ords = [date.fromisoformat(p["expected_freeze_up_date"]).toordinal() for p in station_preds]
     med_exp_dt = date.fromordinal(int(round(float(np.median(exp_ords))))).isoformat()

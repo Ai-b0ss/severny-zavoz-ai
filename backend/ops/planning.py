@@ -27,13 +27,14 @@ from backend.ops.common import (
     average_load_pct,
     clamp_limit,
     data_version,
-    decode_cursor,
+    decode_cursor_fields,
     display_profile,
     encode_cursor,
     iso_date,
     iso_utc,
     now_utc,
     parse_2026_date,
+    require_non_empty_key,
     short_hash,
     validate_scope,
 )
@@ -559,7 +560,7 @@ def list_recommendations(
         if val:
             where.append(f"{col}=%s")
             params.append(val)
-    cur = decode_cursor(cursor)
+    cur = decode_cursor_fields(cursor, ("d", "t", "id"), date_keys=("d",), datetime_keys=("t",))
     if cur:
         where.append("(as_of_date, created_at, recommendation_id) < (%s::date, %s::timestamptz, %s)")
         params += [cur["d"], cur["t"], cur["id"]]
@@ -593,7 +594,7 @@ def decide_recommendation(rec_id: str, body: Any, resolve_region) -> dict[str, A
 
     reason = (body.reason or "").strip() or None
     ph = payload_hash({"rec": rec_id, "decision": body.decision, "reason": reason, "actor": body.actor})
-    idem = body.idempotency_key.strip()
+    idem = require_non_empty_key(body.idempotency_key)
 
     # 1) Идемпотентный повтор?
     with transaction() as conn:
@@ -665,8 +666,14 @@ def decide_recommendation(rec_id: str, body: Any, resolve_region) -> dict[str, A
         r = conn.execute("SELECT * FROM recommendations WHERE recommendation_id=%s FOR UPDATE", (rec_id,)).fetchone()
         prev = conn.execute("SELECT * FROM decisions WHERE idempotency_key=%s", (idem,)).fetchone()
         if prev is not None:
+            if prev["payload_hash"] != ph:
+                raise OpsError(409, "idempotency_conflict", "Ключ идемпотентности уже использован для другого решения")
+            if r is None:
+                raise OpsError(404, "recommendation_not_found", f"Рекомендация '{rec_id[:64]}' не найдена")
             return {"recommendation": _rec_to_dto(conn, r), "decision_id": prev["decision_id"], "idempotent_replay": True,
                     "next_step_ru": None}
+        if r is None:
+            raise OpsError(404, "recommendation_not_found", f"Рекомендация '{rec_id[:64]}' не найдена")
         if r["version"] != body.expected_version or r["status"] != "proposed":
             raise OpsError(409, "version_conflict", "Рекомендация изменена параллельно")
         decision_id = "dc-" + short_hash(rec_id, idem, length=20)

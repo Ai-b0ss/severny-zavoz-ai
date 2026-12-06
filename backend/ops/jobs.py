@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -30,13 +31,14 @@ from backend.ops.common import (
     active_model_version,
     clamp_limit,
     data_version,
-    decode_cursor,
+    decode_cursor_fields,
     encode_cursor,
     file_sha256,
     iso_date,
     iso_utc,
     now_utc,
     parse_2026_date,
+    require_non_empty_key,
     short_hash,
 )
 from backend.ops.db import jsonb, transaction
@@ -156,7 +158,7 @@ def list_jobs(*, kind: str | None, status: str | None, region_id: str | None, cu
         if val:
             where.append(f"{col}=%s")
             params.append(val)
-    cur = decode_cursor(cursor)
+    cur = decode_cursor_fields(cursor, ("t", "id"), datetime_keys=("t",))
     if cur:
         where.append("(requested_at, job_id) < (%s::timestamptz, %s)")
         params += [cur["t"], cur["id"]]
@@ -192,7 +194,7 @@ def submit_job(kind: str, *, region_id: str | None, as_of_date: str | None, para
         if not cap["available"]:
             raise OpsError(503, "training_unavailable", cap["reason_ru"])
     request_hash = short_hash(kind, region_id, iso_date(as_of), parameters, length=32)
-    idem = idempotency_key.strip() if idempotency_key else None
+    idem = require_non_empty_key(idempotency_key) if idempotency_key is not None else None
     job_id = f"job-{uuid.uuid4().hex[:16]}"
     with transaction() as conn:
         if idem:
@@ -410,12 +412,18 @@ def validate_staging_subprocess(staging: Path) -> dict[str, Any]:
     return {"smoke_inference": json.loads(proc.stdout.strip().splitlines()[-1])}
 
 
+def _finite_number(v: Any) -> float | None:
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    f = float(v)
+    return f if math.isfinite(f) else None
+
+
 def _key_metrics(report: dict[str, Any]) -> dict[str, float | None]:
     daily = (report.get("layers") or {}).get("daily") or {}
 
     def get(k: str) -> float | None:
-        v = (daily.get(k) or {}).get("pinball_mean")
-        return float(v) if isinstance(v, (int, float)) else None
+        return _finite_number((daily.get(k) or {}).get("pinball_mean"))
 
     return {"daily_cv_2012_2025_pinball": get("cv_2012_2025"), "daily_test_2026_glofas_pinball": get("test_2026_glofas")}
 
@@ -423,14 +431,16 @@ def _key_metrics(report: dict[str, Any]) -> dict[str, float | None]:
 def compare_metrics(old: dict[str, float | None], new: dict[str, float | None]) -> tuple[bool, dict[str, Any]]:
     checks = {}
     ok = True
-    for k, ov in old.items():
-        nv = new.get(k)
+    for k, raw_ov in old.items():
+        ov = _finite_number(raw_ov)
+        nv = _finite_number(new.get(k))
         if ov is None or nv is None:
-            checks[k] = {"old": ov, "new": nv, "passed": False, "reason_ru": "метрика отсутствует"}
+            checks[k] = {"old": ov, "new": nv, "passed": False, "reason_ru": "метрика отсутствует или не конечна"}
             ok = False
             continue
         passed = nv <= ov * (1.0 + DEGRADATION_TOLERANCE)
-        checks[k] = {"old": ov, "new": nv, "change_pct": round(100.0 * (nv - ov) / ov, 3) if ov else None, "passed": passed}
+        change_pct = round(100.0 * (nv - ov) / ov, 3) if ov != 0.0 else None
+        checks[k] = {"old": ov, "new": nv, "change_pct": change_pct, "passed": passed}
         ok = ok and passed
     return ok, checks
 

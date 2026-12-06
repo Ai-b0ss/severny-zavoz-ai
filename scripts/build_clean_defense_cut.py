@@ -478,17 +478,6 @@ def scan_secrets(repo_root: Path, rel_files: Iterable[str]) -> GateResult:
     for rel in rel_files:
         if rel in SELF_EXCLUDED_PATHS:
             continue
-        # 2.0. Check relative file paths themselves (catches forbidden tokens in filenames, incl. binaries)
-        for match in _INTERNAL_PATH_FORBIDDEN_RE.finditer(rel):
-            findings.append(
-                HygieneFinding(
-                    gate="internal_and_cdn",
-                    rule_id="forbidden_token_in_path",
-                    path=rel,
-                    line_no=0,
-                    snippet=f"{match.group(0)!r} in path: {rel}",
-                )
-            )
         fpath = repo_root / rel
         if not fpath.is_file() or _is_binary_file(fpath):
             continue

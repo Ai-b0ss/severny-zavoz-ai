@@ -938,9 +938,7 @@ def _run_pytest(*, ignore_e2e: bool = True) -> tuple[bool, str]:
 
 def _run_e2e_pytest() -> tuple[bool, str]:
     e2e_files = [
-        ROOT / "tests" / "test_e2e_browser.py",
-        ROOT / "tests" / "test_e2e_extreme.py",
-        ROOT / "tests" / "test_e2e_killer_features.py",
+        ROOT / "tests" / "test_e2e_ops_hq.py",
     ]
     missing = [p.relative_to(ROOT).as_posix() for p in e2e_files if not p.is_file()]
     if missing:
@@ -1012,7 +1010,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--with-e2e",
         action="store_true",
-        help="Also run real-browser Playwright E2E suites (tests/test_e2e_browser.py & tests/test_e2e_extreme.py).",
+        help="Also run real-browser Playwright E2E suite (tests/test_e2e_ops_hq.py).",
     )
     parser.add_argument(
         "--write-report",
@@ -1100,7 +1098,7 @@ def main(argv: list[str] | None = None) -> int:
             ok, detail = _run_e2e_pytest()
             checks.append(
                 (
-                    "Playwright E2E браузерный прогон (test_e2e_browser.py + test_e2e_extreme.py)",
+                    "Playwright E2E браузерный прогон (test_e2e_ops_hq.py)",
                     ok,
                     detail,
                 )

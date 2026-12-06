@@ -31,12 +31,12 @@
     LP-теневые цены, rejected_measures[], относительные ±20% шоки тарифов, 4 контрфактуала и 2D Sensitivity
                               │
                               ▼
-[4. Сервис, офлайн-интерфейс и открытый контракт (backend/main.py, frontend/static_app/)]
-  • FastAPI (32 типизированных REST-маршрута, OpenAPI 3.1 без пустых схем)
+[4. Сервис, офлайн-интерфейс и открытый контракт (backend/main.py, backend/ops/, frontend/static_app/)]
+  • FastAPI (51 OpenAPI-путь / 54 HTTP-операции, OpenAPI 3.1 без пустых схем) + PostgreSQL Sprint 4B Ops HQ (опц. OPS_DATABASE_URL)
   • React 19 + TypeScript + Vite + нативные SVG + офлайн 3D-глобус / 2D тактическая спутниковая карта
     MapLibre GL JS v5 с анимированными судами, Ан-26 и зимником (SVG Mercator WebGL-фолбэк, 0 CDN)
-  • 4 экрана (Прогноз ML v3 + Sentinel-2 шторка · HiGHS LP + DEFERRED + Стресс-тест + HITL-журнал ·
-    Ретроспектива 2026 против статус-кво + 2D Sensitivity · Контракт обмена + A4 «Паспорт решения 411-ФЗ»)
+  • Геоинформационный центр (3D→2D) + Оперативный штаб (7 вкладок: Обзор · Центр алертов · ML-прогнозы ·
+    Оптимизация [HiGHS LP + DEFERRED + Стресс-тест + What-If + LATCH HITL + A4 Паспорт] · Мониторинг · Ретроспектива · Журнал)
 ```
 
 ---

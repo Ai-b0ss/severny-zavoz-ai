@@ -280,6 +280,13 @@ def test_overview_kpis_alerts_and_map_fly(browser: Browser, server_url: str) -> 
     assert page.locator(".kpi-grid .glow-ring").count() == 8
     assert page.locator(".glow-ring").count() == 8, "GlowingEffect is reserved for the Overview KPI cards"
     assert page.locator('[data-testid="transport-load-icon"]').count() >= 2
+    saving_kpi_text = page.locator('[data-testid="kpi-saving"]').inner_text()
+    assert "К статус-кво 2026" in saving_kpi_text and "≤14 сут" in saving_kpi_text
+    assert "К факту 2026" not in saving_kpi_text
+    reco_text = page.locator('[data-testid="overview-reco-yakutia_2026"]').inner_text()
+    assert "До · статус-кво 2026" in reco_text
+    assert "5\xa0553,7" in reco_text or "5 553,7" in reco_text
+    assert "5\xa0488,1" in reco_text or "5 488,1" in reco_text
 
     # Alert center: lifecycle + show on map moves the camera and marks the alert as reviewed
     page.locator('[data-testid="nav-tab-alerts"]').click()
@@ -360,5 +367,39 @@ def test_forecast_monitoring_retro_honesty(browser: Browser, server_url: str) ->
     page.wait_for_selector('[data-testid^="retro-metric-"]', timeout=15000)
     text = page.locator('[data-testid="tab-retro"]').inner_text()
     assert "Факт" in text and "Модель" in text
+    assert "HiGHS MILP" not in text
+
+    # P0 parity invariant: status_quo_2026 > system on RetroTab (never cheaper as_was_2026!)
+    yak_card = page.locator('[data-testid="retro-yakutia_2026"]')
+    yak_cost = yak_card.locator('[data-testid="retro-metric-cost"]')
+    sq_cost = float(yak_cost.get_attribute("data-value-a") or "0")
+    sys_cost = float(yak_cost.get_attribute("data-value-b") or "0")
+    assert sq_cost > sys_cost > 0, f"Yakutia status quo ({sq_cost}) must exceed system ({sys_cost})"
+    assert yak_cost.locator(".pb-delta.is-good").count() == 1
+    yak_avia = yak_card.locator('[data-testid="retro-metric-aviation"]')
+    assert float(yak_avia.get_attribute("data-value-a") or "0") == 46
+    assert float(yak_avia.get_attribute("data-value-b") or "0") == 37
+    assert yak_avia.locator(".pb-delta.is-good").count() == 1
+    yak_idle = yak_card.locator('[data-testid="retro-idle"]').inner_text()
+    assert "Статус-кво: н/д" not in yak_idle
+    assert "429,5" in yak_idle
+    yak_fact = yak_card.locator('[data-testid="retro-fact"]').inner_text()
+    assert "105" in yak_fact and "Факт" in yak_fact
+
+    # Switch to all basins and verify Evenkia parity + neutral zero-delta styling
+    page.locator('[data-testid="hq-river-filter"] [data-river="all"]').click()
+    ev_card = page.locator('[data-testid="retro-evenkia_2026"]')
+    ev_card.wait_for(state="visible", timeout=10000)
+    ev_cost = ev_card.locator('[data-testid="retro-metric-cost"]')
+    ev_sq = float(ev_cost.get_attribute("data-value-a") or "0")
+    ev_sys = float(ev_cost.get_attribute("data-value-b") or "0")
+    assert ev_sq > ev_sys > 0, f"Evenkia status quo ({ev_sq}) must exceed system ({ev_sys})"
+    assert ev_cost.locator(".pb-delta.is-good").count() == 1
+    assert ev_card.locator('[data-testid="retro-metric-aviation"] .pb-delta.is-bad').count() == 0
+    ev_idle = ev_card.locator('[data-testid="retro-idle"]').inner_text()
+    assert "100,2" in ev_idle
+    ev_fact = ev_card.locator('[data-testid="retro-fact"]').inner_text()
+    assert "57" in ev_fact and "Факт" in ev_fact
+
     watch.assert_clean()
     page.context.close()

@@ -16,7 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend import main as backend_main
-from backend.dropin_region import DropInHistorical, build_geojson_for_region
+from backend.dropin_region import DropInFleetItem, DropInHistorical, build_geojson_for_region
 from backend.ops import alerts as ops_alerts
 from backend.ops import bootstrap as ops_bootstrap
 from backend.ops import common as ops_common
@@ -25,13 +25,23 @@ from backend.ops import hitl as ops_hitl
 from backend.ops import jobs as ops_jobs
 from backend.ops import materialized as ops_materialized
 from backend.ops import planning as ops_planning
+from backend.ops import refdata as ops_refdata
+from backend.ops import store as ops_store
 from backend.ops import views as ops_views
-from backend.stress_test import StressTestRequest, _apply_perturbations, _region_fingerprint
+from backend.stress_test import (
+    StressTestRequest,
+    _apply_perturbations,
+    _compute_as_was_2026_cost_mln,
+    _region_fingerprint,
+)
 from backend.whatif_agent import execute_explain_decision_tool, execute_find_breaking_point_tool
+from ml import data_health as ml_data_health
+from ml import forecast_model as ml_forecast_model
 from ml.features import StationSeries
 from ml.forecast_model import build_region_forecast
 from ml.ice_model import _extract_thermal_state, aggregate_region_ice_closure
-from solver.lp_engine import _extract_lp_duals, optimize
+from solver import rolling as solver_rolling
+from solver.lp_engine import _extract_lp_duals, _later_outlook, optimize
 from solver.models import RerouteRequest, to_dict
 from solver.optimizer import solve_reroute
 from solver.rolling import cached_region_forecast, clear_rolling_cache
@@ -867,3 +877,491 @@ def test_ops_materialized_cache_key_includes_path(tmp_path: Path, monkeypatch: p
 
     monkeypatch.setattr(ops_materialized, "MATERIALIZED_PATH", p2)
     assert "r2" in (ops_materialized.load_materialized() or {})["regions"]
+
+
+# ---------------------------------------------------------------------------
+# 6. Deep audit regressions: draft span, HITL/Pareto normalization, strict
+#    ISO cursors, Ops DB/alerts/views/store edge cases, CSV NaN & ML caches
+# ---------------------------------------------------------------------------
+
+
+def test_lp_engine_later_outlook_and_region_validators_reject_invalid_draft_span() -> None:
+    prepared_route = [
+        (
+            {
+                "days": [
+                    {
+                        "depth_p10_cm": 190.0,
+                        "depth_p50_cm": 220.0,
+                        "depth_p90_cm": 250.0,
+                    }
+                ]
+            },
+            {},
+        )
+    ]
+    bad_vessel_equal = {"type": "RIVER_STANDARD", "draft_empty_cm": 140, "draft_hull_cm": 140, "draft_loaded_cm": 160}
+    bad_vessel_inverted = {"type": "RIVER_STANDARD", "draft_empty_cm": 180, "draft_hull_cm": 150, "draft_loaded_cm": 170}
+    with pytest.raises(ValueError, match="draft_hull"):
+        _later_outlook(prepared_route, bad_vessel_equal, ukc_cm=20, permit_partial=True, minimum_load_fraction=0.5)
+    with pytest.raises(ValueError, match="draft_hull"):
+        _later_outlook(prepared_route, bad_vessel_inverted, ukc_cm=20, permit_partial=True, minimum_load_fraction=0.5)
+
+    with pytest.raises(ValueError, match="draft_loaded_cm"):
+        DropInFleetItem(
+            type="RIVER_STANDARD",
+            name="Тестовый сухогруз",
+            capacity_tons=500.0,
+            draft_empty_cm=150,
+            draft_loaded_cm=150,
+            tariff_rub_per_ton=5000.0,
+        )
+    with pytest.raises(ValueError, match="draft_hull_cm"):
+        DropInFleetItem(
+            type="LIGHTERAGE_BARGE",
+            name="Тестовая баржа",
+            capacity_tons=200.0,
+            draft_empty_cm=120,
+            draft_hull_cm=110,
+            draft_loaded_cm=150,
+            tariff_rub_per_ton=8000.0,
+        )
+
+    reg_bad = _minimal_region_payload("sim_bad_draft_2026")
+    reg_bad["fleet"][0]["draft_empty_cm"] = 240
+    reg_bad["fleet"][0]["draft_loaded_cm"] = 240
+    with TestClient(backend_main.app) as client:
+        r1 = client.post("/api/simulate-region", json={"region": reg_bad, "with_counterfactuals": False})
+        assert r1.status_code == 422
+
+        reg_bad2 = _minimal_region_payload("sim_bad_hull_2026")
+        reg_bad2["fleet"][0]["draft_hull_cm"] = 90
+        r2 = client.post("/api/simulate-region", json={"region": reg_bad2, "with_counterfactuals": False})
+        assert r2.status_code == 422
+
+
+def test_hitl_quote_and_pareto_requests_preserve_normalized_caps_and_reject_nan() -> None:
+    hq = backend_main.HitlQuoteRequest(
+        as_of_date="2026-08-14",
+        excluded_actions=["  act_1  ", "act_2"],
+        node_caps={"  yana_bar  ": {"  lighterage  ": 120.0}},
+    )
+    assert hq.as_of_date == "2026-08-14"
+    assert hq.excluded_actions == ["act_1", "act_2"]
+    assert hq.node_caps == {"yana_bar": {"lighterage": 120.0}}
+
+    pr = backend_main.ParetoPortfolioRequest(
+        as_of_date="2026-08-14",
+        excluded_actions=["  x1  "],
+        node_caps={" n1 ": {" aviation ": 50.0}},
+    )
+    assert pr.as_of_date == "2026-08-14"
+    assert pr.excluded_actions == ["x1"]
+    assert pr.node_caps == {"n1": {"aviation": 50.0}}
+
+    with pytest.raises(ValueError):
+        backend_main.HitlQuoteRequest(max_budget_increase_pct=float("nan"))
+    with pytest.raises(ValueError):
+        backend_main.ParetoPortfolioRequest(max_budget_increase_pct=float("inf"))
+
+
+def test_export_contract_uses_precomputed_request_forecast(monkeypatch: pytest.MonkeyPatch) -> None:
+    def _fail_live_ml(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("default export-contract should reuse precomputed forecast via _request_forecast")
+
+    monkeypatch.setattr(backend_main, "build_region_forecast", _fail_live_ml)
+    with TestClient(backend_main.app) as client:
+        resp = client.get("/api/regions/yakutia_2026/export-contract")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["output_payload"]["region_id"] == "yakutia_2026"
+    assert body["output_payload"]["overall_risk_level"] in {"LOW", "MEDIUM", "HIGH", "CRITICAL"}
+
+
+def test_ops_date_and_cursor_reject_non_canonical_iso_formats() -> None:
+    for non_canonical in ("2026-W01-1", "20260814", "2026-08-14T00:00:00"):
+        with pytest.raises(ops_common.OpsError) as exc_d:
+            ops_common.parse_date(non_canonical, "as_of_date")
+        assert exc_d.value.status_code == 422
+        assert exc_d.value.error_code == "invalid_date"
+
+    for bad_cur in (
+        ops_common.encode_cursor({"d": "2026-W01-1", "t": "2026-08-14T12:00:00Z", "id": "r1"}),
+        ops_common.encode_cursor({"d": "20260814", "t": "2026-08-14T12:00:00Z", "id": "r1"}),
+        ops_common.encode_cursor({"d": "2026-08-14", "t": "2026-W01-1T00:00:00", "id": "r1"}),
+    ):
+        with pytest.raises(ops_common.OpsError) as exc_c:
+            ops_common.decode_cursor_fields(bad_cur, ("d", "t", "id"), date_keys=("d",), datetime_keys=("t",))
+        assert exc_c.value.status_code == 422
+        assert exc_c.value.error_code == "invalid_cursor"
+
+    tz_cur = ops_common.encode_cursor({"d": "2026-08-14", "t": "2026-08-14T15:00:00+03:00", "id": "r1"})
+    parsed = ops_common.decode_cursor_fields(tz_cur, ("d", "t", "id"), date_keys=("d",), datetime_keys=("t",))
+    assert parsed == {"d": "2026-08-14", "t": "2026-08-14T12:00:00Z", "id": "r1"}
+
+    week_alert_cur = ops_common.encode_cursor({"o": "2026-W01-1", "id": "al-1"})
+    with pytest.raises(ops_common.OpsError) as exc_a:
+        ops_alerts.list_alerts(
+            as_of_date="2026-08-14",
+            region_id=None,
+            region=None,
+            river=None,
+            severity=None,
+            status=None,
+            alert_type=None,
+            active_only=False,
+            cursor=week_alert_cur,
+            limit=10,
+        )
+    assert exc_a.value.status_code == 422
+    assert exc_a.value.error_code == "invalid_cursor"
+
+
+def test_ops_alerts_ingest_forecast_handles_null_prob_and_nan_cusum(monkeypatch: pytest.MonkeyPatch) -> None:
+    executed: list[tuple[str, Any]] = []
+    monkeypatch.setattr(ops_alerts, "jsonb", lambda v: json.dumps(v, allow_nan=False))
+
+    class _FakeRes:
+        def fetchone(self) -> Any:
+            return None
+
+    class _FakeConn:
+        def execute(self, sql: str, params: Any = None) -> _FakeRes:
+            executed.append((sql, params))
+            return _FakeRes()
+
+    evenkia = REGIONS["evenkia_2026"]
+    nid = evenkia["nodes"][0]["id"]
+    fc = {
+        "as_of_date": "2026-08-14",
+        "nodes": [
+            {
+                "node_id": nid,
+                "disruption_probability": None,
+                "route": [{"segment_id": "seg-1", "days": [{"p_below_std_draft": None}]}],
+                "sensor_health": {
+                    "cusum_early_drop_signal": True,
+                    "cusum_trigger_date": "2026-08-10",
+                    "cusum_drop_stat": float("nan"),
+                    "data_health_score": float("inf"),
+                    "summary_ru": "CUSUM test",
+                },
+            }
+        ],
+    }
+    ids = ops_alerts.ingest_forecast(_FakeConn(), evenkia, fc, "fc-test-1")
+    assert ids == [f"al-cusum-evenkia_2026-{nid}-2026-08-10"]
+    # Verify JSONB payload was serialized strictly without NaN/Inf
+    cusum_insert_params = next(p for sql, p in executed if "INSERT INTO alerts" in sql)
+    details_payload = cusum_insert_params[-1]
+    raw_obj = json.loads(details_payload)
+    assert raw_obj == {"cusum_drop_stat": None, "data_health_score": None}
+
+
+def test_ops_jobs_env_sanitization_and_missing_region_id_422(monkeypatch: pytest.MonkeyPatch) -> None:
+    for raw, expected in (("4", 4), ("0", 1), ("-5", 1), ("99", 16), ("invalid", 2)):
+        monkeypatch.setenv("OPS_JOB_WORKERS", raw)
+        assert ops_jobs._job_workers() == expected
+
+    for raw, expected in (("600", 600), ("0", 1), ("-10", 1), ("bad", 3600)):
+        monkeypatch.setenv("OPS_TRAINING_TIMEOUT_S", raw)
+        assert ops_jobs._training_timeout_s() == expected
+
+    with pytest.raises(ops_common.OpsError) as exc_info:
+        ops_jobs.submit_job(
+            "forecast_inference",
+            region_id=None,
+            as_of_date="2026-08-14",
+            parameters={},
+            idempotency_key=None,
+        )
+    assert exc_info.value.status_code == 422
+    assert exc_info.value.error_code == "region_id_required"
+
+
+def test_ops_views_snapshot_handles_null_savings_and_timeline_encodes_river(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    part = {
+        "region": REGIONS["evenkia_2026"],
+        "nodes": [],
+        "entry": None,
+        "mstatus": "ok",
+        "state": {},
+        "sq_state": None,
+        "season_cov": "available",
+        "season_reason": None,
+        "sc_row": None,
+        "fc_cov": "no_data",
+        "fc_reason": "нет прогноза",
+        "demand": {("n0", 1): 100.0},
+        "delivered": {("n0", 1): 50.0},
+        "delivered_mode": {},
+        "in_transit": {},
+        "remaining": {("n0", 1): 50.0},
+        "probs": {},
+        "at_risk_nodes": [],
+        "seg_states": [],
+        "_scrubber_rows": {},
+    }
+    monkeypatch.setattr(ops_views, "_region_snapshot_parts", lambda *a, **kw: part)
+    monkeypatch.setattr(ops_views, "_alert_rows_on", lambda *a, **kw: [])
+
+    class _FakeRes:
+        def __init__(self, rows: list[dict[str, Any]]) -> None:
+            self._rows = rows
+
+        def fetchone(self) -> dict[str, Any]:
+            return {"n": 0}
+
+        def fetchall(self) -> list[dict[str, Any]]:
+            return self._rows
+
+    class _FakeConn:
+        def execute(self, sql: str, params: Any = None) -> _FakeRes:
+            if "AS after_cost" in sql:
+                return _FakeRes(
+                    [
+                        {
+                            "plan_id": "pl-null",
+                            "region_id": "evenkia_2026",
+                            "after_cost": None,
+                            "before_cost": 100.0,
+                            "baseline_plan_id": "pl-base",
+                        },
+                        {
+                            "plan_id": "pl-nan",
+                            "region_id": "evenkia_2026",
+                            "after_cost": float("nan"),
+                            "before_cost": 100.0,
+                            "baseline_plan_id": "pl-base",
+                        },
+                    ]
+                )
+            return _FakeRes([])
+
+    @contextmanager
+    def _fake_tx():
+        yield _FakeConn()
+
+    monkeypatch.setattr(ops_views, "transaction", _fake_tx)
+    snap = ops_views.build_snapshot(
+        [REGIONS["evenkia_2026"]],
+        "2026-08-14",
+        region_id="evenkia_2026",
+        river=None,
+        node_id=None,
+        scrubber=None,
+    )
+    assert snap["kpis"]["expected_savings_mln_rub"] is None
+
+    tl = ops_views.build_timeline(
+        [REGIONS["evenkia_2026"]],
+        date_from="2026-08-14",
+        date_to="2026-08-14",
+        region_id="evenkia_2026",
+        river="Нижняя Тунгуска",
+        scrubber=None,
+    )
+    url = tl["days"][0]["snapshot_url"]
+    assert " " not in url
+    assert "%20" in url
+    assert "river=%D0%9D%D0%B8%D0%B6%D0%BD%D1%8F%D1%8F%20%D0%A2%D1%83%D0%BD%D0%B3%D1%83%D1%81%D0%BA%D0%B0" in url
+
+
+def test_ops_store_save_plan_no_mutation_and_hitl_concurrent_accept_replay(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(ops_store, "jsonb", lambda v: json.dumps(v, allow_nan=False))
+
+    class _FakeRes:
+        def __init__(self, row: Any) -> None:
+            self._row = row
+
+        def fetchone(self) -> Any:
+            return self._row
+
+    class _PlanConn:
+        def execute(self, sql: str, params: Any = None) -> _FakeRes:
+            return _FakeRes({"plan_id": "pl-test"})
+
+    original_plan = {
+        "plan_sha256": "a" * 64,
+        "summary": {"total_cost_mln_rub": 12.3},
+        "actions": [{"node_id": "n1", "measure_type": "LIGHTERAGE", "tons": 100.0}],
+    }
+    ops_store.save_plan(
+        _PlanConn(),
+        plan=original_plan,
+        region_id="evenkia_2026",
+        as_of_date="2026-08-14",
+        request={"as_of_date": "2026-08-14"},
+        model_version="v3",
+        data_ver="d1",
+        forecast_issue_date="2026-08-14",
+        source="test",
+        kind="scenario",
+    )
+    assert "plan_id" not in original_plan
+    assert "action_id" not in original_plan["actions"][0]
+
+    # Concurrent idempotent accept retry: quote_id differs, but decision_key + payload_hash + plan_sha256 match
+    sha = "b" * 64
+    stored = {
+        "entry": {"quote_id": "q-first", "plan_sha256": sha},
+        "response": {
+            "committed": True,
+            "idempotent_replay": False,
+            "commit_id": "c-111",
+            "quote_id": "q-first",
+            "decision_id": "dc-111",
+            "plan_sha256": sha,
+        },
+    }
+    monkeypatch.setattr(ops_hitl, "get_commit_by_key", lambda *_a, **_kw: stored)
+
+    class _HitlConn:
+        def __init__(self, dec_hash: str) -> None:
+            self._dec_hash = dec_hash
+
+        def execute(self, sql: str, params: Any = None) -> _FakeRes:
+            if "FROM decisions" in sql:
+                return _FakeRes({"payload_hash": self._dec_hash})
+            return _FakeRes(None)
+
+    replay = ops_hitl._commit(
+        _HitlConn("match-hash"),
+        "evenkia_2026",
+        "q-second-race",
+        sha,
+        "rec:idem-1",
+        "dispatcher",
+        None,
+        None,
+        False,
+        decision_key="idem-1",
+        decision_payload_hash="match-hash",
+    )
+    assert replay["idempotent_replay"] is True
+    assert replay["quote_id"] == "q-first"
+
+    with pytest.raises(ops_common.OpsError) as exc_conflict:
+        ops_hitl._commit(
+            _HitlConn("other-hash"),
+            "evenkia_2026",
+            "q-second-race",
+            sha,
+            "rec:idem-1",
+            "dispatcher",
+            None,
+            None,
+            False,
+            decision_key="idem-1",
+            decision_payload_hash="match-hash",
+        )
+    assert exc_conflict.value.status_code == 409
+    assert exc_conflict.value.error_code == "idempotency_conflict"
+
+
+def test_ops_forecasts_endpoint_has_typed_openapi_schema_and_iso_date() -> None:
+    spec = backend_main.canonicalize_openapi_spec(backend_main.app.openapi())
+    fc_get = spec["paths"]["/api/ops/forecasts/{forecast_id}"]["get"]
+    schema_ref = fc_get["responses"]["200"]["content"]["application/json"]["schema"]
+    assert schema_ref == {"$ref": "#/components/schemas/StoredForecastDTO"}
+    assert "StoredForecastDTO" in spec["components"]["schemas"]
+    assert ops_common.iso_date("2026-08-14") == "2026-08-14"
+    assert ops_common.iso_date(date(2026, 8, 14)) == "2026-08-14"
+
+
+def test_csv_nan_filtering_and_null_historical_fields_in_refdata_rolling_stress(tmp_path: Path) -> None:
+    # 1. refdata._level_posts_cached filters NaN/Inf/malformed rows
+    lvl_csv = tmp_path / "levels.csv"
+    lvl_csv.write_text(
+        "date,river,post,level_cm,qc_flag,source_file\n"
+        "2026-08-10,Яна,Верхоянск,215,,b1.pdf\n"
+        "2026-08-11,Яна,Верхоянск,NaN,,b2.pdf\n"
+        "2026-08-12,Яна,Верхоянск,Inf,,b3.pdf\n"
+        "2026-08-13,Яна,Верхоянск,bad,,b4.pdf\n",
+        encoding="utf-8",
+    )
+    posts = ops_refdata._level_posts_cached(str(lvl_csv), "sha-test-1")
+    assert posts == {"post:Яна:Верхоянск": [(date(2026, 8, 10), 215.0, "b1.pdf")]}
+
+    # 2. solver.rolling CSV loaders filter NaN/Inf
+    dep_csv = tmp_path / "depths.csv"
+    dep_csv.write_text(
+        "date,river,section,depth_cm,censored,qc_flag\n"
+        "2026-08-10,Яна,Усть-Куйга,195,,\n"
+        "2026-08-11,Яна,Усть-Куйга,NaN,,\n"
+        "2026-08-12,Яна,Усть-Куйга,inf,,\n",
+        encoding="utf-8",
+    )
+    deps = solver_rolling._load_bulletin_depths_cached((str(dep_csv), 1, 1))
+    assert deps == {("Яна", "Усть-Куйга"): ((date(2026, 8, 10), 195.0),)}
+
+    q_csv = tmp_path / "point.csv"
+    q_csv.write_text(
+        "date,river_discharge_m3s\n"
+        "2026-08-10,450.5\n"
+        "2026-08-11,NaN\n"
+        "2026-08-12,-inf\n",
+        encoding="utf-8",
+    )
+    qs = solver_rolling._point_discharge_cached((str(q_csv), 1, 1))
+    assert qs == {date(2026, 8, 10): 450.5}
+
+    # 3. stress_test handles explicit None historical fields and invalid freeze_up_forecast strings
+    reg_null_hist = copy.deepcopy(REGIONS["evenkia_2026"])
+    reg_null_hist["historical_2026"]["fact_emergency_aviation_cost_mln_rub"] = None
+    reg_null_hist["historical_2026"]["fact_emergency_aviation_tons"] = None
+    reg_null_hist["historical_2026"]["fact_emergency_winter_road_tons"] = None
+    cost_mln = _compute_as_was_2026_cost_mln(reg_null_hist)
+    assert math.isfinite(cost_mln) and cost_mln >= 0.0
+
+    fc = build_region_forecast(REGIONS["evenkia_2026"], water_drop_cm=0)
+    fc_bad_freeze = copy.deepcopy(fc)
+    fc_bad_freeze["freeze_up_forecast"] = {"p10": "not-a-date", "p50": "2026-10-12", "p90": ""}
+    req = StressTestRequest(region_id="evenkia_2026", freeze_shift_days=-3)
+    _, fc_out, _, _, _ = _apply_perturbations(REGIONS["evenkia_2026"], fc_bad_freeze, req)
+    assert fc_out["freeze_up_forecast"]["p50"] == "2026-10-09"
+    assert fc_out["freeze_up_forecast"]["p10"] == "not-a-date"
+
+
+def test_ml_data_health_nan_cusum_and_safe_region_id_and_thread_safe_caches() -> None:
+    n = 40
+    dates = [date(2026, 7, 1) + timedelta(days=i) for i in range(n)]
+    q = np.full(n, 200.0, dtype=np.float64)
+    log_q = np.log1p(q)
+    log_q[15] = np.nan
+    log_q[35] = np.inf
+    series = StationSeries(
+        station_id="cusum_test",
+        csv_path=Path("cusum_test.csv"),
+        sha256="0" * 64,
+        dates=dates,
+        years=np.full(n, 2026, dtype=np.int32),
+        months=np.asarray([d.month for d in dates], dtype=np.int32),
+        doys=np.asarray([d.timetuple().tm_yday for d in dates], dtype=np.int32),
+        q=q,
+        log_q=log_q,
+        temp=np.full(n, 10.0, dtype=np.float64),
+        precip=np.zeros(n, dtype=np.float64),
+        wind_ms=np.zeros(n, dtype=np.float64),
+        pdd=np.zeros(n, dtype=np.float64),
+        fdd=np.zeros(n, dtype=np.float64),
+        wind_unit_source="ms",
+    )
+    clim = {
+        "log_q_p50_train": float("nan"),
+        "doy_mu": {int(series.doys[20]): float("nan")},
+        "doy_sd": {int(series.doys[20]): -5.0, int(series.doys[21]): float("nan")},
+    }
+    res = ml_data_health.compute_two_sided_cusum(series, clim, n - 1)
+    for k in ("cusum_drop_stat", "cusum_rise_stat", "cusum_z_low_stat", "cusum_z_high_stat"):
+        assert math.isfinite(float(res[k])), f"{k} was non-finite: {res[k]}"
+
+    assert ml_data_health._load_sentinel_metadata_provenance("../../etc/passwd") is None
+    assert ml_data_health._load_sentinel_metadata_provenance("bad/path") is None
+
+    assert hasattr(ml_forecast_model, "_ML_CACHE_LOCK")
+    assert ml_forecast_model._MAX_POINT_PRED_CACHE >= 1024

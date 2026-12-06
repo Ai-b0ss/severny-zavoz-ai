@@ -3483,8 +3483,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "title": "Response Get Forecast By Id Api Ops Forecasts  Forecast Id  Get"
+                  "$ref": "#/components/schemas/StoredForecastDTO"
                 }
               }
             }
@@ -16153,6 +16152,76 @@
           "provenance"
         ],
         "title": "StatusQuo2026"
+      },
+      "StoredForecastDTO": {
+        "properties": {
+          "forecast_id": {
+            "type": "string",
+            "title": "Forecast Id"
+          },
+          "region_id": {
+            "type": "string",
+            "title": "Region Id"
+          },
+          "issue_date": {
+            "type": "string",
+            "title": "Issue Date"
+          },
+          "water_drop_cm": {
+            "type": "integer",
+            "title": "Water Drop Cm"
+          },
+          "model_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Version"
+          },
+          "data_version": {
+            "type": "string",
+            "title": "Data Version"
+          },
+          "computed_at": {
+            "type": "string",
+            "title": "Computed At"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "forecast": {
+            "type": "object",
+            "title": "Forecast"
+          },
+          "provenance": {
+            "type": "string",
+            "title": "Provenance",
+            "default": "MODEL"
+          }
+        },
+        "type": "object",
+        "required": [
+          "forecast_id",
+          "region_id",
+          "issue_date",
+          "water_drop_cm",
+          "data_version",
+          "computed_at",
+          "forecast"
+        ],
+        "title": "StoredForecastDTO"
       },
       "StoredPlanDTO": {
         "properties": {

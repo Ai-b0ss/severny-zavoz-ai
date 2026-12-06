@@ -465,7 +465,12 @@ def _later_outlook(
 ) -> tuple[float, float, float]:
     """Загрузка, вероятности непрохода гружёным и порожним после горизонта по состоянию на 14-е сутки."""
     empty = float(vessel["draft_empty_cm"])
-    span = _vessel_hull_cm(vessel, ukc_cm) - empty
+    hull = _vessel_hull_cm(vessel, ukc_cm)
+    span = hull - empty
+    if span <= 0:
+        raise ValueError(
+            f"Осадка судна {vessel.get('type')} некорректна: draft_hull={hull} <= draft_empty={empty}"
+        )
     rows = [seg["days"][-1] for seg, _ in prepared_route]
     fraction = 1.0
     if permit_partial:

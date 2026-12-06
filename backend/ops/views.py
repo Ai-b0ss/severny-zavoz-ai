@@ -6,9 +6,11 @@
 """
 from __future__ import annotations
 
+import math
 from collections import defaultdict
 from datetime import date, timedelta
 from typing import Any, Callable
+from urllib.parse import quote, urlencode
 
 from backend.ops.common import (
     YEAR_END,
@@ -215,8 +217,20 @@ def build_snapshot(regions: list[dict[str, Any]], as_of_date: str | None, *, reg
             "WHERE p.region_id = ANY(%s) AND p.as_of_date = %s ORDER BY p.region_id, p.created_at DESC",
             (rids, as_of),
         ).fetchall()
-    savings = round(sum(r["before_cost"] - r["after_cost"] for r in sav_rows), 4) if sav_rows else None
-    savings_ref = ", ".join(f"{r['plan_id']} vs {r['baseline_plan_id']}" for r in sav_rows) or None
+    valid_sav_rows = [
+        r
+        for r in sav_rows
+        if r.get("before_cost") is not None
+        and r.get("after_cost") is not None
+        and math.isfinite(float(r["before_cost"]))
+        and math.isfinite(float(r["after_cost"]))
+    ]
+    savings = (
+        round(sum(float(r["before_cost"]) - float(r["after_cost"]) for r in valid_sav_rows), 4)
+        if valid_sav_rows
+        else None
+    )
+    savings_ref = ", ".join(f"{r['plan_id']} vs {r['baseline_plan_id']}" for r in valid_sav_rows) or None
     alert_ids = [a["alert_id"] for a in arows if a["status_on_date"] != "resolved"]
     critical = sum(1 for a in arows if a["status_on_date"] != "resolved" and a["sev_on_date"] == "CRITICAL")
     by_seg: dict[str, list[str]] = defaultdict(list)
@@ -461,7 +475,12 @@ def build_timeline(regions: list[dict[str, Any]], *, date_from: str | None, date
         if season_any:
             season_dates.append(iso)
         cov = "available" if (fc_any and season_any) else ("partial" if (fc_any or season_any) else "no_data")
-        q = f"as_of_date={iso}" + (f"&region_id={region_id}" if region_id else "") + (f"&river={river}" if river else "")
+        q_params: list[tuple[str, str]] = [("as_of_date", iso)]
+        if region_id:
+            q_params.append(("region_id", region_id))
+        if river:
+            q_params.append(("river", river))
+        q = urlencode(q_params, quote_via=quote)
         days.append({
             "date": iso, "coverage": cov, "risk": risk, "forecast_available": fc_any, "season_model_available": season_any,
             "forecast_ref": (f"scrubber:{regions[0]['region_id']}:{iso}" if (fc_any and len(regions) == 1) else None),

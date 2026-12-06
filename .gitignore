@@ -29,3 +29,5 @@ data/inputs/external/*
 !data/inputs/lena_bulletins/*.csv
 data/inputs/lena_bulletins/pdf/
 ml/artifacts/predictions_train_test_v3.npz
+# Sprint 4B: staging/архив обучения и прочие рабочие файлы штаба
+runtime/

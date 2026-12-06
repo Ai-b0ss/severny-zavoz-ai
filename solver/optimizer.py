@@ -46,7 +46,9 @@ from solver.lp_engine import (
 )
 from solver.models import (
     WATER_VESSEL_MEASURES,
+    BudgetInfo,
     CorporateFleetMetrics,
+    ObjectiveResult,
     CounterfactualReport,
     HitlRiskTier,
     NodeRiskProfile,
@@ -623,6 +625,8 @@ def _summary(
         )
         for node in region["nodes"]
     )
+    already_total = sum(float(v) for v in (already_delivered or {}).values())
+    committed = max(0.0, total - unmet - deferred)
     transport_total_rub = already_cost_rub + result.transport_rub
     objective_total_rub = already_cost_rub + result.objective_rub
     risk_rub = max(0.0, result.objective_rub - result.transport_rub - result.penalty_rub)
@@ -643,6 +647,8 @@ def _summary(
         cat1_timely_pre_freeze_tons=round(timely, 4),
         cat1_timely_pre_freeze_pct=round(min(100.0, 100.0 * timely / cat1), 4) if cat1 else 100.0,
         transport_cost_mln_rub=round(transport_total_rub / 1e6, 4),
+        committed_tons=round(committed, 4),
+        prior_delivered_tons=round(already_total, 4),
         unmet_penalty_mln_rub=round(result.penalty_rub / 1e6, 4),
         risk_penalty_mln_rub=round(risk_rub / 1e6, 4),
         total_cost_mln_rub=round(objective_total_rub / 1e6, 4),
@@ -823,6 +829,7 @@ def _build_rejected_measures(lp_result: LPResult) -> list[RejectedMeasure]:
         "RIVER_STANDARD": "ACCELERATE_RIVER",
         "LIGHTERAGE_BARGE": "LIGHTERAGE",
         "WINTER_ROAD": "WINTER_ROAD",
+        "AVIATION_AN26": "AVIATION_LAST_RESORT",
     }
     reason_texts = {
         "DISABLED_BY_REQUEST": "Мера отключена параметрами запроса пользователя.",
@@ -979,8 +986,13 @@ def _compute_plan_core(
     forecast: dict[str, Any] | None = None,
     include_explain: bool = True,
     extract_lp_duals_only: bool = False,
+    transport_budget_total_rub: float | None = None,
 ) -> ReroutePlan:
-    """Core unified LP solver + diagnostics + optional explain layer (shadow prices & robustness)."""
+    """Core unified LP solver + diagnostics + optional explain layer (shadow prices & robustness).
+
+    ``transport_budget_total_rub`` — лимит транспортных затрат всего плана (как summary.transport_cost),
+    включая уже понесённые до даты решения; LP получает остаток лимита.
+    """
     decision = _decision_date(region, req)
     fc = _ensure_route_forecast(region, req, forecast, decision)
     fc, wind_setdown_map = _apply_wind_setdown_to_route_forecast(region, fc, req)
@@ -1018,13 +1030,19 @@ def _compute_plan_core(
         already_by_node[nid] = round(pre_sum, 3)
         remaining_by_node[nid] = round(rem_sum, 3)
 
+    lp_budget_rub: float | None = None
+    if transport_budget_total_rub is not None:
+        lp_budget_rub = max(0.0, float(transport_budget_total_rub) - float(already_cost_rub))
     lp_result = optimize(
         region,
         fc,
         decision,
         allow_lighterage=req.allow_lighterage,
         allow_winter_road=req.allow_winter_road,
-        permit_partial=True,
+        allow_aviation=req.allow_aviation,
+        objective=req.objective,
+        transport_budget_rub=lp_budget_rub,
+        permit_partial=req.allow_partial_load,
         demand_override=remaining_demand,
         lighterage_cap_override=lgt_cap_override,
         excluded_actions=req.excluded_actions or None,
@@ -1068,6 +1086,14 @@ def _compute_plan_core(
         actions=actions,
     )
 
+    if req.has_sprint4_fields or transport_budget_total_rub is not None:
+        plan = plan.model_copy(
+            update={
+                "objective_result": _objective_result(req, lp_result, summary, transport_budget_total_rub),
+                "forecast_issue_date": str(fc.get("as_of_date") or decision.isoformat()),
+            }
+        )
+
     if include_explain:
         shadow_prices = build_shadow_prices(
             region=region,
@@ -1094,6 +1120,142 @@ def _compute_plan_core(
         plan = plan.model_copy(update={"shadow_prices": extract_lp_dual_items(lp_result.duals)})
 
     return plan
+
+
+OBJECTIVE_DEFINITIONS_RU: dict[str | None, str] = {
+    None: (
+        "Legacy: минимум обобщённой стоимости = транспорт + ожидаемая цена срыва/простоя + штраф недовоза "
+        "(единая денежная шкала), без лексикографических уровней."
+    ),
+    "min_cost": (
+        "Уровень 0: минимум недовоза кат. 1. Уровень 1: минимум (транспортные затраты + штраф недовоза) — "
+        "штраф не даёт «экономить» отказом от груза. Уровень 2: минимум ожидаемой цены срыва. Далее legacy tie-break."
+    ),
+    "min_risk": (
+        "Уровень 0: минимум недовоза кат. 1. Уровень 1: минимум (ожидаемая цена срыва и простоя по калиброванным "
+        "квантилям глубины + штраф недовоза). Уровень 2: минимум транспортных затрат. Далее legacy tie-break."
+    ),
+    "max_delivery": (
+        "Уровень 0: минимум недовоза кат. 1. Уровень 1: минимум взвешенного недовоза (кат. 1 ×10, кат. 2 ×1). "
+        "Уровень 2: минимум взвешенного тоннажа, не доставленного в срок (DEFERRED и зимник после ледостава). "
+        "Далее минимум обобщённой стоимости."
+    ),
+    "balanced": (
+        "Уровень 0: минимум недовоза кат. 1. Затем минимум суммы трёх нормированных метрик с равными весами: "
+        "(транспорт + штраф), (риск + штраф), взвешенный недовоз/несвоевременность; нормировка — размах "
+        "между утопией и надиром якорных решений min_cost/min_risk/max_delivery. Далее legacy tie-break."
+    ),
+}
+
+REALLOCATION_CAPABILITY = {
+    "available": False,
+    "reason_ru": (
+        "Мера REALLOCATE_VESSEL (переброска судна между бассейнами) не имеет переменной и ресурсной логики в LP: "
+        "reallocated_vessel_tons всегда 0. Параметр allow_reallocation не меняет расчёт."
+    ),
+}
+
+
+def plan_capabilities() -> dict[str, dict[str, Any]]:
+    return {
+        "lighterage": {"available": True, "request_field": "allow_lighterage"},
+        "winter_road": {"available": True, "request_field": "allow_winter_road"},
+        "aviation": {"available": True, "request_field": "allow_aviation"},
+        "partial_load": {"available": True, "request_field": "allow_partial_load"},
+        "reallocate_vessel": {**REALLOCATION_CAPABILITY, "request_field": "allow_reallocation"},
+        "deferred": {
+            "available": True,
+            "note_ru": "DEFERRED подчиняется запретам вида перевозки (лихтеровка, недогруз, excluded_actions).",
+        },
+    }
+
+
+def _objective_result(
+    req: RerouteRequest,
+    lp_result: LPResult,
+    summary: RerouteSummary,
+    transport_budget_total_rub: float | None,
+) -> ObjectiveResult:
+    info = lp_result.objective_info or {}
+    metrics = info.get("metrics") or {}
+    risk_rub = float(metrics.get("expected_risk_rub", summary.risk_penalty_mln_rub * 1e6))
+    budget = BudgetInfo(status="not_requested")
+    if transport_budget_total_rub is not None:
+        limit = transport_budget_total_rub / 1e6
+        actual = summary.transport_cost_mln_rub
+        budget = BudgetInfo(
+            status="applied",
+            max_budget_increase_pct=req.max_budget_increase_pct,
+            limit_transport_cost_mln_rub=round(limit, 4),
+            actual_transport_cost_mln_rub=round(actual, 4),
+            # Допуск 2e-4 млн ₽ = 2×BUDGET_ABS_TOL_RUB (точность хранения затрат в DTO).
+            within_limit=bool(actual <= limit + 2e-4),
+            binding=bool(actual >= limit * (1.0 - 1e-4)),
+        )
+    return ObjectiveResult(
+        objective=req.objective,
+        definition_ru=OBJECTIVE_DEFINITIONS_RU[req.objective],
+        stages=list(info.get("stages") or []),
+        transport_cost_mln_rub=summary.transport_cost_mln_rub,
+        expected_risk_mln_rub=round(risk_rub / 1e6, 4),
+        unmet_penalty_mln_rub=summary.unmet_penalty_mln_rub,
+        generalized_cost_mln_rub=summary.total_cost_mln_rub,
+        unmet_tons_by_category=dict(metrics.get("unmet_tons_by_category") or {}),
+        deferred_tons_by_category=dict(metrics.get("deferred_tons_by_category") or {}),
+        late_tons_by_category=dict(metrics.get("late_tons_by_category") or {}),
+        normalization=info.get("normalization"),
+        budget=budget,
+        capabilities=plan_capabilities(),
+        ignored_parameters=["allow_reallocation"] if not req.allow_reallocation else [],
+        provenance="MODEL",
+    )
+
+
+def legacy_budget_baseline_request(req: RerouteRequest) -> RerouteRequest:
+    """Сопоставимый расчётный baseline бюджета: тот же запрос (дата, ресурсы, запреты), legacy-цель, без лимита."""
+    return req.model_copy(update={"objective": None, "max_budget_increase_pct": None, "baseline_plan_id": None})
+
+
+def solve_objective_plan(
+    region: dict[str, Any],
+    req: RerouteRequest,
+    forecast: dict[str, Any] | None = None,
+    *,
+    baseline_plan: ReroutePlan | None = None,
+    include_explain: bool = False,
+) -> ReroutePlan:
+    """Единая точка Sprint 4B: цель + бюджетный лимит поверх существующего LP.
+
+    База бюджета: сохранённый ``baseline_plan`` (вызывающий проверяет сопоставимость) либо расчётный
+    legacy-baseline того же запроса без цели и лимита (не зависит от нового лимита).
+    """
+    decision = _decision_date(region, req)
+    fc = _ensure_route_forecast(region, req, forecast, decision)
+    budget_total_rub: float | None = None
+    basis: str | None = None
+    base_cost: float | None = None
+    if req.max_budget_increase_pct is not None:
+        if baseline_plan is not None:
+            basis = "saved_plan"
+            base_cost = float(baseline_plan.summary.transport_cost_mln_rub)
+        else:
+            basis = "computed_legacy_baseline"
+            base_plan = _compute_plan_core(region, legacy_budget_baseline_request(req), forecast=fc, include_explain=False)
+            base_cost = float(base_plan.summary.transport_cost_mln_rub)
+        budget_total_rub = base_cost * 1e6 * (1.0 + float(req.max_budget_increase_pct) / 100.0)
+    plan = _compute_plan_core(
+        region, req, forecast=fc, include_explain=include_explain, transport_budget_total_rub=budget_total_rub
+    )
+    if plan.objective_result is not None and basis is not None:
+        b = plan.objective_result.budget.model_copy(
+            update={
+                "basis": basis,
+                "basis_plan_id": baseline_plan.plan_id if baseline_plan is not None else None,
+                "base_transport_cost_mln_rub": round(float(base_cost or 0.0), 4),
+            }
+        )
+        plan = plan.model_copy(update={"objective_result": plan.objective_result.model_copy(update={"budget": b})})
+    return plan.model_copy(update={"plan_sha256": compute_plan_sha256(plan)})
 
 
 def compute_plan_sha256(plan: ReroutePlan) -> str:
@@ -1166,30 +1328,52 @@ def compute_hitl_quote(
     node_caps: dict[str, dict[str, float]] | None = None,
     scenario: str = "baseline",
     forecast: dict[str, Any] | None = None,
+    budget_baseline_plan: ReroutePlan | None = None,
 ) -> dict[str, Any]:
     """Run live HiGHS LP for dispatcher overrides and compute LATCH price-of-override quote."""
     t0 = time.perf_counter()
     base_req = baseline_plan.request
     eff_scenario = "baseline"
-    override_req = RerouteRequest(
-        as_of_date=base_req.as_of_date,
-        water_drop_cm=base_req.water_drop_cm,
-        early_warning_days=base_req.early_warning_days,
-        storm_disruption=base_req.storm_disruption,
-        allow_lighterage=base_req.allow_lighterage,
-        allow_winter_road=base_req.allow_winter_road,
-        scenario=eff_scenario,
-        excluded_actions=list(excluded_actions or []),
-        node_caps={k: dict(v) for k, v in (node_caps or {}).items()},
-        pareto_mode=False,
-        wind_speed_ms=base_req.wind_speed_ms,
-        wind_direction_deg=base_req.wind_direction_deg,
-        fuel_shortage_pct=base_req.fuel_shortage_pct,
-        vessel_breakdown_count=base_req.vessel_breakdown_count,
+    # Все поля базового запроса (в т.ч. цель/бюджет/запреты Sprint 4B) + правки диспетчера.
+    override_req = base_req.model_copy(
+        update={
+            "scenario": eff_scenario,
+            "excluded_actions": list(excluded_actions or []),
+            "node_caps": {k: dict(v) for k, v in (node_caps or {}).items()},
+            "pareto_mode": False,
+        }
     )
     decision = _decision_date(region, override_req)
     fc = _ensure_route_forecast(region, override_req, forecast, decision)
-    quoted_plan = _compute_plan_core(region, override_req, forecast=fc, include_explain=False)
+    if override_req.has_sprint4_fields:
+        quoted_plan = solve_objective_plan(region, override_req, fc, baseline_plan=budget_baseline_plan)
+    else:
+        quoted_plan = _compute_plan_core(region, override_req, forecast=fc, include_explain=False)
+    return quote_from_plans(
+        region,
+        baseline_plan,
+        quoted_plan,
+        t0=t0,
+        excluded_actions=list(override_req.excluded_actions),
+        node_caps={k: dict(v) for k, v in override_req.node_caps.items()},
+    )
+
+
+def quote_from_plans(
+    region: dict[str, Any],
+    baseline_plan: ReroutePlan,
+    quoted_plan: ReroutePlan,
+    *,
+    t0: float | None = None,
+    excluded_actions: list[str] | None = None,
+    node_caps: dict[str, dict[str, float]] | None = None,
+) -> dict[str, Any]:
+    """LATCH-котировка двух готовых планов (без пересчёта): дельты, риск-шлюз, SLO 411-ФЗ, SHA-256.
+
+    Используется и ручными правками (после пересчёта), и принятием уже сохранённого неизменяемого плана.
+    """
+    t0 = time.perf_counter() if t0 is None else t0
+    eff_scenario = "baseline"
     plan_sha256 = compute_plan_sha256(quoted_plan)
     baseline_sha256 = compute_plan_sha256(baseline_plan)
     quoted_plan = quoted_plan.model_copy(update={"plan_sha256": plan_sha256})
@@ -1246,8 +1430,8 @@ def compute_hitl_quote(
     return {
         "region_id": str(region["region_id"]),
         "scenario": eff_scenario,
-        "excluded_actions": list(override_req.excluded_actions),
-        "node_caps": {k: dict(v) for k, v in override_req.node_caps.items()},
+        "excluded_actions": list(excluded_actions or []),
+        "node_caps": {k: dict(v) for k, v in (node_caps or {}).items()},
         "delta_cost_mln_rub": delta_cost_mln_rub,
         "delta_cost_pct": delta_cost_pct,
         "delta_aviation_flights": delta_aviation_flights,
@@ -1394,6 +1578,86 @@ def compute_pareto_portfolio(
 
     return [to_dict(item) for item in raw_items]
 
+
+
+OBJECTIVE_LABELS_RU: dict[str, str] = {
+    "max_delivery": "Макс. доставка (кат. 1 → своевременность)",
+    "min_cost": "Мин. транспортные затраты",
+    "min_risk": "Мин. ожидаемый риск срыва",
+    "balanced": "Сбалансированный (нормированная сумма)",
+}
+
+
+def compute_objective_portfolio(
+    region: dict[str, Any],
+    base_request: RerouteRequest,
+    *,
+    forecast: dict[str, Any] | None = None,
+    baseline_plan: ReroutePlan | None = None,
+) -> list[ReroutePlan]:
+    """portfolio_mode=objectives: по одному плану на каждую цель (тот же прогноз, запреты и бюджет)."""
+    decision = _decision_date(region, base_request)
+    fc = _ensure_route_forecast(region, base_request, forecast, decision)
+    return [
+        solve_objective_plan(region, base_request.model_copy(update={"objective": obj, "pareto_mode": False}), fc,
+                             baseline_plan=baseline_plan)
+        for obj in ("max_delivery", "min_cost", "min_risk", "balanced")
+    ]
+
+
+def objective_portfolio_strategies(plans: list[ReroutePlan], reference: ReroutePlan) -> list[dict[str, Any]]:
+    """ParetoStrategy для планов по целям; дельты — к legacy-плану того же запроса (reference)."""
+    bs = reference.summary
+    items: list[ParetoStrategy] = []
+    for pl in plans:
+        obj = pl.request.objective
+        s = pl.summary
+        orr = pl.objective_result
+        delta_cost = round(s.total_cost_mln_rub - bs.total_cost_mln_rub, 1)
+        delta_cost_pct = round((delta_cost / bs.total_cost_mln_rub) * 100.0, 2) if bs.total_cost_mln_rub > 0.0 else 0.0
+        risk = orr.expected_risk_mln_rub if orr else 0.0
+        items.append(
+            ParetoStrategy(
+                strategy_id=f"objective_{obj}",
+                label_ru=OBJECTIVE_LABELS_RU.get(str(obj), str(obj)),
+                hypothesis_ru=OBJECTIVE_DEFINITIONS_RU[obj],
+                tradeoff_ru=(
+                    f"Транспорт {s.transport_cost_mln_rub:.1f} млн ₽, ожидаемый риск {risk:.1f} млн ₽, "
+                    f"недовоз {s.unmet_tons:.1f} т, отложено {s.deferred_tons:.1f} т (не доставлено), "
+                    f"авиа {s.aviation_flights_count} рейс."
+                ),
+                is_dominated=False,
+                is_recommended_default=(obj == "balanced"),
+                slo_411fz_status=evaluate_slo_411fz(pl, delta_cost_pct=delta_cost_pct),
+                plan_sha256=pl.plan_sha256 or compute_plan_sha256(pl),
+                delta_cost_mln_rub=delta_cost,
+                delta_cost_pct=delta_cost_pct,
+                delta_aviation_flights=int(s.aviation_flights_count - bs.aviation_flights_count),
+                delta_cat1_timely_pre_freeze_pct=round(s.cat1_timely_pre_freeze_pct - bs.cat1_timely_pre_freeze_pct, 1),
+                delta_unmet_tons=round(s.unmet_tons - bs.unmet_tons, 1),
+                summary=s,
+                actions=list(pl.actions),
+                shadow_price_highlights=[],
+                provenance="MODEL",
+                objective=obj,
+                plan_id=pl.plan_id,
+                objective_result=orr,
+            )
+        )
+    # Доминирование по (транспорт, ожидаемый риск, недовоз, отложено).
+    def vec(it: ParetoStrategy) -> tuple[float, ...]:
+        r = it.objective_result.expected_risk_mln_rub if it.objective_result else 0.0
+        return (it.summary.transport_cost_mln_rub, r, it.summary.unmet_tons, it.summary.deferred_tons)
+
+    out = []
+    for i, it in enumerate(items):
+        vi = vec(it)
+        dom = any(
+            all(a <= b + 1e-6 for a, b in zip(vec(o), vi)) and any(a < b - 1e-6 for a, b in zip(vec(o), vi))
+            for j, o in enumerate(items) if j != i
+        )
+        out.append(to_dict(it.model_copy(update={"is_dominated": dom})))
+    return out
 
 def solve_reroute(
     region: dict[str, Any],

@@ -53,6 +53,12 @@ fi
 echo "[Severny Zavoz AI] Выполнение офлайн-предрасчёта scripts/precompute.py..."
 "$PYTHON_BIN" scripts/precompute.py --skip-openapi
 
+if [ -z "${OPS_DATABASE_URL:-}" ]; then
+  echo "[WARN] OPS_DATABASE_URL не задан: Оперативный штаб (/api/ops/*) и журнал LATCH ответят 503 storage_unavailable."
+  echo "[WARN] Поднимите PostgreSQL (docker compose up severny-zavoz-db) и задайте"
+  echo "[WARN]   OPS_DATABASE_URL=postgresql://ops:<пароль>@127.0.0.1:5432/severny_ops"
+fi
+
 SERVER_PID=""
 cleanup() {
   if [ -n "$SERVER_PID" ] && kill -0 "$SERVER_PID" 2>/dev/null; then

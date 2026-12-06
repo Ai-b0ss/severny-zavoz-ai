@@ -953,6 +953,36 @@ def scenario_outcome(
     return outcome
 
 
+def season_daily_snapshots(region: dict[str, Any]) -> dict[str, Any]:
+    """Дневные накопленные состояния обеих модельных симуляций (Sprint 4B, материализация витрин).
+
+    - ``status_quo``: снимки уже кэшируемого прогона статус-кво (без прогноза глубины);
+    - ``scenario``: тот же ежедневный прогон ML v3, что ``scenario_outcome``, с сохранением снимков.
+    Снимок на дату D — состояние в начале дня D (до диспетчеризации D), т.е. без будущей информации.
+    Не кэшируется: вызывается только офлайн-скриптом предрасчёта.
+    """
+    ctx, sq_run = _status_quo_run(region)
+    tau = calibrated_rolling_risk_quantile(region)
+    switch = scenario_switch_date(region, DAILY_HORIZON_DAYS)
+    state = _initial_state(region)
+    snapshots: dict[str, _SeasonState] = {}
+    if switch <= ctx.freeze:
+        _run_days(
+            ctx,
+            state,
+            switch,
+            lambda day: _rolling_forecast(region, day.isoformat()),
+            snapshots=snapshots,
+            risk_quantile=tau,
+        )
+    return {
+        "context": ctx,
+        "risk_quantile": tau,
+        "status_quo": dict(sq_run.snapshots),
+        "scenario": snapshots,
+    }
+
+
 def get_already_delivered_and_lighterage(
     region: dict[str, Any],
     as_of_date: date,

@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 SEED = 42
@@ -27,7 +28,10 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data"
 POINTS_DIR = DATA_DIR / "inputs" / "points"
 BULLETIN_DIR = DATA_DIR / "inputs" / "lena_bulletins"
-ARTIFACTS_DIR = ROOT / "ml" / "artifacts"
+DEFAULT_ARTIFACTS_DIR = ROOT / "ml" / "artifacts"
+# Sprint 4B: изолированный staging-каталог для job model_training (задаётся только backend-воркером
+# дочернему процессу обучения/валидации; по умолчанию — активные артефакты).
+ARTIFACTS_DIR = Path(os.environ["SZ_ML_ARTIFACTS_DIR"]) if os.environ.get("SZ_ML_ARTIFACTS_DIR") else DEFAULT_ARTIFACTS_DIR
 
 # ASSUMPTION: недельная подвыборка для подбора ограничивает время обучения.
 TUNING_DATE_STEP = 7

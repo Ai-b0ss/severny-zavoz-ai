@@ -1,0 +1,137 @@
+import { Fragment, useState, type ReactNode } from "react";
+import {
+  flexRender,
+  getCoreRowModel,
+  getExpandedRowModel,
+  getFilteredRowModel,
+  getSortedRowModel,
+  useReactTable,
+  type ColumnDef,
+  type SortingState,
+} from "@tanstack/react-table";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronRight, Search } from "lucide-react";
+
+/** Shared table: global search, sortable headers, optional row expansion; filters live above it. */
+export function DataTable<T>({
+  data,
+  columns,
+  searchPlaceholder = "Поиск",
+  renderDetail,
+  initialSort = [],
+  toolbar,
+  testId,
+  empty = "Нет записей",
+  getRowId,
+}: {
+  data: T[];
+  columns: ColumnDef<T, unknown>[];
+  searchPlaceholder?: string;
+  renderDetail?: (row: T) => ReactNode;
+  initialSort?: SortingState;
+  toolbar?: ReactNode;
+  testId?: string;
+  empty?: string;
+  getRowId?: (row: T, index: number) => string;
+}) {
+  const [sorting, setSorting] = useState<SortingState>(initialSort);
+  const [globalFilter, setGlobalFilter] = useState("");
+  const [expanded, setExpanded] = useState({});
+  const table = useReactTable({
+    data,
+    columns,
+    state: { sorting, globalFilter, expanded },
+    onSortingChange: setSorting,
+    onGlobalFilterChange: setGlobalFilter,
+    onExpandedChange: setExpanded,
+    getRowId,
+    getRowCanExpand: () => Boolean(renderDetail),
+    getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getFilteredRowModel: getFilteredRowModel(),
+    getExpandedRowModel: getExpandedRowModel(),
+    globalFilterFn: "includesString",
+  });
+  const rows = table.getRowModel().rows;
+  const colCount = table.getVisibleLeafColumns().length + (renderDetail ? 1 : 0);
+  return (
+    <div className="dt" data-testid={testId}>
+      <div className="dt-toolbar">
+        <label className="dt-search">
+          <Search size={14} aria-hidden="true" />
+          <input
+            type="search"
+            value={globalFilter}
+            onChange={(e) => setGlobalFilter(e.target.value)}
+            placeholder={searchPlaceholder}
+            aria-label={searchPlaceholder}
+          />
+        </label>
+        {toolbar}
+        <span className="dt-count tnum">{rows.length} из {data.length}</span>
+      </div>
+      <div className="dt-scroll">
+        <table>
+          <thead>
+            {table.getHeaderGroups().map((hg) => (
+              <tr key={hg.id}>
+                {renderDetail && <th className="dt-exp-col" aria-label="Детали" />}
+                {hg.headers.map((h) => {
+                  const sorted = h.column.getIsSorted();
+                  const canSort = h.column.getCanSort();
+                  return (
+                    <th key={h.id} aria-sort={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : undefined}>
+                      {canSort ? (
+                        <button type="button" className="dt-sort" onClick={h.column.getToggleSortingHandler()}>
+                          {flexRender(h.column.columnDef.header, h.getContext())}
+                          {sorted === "asc" ? <ArrowUp size={12} /> : sorted === "desc" ? <ArrowDown size={12} /> : <ArrowUpDown size={12} className="dt-sort-idle" />}
+                        </button>
+                      ) : (
+                        flexRender(h.column.columnDef.header, h.getContext())
+                      )}
+                    </th>
+                  );
+                })}
+              </tr>
+            ))}
+          </thead>
+          <tbody>
+            {rows.length === 0 && (
+              <tr>
+                <td colSpan={colCount} className="dt-empty">
+                  {empty}
+                </td>
+              </tr>
+            )}
+            {rows.map((row) => (
+              <Fragment key={row.id}>
+                <tr className={row.getIsExpanded() ? "is-expanded" : ""}>
+                  {renderDetail && (
+                    <td className="dt-exp-col">
+                      <button
+                        type="button"
+                        className="dt-exp-btn"
+                        onClick={row.getToggleExpandedHandler()}
+                        aria-expanded={row.getIsExpanded()}
+                        aria-label={row.getIsExpanded() ? "Свернуть детали" : "Раскрыть детали"}
+                      >
+                        {row.getIsExpanded() ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                      </button>
+                    </td>
+                  )}
+                  {row.getVisibleCells().map((cell) => (
+                    <td key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>
+                  ))}
+                </tr>
+                {row.getIsExpanded() && renderDetail && (
+                  <tr className="dt-detail">
+                    <td colSpan={colCount}>{renderDetail(row.original)}</td>
+                  </tr>
+                )}
+              </Fragment>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

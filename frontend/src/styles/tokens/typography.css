@@ -1,11 +1,11 @@
 /* Typography tokens — exactly two bundled families (100% offline):
- *   Manrope Variable  — interface text, weights 400..600 only
+ *   Inter Variable    — interface text and readouts (tabular-nums), weights 400..600
  *   IBM Plex Mono     — every readout: depths (см), money (млн ₽), dates, flights, percentages
  */
 
 /* Metric-adjusted local fallbacks so text never reflows while the bundled fonts load */
 @font-face {
-  font-family: "Manrope Fallback";
+  font-family: "Inter Fallback";
   src: local("Arial"), local("Segoe UI"), local("Liberation Sans");
   size-adjust: 103%;
   ascent-override: 104%;
@@ -22,7 +22,7 @@
 }
 
 :root {
-  --font-sans: "Manrope Variable", "Manrope", "Manrope Fallback", system-ui, sans-serif;
+  --font-sans: "Inter Variable", "Inter", "Inter Fallback", system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", "IBM Plex Mono Fallback", ui-monospace, monospace;
 
   /* Weight ceiling is 600: nothing in the HUD shouts */

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 import math
 from datetime import date
 from pathlib import Path
@@ -57,6 +59,13 @@ def load_bundle(path: Path | None = None) -> dict[str, Any]:
     bundle_path = path or ARTIFACTS_DIR / "forecast_bundle_v3.joblib"
     if not bundle_path.exists():
         raise FileNotFoundError(f"Нет бандла прогноза: {bundle_path}")
+    # Cross-version scikit-learn compatibility (1.7 pickled HistGBR -> 1.9+ runtime)
+    if "_loss" not in sys.modules:
+        try:
+            import sklearn._loss._loss as _sk_loss  # type: ignore[import-not-found]
+            sys.modules.setdefault("_loss", _sk_loss)
+        except Exception:
+            pass
     bundle = joblib.load(bundle_path)
     if bundle.get("schema_version") != "3.0":
         raise ValueError(f"Неподдерживаемая версия бандла: {bundle.get('schema_version')}")

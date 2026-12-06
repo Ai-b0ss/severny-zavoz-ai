@@ -284,3 +284,51 @@
     --accent-solid: Highlight;
   }
 }
+
+/* ==================== MONOCHROME / CARVEX (Ops HQ + map chrome) ====================
+ * One light engineering palette for both windows of the product; risk semantics are shared
+ * by the map and the HQ and always ship with a text label or icon (never colour alone).
+ */
+:root {
+  --ui-bg: #F4F4F5;
+  --ui-surface: #FFFFFF;
+  --ui-text: #18181B;
+  --ui-muted: #71717A;
+  --ui-accent: #27272A;
+  --ui-soft: #E4E4E7;
+  --ui-font: "Inter Variable", "Inter", system-ui, sans-serif;
+
+  /* Единая семантика рисков */
+  --risk-ok: #16A34A;        /* Зелёный: штатно */
+  --risk-warn: #EAB308;      /* Жёлтый: прогнозируется проблема */
+  --risk-high: #EA580C;      /* Оранжевый: высокий риск срыва */
+  --risk-critical: #DC2626;  /* Красный: критическая ситуация */
+  --risk-unknown: #71717A;   /* Серый: недостаточно данных (НЕ «норма») */
+
+  --ui-border: #E4E4E7;
+  --ui-hover: #F4F4F5;
+  --ui-strong: #3F3F46;
+  --ui-faint: #A1A1AA;
+  --ui-shadow: 0 1px 2px rgba(24, 24, 27, 0.05), 0 8px 24px -12px rgba(24, 24, 27, 0.16);
+
+  /* Map statuses follow the same scale */
+  --map-river-ok: var(--risk-ok);
+  --map-river-warn: var(--risk-warn);
+  --map-river-attention: var(--risk-high);
+  --map-river-critical: var(--risk-critical);
+  --map-river-unknown: var(--risk-unknown);
+}
+
+:root[data-theme="dark"] {
+  --ui-bg: #0F0F11;
+  --ui-surface: #18181B;
+  --ui-text: #F4F4F5;
+  --ui-muted: #A1A1AA;
+  --ui-accent: #E4E4E7;
+  --ui-soft: #27272A;
+  --ui-border: #2E2E33;
+  --ui-hover: #232326;
+  --ui-strong: #D4D4D8;
+  --ui-faint: #52525B;
+  --ui-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px -12px rgba(0, 0, 0, 0.6);
+}

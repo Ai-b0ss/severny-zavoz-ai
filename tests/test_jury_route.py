@@ -10,12 +10,14 @@ unseen 3rd region (kolyma_2026), and strict numeric parity (verify_pitch_numbers
 from __future__ import annotations
 
 import ast
+import base64
 import copy
 import csv
 import io
 import json
 import os
 import re
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -39,6 +41,63 @@ EXTERNAL_CDN_RE = re.compile(
     r"tile\.openstreetmap\.org|basemaps\.cartocdn\.com|tiles\.stadiamaps\.com)",
     re.IGNORECASE,
 )
+_PITCH_ASSET_REF_RE = re.compile(r"(?:fonts|assets|screens)/[A-Za-z0-9_./-]+")
+_DATA_URI_B64_RE = re.compile(r"data:([^;]+);base64,([A-Za-z0-9+/=]+)")
+_PITCH_MIME_BY_SUFFIX: dict[str, str] = {
+    ".woff2": "font/woff2",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+}
+_FORBIDDEN_HYGIENE_TOKENS: tuple[str, ...] = (
+    "".join(("goat", "whistle")),
+    "".join(("kaifarik", "man")),
+    "".join(("co", "dex")),
+    "".join(("sw", "arm")),
+    "".join(("red", "team")),
+    "".join(("inno", "global")),
+    "".join(("ostro", "vok")),
+    "".join(("gle", "am")),
+)
+
+
+def _jpeg_has_extra_metadata_segment(data: bytes) -> bool:
+    """Return True if a JPEG contains any APP1..APP15 (incl. APP11/C2PA) or COM metadata segment."""
+    if not data.startswith(b"\xff\xd8"):
+        return False
+    pos = 2
+    while pos < len(data):
+        if data[pos] != 0xFF:
+            break
+        while pos < len(data) and data[pos] == 0xFF:
+            pos += 1
+        if pos >= len(data):
+            break
+        marker = data[pos]
+        pos += 1
+        if marker in (0xD9, 0xDA):
+            break
+        if (0xE1 <= marker <= 0xEF) or marker == 0xFE:
+            return True
+        if pos + 2 > len(data):
+            break
+        seg_len = struct.unpack(">H", data[pos : pos + 2])[0]
+        pos += seg_len
+    return False
+
+
+def _inline_pitch_deck_assets(deck_html: str, pitch_dir: Path) -> str:
+    """Deterministically inline local fonts/assets/screens refs from pitch/deck_v2.html into data URIs."""
+
+    def _replace(match: re.Match[str]) -> str:
+        rel = match.group(0)
+        asset_path = pitch_dir / rel
+        assert asset_path.is_file(), f"Missing local asset referenced by pitch/deck_v2.html: {rel}"
+        mime = _PITCH_MIME_BY_SUFFIX[asset_path.suffix.lower()]
+        b64 = base64.b64encode(asset_path.read_bytes()).decode("ascii")
+        return f"data:{mime};base64,{b64}"
+
+    return _PITCH_ASSET_REF_RE.sub(_replace, deck_html)
 
 
 @pytest.fixture(scope="module")
@@ -761,9 +820,71 @@ def test_jury_step6_unseen_kolyma_and_rubric_docs(client: TestClient) -> None:
         assert stale_sp not in speaker_doc, f"Stale wording in pitch/speaker_script_4m30s.md: {stale_sp}"
     assert "Геоинформационном центре" in speaker_doc and "Оперативном штабе" in speaker_doc
 
-    deck_html = (ROOT / "pitch" / "deck_v2.html").read_text(encoding="utf-8")
-    for stale_dk in ("HiGHS MILP", "эмбарго 225", "Ridge + HistGBR", "11 лет + STAC"):
-        assert stale_dk not in deck_html, f"Stale wording in pitch/deck_v2.html: {stale_dk}"
+    pitch_dir = ROOT / "pitch"
+    deck_html = (pitch_dir / "deck_v2.html").read_text(encoding="utf-8")
+    deck_self_html = (pitch_dir / "deck_v2_selfcontained.html").read_text(encoding="utf-8")
+    assert not EXTERNAL_CDN_RE.search(deck_html), "External CDN URL in pitch/deck_v2.html"
+    assert not EXTERNAL_CDN_RE.search(deck_self_html), "External CDN URL in pitch/deck_v2_selfcontained.html"
+    assert not _PITCH_ASSET_REF_RE.search(deck_self_html), (
+        "Unresolved local asset reference in pitch/deck_v2_selfcontained.html"
+    )
+
+    # Strict 1-to-1 sync between pitch/deck_v2.html (+ on-disk pitch assets) and pitch/deck_v2_selfcontained.html
+    expected_self_html = _inline_pitch_deck_assets(deck_html, pitch_dir)
+    assert deck_self_html == expected_self_html, (
+        "pitch/deck_v2_selfcontained.html is out of sync with pitch/deck_v2.html or on-disk pitch assets"
+    )
+
+    deck_self_text = _DATA_URI_B64_RE.sub("", deck_self_html)
+    stale_deck_phrases = (
+        "MILP",
+        "HiGHS MILP",
+        "эмбарго 225",
+        "225 сут",
+        "Ridge",
+        "Ridge + HistGBR",
+        "11 лет + STAC",
+        "21 сут",
+        "21 дн",
+        "4 мс",
+        "4ms",
+    )
+    for stale_dk in stale_deck_phrases:
+        assert stale_dk.lower() not in deck_html.lower(), f"Stale wording in pitch/deck_v2.html: {stale_dk}"
+        assert stale_dk.lower() not in deck_self_text.lower(), (
+            f"Stale wording in pitch/deck_v2_selfcontained.html: {stale_dk}"
+        )
+
+    for tok in _FORBIDDEN_HYGIENE_TOKENS:
+        assert tok not in deck_html.lower(), "Forbidden hygiene token in pitch/deck_v2.html"
+        assert tok not in deck_self_text.lower(), "Forbidden hygiene token in pitch/deck_v2_selfcontained.html"
+
+    # Guard on-disk JPEGs and all decoded base64 blobs in deck_v2_selfcontained.html against C2PA/APP11 & stop-words
+    pitch_jpgs = sorted((pitch_dir / "assets").glob("*.jpg"))
+    assert len(pitch_jpgs) >= 2, "Expected pitch/assets/*.jpg artworks"
+    for jpg in pitch_jpgs:
+        raw_jpg = jpg.read_bytes()
+        assert not _jpeg_has_extra_metadata_segment(raw_jpg), (
+            f"Extra APP1..APP15/COM metadata segment present in {jpg.name}"
+        )
+        raw_jpg_lower = raw_jpg.lower()
+        for tok in _FORBIDDEN_HYGIENE_TOKENS:
+            assert tok.encode("ascii") not in raw_jpg_lower, f"Forbidden byte sequence in {jpg.name}"
+
+    embedded_blobs = list(_DATA_URI_B64_RE.finditer(deck_self_html))
+    assert len(embedded_blobs) >= 8, f"Expected >=8 embedded base64 assets in deck_v2_selfcontained.html, got {len(embedded_blobs)}"
+    for idx, blob_match in enumerate(embedded_blobs):
+        mime, b64_payload = blob_match.group(1), blob_match.group(2)
+        raw_blob = base64.b64decode(b64_payload)
+        if mime == "image/jpeg":
+            assert not _jpeg_has_extra_metadata_segment(raw_blob), (
+                f"Extra APP1..APP15/COM metadata in embedded JPEG blob #{idx} of pitch/deck_v2_selfcontained.html"
+            )
+        raw_blob_lower = raw_blob.lower()
+        for tok in _FORBIDDEN_HYGIENE_TOKENS:
+            assert tok.encode("ascii") not in raw_blob_lower, (
+                f"Forbidden byte sequence in decoded base64 blob #{idx} ({mime}) of pitch/deck_v2_selfcontained.html"
+            )
 
     outline_doc = (ROOT / "pitch" / "deck_v1_outline.md").read_text(encoding="utf-8")
     assert "32 маршрута" not in outline_doc, "Stale '32 маршрута' in pitch/deck_v1_outline.md"

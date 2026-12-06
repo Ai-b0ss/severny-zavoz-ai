@@ -914,7 +914,7 @@
 /* Phones: the brief shrinks to the river switch alone, under the 3D/2D row */
 @media (max-width: 640px) {
   .geo-brief {
-    top: 58px;
+    top: 10px;
     left: 10px;
     width: auto;
     right: 62px;
@@ -941,10 +941,10 @@
 }
 .rv-short { display: none; }
 
-/* ---------- node labels on the map: Inter 13.5 px, firm halo ---------- */
+/* ---------- node labels on the map: Inter 18 px, firm halo ---------- */
 .map-stage .shoal-pill {
   gap: 6px;
-  font: 600 15.5px/1.1 var(--font-sans);
+  font: 600 18px/1.1 var(--font-sans);
   letter-spacing: 0;
   text-shadow:
     0 0 2px var(--map-label-halo),
@@ -953,7 +953,7 @@
     0 1px 3px var(--map-label-halo);
 }
 .map-stage .shoal-depth {
-  font: 600 15px/1.1 var(--font-sans);
+  font: 600 17px/1.1 var(--font-sans);
   font-variant-numeric: tabular-nums;
 }
 .map-stage .shoal-depth[hidden] {
@@ -1184,4 +1184,31 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* 3D/2D: a vertical switch right under the zoom / theme stack (same width, same corner radius) */
+.app-shell .geo-view .geo-topbar {
+  top: calc(14px + 116px + 8px);
+  right: 14px;
+  left: auto;
+  flex-direction: column;
+  align-items: stretch;
+}
+.app-shell .geo-view .geo-topbar .ui-seg {
+  flex-direction: column;
+  width: 40px;
+  padding: 3px;
+  border-radius: 12px;
+}
+.app-shell .geo-view .geo-topbar .ui-seg-btn {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  justify-content: center;
+}
+@media (max-width: 640px) {
+  .app-shell .geo-view .geo-topbar {
+    top: calc(10px + 116px + 8px);
+    right: 10px;
+  }
 }

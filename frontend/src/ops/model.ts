@@ -284,18 +284,18 @@ export function mapParamsAt(
 
 export type AlertKind = "forecast" | "logistics" | "technical";
 export const ALERT_KIND_RU: Record<AlertKind, string> = {
-  forecast: "Прогнозный",
-  logistics: "Логистический",
-  technical: "Технический",
+  forecast: "Прогнозная",
+  logistics: "Логистическая",
+  technical: "Техническая",
 };
 
 export type AlertLifecycle = "detected" | "reviewed" | "decided" | "resolved";
 export const ALERT_LIFECYCLE: AlertLifecycle[] = ["detected", "reviewed", "decided", "resolved"];
 export const ALERT_LIFECYCLE_RU: Record<AlertLifecycle, string> = {
-  detected: "Обнаружен",
-  reviewed: "Рассмотрен",
+  detected: "Обнаружена",
+  reviewed: "Рассмотрена",
   decided: "Решение принято",
-  resolved: "Устранён",
+  resolved: "Устранена",
 };
 
 export interface OpsAlert {
@@ -490,7 +490,7 @@ export type AlertStateMap = Record<string, AlertStateEntry>;
 export type JournalKind = "decision" | "alert" | "run";
 export const JOURNAL_KIND_RU: Record<JournalKind, string> = {
   decision: "Решение диспетчера",
-  alert: "Алерт",
+  alert: "Угроза",
   run: "Запуск расчёта",
 };
 

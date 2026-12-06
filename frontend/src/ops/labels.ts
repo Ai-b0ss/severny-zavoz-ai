@@ -138,10 +138,10 @@ const OBJECTIVE_RU: Record<string, string> = {
   balanced: "сбалансированное решение",
 };
 const ALERT_STATUS_RU: Record<string, string> = {
-  detected: "обнаружен",
-  reviewed: "рассмотрен",
+  detected: "обнаружена",
+  reviewed: "рассмотрена",
   decision_made: "решение принято",
-  resolved: "устранён",
+  resolved: "устранена",
 };
 
 /** Server audit summaries carry ids and internal names (LATCH, job ids, plan ids): the dispatcher sees plain words. */
@@ -158,8 +158,8 @@ export function humanizeAuditText(text: string | null | undefined): string {
     .replace(/^Задача\s+(\w+)\s+\(\S+\)\s+завершилась ошибкой:.*$/, (_, k: string) => `Не удалось выполнить ${JOB_RU[k] ?? "задание"}`)
     .replace(/^Задача\s+\S+\s+прервана перезапуском/, "Задание прервано перезапуском сервера")
     .replace(/^Опубликована модель\s+\S+\s+\(предыдущая\s+\S+\s+в архиве\)/, "Опубликована новая версия модели прогноза")
-    .replace(/^Материализованы forecast-алерты региона\s+\S+\s+из скраббера\s+\((\d+) эпизодов\)/, "Алерты по прогнозу обновлены: $1")
-    .replace(/^Алерт\s+\S+:\s*(\w+)\s+—\s+(\w+)/, (_, a: string, b: string) => `Статус алерта: ${ALERT_STATUS_RU[a] ?? a} — ${ALERT_STATUS_RU[b] ?? b}`)
+    .replace(/^Материализованы forecast-алерты региона\s+\S+\s+из скраббера\s+\((\d+) эпизодов\)/, "Угрозы по прогнозу обновлены: $1")
+    .replace(/^Алерт\s+\S+:\s*(\w+)\s+—\s+(\w+)/, (_, a: string, b: string) => `Статус угрозы: ${ALERT_STATUS_RU[a] ?? a} — ${ALERT_STATUS_RU[b] ?? b}`)
     .replace(/(\d{4})-(\d{2})-(\d{2})/g, (_, y: string, m: string, d: string) => `${Number(d)} ${MONTHS_SHORT[Number(m) - 1]} ${y}`)
     .replace(/Цена ручного вмешательства/g, "Цена решения")
     .replace(/Cat-1/g, "кат. 1")

@@ -8,7 +8,7 @@ import { Card, HqHeader } from "./ui";
 
 /** Audit events worth a dispatcher's attention, in plain words (bootstrap/system noise is skipped). */
 const AUDIT_RU: Record<string, { kind: JournalKind; title: string }> = {
-  alert_status_changed: { kind: "alert", title: "Изменён статус алерта" },
+  alert_status_changed: { kind: "alert", title: "Изменён статус угрозы" },
   hitl_quote_created: { kind: "decision", title: "Решение подготовлено к подтверждению" },
   hitl_commit: { kind: "decision", title: "Решение диспетчера записано" },
   recommendation_accepted: { kind: "decision", title: "Рекомендация принята" },
@@ -89,7 +89,7 @@ export function JournalTab() {
       <HqHeader title="Журнал действий" />
       <Card
         title="Журнал решений диспетчера"
-        sub={server.ready ? "Единый журнал сервера штаба: алерты, расчёты и решения" : "Сервер штаба недоступен: показаны действия, сохранённые в этом браузере"}
+        sub={server.ready ? "Единый журнал сервера штаба: угрозы, расчёты и решения" : "Сервер штаба недоступен: показаны действия, сохранённые в этом браузере"}
       >
         <DataTable
           testId="journal-table"
@@ -104,7 +104,7 @@ export function JournalTab() {
               <select className="ui-select" value={kind} onChange={(e) => setKind(e.target.value as JournalKind | "all")} aria-label="Тип события" data-testid="journal-kind">
                 <option value="all">Все события</option>
                 <option value="decision">Решение диспетчера</option>
-                <option value="alert">Алерт</option>
+                <option value="alert">Угроза</option>
                 <option value="run">Запуск расчёта</option>
               </select>
               <select className="ui-select" value={region} onChange={(e) => setRegion(e.target.value)} aria-label="Регион">

@@ -192,8 +192,16 @@ def test_geo_center_chrome_timeline_and_rivers(browser: Browser, server_url: str
     assert brief.locator('[data-testid^="river-btn-"]').count() == 3
     switch = brief.locator(".geo-rivers")
     assert switch.evaluate("el => el.scrollWidth <= el.clientWidth + 1"), "river switch must fit the card"
-    proj = page.locator('[data-testid="projection-2D"]').bounding_box()
-    assert proj and proj["x"] > vw / 2, f"3D/2D must be on the right: {proj}"
+    # 3D/2D: a vertical switch right under the zoom / theme stack, aligned with it
+    p3 = page.locator('[data-testid="projection-3D"]').bounding_box()
+    p2 = page.locator('[data-testid="projection-2D"]').bounding_box()
+    zoom_out = page.locator('[data-testid="map-theme-toggle"]').bounding_box()
+    assert p3 and p2 and zoom_out
+    assert p2["y"] > p3["y"] and abs(p2["x"] - p3["x"]) < 1, "3D/2D must be stacked vertically"
+    assert p3["y"] > zoom_out["y"] + zoom_out["height"], "3D/2D sits under the map controls"
+    assert abs((p3["x"] + p3["width"] / 2) - (zoom_out["x"] + zoom_out["width"] / 2)) < 2, "3D/2D aligned with the controls"
+    # Wording: «угроза», never «алерт»
+    assert "алерт" not in page.locator('[data-testid="geo-brief"]').inner_text().lower()
     if vw > 640:
         assert page.locator('[data-testid^="brief-river-"]').count() == 3
     else:

@@ -2339,7 +2339,7 @@ export function ArcticMap({
       el.textContent = "!";
       el.setAttribute("data-testid", "map-alert-pin");
       el.setAttribute("data-alert-id", lead.id);
-      el.setAttribute("aria-label", `Алерт: ${lead.title}${pins.length > 1 ? ` и ещё ${pins.length - 1}` : ""}`);
+      el.setAttribute("aria-label", `Угроза: ${lead.title}${pins.length > 1 ? ` и ещё ${pins.length - 1}` : ""}`);
       el.title = lead.title;
 
       const box = document.createElement("div");
@@ -2365,7 +2365,7 @@ export function ArcticMap({
       if (pins.length > 3) {
         const more = document.createElement("div");
         more.className = "alert-pop-more";
-        more.textContent = `Ещё ${pins.length - 3} в Центре алертов`;
+        more.textContent = `Ещё ${pins.length - 3} в Центре угроз`;
         box.append(more);
       }
       const popup = new maplibregl.Popup({ offset: 16, closeOnClick: true, maxWidth: "300px", className: "alert-popup" }).setDOMContent(box);

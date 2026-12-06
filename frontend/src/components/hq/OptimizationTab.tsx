@@ -401,7 +401,7 @@ export function OptimizationTab() {
         </div>
       </div>
       {optimizationTarget?.nodeId && targetNode && (
-        <p className="muted small">Контекст: алерт по участку «{targetNode.node_name}».</p>
+        <p className="muted small">Контекст: угроза на участке «{targetNode.node_name}».</p>
       )}
       <FilterNote filterActive={filter !== "all"} actions={chosen?.actions ?? []} />
     </div>

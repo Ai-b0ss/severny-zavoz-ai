@@ -133,9 +133,9 @@ export interface RiverBrief {
 const alertsWord = (n: number) => {
   const m10 = n % 10;
   const m100 = n % 100;
-  if (m10 === 1 && m100 !== 11) return "алерт";
-  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return "алерта";
-  return "алертов";
+  if (m10 === 1 && m100 !== 11) return "угроза";
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return "угрозы";
+  return "угроз";
 };
 
 /**

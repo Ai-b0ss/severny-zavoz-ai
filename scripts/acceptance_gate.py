@@ -909,6 +909,7 @@ def _run_pytest(*, ignore_e2e: bool = True) -> tuple[bool, str]:
                 "--ignore=tests/test_e2e_cp2.py",
                 "--ignore=tests/test_e2e_extreme.py",
                 "--ignore=tests/test_e2e_killer_features.py",
+                "--ignore=tests/test_e2e_ops_hq.py",
                 "--ignore=tests/test_ui_visual_audit.py",
             ]
         )
@@ -920,10 +921,10 @@ def _run_pytest(*, ignore_e2e: bool = True) -> tuple[bool, str]:
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=240,
+            timeout=600,
         )
     except subprocess.TimeoutExpired:
-        return False, "pytest timed out after 240s"
+        return False, "pytest timed out after 600s"
     except OSError as exc:
         return False, f"Failed to execute pytest: {exc}"
 

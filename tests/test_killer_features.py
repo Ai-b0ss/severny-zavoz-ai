@@ -392,6 +392,7 @@ def test_whatif_agent_mocked_llm_tool_calling_and_error_fallback(
     monkeypatch: pytest.MonkeyPatch,
 ):
     """When LLM env vars are explicitly configured, tool-calling delegates numbers strictly to HiGHS MILP; errors fall back offline."""
+    monkeypatch.delenv("OFFLINE_MODE", raising=False)
     monkeypatch.setenv("WHATIF_LLM_API_KEY", "test-secret-key")
     monkeypatch.setenv("WHATIF_LLM_BASE_URL", "http://127.0.0.1:9999/v1")
     monkeypatch.setenv("WHATIF_LLM_MODEL", "qwen3.8-27b")

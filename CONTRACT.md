@@ -83,3 +83,42 @@
 - Эталонные CSV-выгрузки (живой HiGHS LP): [`docs/contracts/sample_export_yakutia.csv`](docs/contracts/sample_export_yakutia.csv), [`docs/contracts/sample_export_evenkia.csv`](docs/contracts/sample_export_evenkia.csv)
 - Детальный регламент интеграции, ИБ (152-ФЗ, 187-ФЗ, ФСТЭК) и пилота 2027: [`docs/integration-contract.md`](docs/integration-contract.md)
 - Интерактивная схема потоков данных: [`docs/data-flow.html`](docs/data-flow.html)
+- Handoff Оперативного штаба (Sprint 4B): [`docs/api/OPS_HQ_V8_HANDOFF.md`](docs/api/OPS_HQ_V8_HANDOFF.md), TS-типы [`docs/api/ops_hq_v8.types.ts`](docs/api/ops_hq_v8.types.ts)
+
+---
+
+## 6. Оперативный штаб и Геоинформационный центр (Sprint 4B)
+
+Полное описание DTO, ошибок, UI→API и curl-примеров — [`docs/api/OPS_HQ_V8_HANDOFF.md`](docs/api/OPS_HQ_V8_HANDOFF.md).
+
+**Хранилище.** PostgreSQL (`OPS_DATABASE_URL`, psycopg 3 + пул). Миграции идемпотентны, применяются при старте.
+Без БД legacy-эндпоинты работают как прежде, а доменные (`/api/ops/*`, `/api/alerts`, `/api/jobs`,
+`/api/recommendations`, `/hitl/*`) отвечают `503 storage_unavailable`. *Отклонение от исходного ТЗ (SQLite) — по требованию владельца проекта.*
+
+**Принципы.**
+- Backend — источник истины для алертов, решений, планов и job; frontend не пересчитывает solver и доменные статусы.
+- `null` = «нет данных» (причина в `coverage`/`reason_ru`), не ноль; даты симуляции `YYYY-MM-DD`, `*_at` — UTC ISO.
+- Нет утечки будущего: всё на `as_of_date` строится только из данных с датой ≤ `as_of_date`.
+- Планы immutable (`plan_id`, `plan_sha256`); принятие — только через LATCH (`/hitl/quote` → `/hitl/commit`), red gate и идемпотентность сохранены; `fgis_write_back = false`.
+- Ошибки: `{"detail", "error_code"}`; пагинация `{items, next_cursor, limit}` (`limit` ≤ 200).
+
+| Метод и путь | Назначение |
+| :--- | :--- |
+| `GET /api/ops/snapshot` | KPI с `metric_metadata`, серия `plan_fact_forecast`, разрезы, состояния сегментов, алерты, рекомендации на дату |
+| `GET /api/ops/timeline` | Дневная лента 2026 (`from`/`to`) |
+| `GET /api/ops/plans/{plan_id}` · `/comparison` | Сохранённый план · «До / После» по узлу × категории (`TransportLoadItem`) |
+| `GET /api/ops/forecasts/{forecast_id}` | Сохранённый прогноз |
+| `GET /api/ops/audit` | Единый журнал событий |
+| `GET/PATCH /api/alerts…` | Реестр и lifecycle `detected → reviewed → decision_made → resolved` (оптимистичная блокировка `expected_version`) |
+| `POST/GET /api/jobs…` | `forecast_inference`, `optimization`, `model_training` (202 + polling `poll_after_ms`, идемпотентность) |
+| `GET /api/ml/models…` | Реестр версий модели, capabilities инференса/обучения |
+| `GET /api/recommendations…`, `POST …/{id}/decision` | Рекомендации плана; принять (через LATCH) / отклонить с причиной |
+| `GET /api/regions/{id}/reference`, `/observations`, `/logistics`, `/compare-2026/timeline` | Справочник, наблюдения, расчётная логистика, дневная ретроспектива |
+
+**Расширения legacy (обратно совместимы).** `POST /reroute` и `/hitl/quote`: необязательные `objective`
+(`max_delivery | min_cost | min_risk | balanced`), `max_budget_increase_pct`, `baseline_plan_id`, `allow_aviation`,
+`allow_partial_load`, `allow_reallocation` (capability = false). Без них ответ бит-в-бит прежний.
+`/hitl/commit` и `/hitl/journal` хранятся в PostgreSQL. `/pareto`: `portfolio_mode = legacy_scenarios` (по умолчанию) | `objectives`.
+
+**Цели.** Лексикографически поверх того же HiGHS LP. Первый уровень — минимум недовоза категории 1, последний — прежняя обобщённая стоимость. `balanced` — нормированная (utopia/nadir) сумма трёх метрик. Бюджет: лимит транспортных затрат = база × (1 + pct/100). База — `saved_plan` (`baseline_plan_id`) или `computed_legacy_baseline`.
+

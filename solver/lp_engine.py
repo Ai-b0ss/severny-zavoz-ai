@@ -8,7 +8,7 @@ from typing import Any
 
 import numpy as np
 from scipy.optimize import linprog
-from scipy.sparse import lil_matrix
+from scipy.sparse import csr_matrix, lil_matrix, vstack
 
 
 # ASSUMPTION: рейс с меньшей загрузкой не выпускается из-за операционных потерь.
@@ -78,6 +78,22 @@ class LPResult:
     duals: dict[str, Any] = field(default_factory=dict)
     rejected_modes: tuple[dict[str, Any], ...] = ()
     node_mode_stats: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
+    # Заполняется только при явной цели (objective) или бюджетном лимите; legacy-вызов оставляет пустым.
+    objective_info: dict[str, Any] = field(default_factory=dict)
+
+
+# Цели оптимизации Sprint 4B (см. CONTRACT.md §Objectives). None = прежняя (legacy) обобщённая стоимость.
+OBJECTIVES = ("max_delivery", "min_cost", "min_risk", "balanced")
+# ASSUMPTION: вес категории 1 (жизнеобеспечение, 411-ФЗ) в тоннажных целях — в 10 раз выше категории 2;
+# совпадает с соотношением существующего приоритетного tie-break EARLY_DISPATCH (10 : 1).
+CATEGORY_PRIORITY_WEIGHT = {1: 10.0, 2: 1.0}
+# Допуск фиксации уровня лексикографической цели (относительный + абсолютный), чтобы следующий
+# уровень не стал недопустимым из-за численной погрешности HiGHS.
+LEX_REL_TOL = 1e-7
+LEX_ABS_TOL = 1e-4
+MAX_BUDGET_TIGHTEN_ITERATIONS = 5
+# Абсолютный допуск бюджетного лимита (₽): точность хранения затрат в DTO — 1e-4 млн ₽ = 100 ₽ (округление, не резерв).
+BUDGET_ABS_TOL_RUB = 100.0
 
 
 def _vessel_hull_cm(vessel: dict[str, Any], ukc_cm: int) -> float:
@@ -502,8 +518,19 @@ def optimize(
     water_capacity_factor: float = 1.0,
     fuel_capacity_factor: float = 1.0,
     wind_setdown_by_node: dict[str, int] | None = None,
+    allow_aviation: bool = True,
+    objective: str | None = None,
+    transport_budget_rub: float | None = None,
 ) -> LPResult:
     """Solve the multi-day LP.
+
+    ``allow_aviation`` — False запрещает авиамост (верхняя граница переменных = 0, мера в rejected).
+
+    ``objective`` — None = прежняя обобщённая стоимость (bit-for-bit legacy). Иначе одна из
+    ``OBJECTIVES``; решается лексикографически (см. ``_solve_objective_stages``).
+
+    ``transport_budget_rub`` — верхняя граница транспортных затрат LP-части плана (тот же показатель,
+    что ``LPResult.transport_rub``, включая округление авиарейсов до целых бортов).
 
     ``allow_defer`` — разрешить меру DEFERRED (груз ждёт следующего прогноза). Нужна разовому плану;
     ежедневная симуляция сезона пересчитывает план каждый день, и там мера только задерживает рейсы.
@@ -520,6 +547,12 @@ def optimize(
     multipliers in ``[0.0, 1.0]`` (vessel breakdowns & bunker/diesel fuel rationing). At ``1.0``
     the LP formulation is identical bit-for-bit to the undisrupted baseline.
     """
+    if objective is not None and objective not in OBJECTIVES:
+        raise ValueError(f"objective должен быть одним из {OBJECTIVES}, получено {objective!r}")
+    if transport_budget_rub is not None and (
+        not math.isfinite(float(transport_budget_rub)) or float(transport_budget_rub) < 0.0
+    ):
+        raise ValueError("transport_budget_rub должен быть конечным числом ≥ 0")
     if risk_quantile is not None:
         if not math.isfinite(float(risk_quantile)) or not (0.05 <= float(risk_quantile) <= 0.50):
             raise ValueError(f"risk_quantile должен быть в [0.05, 0.50], получено {risk_quantile!r}")
@@ -746,6 +779,17 @@ def optimize(
                     }
                 )
 
+        if not allow_aviation:
+            rejected_modes.append(
+                {
+                    "node_id": node_id,
+                    "node_name": node["name"],
+                    "mode": "AVIATION_AN26",
+                    "reason_code": "DISABLED_BY_REQUEST",
+                    "available_depth_cm": 0,
+                    "required_depth_cm": 0,
+                }
+            )
         if not allow_winter_road:
             rejected_modes.append(
                 {
@@ -837,18 +881,20 @@ def optimize(
                             "empty_req": empty_req,
                             "cost": cost,
                             "transport_cost": tariff / fraction,
+                            "risk_cost": p["risk"] * failure_cost(effective_tariff, fraction) + return_risk_cost,
+                            "late": 0.0,
                             "daily_coef": cycle_days / (fraction * capacity),
                             "upper": None,
                         }
                     )
                 if later is not None:
                     effective_tariff = tariff / later["fraction"]
-                    expected = (
-                        effective_tariff
-                        + later["risk"] * failure_cost(effective_tariff, later["fraction"])
+                    later_risk_part = (
+                        later["risk"] * failure_cost(effective_tariff, later["fraction"])
                         + later["return_risk"] * EMPTY_RETURN_WAIT_TRANSITS * transit * demurrage_rate
                         / (capacity * later["fraction"])
                     )
+                    expected = effective_tariff + later_risk_part
                     defer_rows[mode] = max(defer_rows.get(mode, 0.0), vessels_cnt * later["days"])
                     variables.append(
                         {
@@ -867,6 +913,11 @@ def optimize(
                             "cost": expected + DEFER_PREMIUM_SHARE * tariff
                             + ((issued - decision_date).days + DAILY_HORIZON_DAYS) * priority_tie,
                             "transport_cost": expected,
+                            # Ожидаемая цена срыва уже входит в expected; в риск-метрике учитываем её и
+                            # надбавку за перенос решения (DEFER_PREMIUM_SHARE).
+                            "risk_cost": later_risk_part + DEFER_PREMIUM_SHARE * tariff,
+                            # Груз не отправлен внутри горизонта — для цели max_delivery это не «доставлено в срок».
+                            "late": 1.0,
                             "daily_coef": cycle_days / (later["fraction"] * capacity),
                             "node_vessel_days": vessels_cnt * later["days"],
                             "winter_share": later["risk"] if allow_winter_road else 0.0,
@@ -888,6 +939,9 @@ def optimize(
                         "empty_req": 0.0,
                         "cost": float(fleet["WINTER_ROAD"]["tariff_rub_per_ton"]),
                         "transport_cost": float(fleet["WINTER_ROAD"]["tariff_rub_per_ton"]),
+                        "risk_cost": 0.0,
+                        # Прибытие по зимнику после ледостава узла = несвоевременная доставка (мёртвый сезон).
+                        "late": 1.0 if winter_open > node_freeze else 0.0,
                         "daily_coef": 0.0,
                         "upper": demand * (1.0 - perishable_share) if category == 1 else None,
                     }
@@ -915,8 +969,10 @@ def optimize(
                     "empty_req": 0.0,
                     "cost": avia_unit_cost,
                     "transport_cost": avia_unit_cost,
+                    "risk_cost": 0.0,
+                    "late": 0.0,
                     "daily_coef": 0.0,
-                    "upper": None,
+                    "upper": None if allow_aviation else 0.0,
                 }
             )
             variables.append(
@@ -933,6 +989,8 @@ def optimize(
                     "empty_req": 0.0,
                     "cost": cat1_penalty if category == 1 else cat2_penalty,
                     "transport_cost": 0.0,
+                    "risk_cost": 0.0,
+                    "late": 0.0,
                     "daily_coef": 0.0,
                     "upper": None,
                 }
@@ -1100,22 +1158,69 @@ def optimize(
             if variable["winter_share"] > 0.0:
                 upper[upper_row_idx[("season", "WINTER_ROAD")], column] = variable["winter_share"]
 
-    result = linprog(
-        np.array([variable["cost"] for variable in variables], dtype=float),
-        A_ub=upper.tocsr(),
-        b_ub=np.array(bounds, dtype=float),
-        A_eq=eq.tocsr(),
-        b_eq=np.array(list(demand_rows.values()), dtype=float),
-        bounds=[(0.0, variable["upper"]) for variable in variables],
-        method="highs",
-        options={
-            "presolve": True,
-            "primal_feasibility_tolerance": 1e-7,
-            "dual_feasibility_tolerance": 1e-7,
-        },
+    aircraft = fleet["AVIATION_AN26"]
+    flight_capacity = max(0.1, float(aircraft["capacity_tons"]))
+    flight_cost = float(
+        aircraft.get("cost_per_flight_rub", float(aircraft["tariff_rub_per_ton"]) * flight_capacity)
     )
-    if not result.success:
-        raise RuntimeError(f"LP не нашёл план: {result.message}")
+
+    def _rounding_cost(x: np.ndarray) -> float:
+        extra = 0.0
+        for node in region["nodes"]:
+            node_tons = sum(
+                float(amount)
+                for variable, amount in zip(variables, x)
+                if amount > 1e-6 and variable["mode"] == "AVIATION_AN26" and variable["node"] == node["id"]
+            )
+            if node_tons > 1e-8:
+                extra += (
+                    math.ceil((node_tons - 1e-8) / flight_capacity) * flight_cost
+                    - node_tons * flight_cost / flight_capacity
+                )
+        return extra
+
+    objective_info: dict[str, Any] = {}
+    if objective is None and transport_budget_rub is None:
+        result = linprog(
+            np.array([variable["cost"] for variable in variables], dtype=float),
+            A_ub=upper.tocsr(),
+            b_ub=np.array(bounds, dtype=float),
+            A_eq=eq.tocsr(),
+            b_eq=np.array(list(demand_rows.values()), dtype=float),
+            bounds=[(0.0, variable["upper"]) for variable in variables],
+            method="highs",
+            options={
+                "presolve": True,
+                "primal_feasibility_tolerance": 1e-7,
+                "dual_feasibility_tolerance": 1e-7,
+            },
+        )
+        if not result.success:
+            raise RuntimeError(f"LP не нашёл план: {result.message}")
+    else:
+        budget_eff = float(transport_budget_rub) if transport_budget_rub is not None else None
+        iterations = 0
+        while True:
+            result, objective_info = _solve_objective_stages(
+                variables,
+                upper.tocsr(),
+                np.array(bounds, dtype=float),
+                eq.tocsr(),
+                np.array(list(demand_rows.values()), dtype=float),
+                objective=objective,
+                transport_budget_rub=budget_eff,
+            )
+            if transport_budget_rub is None:
+                break
+            actual = float(np.dot([v["transport_cost"] for v in variables], result.x)) + _rounding_cost(result.x)
+            excess = actual - float(transport_budget_rub)
+            iterations += 1
+            if excess <= 2 * BUDGET_ABS_TOL_RUB or iterations >= MAX_BUDGET_TIGHTEN_ITERATIONS or budget_eff is None:
+                objective_info["budget_tighten_iterations"] = iterations
+                objective_info["budget_respected_after_rounding"] = bool(excess <= 2 * BUDGET_ABS_TOL_RUB)
+                break
+            # Дискретные авиарейсы округляются вверх после LP: ужесточаем лимит LP на перерасход.
+            budget_eff = max(0.0, budget_eff - excess - 1.0)
 
     # Extract HiGHS dual shadow prices for explain layer
     duals = _extract_lp_duals(
@@ -1154,11 +1259,6 @@ def optimize(
             )
         )
 
-    aircraft = fleet["AVIATION_AN26"]
-    flight_capacity = max(0.1, float(aircraft["capacity_tons"]))
-    flight_cost = float(
-        aircraft.get("cost_per_flight_rub", float(aircraft["tariff_rub_per_ton"]) * flight_capacity)
-    )
     flight_rounding_cost = 0.0
     for node in region["nodes"]:
         node_tons = sum(
@@ -1170,9 +1270,44 @@ def optimize(
                 - node_tons * flight_cost / flight_capacity
             )
     transport += flight_rounding_cost
+    if objective_info:
+        x = np.asarray(result.x, dtype=float)
+        legacy_cost = float(np.dot([v["cost"] for v in variables], x))
+        risk_rub = float(np.dot([v["risk_cost"] for v in variables], x))
+        late_tons = {1: 0.0, 2: 0.0}
+        deferred_tons = {1: 0.0, 2: 0.0}
+        unmet_tons = {1: 0.0, 2: 0.0}
+        for v, amount in zip(variables, x):
+            if amount <= 1e-6:
+                continue
+            if v["mode"] == "UNMET_DEMAND":
+                unmet_tons[v["category"]] += float(amount)
+            elif v["mode"] == "DEFERRED":
+                deferred_tons[v["category"]] += float(amount)
+            elif v["late"] > 0:
+                late_tons[v["category"]] += float(amount)
+        objective_info["metrics"] = {
+            "transport_rub": round(transport, 2),
+            "expected_risk_rub": round(risk_rub, 2),
+            "unmet_penalty_rub": round(penalty, 2),
+            "generalized_cost_rub": round(legacy_cost + flight_rounding_cost, 2),
+            "unmet_tons_by_category": {str(k): round(v, 4) for k, v in unmet_tons.items()},
+            "deferred_tons_by_category": {str(k): round(v, 4) for k, v in deferred_tons.items()},
+            "late_tons_by_category": {str(k): round(v, 4) for k, v in late_tons.items()},
+            "flight_rounding_rub": round(flight_rounding_cost, 2),
+        }
+        if transport_budget_rub is not None:
+            objective_info["budget"] = {
+                "limit_rub": round(float(transport_budget_rub), 2),
+                "used_rub": round(transport, 2),
+                "within_limit": bool(transport <= float(transport_budget_rub) + 2 * BUDGET_ABS_TOL_RUB),
+            }
+        objective_rub_value = legacy_cost + flight_rounding_cost
+    else:
+        objective_rub_value = float(result.fun) + flight_rounding_cost
     return LPResult(
         shipments=tuple(shipments),
-        objective_rub=float(result.fun) + flight_rounding_cost,
+        objective_rub=objective_rub_value,
         transport_rub=transport,
         penalty_rub=penalty,
         n_vars=len(variables),
@@ -1180,7 +1315,136 @@ def optimize(
         duals=duals,
         rejected_modes=tuple(rejected_modes),
         node_mode_stats=node_mode_stats,
+        objective_info=objective_info,
     )
+
+
+def _lex_tol(value: float) -> float:
+    return LEX_REL_TOL * max(1.0, abs(value)) + LEX_ABS_TOL
+
+
+def _solve_objective_stages(
+    variables: list[dict[str, Any]],
+    a_ub: csr_matrix,
+    b_ub: np.ndarray,
+    a_eq: csr_matrix,
+    b_eq: np.ndarray,
+    *,
+    objective: str | None,
+    transport_budget_rub: float | None,
+) -> tuple[Any, dict[str, Any]]:
+    """Лексикографическое решение цели на том же LP (те же переменные и физические ограничения).
+
+    Векторы (на тонну): T — транспортные затраты (как ``LPResult.transport_rub``), R — ожидаемая цена
+    срыва/простоя (риск), U — штраф недовоза (только UNMET_DEMAND), W — вес категории (1: 10, 2: 1).
+    Уровень 0 (для всех явных целей): минимум недовоза кат. 1 (обязательство 411-ФЗ). Далее:
+
+    - ``min_cost``: T + U → R → legacy;
+    - ``min_risk``: R + U → T → legacy;
+    - ``max_delivery``: W·unmet → W·(deferred + late) → legacy;
+    - ``balanced``: якоря трёх целей дают утопию/надир метрик (T+U), (R+U), D = W·(unmet+deferred+late);
+      минимизируется Σ m_k / (nadir_k − utopia_k) с равными весами → legacy.
+
+    Каждый уровень фиксируется ограничением ``c_k·x ≤ opt_k + tol`` перед следующим.
+    """
+    n = len(variables)
+    t_vec = np.array([float(v["transport_cost"]) for v in variables])
+    r_vec = np.array([float(v.get("risk_cost", 0.0)) for v in variables])
+    u_vec = np.array([float(v["cost"]) if v["mode"] == "UNMET_DEMAND" else 0.0 for v in variables])
+    w_vec = np.array([CATEGORY_PRIORITY_WEIGHT.get(int(v["category"]), 1.0) for v in variables])
+    unmet_mask = np.array([1.0 if v["mode"] == "UNMET_DEMAND" else 0.0 for v in variables])
+    late_mask = np.array([float(v.get("late", 0.0)) if v["mode"] != "UNMET_DEMAND" else 0.0 for v in variables])
+    cat1_unmet = np.array(
+        [1.0 if v["mode"] == "UNMET_DEMAND" and int(v["category"]) == 1 else 0.0 for v in variables]
+    )
+    legacy = np.array([float(v["cost"]) for v in variables])
+    var_bounds = [(0.0, v["upper"]) for v in variables]
+
+    rows: list[np.ndarray] = []
+    rhs: list[float] = []
+    if transport_budget_rub is not None:
+        rows.append(t_vec)
+        # +BUDGET_ABS_TOL_RUB: база хранится с точностью 100 ₽; без допуска лимит «= база» даёт ложный недовоз.
+        rhs.append(float(transport_budget_rub) + BUDGET_ABS_TOL_RUB)
+
+    def _solve(c: np.ndarray) -> Any:
+        if rows:
+            extra = csr_matrix(np.vstack(rows))
+            a = vstack([a_ub, extra], format="csr")
+            b = np.concatenate([b_ub, np.array(rhs, dtype=float)])
+        else:
+            a, b = a_ub, b_ub
+        res = linprog(
+            c,
+            A_ub=a,
+            b_ub=b,
+            A_eq=a_eq,
+            b_eq=b_eq,
+            bounds=var_bounds,
+            method="highs",
+            options={"presolve": True, "primal_feasibility_tolerance": 1e-7, "dual_feasibility_tolerance": 1e-7},
+        )
+        if not res.success:
+            raise RuntimeError(f"LP не нашёл план (цель {objective}): {res.message}")
+        return res
+
+    stages_out: list[dict[str, Any]] = []
+
+    def _stage(name: str, c: np.ndarray, fix: bool = True) -> Any:
+        res = _solve(c)
+        val = float(np.dot(c, res.x))
+        stages_out.append({"name": name, "value": round(val, 6)})
+        if fix:
+            rows.append(c)
+            rhs.append(val + _lex_tol(val))
+        return res
+
+    if objective is not None:
+        _stage("cat1_unmet_tons", cat1_unmet)
+
+    metric_tu = t_vec + u_vec
+    metric_ru = r_vec + u_vec
+    metric_d = w_vec * (unmet_mask + late_mask)
+    normalization: dict[str, Any] | None = None
+    if objective == "min_cost":
+        _stage("transport_plus_unmet_penalty_rub", metric_tu)
+        _stage("expected_risk_rub", r_vec)
+        res = _stage("generalized_cost_tiebreak_rub", legacy, fix=False)
+    elif objective == "min_risk":
+        _stage("expected_risk_plus_unmet_penalty_rub", metric_ru)
+        _stage("transport_rub", t_vec)
+        res = _stage("generalized_cost_tiebreak_rub", legacy, fix=False)
+    elif objective == "max_delivery":
+        _stage("weighted_unmet_tons", w_vec * unmet_mask)
+        _stage("weighted_deferred_or_late_tons", w_vec * late_mask)
+        res = _stage("generalized_cost_tiebreak_rub", legacy, fix=False)
+    elif objective == "balanced":
+        base_rows, base_rhs = list(rows), list(rhs)
+        anchors = []
+        for metric in (metric_tu, metric_ru, metric_d):
+            anchors.append(_solve(metric).x)
+        vals = np.array([[float(np.dot(m, x)) for m in (metric_tu, metric_ru, metric_d)] for x in anchors])
+        utopia = vals.min(axis=0)
+        nadir = vals.max(axis=0)
+        span = np.maximum(nadir - utopia, 1e-9 * np.maximum(1.0, np.abs(utopia)) + 1e-6)
+        rows[:], rhs[:] = base_rows, base_rhs
+        combined = metric_tu / span[0] + metric_ru / span[1] + metric_d / span[2]
+        _stage("normalized_sum", combined)
+        res = _stage("generalized_cost_tiebreak_rub", legacy, fix=False)
+        normalization = {
+            "metrics": ["transport_plus_unmet_penalty_rub", "expected_risk_plus_unmet_penalty_rub",
+                        "weighted_undelivered_or_late_tons"],
+            "utopia": [round(float(v), 4) for v in utopia],
+            "nadir": [round(float(v), 4) for v in nadir],
+            "weights": [1.0, 1.0, 1.0],
+        }
+    else:
+        res = _stage("generalized_cost_rub", legacy, fix=False)
+
+    info: dict[str, Any] = {"objective": objective, "stages": stages_out, "n_vars": n}
+    if normalization is not None:
+        info["normalization"] = normalization
+    return res, info
 
 
 def _extract_lp_duals(

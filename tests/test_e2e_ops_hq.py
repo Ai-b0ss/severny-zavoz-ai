@@ -8,6 +8,7 @@ errors and zero page errors. Set SZ_E2E_SHOTS=<dir> to keep screenshots of every
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -88,15 +89,30 @@ def browser() -> Iterator[Browser]:
             b.close()
 
 
+# HQ storage endpoints (PostgreSQL, CONTRACT §6) answer 503 storage_unavailable when the API runs
+# without OPS_DATABASE_URL, as this offline e2e server does; the UI falls back to its local journal.
+_STORAGE_PATHS = re.compile(r"/api/(regions/[^/]+/hitl/journal|ops/|alerts|jobs)")
+
+
 class _Watch:
     def __init__(self) -> None:
         self.external: list[str] = []
         self.console_errors: list[str] = []
         self.page_errors: list[str] = []
+        self.storage_503 = 0
 
     def assert_clean(self) -> None:
         assert self.external == [], f"external requests: {self.external}"
-        assert self.console_errors == [], f"console errors: {self.console_errors}"
+        errors = list(self.console_errors)
+        # Drop exactly as many generic «503» resource errors as there were storage_unavailable answers
+        budget = self.storage_503
+        kept = []
+        for e in errors:
+            if budget and "Failed to load resource" in e and "503" in e:
+                budget -= 1
+                continue
+            kept.append(e)
+        assert kept == [], f"console errors: {kept}"
         assert self.page_errors == [], f"page errors: {self.page_errors}"
 
 
@@ -117,6 +133,12 @@ def _open(browser: Browser, url: str, width: int, height: int, query: str = "") 
     page = ctx.new_page()
     page.on("console", lambda m: watch.console_errors.append(m.text) if m.type == "error" else None)
     page.on("pageerror", lambda e: watch.page_errors.append(str(e)))
+
+    def on_response(resp: Any) -> None:
+        if resp.status == 503 and _STORAGE_PATHS.search(urllib.parse.urlparse(resp.url).path):
+            watch.storage_503 += 1
+
+    page.on("response", on_response)
     page.goto(f"{url}/{query}", wait_until="domcontentloaded", timeout=25000)
     page.wait_for_selector('[data-testid="sidenav"]', timeout=15000)
     return page, watch

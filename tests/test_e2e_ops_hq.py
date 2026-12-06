@@ -280,6 +280,13 @@ def test_overview_kpis_alerts_and_map_fly(browser: Browser, server_url: str) -> 
     assert page.locator(".kpi-grid .glow-ring").count() == 8
     assert page.locator(".glow-ring").count() == 8, "GlowingEffect is reserved for the Overview KPI cards"
     assert page.locator('[data-testid="transport-load-icon"]').count() >= 2
+    saving_kpi_text = page.locator('[data-testid="kpi-saving"]').inner_text()
+    assert "К статус-кво 2026" in saving_kpi_text and "≤14 сут" in saving_kpi_text
+    assert "К факту 2026" not in saving_kpi_text
+    reco_text = page.locator('[data-testid="overview-reco-yakutia_2026"]').inner_text()
+    assert "До · статус-кво 2026" in reco_text
+    assert "5\xa0553,7" in reco_text or "5 553,7" in reco_text
+    assert "5\xa0488,1" in reco_text or "5 488,1" in reco_text
 
     # Alert center: lifecycle + show on map moves the camera and marks the alert as reviewed
     page.locator('[data-testid="nav-tab-alerts"]').click()
@@ -346,6 +353,12 @@ def test_forecast_monitoring_retro_honesty(browser: Browser, server_url: str) ->
     status = page.locator('[data-testid="retrain-status"]')
     status.wait_for(state="visible", timeout=5000)
     assert "ml.train" in status.inner_text()
+    v3_text = page.locator('[data-testid="forecast-v3-details"]').inner_text()
+    assert "FDD_since_September" not in v3_text
+    assert "🔵" not in v3_text
+    assert "2026-09-" not in v3_text and "2026-10-" not in v3_text
+    assert "Сумма отрицательных температур" in v3_text
+    assert "09.10.2026" in v3_text
 
     page.locator('[data-testid="nav-tab-monitoring"]').click()
     page.wait_for_selector('[data-testid="table-deliveries"]', timeout=15000)
@@ -360,9 +373,82 @@ def test_forecast_monitoring_retro_honesty(browser: Browser, server_url: str) ->
     page.wait_for_selector('[data-testid^="retro-metric-"]', timeout=15000)
     text = page.locator('[data-testid="tab-retro"]').inner_text()
     assert "Факт" in text and "Модель" in text
-    yak_retro = page.locator('[data-testid="retro-yakutia_2026"]').inner_text()
-    assert "5 553,7" in yak_retro or "5\u00a0553,7" in yak_retro, f"Expected Yakutia status-quo cost 5 553,7 in RetroTab: {yak_retro}"
-    assert "5 488,1" in yak_retro or "5\u00a0488,1" in yak_retro, f"Expected Yakutia system cost 5 488,1 in RetroTab: {yak_retro}"
-    assert "429,5" in yak_retro, f"Expected Yakutia status-quo idle days 429,5 in RetroTab: {yak_retro}"
+    assert "HiGHS MILP" not in text
+
+    # P0 parity invariant: status_quo_2026 > system on RetroTab (never cheaper as_was_2026!)
+    yak_card = page.locator('[data-testid="retro-yakutia_2026"]')
+    yak_cost = yak_card.locator('[data-testid="retro-metric-cost"]')
+    sq_cost = float(yak_cost.get_attribute("data-value-a") or "0")
+    sys_cost = float(yak_cost.get_attribute("data-value-b") or "0")
+    assert sq_cost > sys_cost > 0, f"Yakutia status quo ({sq_cost}) must exceed system ({sys_cost})"
+    assert yak_cost.locator(".pb-delta.is-good").count() == 1
+    yak_avia = yak_card.locator('[data-testid="retro-metric-aviation"]')
+    assert float(yak_avia.get_attribute("data-value-a") or "0") == 46
+    assert float(yak_avia.get_attribute("data-value-b") or "0") == 37
+    assert yak_avia.locator(".pb-delta.is-good").count() == 1
+    yak_idle = yak_card.locator('[data-testid="retro-idle"]').inner_text()
+    assert "Статус-кво: н/д" not in yak_idle
+    assert "429,5" in yak_idle
+    yak_fact = yak_card.locator('[data-testid="retro-fact"]').inner_text()
+    assert "105" in yak_fact and "Факт" in yak_fact
+
+    # Switch to all basins and verify Evenkia parity + neutral zero-delta styling
+    page.locator('[data-testid="hq-river-filter"] [data-river="all"]').click()
+    ev_card = page.locator('[data-testid="retro-evenkia_2026"]')
+    ev_card.wait_for(state="visible", timeout=10000)
+    ev_cost = ev_card.locator('[data-testid="retro-metric-cost"]')
+    ev_sq = float(ev_cost.get_attribute("data-value-a") or "0")
+    ev_sys = float(ev_cost.get_attribute("data-value-b") or "0")
+    assert ev_sq > ev_sys > 0, f"Evenkia status quo ({ev_sq}) must exceed system ({ev_sys})"
+    assert ev_cost.locator(".pb-delta.is-good").count() == 1
+    assert ev_card.locator('[data-testid="retro-metric-aviation"] .pb-delta.is-bad').count() == 0
+    ev_idle = ev_card.locator('[data-testid="retro-idle"]').inner_text()
+    assert "100,2" in ev_idle
+    ev_fact = ev_card.locator('[data-testid="retro-fact"]').inner_text()
+    assert "57" in ev_fact and "Факт" in ev_fact
+
+    # Dark theme chart tokens switch to high-contrast light zinc series
+    page.locator('[data-testid="nav-geo"]').click()
+    page.locator('[data-testid="map-theme-toggle"]').click()
+    page.wait_for_function("() => document.documentElement.getAttribute('data-theme') === 'dark'", timeout=5000)
+    dark_tokens = page.evaluate("""() => {
+        const s = getComputedStyle(document.documentElement);
+        return {
+            river: s.getPropertyValue('--chart-mode-river').trim().toUpperCase(),
+            barB: s.getPropertyValue('--chart-bar-b').trim().toUpperCase(),
+        };
+    }""")
+    assert dark_tokens["river"] == "#F4F4F5", dark_tokens
+    assert dark_tokens["barB"] == "#E4E4E7", dark_tokens
+
+    watch.assert_clean()
+    page.context.close()
+
+
+def test_optimization_offline_accept_respects_health_storage_flag(browser: Browser, server_url: str) -> None:
+    """When /api/health reports ops_storage_ready=false, Accept uses local Shadow Mode with 0 HTTP 503s."""
+    page, watch = _open(browser, server_url, 1440, 900, "?view=hq&tab=optimization&region=yana")
+
+    def patch_health(route: Any) -> None:
+        resp = route.fetch()
+        import json
+        body = json.loads(resp.text())
+        body["ops_storage_ready"] = False
+        route.fulfill(response=resp, body=json.dumps(body, ensure_ascii=False), headers={**resp.headers, "content-type": "application/json"})
+
+    page.route("**/api/health", patch_health)
+    page.reload(wait_until="domcontentloaded")
+    page.wait_for_selector('[data-testid="opt-run"]', timeout=20000)
+    page.locator('[data-testid="goal-balanced"]').click()
+    page.locator('[data-testid="opt-run"]').click()
+    page.wait_for_selector('[data-testid="opt-result"]', timeout=60000)
+
+    page.locator('[data-testid="opt-accept"]').click()
+    page.wait_for_selector('[data-testid="opt-quote"]', timeout=10000)
+    assert "автономный Shadow Mode" in page.locator('[data-testid="opt-quote"]').inner_text()
+    page.locator('[data-testid="opt-commit"]').click()
+    page.wait_for_selector('[data-testid="opt-decision-status"]', timeout=10000)
+    assert "локальном журнале" in page.locator('[data-testid="opt-decision-status"]').inner_text()
+
     watch.assert_clean()
     page.context.close()

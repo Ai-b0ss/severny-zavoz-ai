@@ -10,13 +10,13 @@ export function RetroTab() {
     <div className="hq-page" data-testid="tab-retro">
       <HqHeader title="Ретроспектива" />
       <p className="muted">
-        Навигация 2026: «Статус-кво» — причинный расчёт без прогноза глубины (та же модель флота), «С корректировками системы» — базовый сценарий HiGHS LP
-        (горизонт ≤14 сут). Каждое значение помечено: Факт / Модель / Допущение.
+        Навигация 2026: «Статус-кво» — сезонный прогон без прогноза глубин на едином движке флота, «С системой» — базовый сценарий HiGHS LP
+        (горизонт ≤14 сут) на тех же данных. Справочный факт 2026 указан отдельно; каждое значение помечено: Факт / Модель / Допущение.
       </p>
       <Legend
         items={[
-          { label: "Статус-кво", swatch: <SwatchBox color="#D4D4D8" /> },
-          { label: "С системой", swatch: <SwatchBox color="#3F3F46" /> },
+          { label: "Статус-кво", swatch: <SwatchBox color="var(--chart-bar-a)" /> },
+          { label: "С системой", swatch: <SwatchBox color="var(--chart-bar-b)" /> },
         ]}
       />
       {list.map((b) => {
@@ -35,7 +35,7 @@ export function RetroTab() {
             unit: "млн ₽",
             a: sq?.total_cost_mln_rub ?? was.estimated_total_cost_mln_rub,
             b: plan.summary.total_cost_mln_rub,
-            provenanceA: sq ? (sq.provenance ?? "MODEL") : (fp.estimated_total_cost_mln_rub ?? was.provenance),
+            provenanceA: sq?.provenance ?? fp.estimated_total_cost_mln_rub ?? was.provenance,
             provenanceB: plan.summary.provenance,
             format: (v) => fmtNum(v, 1),
             better: "lower",
@@ -57,7 +57,7 @@ export function RetroTab() {
             unit: "рейс.",
             a: sq?.aviation_flights ?? was.emergency_aviation_flights,
             b: plan.summary.aviation_flights_count,
-            provenanceA: sq ? (sq.provenance ?? "MODEL") : (fp.emergency_aviation_flights ?? was.provenance),
+            provenanceA: sq?.provenance ?? fp.emergency_aviation_flights ?? was.provenance,
             provenanceB: plan.summary.provenance,
             format: (v) => fmtNum(v),
             better: "lower",
@@ -83,25 +83,25 @@ export function RetroTab() {
                 <strong>Простои флота</strong>
                 <span>
                   Статус-кво:{" "}
-                  {sq?.idle_vessel_days != null ? (
-                    <b className="tnum">{fmtNum(sq.idle_vessel_days, 1)} судо-сут</b>
-                  ) : (
-                    <>
-                      <b>н/д</b> (нет учёта простоев сезона 2026)
-                    </>
-                  )}{" "}
-                  · С системой: сокращение на{" "}
-                  <b className="tnum">{fmtNum(fm?.saved_vessel_days ?? null, 1)} судо-сут</b> ({fmtNum(fm?.demurrage_saving_mln_rub ?? null, 1)} млн ₽){" "}
-                  <ProvTag p={fm?.provenance ?? "MODEL"} />
+                  <b className="tnum">
+                    {sq?.idle_vessel_days != null ? `${fmtNum(sq.idle_vessel_days, 1)} судо-сут` : "н/д"}
+                  </b>{" "}
+                  <ProvTag p={sq?.provenance ?? "MODEL"} /> · С системой: сокращение на{" "}
+                  <b className="tnum">{fmtNum(fm?.saved_vessel_days ?? null, 1)} судо-сут</b> (
+                  {fmtNum(fm?.demurrage_saving_mln_rub ?? null, 1)} млн ₽) <ProvTag p={fm?.provenance ?? "MODEL"} />
                 </span>
               </div>
-              <p className="muted small">
-                Факт сезона 2026 (справочно): авиарейсы{" "}
-                <b className="tnum">{fmtNum(was.emergency_aviation_flights)}</b>, недовоз рекой{" "}
-                <b className="tnum">{fmtNum(was.shortfall_tons)} т</b>{" "}
-                <ProvTag p={fp.emergency_aviation_flights ?? was.provenance} />.{" "}
-                {humanizeProvenanceNotes(was.provenance_notes)}
-              </p>
+              <div className="retro-idle" data-testid="retro-fact">
+                <strong>Факт навигации 2026</strong>
+                <span>
+                  Недовоз рекой: <b className="tnum">{fmtNum(was.shortfall_tons)} т</b>{" "}
+                  <ProvTag p={fp.shortfall_tons ?? "FACT_2026"} /> · Экстренная авиация:{" "}
+                  <b className="tnum">{fmtNum(was.emergency_aviation_flights)} рейс.</b> (
+                  {fmtNum(was.emergency_aviation_tons)} т){" "}
+                  <ProvTag p={fp.emergency_aviation_flights ?? "FACT_2026"} />
+                </span>
+              </div>
+              <p className="muted small">{humanizeProvenanceNotes(was.provenance_notes)}</p>
             </div>
           </Card>
         );

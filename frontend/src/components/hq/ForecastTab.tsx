@@ -158,7 +158,7 @@ export function ForecastTab() {
               items={[
                 { label: "Факт (медиана периода)", swatch: <SwatchLine /> },
                 { label: "Прогноз p50", swatch: <SwatchLine dashed /> },
-                { label: "Интервал p05–p50", swatch: <SwatchBox color="rgba(63,63,70,0.16)" /> },
+                { label: "Интервал p05–p50", swatch: <SwatchBox color="var(--chart-band)" /> },
                 { label: "Порог проходимости", swatch: <SwatchLine color="var(--risk-critical)" /> },
               ]}
             />

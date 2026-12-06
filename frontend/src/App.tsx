@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { MotionConfig, motion } from "motion/react";
-import { api, type RerouteRequest } from "./api/client";
+import { api, setCachedOpsStorageReady, type RerouteRequest } from "./api/client";
 import { ArcticMap, type MapAlertPin, type MapCompareMode, type MapControls, type MapFlowSnapshot, type MapLayerMode } from "./components/ArcticMap";
 import { GeoLegend, GeoTimeline, GeoTopBar } from "./components/geo/GeoOverlay";
 import { SideNav, HQ_TAB_META } from "./components/shell/SideNav";
@@ -95,10 +95,17 @@ export function App() {
 
   /* ---------------------------------------------------------------- data */
 
+  const [storageProbe, setStorageProbe] = useState<boolean | null>(null);
   const regionsQuery = useQuery({ queryKey: ["regions", "all"], queryFn: () => api.regions("all") });
   const healthQuery = useQuery({ queryKey: ["health"], queryFn: () => api.health(), staleTime: 300_000, retry: false });
   const regions = regionsQuery.data ?? [];
-  const opsStorageReady = healthQuery.data?.ops_storage_ready ?? null;
+  const healthStorageReady =
+    typeof healthQuery.data?.ops_storage_ready === "boolean" ? healthQuery.data.ops_storage_ready : null;
+  const opsStorageReady = healthStorageReady ?? storageProbe;
+  const reportOpsStorageReady = useCallback((ready: boolean) => {
+    setCachedOpsStorageReady(ready);
+    setStorageProbe(ready);
+  }, []);
 
   const ids = RIVER_REGION_IDS;
   const forecastQs = useQueries({ queries: ids.map((rid) => ({ queryKey: ["ops-forecast", rid], queryFn: () => api.forecast(rid, 0, "all") })) });
@@ -331,6 +338,7 @@ export function App() {
     bundles,
     provenance: provenanceQuery.data,
     opsStorageReady,
+    reportOpsStorageReady,
     filter,
     setFilter,
     date: effectiveDate,

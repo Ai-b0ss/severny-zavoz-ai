@@ -865,7 +865,7 @@ export function ArcticMap({
     const totalTons = Math.max(1, riverTons + lighterageTons + winterRoadTons + aviationTons);
     return {
       source: flowSnapshot?.source ?? "baseline",
-      labelRu: flowSnapshot?.labelRu ?? "Штатный план MILP",
+      labelRu: flowSnapshot?.labelRu ?? "Штатный план HiGHS LP",
       isLiveOverride: Boolean(flowSnapshot?.isLiveOverride),
       depthShiftCm: flowSnapshot?.depthShiftCm ?? 0,
       riverTons,

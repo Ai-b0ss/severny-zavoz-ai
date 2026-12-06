@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, type HitlJournalEntry, type RerouteAction } from "../api/client";
+import {
+  api,
+  getCachedOpsStorageReady,
+  isStorageUnavailableError,
+  resolveOpsStorageReady,
+  setCachedOpsStorageReady,
+  type HitlJournalEntry,
+  type RerouteAction,
+} from "../api/client";
 
 export type DispositionStatus = "PENDING" | "ACCEPTED" | "MODIFIED" | "REJECTED";
 
@@ -260,18 +268,32 @@ export function useLatchJournal(
       return () => {};
     }
     let cancelled = false;
-    void api
-      .getHitlJournal(regionId)
-      .then((resp) => {
+    const knownReady = opsStorageReady ?? getCachedOpsStorageReady();
+    if (knownReady === false) {
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const load = async () => {
+      const ready = knownReady ?? (await resolveOpsStorageReady());
+      if (cancelled || ready === false) return;
+      try {
+        const resp = await api.getHitlJournal(regionId);
         if (cancelled) return;
         if (resp && Array.isArray(resp.entries)) {
           const merged = mergeLatchJournalForRegion(regionId, resp.entries);
           setEntries(merged);
         }
-      })
-      .catch(() => {
+      } catch (err) {
+        if (isStorageUnavailableError(err)) {
+          setCachedOpsStorageReady(false);
+        }
         /* localStorage fallback remains active offline */
-      });
+      }
+    };
+
+    void load();
     return () => {
       cancelled = true;
     };

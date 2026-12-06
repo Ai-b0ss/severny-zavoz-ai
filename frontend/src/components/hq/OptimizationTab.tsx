@@ -3,6 +3,7 @@ import { useMutation } from "@tanstack/react-query";
 import { Check, Play, ShieldAlert, X } from "lucide-react";
 import {
   api,
+  isStorageUnavailableError,
   type HitlQuoteResponse,
   type ParetoPortfolioResponse,
   type ParetoStrategy,
@@ -136,13 +137,14 @@ export function OptimizationTab() {
         allow_winter_road: result?.allowWinter ?? allowed.winter,
       }),
     onSuccess: (q) => {
+      if (ops.opsStorageReady === null) ops.reportOpsStorageReady(true);
       setQuote(q);
       setLocalAcceptOpen(false);
       setConfirmRed(false);
     },
     onError: (err) => {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (/503|PostgreSQL|storage_unavailable|OPS_DATABASE_URL/i.test(msg)) {
+      if (isStorageUnavailableError(err)) {
+        ops.reportOpsStorageReady(false);
         setLocalAcceptOpen(true);
         setRejectOpen(false);
       }

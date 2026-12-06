@@ -1067,7 +1067,7 @@ export class FleetAnimator {
     }
     const planF = this.ctx.aviationFlights ?? 0;
     return planF > 0
-      ? `Ан-26 (план MILP · 411-ФЗ) · ${Math.round(planF)} рейсов · Точечный дозавоз`
+      ? `Ан-26 (план HiGHS LP · 411-ФЗ) · ${Math.round(planF)} рейсов · Точечный дозавоз`
       : "Ан-26 (дежурный борт 411-ФЗ)";
   }
 

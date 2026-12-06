@@ -14,7 +14,9 @@ from __future__ import annotations
 from datetime import date, timedelta
 from functools import lru_cache
 import json
+import math
 from pathlib import Path
+import re
 from typing import Any
 
 import numpy as np
@@ -94,7 +96,11 @@ def compute_two_sided_cusum(
     rec_trigger_date: str | None = None
 
     for i in range(start_rec, as_of_idx + 1):
-        dz = float(series.log_q[i] - series.log_q[i - 1])
+        lq_curr = float(series.log_q[i])
+        lq_prev = float(series.log_q[i - 1])
+        if not (math.isfinite(lq_curr) and math.isfinite(lq_prev)):
+            continue
+        dz = lq_curr - lq_prev
         s_drop = max(0.0, s_drop - dz - k_rec)
         s_rise = max(0.0, s_rise + dz - k_rec)
         if s_drop > max_drop:
@@ -108,7 +114,8 @@ def compute_two_sided_cusum(
     target_year = int(series.years[as_of_idx])
     doy_mu_map = clim.get("doy_mu", {})
     doy_sd_map = clim.get("doy_sd", {})
-    log_q_p50 = float(clim.get("log_q_p50_train", 0.0))
+    raw_p50 = float(clim.get("log_q_p50_train", 0.0))
+    log_q_p50 = raw_p50 if math.isfinite(raw_p50) else 0.0
 
     s_z_low = 0.0
     s_z_high = 0.0
@@ -119,10 +126,18 @@ def compute_two_sided_cusum(
     for i in range(as_of_idx + 1):
         if int(series.years[i]) != target_year or int(series.months[i]) < 6:
             continue
+        lq_i = float(series.log_q[i])
+        if not math.isfinite(lq_i):
+            continue
         d = int(series.doys[i])
         mu = float(doy_mu_map.get(d, log_q_p50))
-        sd = float(doy_sd_map.get(d, 1.0)) + 0.1
-        z = (float(series.log_q[i]) - mu) / sd
+        raw_sd = float(doy_sd_map.get(d, 1.0))
+        if not math.isfinite(mu):
+            mu = log_q_p50
+        if not math.isfinite(raw_sd) or raw_sd < 0.0:
+            raw_sd = 1.0
+        sd = raw_sd + 0.1
+        z = (lq_i - mu) / sd
         s_z_low = max(0.0, s_z_low - z - k_z)
         s_z_high = max(0.0, s_z_high + z - k_z)
         if s_z_low > max_z_low:
@@ -238,10 +253,13 @@ def evaluate_cusum_historical_seasons(
     }
 
 
+_SAFE_REGION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
 @lru_cache(maxsize=16)
 def _load_sentinel_metadata_provenance(region_id: str) -> str | None:
     """Read sentinel provenance/source tag from data/sentinel_{region_id}.json if present."""
-    if not region_id:
+    if not region_id or not _SAFE_REGION_ID_RE.fullmatch(region_id):
         return None
     meta_path = DATA_DIR / f"sentinel_{region_id}.json"
     if not meta_path.is_file():

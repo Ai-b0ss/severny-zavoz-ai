@@ -361,12 +361,12 @@ def _compute_as_was_2026_cost_mln(region: dict[str, Any]) -> float:
         a_c = round(float(hist["fact_emergency_aviation_cost_mln_rub"]), 1)
     else:
         a_c = round(
-            (float(hist.get("fact_emergency_aviation_tons", 0.0)) * float(aviation["tariff_rub_per_ton"]))
+            (float(hist.get("fact_emergency_aviation_tons") or 0.0) * float(aviation["tariff_rub_per_ton"]))
             / 1_000_000.0,
             1,
         )
     w_c = round(
-        (float(hist.get("fact_emergency_winter_road_tons", 0.0)) * float(winter_road["tariff_rub_per_ton"]))
+        (float(hist.get("fact_emergency_winter_road_tons") or 0.0) * float(winter_road["tariff_rub_per_ton"]))
         / 1_000_000.0,
         1,
     )
@@ -466,7 +466,10 @@ def _apply_perturbations(
             for quantile in ("p10", "p50", "p90"):
                 raw_day = freeze_forecast.get(quantile)
                 if isinstance(raw_day, str) and raw_day.strip():
-                    baseline_day = date.fromisoformat(raw_day.strip())
+                    try:
+                        baseline_day = date.fromisoformat(raw_day.strip())
+                    except ValueError:
+                        continue
                     freeze_forecast[quantile] = (baseline_day + timedelta(days=freeze_shift)).isoformat()
 
     # 1. Freeze-up date shift effects on navigation constraints, fleet throughput & river delivery

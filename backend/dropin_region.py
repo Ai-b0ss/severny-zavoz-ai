@@ -212,8 +212,19 @@ class DropInFleetItem(BaseModel):
     def _validate_fleet_item(self) -> "DropInFleetItem":
         if not math.isfinite(float(self.capacity_tons)) or not math.isfinite(float(self.tariff_rub_per_ton)):
             raise ValueError(f"Флот '{self.type}': capacity_tons и tariff_rub_per_ton должны быть конечными")
-        if self.type in ("RIVER_STANDARD", "LIGHTERAGE_BARGE") and self.draft_loaded_cm <= 0:
-            raise ValueError(f"Флот '{self.type}' требует положительную осадку draft_loaded_cm > 0")
+        if self.type in ("RIVER_STANDARD", "LIGHTERAGE_BARGE"):
+            if self.draft_loaded_cm <= 0:
+                raise ValueError(f"Флот '{self.type}' требует положительную осадку draft_loaded_cm > 0")
+            if self.draft_loaded_cm <= self.draft_empty_cm:
+                raise ValueError(
+                    f"Флот '{self.type}': осадка в грузу draft_loaded_cm ({self.draft_loaded_cm}) "
+                    f"должна превышать порожнюю draft_empty_cm ({self.draft_empty_cm})"
+                )
+            if self.draft_hull_cm is not None and self.draft_hull_cm <= self.draft_empty_cm:
+                raise ValueError(
+                    f"Флот '{self.type}': осадка корпуса draft_hull_cm ({self.draft_hull_cm}) "
+                    f"должна превышать порожнюю draft_empty_cm ({self.draft_empty_cm})"
+                )
         return self
 
 

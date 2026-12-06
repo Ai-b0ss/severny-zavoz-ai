@@ -118,6 +118,24 @@ def _commit(conn: Any, region_id: str, quote_id: str, expected_plan_sha256: str,
     existing = get_commit_by_key(conn, region_id, idem_key)
     if existing is not None:
         stored_entry = existing["entry"]
+        if decision_key and decision_payload_hash:
+            prev_dec = conn.execute(
+                "SELECT payload_hash FROM decisions WHERE idempotency_key=%s",
+                (decision_key,),
+            ).fetchone()
+            if (
+                prev_dec is not None
+                and prev_dec["payload_hash"] == decision_payload_hash
+                and hmac.compare_digest(expected_hash, str(stored_entry["plan_sha256"]).lower())
+            ):
+                replay = copy.deepcopy(existing["response"])
+                replay["idempotent_replay"] = True
+                return replay
+            raise OpsError(
+                409,
+                "idempotency_conflict",
+                "Ключ идемпотентности уже привязан к другой котировке или SHA-256 плана",
+            )
         if stored_entry["quote_id"] != quote_id or not hmac.compare_digest(
             expected_hash, str(stored_entry["plan_sha256"]).lower()
         ):

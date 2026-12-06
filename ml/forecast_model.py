@@ -20,6 +20,7 @@ import csv
 import hashlib
 import json
 import math
+import threading
 from collections import defaultdict
 from datetime import date, timedelta
 from functools import lru_cache
@@ -287,6 +288,8 @@ def _open_water_q_median(
     return open_water_q_reference(ps, cutoff_year=cutoff_year)
 
 
+_ML_CACHE_LOCK = threading.RLock()
+_MAX_POINT_PRED_CACHE = 16384
 _POINT_PRED_CACHE: dict[tuple[Any, ...], np.ndarray] = {}
 
 
@@ -299,14 +302,18 @@ def _predict_point_cached(
     role: str,
 ) -> np.ndarray:
     key = (point_id, as_of_str, point_sig, bundle_sig, river, role)
-    cached = _POINT_PRED_CACHE.get(key)
+    with _ML_CACHE_LOCK:
+        cached = _POINT_PRED_CACHE.get(key)
     if cached is not None:
         return cached
     bundle, _ = _load_bundle_cached(bundle_sig)
     ps = _load_point_series_cached(point_id, point_sig, river, role)
     idx = ps.index_for(as_of_str)
     pred = predict_daily_quantiles(bundle, point_id, idx, ps)
-    _POINT_PRED_CACHE[key] = pred
+    with _ML_CACHE_LOCK:
+        if len(_POINT_PRED_CACHE) >= _MAX_POINT_PRED_CACHE:
+            _POINT_PRED_CACHE.clear()
+        _POINT_PRED_CACHE[key] = pred
     return pred
 
 
@@ -332,8 +339,9 @@ def _prefetch_multi_point_predictions(
                 continue
             seen_isos.add(iso)
             key = (point_id, iso, point_sig, bundle_sig, ps.river, ps.role)
-            if key in _POINT_PRED_CACHE:
-                continue
+            with _ML_CACHE_LOCK:
+                if key in _POINT_PRED_CACHE:
+                    continue
             try:
                 u_idx = ps.index_for(iso)
             except ValueError:
@@ -349,9 +357,12 @@ def _prefetch_multi_point_predictions(
     if not batch_items:
         return
     preds_list = predict_daily_quantiles_multi_point(bundle, batch_items)
-    for (point_id, missing_isos, point_sig, river, role), preds in zip(meta, preds_list):
-        for iso, pred in zip(missing_isos, preds):
-            _POINT_PRED_CACHE[(point_id, iso, point_sig, bundle_sig, river, role)] = pred
+    with _ML_CACHE_LOCK:
+        if len(_POINT_PRED_CACHE) >= _MAX_POINT_PRED_CACHE:
+            _POINT_PRED_CACHE.clear()
+        for (point_id, missing_isos, point_sig, river, role), preds in zip(meta, preds_list):
+            for iso, pred in zip(missing_isos, preds):
+                _POINT_PRED_CACHE[(point_id, iso, point_sig, bundle_sig, river, role)] = pred
 
 
 def _prefetch_point_predictions(
@@ -370,8 +381,9 @@ def _prefetch_point_predictions(
             continue
         seen_isos.add(iso)
         key = (point_id, iso, point_sig, bundle_sig, ps.river, ps.role)
-        if key in _POINT_PRED_CACHE:
-            continue
+        with _ML_CACHE_LOCK:
+            if key in _POINT_PRED_CACHE:
+                continue
         try:
             u_idx = ps.index_for(iso)
         except ValueError:
@@ -384,8 +396,11 @@ def _prefetch_point_predictions(
     if not missing_indices:
         return
     preds = predict_daily_quantiles_batch(bundle, point_id, np.asarray(missing_indices, dtype=int), ps)
-    for iso, pred in zip(missing_isos, preds):
-        _POINT_PRED_CACHE[(point_id, iso, point_sig, bundle_sig, ps.river, ps.role)] = pred
+    with _ML_CACHE_LOCK:
+        if len(_POINT_PRED_CACHE) >= _MAX_POINT_PRED_CACHE:
+            _POINT_PRED_CACHE.clear()
+        for iso, pred in zip(missing_isos, preds):
+            _POINT_PRED_CACHE[(point_id, iso, point_sig, bundle_sig, ps.river, ps.role)] = pred
 
 
 @lru_cache(maxsize=64)
@@ -484,8 +499,9 @@ def clear_forecast_caches() -> None:
     _load_bulletin_depths_cached.cache_clear()
     _load_bulletin_censored_cached.cache_clear()
     _open_water_q_median.cache_clear()
-    _POINT_PRED_CACHE.clear()
-    _ONLINE_RAW_DEPTH_CACHE.clear()
+    with _ML_CACHE_LOCK:
+        _POINT_PRED_CACHE.clear()
+        _ONLINE_RAW_DEPTH_CACHE.clear()
 
 
 _ONLINE_RAW_DEPTH_CACHE: dict[
@@ -631,7 +647,8 @@ def _online_calibration_residuals(
                     continue
                 u_iso = u_dt.isoformat()
                 cache_key = (seg_id, u_iso, region_key)
-                cached = _ONLINE_RAW_DEPTH_CACHE.get(cache_key)
+                with _ML_CACHE_LOCK:
+                    cached = _ONLINE_RAW_DEPTH_CACHE.get(cache_key)
                 if cached is None:
                     try:
                         u_idx = ps.index_for(u_iso)
@@ -716,9 +733,10 @@ def _online_calibration_residuals(
                         raw_mat[hh_idx, 1] = rd_u[_IDX_P02]
                         raw_mat[hh_idx, 2] = rd_u[_IDX_P05]
                         raw_mat[hh_idx, 3] = rd_u[_IDX_P10]
-                    if len(_ONLINE_RAW_DEPTH_CACHE) >= 8192:
-                        _ONLINE_RAW_DEPTH_CACHE.clear()
-                    _ONLINE_RAW_DEPTH_CACHE[cache_key] = (phase_u, anchor_kind_u, raw_mat)
+                    with _ML_CACHE_LOCK:
+                        if len(_ONLINE_RAW_DEPTH_CACHE) >= 8192:
+                            _ONLINE_RAW_DEPTH_CACHE.clear()
+                        _ONLINE_RAW_DEPTH_CACHE[cache_key] = (phase_u, anchor_kind_u, raw_mat)
                     cached = (phase_u, anchor_kind_u, raw_mat)
 
                 phase_u, anchor_kind_u, raw_mat = cached

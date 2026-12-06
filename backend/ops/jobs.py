@@ -69,11 +69,29 @@ def configure(region_resolver: Callable[[str], dict[str, Any]], on_model_publish
     _ON_MODEL_PUBLISHED = on_model_published
 
 
+def _job_workers() -> int:
+    raw = os.environ.get("OPS_JOB_WORKERS", "2")
+    try:
+        parsed = int(raw)
+    except ValueError:
+        parsed = 2
+    return max(1, min(16, parsed))
+
+
+def _training_timeout_s() -> int:
+    raw = os.environ.get("OPS_TRAINING_TIMEOUT_S", "3600")
+    try:
+        parsed = int(raw)
+    except ValueError:
+        parsed = 3600
+    return max(1, parsed)
+
+
 def _executor() -> ThreadPoolExecutor:
     global _EXECUTOR
     with _EXECUTOR_LOCK:
         if _EXECUTOR is None:
-            _EXECUTOR = ThreadPoolExecutor(max_workers=int(os.environ.get("OPS_JOB_WORKERS", "2")), thread_name_prefix="ops-job")
+            _EXECUTOR = ThreadPoolExecutor(max_workers=_job_workers(), thread_name_prefix="ops-job")
         return _EXECUTOR
 
 
@@ -183,7 +201,8 @@ def submit_job(kind: str, *, region_id: str | None, as_of_date: str | None, para
     """Ставит задачу в очередь. Возвращает (job, created)."""
     if kind in ("forecast_inference", "optimization"):
         as_of = parse_2026_date(as_of_date, "as_of_date", required=True)
-        assert region_id is not None
+        if not region_id:
+            raise OpsError(422, "region_id_required", "Для данного типа задачи требуется region_id")
         if _REGION_RESOLVER is not None:
             _REGION_RESOLVER(region_id)  # 404, если региона нет
         if inference_capability()["available"] is False:
@@ -381,7 +400,7 @@ def run_training_subprocess(staging: Path, params: dict[str, Any], log_path: Pat
     cmd = [sys.executable, "-m", "ml.train", "--jobs", str(int(params["jobs"])), "--optuna-trials", str(int(params["optuna_trials"]))]
     if params.get("profile", "fast") == "fast":
         cmd.append("--fast")
-    timeout = int(os.environ.get("OPS_TRAINING_TIMEOUT_S", "3600"))
+    timeout = _training_timeout_s()
     with log_path.open("w", encoding="utf-8") as log:
         for argv in (cmd, [sys.executable, "-m", "ml.rebase_segment_normals"]):
             proc = subprocess.run(argv, cwd=str(ROOT_DIR), env=env, stdout=log, stderr=subprocess.STDOUT, timeout=timeout)

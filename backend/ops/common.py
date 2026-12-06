@@ -5,6 +5,7 @@ import base64
 import hashlib
 import json
 import math
+import re
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -48,15 +49,22 @@ def iso_date(value: date | str | None) -> str | None:
     return value.isoformat()
 
 
+_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_ISO_DATETIME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}")
+
+
 def parse_date(value: str | None, field: str, *, required: bool = False) -> date | None:
     if value is None or value == "":
         if required:
             raise OpsError(422, "invalid_date", f"Параметр {field} обязателен (YYYY-MM-DD)")
         return None
+    raw = str(value).strip()
+    if not _ISO_DATE_RE.fullmatch(raw):
+        raise OpsError(422, "invalid_date", f"Параметр {field}='{raw[:32]}' не является датой YYYY-MM-DD")
     try:
-        parsed = date.fromisoformat(str(value).strip())
+        parsed = date.fromisoformat(raw)
     except ValueError as exc:
-        raise OpsError(422, "invalid_date", f"Параметр {field}='{str(value)[:32]}' не является датой YYYY-MM-DD") from exc
+        raise OpsError(422, "invalid_date", f"Параметр {field}='{raw[:32]}' не является датой YYYY-MM-DD") from exc
     return parsed
 
 
@@ -126,15 +134,20 @@ def decode_cursor_fields(
             raise OpsError(422, "invalid_cursor", f"Некорректный cursor пагинации: отсутствует поле '{key}'")
         val = raw.strip()
         if key in date_keys:
+            if not _ISO_DATE_RE.fullmatch(val):
+                raise OpsError(422, "invalid_cursor", f"Некорректная дата в cursor ('{key}')")
             try:
-                date.fromisoformat(val)
+                val = date.fromisoformat(val).isoformat()
             except ValueError as exc:
                 raise OpsError(422, "invalid_cursor", f"Некорректная дата в cursor ('{key}')") from exc
         if key in datetime_keys:
+            if not _ISO_DATETIME_RE.match(val):
+                raise OpsError(422, "invalid_cursor", f"Некорректная метка времени в cursor ('{key}')")
             try:
-                datetime.fromisoformat(val.replace("Z", "+00:00"))
+                parsed_dt = datetime.fromisoformat(val.replace("Z", "+00:00"))
             except ValueError as exc:
                 raise OpsError(422, "invalid_cursor", f"Некорректная метка времени в cursor ('{key}')") from exc
+            val = iso_utc(parsed_dt) or val
         out[key] = val
     return out
 

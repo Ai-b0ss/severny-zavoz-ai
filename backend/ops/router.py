@@ -20,6 +20,7 @@ from backend.ops.common import (
     clamp_limit,
     decode_cursor_fields,
     encode_cursor,
+    iso_date,
     iso_utc,
     parse_2026_date,
     parse_date,
@@ -49,6 +50,7 @@ from backend.ops.schemas import (
     RecommendationDTO,
     RecommendationListResponse,
     RegionReference,
+    StoredForecastDTO,
     StoredPlanDTO,
     TrainingJobRequest,
 )
@@ -194,13 +196,13 @@ def build_router(
         """Сведения и метрики версии модели (split/горизонт/источник — в metrics)."""
         return jobs_svc.get_model_version(version)
 
-    @r.get("/ops/forecasts/{forecast_id}")
+    @r.get("/ops/forecasts/{forecast_id}", response_model=StoredForecastDTO)
     def get_forecast_by_id(forecast_id: str) -> dict[str, Any]:
         """Неизменяемый прогноз, сохранённый job forecast_inference."""
         row = get_forecast(forecast_id)
         if row is None:
             raise OpsError(404, "forecast_not_found", f"Прогноз '{forecast_id[:64]}' не найден")
-        return {"forecast_id": row["forecast_id"], "region_id": row["region_id"], "issue_date": row["issue_date"].isoformat(),
+        return {"forecast_id": row["forecast_id"], "region_id": row["region_id"], "issue_date": iso_date(row["issue_date"]),
                 "water_drop_cm": row["water_drop_cm"], "model_version": row["model_version"],
                 "data_version": row["data_version"], "computed_at": iso_utc(row["computed_at"]), "job_id": row["job_id"],
                 "forecast": row["payload"], "provenance": "MODEL"}

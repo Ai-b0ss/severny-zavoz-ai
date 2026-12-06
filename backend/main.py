@@ -1034,7 +1034,7 @@ class _Sprint4RequestFields(BaseModel):
 
     as_of_date: str | None = Field(default=None, description="Дата выпуска прогноза/решения YYYY-MM-DD")
     objective: Objective | None = Field(default=None)
-    max_budget_increase_pct: float | None = Field(default=None, ge=0.0, le=500.0)
+    max_budget_increase_pct: float | None = Field(default=None, ge=0.0, le=500.0, allow_inf_nan=False)
     allow_aviation: bool = Field(default=True)
     allow_partial_load: bool = Field(default=True)
     allow_reallocation: bool = Field(default=True)
@@ -1070,8 +1070,8 @@ class HitlQuoteRequest(_Sprint4RequestFields):
 
     @model_validator(mode="after")
     def _validate_caps(self) -> "HitlQuoteRequest":
-        # Reuse RerouteRequest validation for excluded_actions & node_caps
-        RerouteRequest(
+        # Reuse RerouteRequest validation & normalization for excluded_actions, node_caps & Sprint 4B fields
+        validated = RerouteRequest(
             as_of_date=self.as_of_date,
             water_drop_cm=self.water_drop_cm,
             early_warning_days=self.early_warning_days,
@@ -1079,9 +1079,17 @@ class HitlQuoteRequest(_Sprint4RequestFields):
             allow_lighterage=self.allow_lighterage,
             allow_winter_road=self.allow_winter_road,
             scenario=self.scenario,
+            objective=self.objective,
+            max_budget_increase_pct=self.max_budget_increase_pct,
+            allow_aviation=self.allow_aviation,
+            allow_partial_load=self.allow_partial_load,
+            allow_reallocation=self.allow_reallocation,
             excluded_actions=self.excluded_actions,
             node_caps=self.node_caps,
         )
+        self.as_of_date = validated.as_of_date
+        self.excluded_actions = validated.excluded_actions
+        self.node_caps = validated.node_caps
         return self
 
 
@@ -1197,7 +1205,7 @@ class ParetoPortfolioRequest(_Sprint4RequestFields):
 
     @model_validator(mode="after")
     def _validate_caps(self) -> "ParetoPortfolioRequest":
-        RerouteRequest(
+        validated = RerouteRequest(
             as_of_date=self.as_of_date,
             water_drop_cm=self.water_drop_cm,
             early_warning_days=self.early_warning_days,
@@ -1205,9 +1213,17 @@ class ParetoPortfolioRequest(_Sprint4RequestFields):
             allow_lighterage=self.allow_lighterage,
             allow_winter_road=self.allow_winter_road,
             scenario=self.scenario,
+            objective=self.objective,
+            max_budget_increase_pct=self.max_budget_increase_pct,
+            allow_aviation=self.allow_aviation,
+            allow_partial_load=self.allow_partial_load,
+            allow_reallocation=self.allow_reallocation,
             excluded_actions=self.excluded_actions,
             node_caps=self.node_caps,
         )
+        self.as_of_date = validated.as_of_date
+        self.excluded_actions = validated.excluded_actions
+        self.node_caps = validated.node_caps
         return self
 
 
@@ -3169,6 +3185,25 @@ def _validate_simulate_region_payload(region: dict[str, Any]) -> None:
         for opt_draft in ("draft_empty_cm", "draft_hull_cm"):
             if fitem.get(opt_draft) is not None:
                 _validate_finite_range(fitem[opt_draft], f"fleet[{idx}].{opt_draft}", min_val=0.0, max_val=10000.0)
+        if is_river_fleet:
+            empty_d = float(fitem.get("draft_empty_cm") or 0.0)
+            loaded_d = float(fitem["draft_loaded_cm"])
+            if loaded_d <= empty_d:
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        f"Поле fleet[{idx}].draft_loaded_cm ({loaded_d}) должно быть строго больше "
+                        f"draft_empty_cm ({empty_d})"
+                    ),
+                )
+            if fitem.get("draft_hull_cm") is not None and float(fitem["draft_hull_cm"]) <= empty_d:
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        f"Поле fleet[{idx}].draft_hull_cm ({fitem['draft_hull_cm']}) должно быть строго больше "
+                        f"draft_empty_cm ({empty_d})"
+                    ),
+                )
         if fitem.get("max_seasonal_capacity_tons") is not None:
             _validate_finite_range(
                 fitem["max_seasonal_capacity_tons"],
@@ -3268,9 +3303,7 @@ def get_export_contract(
         scenario=scenario,
     )
     # Forecast summary is issued on the plan's own decision date (disruption − early_warning_days).
-    fc = _cached_region_forecast(
-        region_id, region, req.water_drop_cm, _solver_decision_date(region, req).isoformat()
-    )
+    fc = _request_forecast(region_id, region, req)
     pl = _cached_reroute_plan(region_id, region, req, with_counterfactuals=True)
     return {
         "contract_version": CONTRACT_VERSION,

@@ -56,9 +56,13 @@ def _load_bulletin_depths_cached(
     with Path(sig[0]).open(encoding="utf-8", newline="") as handle:
         for row in csv.DictReader(handle):
             if row.get("depth_cm") and row.get("censored") != "gt" and not row.get("qc_flag"):
-                observations[(row["river"], row["section"])].append(
-                    (date.fromisoformat(row["date"]), float(row["depth_cm"]))
-                )
+                try:
+                    depth_val = float(row["depth_cm"])
+                    dt_val = date.fromisoformat(row["date"])
+                except (TypeError, ValueError):
+                    continue
+                if math.isfinite(depth_val):
+                    observations[(row["river"], row["section"])].append((dt_val, depth_val))
     return {key: tuple(sorted(values)) for key, values in observations.items()}
 
 
@@ -77,7 +81,13 @@ def _point_discharge_cached(signature: tuple[str, int, int]) -> dict[date, float
         for row in csv.DictReader(handle):
             raw = row.get("river_discharge_m3s")
             if raw:
-                values[date.fromisoformat(row["date"])] = float(raw)
+                try:
+                    q_val = float(raw)
+                    dt_val = date.fromisoformat(row["date"])
+                except (TypeError, ValueError):
+                    continue
+                if math.isfinite(q_val):
+                    values[dt_val] = q_val
     return values
 
 
@@ -1245,21 +1255,21 @@ def compare_region_rolling(region: dict[str, Any]) -> dict[str, Any]:
     fact_flights = int(
         history.get("fact_emergency_aviation_flights")
         if history.get("fact_emergency_aviation_flights") is not None
-        else math.ceil(float(history.get("fact_emergency_aviation_tons", 0.0)) / max(0.5, avia_cap))
+        else math.ceil(float(history.get("fact_emergency_aviation_tons") or 0.0) / max(0.5, avia_cap))
     )
     if history.get("fact_emergency_aviation_cost_mln_rub") is not None:
         aviation_cost = float(history["fact_emergency_aviation_cost_mln_rub"])
     else:
         aviation_cost = float(fact_flights) * avia_flight_cost / 1e6
-    winter_cost = float(history.get("fact_emergency_winter_road_tons", 0.0)) * winter_tariff / 1e6
+    winter_cost = float(history.get("fact_emergency_winter_road_tons") or 0.0) * winter_tariff / 1e6
     fact_cost = river_cost + aviation_cost + winter_cost
 
     factual_final_unmet = max(
         0.0,
         float(region["planned_tons"])
         - float(region["delivered_fact_tons"])
-        - float(history.get("fact_emergency_aviation_tons", 0.0))
-        - float(history.get("fact_emergency_winter_road_tons", 0.0)),
+        - float(history.get("fact_emergency_aviation_tons") or 0.0)
+        - float(history.get("fact_emergency_winter_road_tons") or 0.0),
     )
     # ASSUMPTION: категория остаточного недовоза не дана, применяем меньший штраф второй категории.
     cat2_pen = float((region.get("navigation_constraints") or {}).get("unmet_cat2_penalty_rub_per_ton", 120_000.0))

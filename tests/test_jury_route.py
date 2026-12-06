@@ -1,0 +1,537 @@
+"""Automated End-to-End Verification of the 5-Minute Jury Route (docs/for-jury.md)
+and 9-Criteria Hackathon Rubric (100/100 points).
+
+Runs 100% offline (OFFLINE_MODE=1) without external network access, PostgreSQL, or browser binaries.
+Every step maps 1-to-1 to docs/for-jury.md Steps 1-7 and verifies live API responses,
+solver/ML invariants, DZZ Sentinel-2B + Sentinel-1 SAR artifacts, open exchange contracts,
+unseen 3rd region (kolyma_2026), and strict numeric parity (verify_pitch_numbers.py --strict).
+"""
+
+from __future__ import annotations
+
+import copy
+import csv
+import io
+import json
+import os
+import re
+from pathlib import Path
+from typing import Any, Iterator
+
+import pytest
+from fastapi.testclient import TestClient
+
+os.environ.setdefault("OFFLINE_MODE", "1")
+
+from backend.main import CSV_EXPORT_COLUMNS, RIVER_MEASURE_TYPES, app
+from scripts.verify_pitch_numbers import verify_all
+
+ROOT = Path(__file__).resolve().parent.parent
+EXTERNAL_CDN_RE = re.compile(
+    r"https?://(?:[^/\s\"'<>`]*\.)?(?:cdn\.jsdelivr\.net|unpkg\.com|cdnjs\.cloudflare\.com|"
+    r"fonts\.googleapis\.com|fonts\.gstatic\.com|cdn\.tailwindcss\.com|api\.mapbox\.com|"
+    r"tile\.openstreetmap\.org|basemaps\.cartocdn\.com|tiles\.stadiamaps\.com)",
+    re.IGNORECASE,
+)
+
+
+@pytest.fixture(scope="module")
+def client() -> Iterator[TestClient]:
+    with TestClient(app) as c:
+        yield c
+
+
+# ---------------------------------------------------------------------------
+# Step 1: Offline Stand, Health, Provenance, SPA Assets & GeoJSON (Criteria 5, 9)
+# ---------------------------------------------------------------------------
+
+
+def test_jury_step1_offline_stand_health_spa_and_geo(client: TestClient) -> None:
+    """Step 1: Local offline stand serves built React 19 SPA (0 CDN), tiles, health & RFC 7946 GeoJSON."""
+    h = client.get("/api/health")
+    assert h.status_code == 200
+    h_body = h.json()
+    assert h_body["status"] == "ok"
+    assert h_body["regions_loaded"] >= 2
+    assert h_body["geo_files_ready"] is True
+    assert h_body["frontend_ready"] is True
+    assert h_body["precomputed_loaded"] is True
+    assert re.fullmatch(r"[0-9a-f]{64}", str(h_body["precomputed_sha256"]))
+    assert re.fullmatch(r"[0-9a-f]{64}", str(h_body["model_bundle_sha256"]))
+
+    prov = client.get("/api/provenance")
+    assert prov.status_code == 200
+    p_body = prov.json()
+    assert p_body["deployment_mode"] == "STANDALONE_SHADOW_MODE"
+    assert p_body["fgis_write_back"] is False
+    assert p_body["pdn_152fz_processed"] is False
+    assert p_body["offline_capable"] is True
+    assert len(p_body["applicability_boundaries_ru"]) == 4
+
+    # Root HTML & local SPA assets (0 external CDN references)
+    idx = client.get("/")
+    assert idx.status_code == 200
+    assert "text/html" in idx.headers.get("content-type", "")
+    html = idx.text
+    assert not EXTERNAL_CDN_RE.search(html), "External CDN URL detected in root SPA HTML"
+    asset_refs = re.findall(r"""(?:src|href)\s*=\s*["'](/assets/[^"']+)["']""", html)
+    assert len(asset_refs) >= 2
+    for ref in asset_refs:
+        ar = client.get(ref)
+        assert ar.status_code == 200, f"Referenced SPA asset missing: {ref}"
+        assert not EXTERNAL_CDN_RE.search(ar.text), f"External CDN URL detected in {ref}"
+
+    # Offline map tiles exist on disk
+    tiles_dir = ROOT / "frontend" / "static_app" / "map"
+    assert tiles_dir.is_dir() and any(tiles_dir.rglob("*.webp")), "Offline WebP map tiles missing"
+
+    # Both reference regions listed and serve distinct RFC 7946 FeatureCollections
+    regs = client.get("/api/regions")
+    assert regs.status_code == 200
+    reg_ids = {r["region_id"] for r in regs.json()}
+    assert {"yakutia_2026", "evenkia_2026"}.issubset(reg_ids)
+
+    g_yak = client.get("/api/regions/yakutia_2026/geo")
+    g_evk = client.get("/api/regions/evenkia_2026/geo")
+    assert g_yak.status_code == 200 and g_evk.status_code == 200
+    assert g_yak.json()["type"] == "FeatureCollection" and len(g_yak.json()["features"]) > 0
+    assert g_evk.json()["type"] == "FeatureCollection" and len(g_evk.json()["features"]) > 0
+    assert g_yak.json()["features"] != g_evk.json()["features"]
+    assert client.get("/api/regions/unknown_jury_basin/geo").status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# Step 2: Causal 14-Day Retrospective 2026 & 2 Wallets (Criteria 2, 4, 5)
+# ---------------------------------------------------------------------------
+
+
+def test_jury_step2_retrospective_2026_and_two_wallets(client: TestClient) -> None:
+    """Step 2: Causal <=14d retrospective vs status quo yields +106.81M RUB (+65.64M + +41.17M), 0 groundings."""
+    yak = client.get("/api/regions/yakutia_2026/compare-2026")
+    evk = client.get("/api/regions/evenkia_2026/compare-2026")
+    assert yak.status_code == 200 and evk.status_code == 200
+    yk, ev = yak.json(), evk.json()
+
+    for rid, body in (("yakutia_2026", yk), ("evenkia_2026", ev)):
+        assert body["primary_horizon_days"] == 14
+        assert "optimistic_scenario" not in body
+        assert set(body["scenario_runs"].keys()) == {"baseline"}
+        raw = json.dumps(body, ensure_ascii=False)
+        assert "21 сут" not in raw and "21 дн" not in raw
+        bs = body["baseline_scenario"]["summary"]
+        assert body["baseline_scenario"]["explain_basis"] == "decision_point_plan"
+        assert bs["groundings_count"] == 0
+        assert bs["unmet_tons"] == pytest.approx(0.0, abs=1e-3)
+        assert bs["cat1_completion_pct"] == pytest.approx(100.0, abs=1e-2)
+        assert body["deltas"]["carrier_k1_saving_baseline_mln_rub"] > 0.0, f"{rid}: K1 must be > 0"
+        assert body["deltas"]["budget_k2_saving_baseline_mln_rub"] > 0.0, f"{rid}: K2 must be > 0"
+        assert body["deltas"]["baseline_cost_saving_mln_rub"] > 0.0, f"{rid}: total must be > 0"
+
+    # Cross-check exact live numbers cited in docs/for-jury.md and docs/ECONOMICS_2_SCENARIOS.md
+    assert yk["rolling_risk_quantile"] == pytest.approx(0.3218, abs=1e-3)
+    assert ev["rolling_risk_quantile"] == pytest.approx(0.2576, abs=1e-3)
+
+    yk_tot = yk["deltas"]["baseline_cost_saving_mln_rub"]
+    ev_tot = ev["deltas"]["baseline_cost_saving_mln_rub"]
+    yk_k1 = yk["deltas"]["carrier_k1_saving_baseline_mln_rub"]
+    ev_k1 = ev["deltas"]["carrier_k1_saving_baseline_mln_rub"]
+    yk_k2 = yk["deltas"]["budget_k2_saving_baseline_mln_rub"]
+    ev_k2 = ev["deltas"]["budget_k2_saving_baseline_mln_rub"]
+
+    assert round(yk_tot, 2) == pytest.approx(65.64, abs=0.02)
+    assert round(ev_tot, 2) == pytest.approx(41.17, abs=0.02)
+    assert round(yk_tot + ev_tot, 2) == pytest.approx(106.81, abs=0.02)
+    assert round(yk_k1, 2) == pytest.approx(54.09, abs=0.02)
+    assert round(ev_k1, 2) == pytest.approx(11.24, abs=0.02)
+    assert round(yk_k1 + ev_k1, 2) == pytest.approx(65.33, abs=0.02)
+    assert round(yk_k2, 2) == pytest.approx(11.55, abs=0.02)
+    assert round(ev_k2, 2) == pytest.approx(29.93, abs=0.02)
+    assert round(yk_k2 + ev_k2, 2) == pytest.approx(41.48, abs=0.02)
+
+    # Aviation flights: Yakutia 46 -> 37 (-9 vs SQ, -68 vs fact 105); Evenkia 0 vs 57 fact
+    assert yk["status_quo_2026"]["aviation_flights"] == 46
+    assert yk["baseline_scenario"]["summary"]["aviation_flights_count"] == 37
+    assert yk["deltas"]["baseline_avia_flights_avoided_vs_status_quo"] == 9
+    assert ev["as_was_2026"]["emergency_aviation_flights"] == 57
+    assert ev["baseline_scenario"]["summary"]["aviation_flights_count"] == 0
+
+    # Double stress test (-20% effect, +20% TCO = 12.0M RUB): standalone LORP ROI > 2.5x
+    lorp_stress_gross = yk_k1 * 0.8
+    lorp_stress_net = lorp_stress_gross - 12.0
+    assert lorp_stress_gross == pytest.approx(43.27, abs=0.02)
+    assert lorp_stress_net == pytest.approx(31.27, abs=0.02)
+    assert (lorp_stress_net / 12.0) == pytest.approx(2.61, abs=0.02)
+    assert round((yk_tot + ev_tot) * 0.8, 2) == pytest.approx(85.45, abs=0.02)
+
+    # Daily comparison timeline endpoint: returns 200 (PostgreSQL) or fail-closed 503 storage_unavailable standalone
+    for rid in ("yakutia_2026", "evenkia_2026"):
+        tl = client.get(f"/api/regions/{rid}/compare-2026/timeline")
+        if tl.status_code == 200:
+            assert len(tl.json().get("days", [])) >= 60
+        else:
+            assert tl.status_code == 503
+            assert tl.json().get("error_code") == "storage_unavailable"
+
+
+# ---------------------------------------------------------------------------
+# Step 3: ML v3 Forecast (1-14d), Calibration & Probabilistic Ice (Criterion 3)
+# ---------------------------------------------------------------------------
+
+
+def test_jury_step3_ml_v3_forecast_calibration_and_ice(client: TestClient) -> None:
+    """Step 3: ML v3 serves 1-14d monotone quantiles p01-p50, probabilistic ice & 7/7 CI calibration."""
+    for rid in ("yakutia_2026", "evenkia_2026"):
+        r = client.get(f"/api/regions/{rid}/forecast")
+        assert r.status_code == 200
+        fc = r.json()
+        assert str(fc.get("model_version", "")).startswith("v3-")
+        assert fc["alert_threshold"] == pytest.approx(0.45)
+        assert 0.0 <= float(fc["overall_disruption_probability"]) <= 1.0
+        assert len(fc["nodes"]) >= 1
+
+        for node in fc["nodes"]:
+            days = node.get("days") or []
+            assert len(days) == 14, f"{rid}/{node['node_id']}: expected strictly 14 daily steps"
+            assert [d["h"] for d in days] == list(range(1, 15))
+            for d in days:
+                assert d["depth_p01_cm"] <= d["depth_p02_cm"] + 1e-6
+                assert d["depth_p02_cm"] <= d["depth_p05_cm"] + 1e-6
+                assert d["depth_p05_cm"] <= d["depth_p10_cm"] + 1e-6
+                assert d["depth_p10_cm"] <= d["depth_p50_cm"] + 1e-6
+                assert 0.0 <= float(d["p_below_std_draft"]) <= 1.0
+
+        # Probabilistic ice closure curve present & monotone
+        freeze = fc.get("freeze_up_forecast")
+        assert isinstance(freeze, dict) and freeze["p10"] <= freeze["p50"] <= freeze["p90"]
+        ice_curve = fc.get("ice_closure_curve")
+        assert isinstance(ice_curve, list) and len(ice_curve) >= 2
+        ice_probs = [float(pt["prob_ice_closure"]) for pt in ice_curve]
+        assert all(0.0 <= p <= 1.0 for p in ice_probs)
+        assert all(ice_probs[i] <= ice_probs[i + 1] + 1e-6 for i in range(len(ice_probs) - 1))
+
+        # Scrubber endpoint works and stays strictly within 14d horizon
+        scr = client.get(f"/api/regions/{rid}/forecast-scrubber")
+        assert scr.status_code == 200
+        scr_body = scr.json()
+        assert len(scr_body.get("dates", [])) >= 30
+
+    # Verify serving_eval_2026.json & metrics_report.json live ground truth
+    se = json.loads((ROOT / "ml" / "artifacts" / "serving_eval_2026.json").read_text(encoding="utf-8"))
+    aug = se["aug_sep"]
+    assert int(aug["n"]) == 4312
+    assert aug["coverage_check"]["p05"]["consistent"] is True
+    assert aug["coverage_check"]["p10"]["consistent"] is True
+    seg_aug = se["aug_sep_by_segment"]
+    assert len(seg_aug) == 7
+    assert all(
+        s["coverage_check"]["p05"]["consistent"] and s["coverage_check"]["p10"]["consistent"]
+        for s in seg_aug.values()
+    ), "All 7/7 Yakutia segments must be consistent in 90% weekly bootstrap CI"
+
+    mr = json.loads((ROOT / "ml" / "artifacts" / "metrics_report.json").read_text(encoding="utf-8"))
+    daily = mr["layers"]["daily"]
+    bul = daily["bulletin_2026"]["holdout_august_september"]
+    dec = daily["bulletin_2026"]["official_decade"]
+    prob = daily["probability"]["cdf_metrics_2024_2025"]
+    assert float(bul["mae_p50_cm"]) < float(bul["persistence_mae_cm"])
+    assert float(dec["model_mae_cm"]) < float(dec["official_mae_cm"])
+    assert float(prob["roc_auc"]) > 0.97
+
+
+# ---------------------------------------------------------------------------
+# Step 4: Sentinel-2B Optical + Sentinel-1 SAR All-Weather DZZ (Criteria 3, 9)
+# ---------------------------------------------------------------------------
+
+
+def test_jury_step4_sentinel_optical_and_sar_shoals(client: TestClient) -> None:
+    """Step 4: Real Sentinel-2B L2A (Evenkia 47WNM) + Sentinel-1 SAR shoal overlays (Yakutia 25 / Evenkia 13)."""
+    evk = client.get("/api/sentinel/evenkia_2026")
+    assert evk.status_code == 200
+    evk_body = evk.json()
+    assert evk_body["provenance"] == "FACT_SENTINEL2_STAC"
+    assert evk_body["mgrs_tile"] == "47WNM"
+    assert evk_body["transects_count"] == 1444
+    assert evk_body["delta"]["water_area_change_pct"] == pytest.approx(-24.78, abs=0.05)
+    assert evk_body["delta"]["width_change_pct"] == pytest.approx(-25.91, abs=0.05)
+    assert evk_body["delta"]["exposed_shoals_km2"] == pytest.approx(6.10, abs=0.02)
+
+    yak = client.get("/api/sentinel/yakutia_2026")
+    assert yak.status_code == 200
+    yak_body = yak.json()
+    assert yak_body["provenance"] == "FACT_SENTINEL1_SAR"
+    assert yak_body["sar_radar"]["shoals_count"] == 25
+    assert yak_body["sar_radar"]["total_shoal_area_km2"] == pytest.approx(6.64, abs=0.02)
+
+    for rid, expected_count in (("yakutia_2026", 25), ("evenkia_2026", 13)):
+        img = client.get(f"/api/sentinel/{rid}/image")
+        assert img.status_code == 200
+        assert img.content.startswith(b"\x89PNG\r\n\x1a\n")
+
+        sh = client.get(f"/api/sentinel/{rid}/shoals")
+        assert sh.status_code == 200
+        assert sh.json()["type"] == "FeatureCollection"
+        assert len(sh.json()["features"]) == expected_count
+
+        sar_map = client.get(f"/api/regions/{rid}/shoals-sar")
+        assert sar_map.status_code == 200
+        sar_gj = sar_map.json()
+        assert sar_gj["available"] is True
+        assert sar_gj["features_count"] == expected_count
+        assert sar_gj["provenance"] == "FACT_SENTINEL1_SAR"
+
+    # Graceful fallback for unseen regions on /shoals-sar; strict 404 on /api/sentinel/{unknown}
+    unk_sar = client.get("/api/regions/unseen_arctic_river/shoals-sar")
+    assert unk_sar.status_code == 200 and unk_sar.json()["available"] is False and unk_sar.json()["features"] == []
+    assert client.get("/api/sentinel/unseen_arctic_river").status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# Step 5: HiGHS LP Reroute, Pareto, Stress-Test, What-If, MCP & Open Contracts
+# (Criteria 4, 6)
+# ---------------------------------------------------------------------------
+
+
+def test_jury_step5_optimizer_pareto_stress_whatif_and_contracts(client: TestClient) -> None:
+    """Step 5: Deterministic HiGHS LP, Pareto, Stress-Test, What-If, MCP & fail-closed contracts."""
+    dp = json.loads((ROOT / "docs" / "contracts" / "datapackage.json").read_text(encoding="utf-8"))
+    schema = json.loads((ROOT / "docs" / "contracts" / "reroute_export.schema.json").read_text(encoding="utf-8"))
+    schema_measures = set(
+        schema["properties"]["output_payload"]["properties"]["recommended_actions"]["items"]["properties"][
+            "measure_type"
+        ]["enum"]
+    )
+    for res in dp["resources"]:
+        mt_field = next(f for f in res["schema"]["fields"] if f["name"] == "measure_type")
+        dp_measures = set(mt_field["constraints"]["enum"])
+        assert dp_measures == schema_measures, (
+            f"datapackage.json {res['name']} measure_type enum {sorted(dp_measures)} != "
+            f"reroute_export.schema.json {sorted(schema_measures)}"
+        )
+
+    for rid in ("yakutia_2026", "evenkia_2026"):
+        # 5A. Decision-point HiGHS LP reroute
+        rr = client.post(
+            f"/api/regions/{rid}/reroute",
+            json={
+                "water_drop_cm": 0,
+                "early_warning_days": 14,
+                "storm_disruption": True,
+                "allow_lighterage": True,
+                "allow_winter_road": True,
+                "scenario": "baseline",
+            },
+        )
+        assert rr.status_code == 200
+        plan = rr.json()
+        assert str(plan["solver_status"]).upper() == "OPTIMAL"
+        assert re.fullmatch(r"[0-9a-f]{64}", str(plan["plan_sha256"]))
+        assert plan["summary"]["groundings_count"] == 0
+        assert plan["summary"]["cat1_completion_pct"] >= 99.9
+        assert plan["solver_diagnostics"]["mandate_guard_passed"] is True
+        assert plan["solver_diagnostics"]["mass_balance_error_tons"] <= 0.1
+        assert len(plan["shadow_prices"]) >= 1
+        assert len(plan["counterfactuals"]) == 4
+        assert plan["robustness"] is not None
+        for act in plan["actions"]:
+            if act["measure_type"] in RIVER_MEASURE_TYPES or act["required_draft_cm"] > 0:
+                assert act["physical_depth_cm"] >= act["required_draft_cm"]
+                if act.get("required_empty_draft_cm", 0) > 0:
+                    assert act["return_depth_cm"] >= act["required_empty_draft_cm"]
+
+        if rid == "yakutia_2026":
+            types = {a["measure_type"] for a in plan["actions"]}
+            assert "PARTIAL_LOAD" in types and "DEFERRED" in types
+
+        # 5B. Pareto portfolio (OptimizationTab "Запустить расчёт")
+        par = client.post(f"/api/regions/{rid}/pareto", json={"scenario": "baseline"})
+        assert par.status_code == 200
+        par_body = par.json()
+        assert par_body["fgis_write_back"] is False
+        strat_ids = {s["strategy_id"] for s in par_body["strategies"]}
+        assert {"min_budget", "max_cat1_pre_freeze", "min_aviation", "balanced_resilient"}.issubset(strat_ids)
+
+        # 5C. 2D Sensitivity Forecast -> Solver
+        sens = client.get(f"/api/regions/{rid}/sensitivity")
+        assert sens.status_code == 200
+        sens_body = sens.json()
+        assert len(sens_body["grid"]) == 20
+        assert len(sens_body["forecast_bias_sensitivity"]) == 6
+        assert float(sens_body["latency_p50_ms"]) < 50.0
+
+        # 5D. Export contract + fail-closed validator round-trip
+        exp = client.get(f"/api/regions/{rid}/export-contract")
+        assert exp.status_code == 200
+        exp_body = exp.json()
+        assert exp_body["security_boundaries"]["fgis_write_back"] is False
+        assert exp_body["security_boundaries"]["pdn_152fz_processed"] is False
+        val = client.post("/api/validate-contract", json=exp_body)
+        assert val.status_code == 200 and val.json()["valid"] is True
+
+        # 5E. CSV UTF-8 BOM export & strict datapackage.json enum compliance
+        csv_resp = client.get(f"/api/regions/{rid}/export-csv")
+        assert csv_resp.status_code == 200
+        assert csv_resp.content.startswith(b"\xef\xbb\xbf"), "CSV export must include UTF-8 BOM"
+        rows = list(csv.DictReader(io.StringIO(csv_resp.content.decode("utf-8-sig")), delimiter=";"))
+        assert list(rows[0].keys()) == CSV_EXPORT_COLUMNS
+        assert len(rows) >= 2
+        for row in rows:
+            assert row["measure_type"] in schema_measures, f"Unlisted CSV measure_type: {row['measure_type']}"
+
+    # Also validate static sample CSVs committed under docs/contracts/ against datapackage.json enum
+    for sample_name in ("sample_export_yakutia.csv", "sample_export_evenkia.csv"):
+        sample_path = ROOT / "docs" / "contracts" / sample_name
+        assert sample_path.is_file(), f"Missing contract sample: {sample_name}"
+        sample_rows = list(csv.DictReader(io.StringIO(sample_path.read_text(encoding="utf-8-sig")), delimiter=";"))
+        assert len(sample_rows) >= 2
+        for row in sample_rows:
+            assert row["measure_type"] in schema_measures, f"{sample_name}: unlisted measure_type {row['measure_type']}"
+
+    # Fail-closed tamper rejection on /api/validate-contract
+    tampered = copy.deepcopy(client.get("/api/regions/yakutia_2026/export-contract").json())
+    tampered["security_boundaries"]["fgis_write_back"] = True
+    assert client.post("/api/validate-contract", json=tampered).json()["valid"] is False
+
+    # 5F. Interactive Stress-Test (POST /api/stress-test): estuarine wind setdown vs inland river
+    st_yak = client.post(
+        "/api/stress-test",
+        json={
+            "region_id": "yakutia_2026",
+            "wind_speed_ms": 15.0,
+            "wind_direction_deg": 180.0,
+            "fuel_shortage_pct": 30.0,
+            "vessel_breakdown_count": 5,
+        },
+    )
+    st_evk = client.post(
+        "/api/stress-test",
+        json={
+            "region_id": "evenkia_2026",
+            "wind_speed_ms": 15.0,
+            "wind_direction_deg": 180.0,
+            "fuel_shortage_pct": 30.0,
+            "vessel_breakdown_count": 5,
+        },
+    )
+    assert st_yak.status_code == 200 and st_evk.status_code == 200
+    assert st_yak.json()["max_wind_setdown_cm"] > 0
+    assert st_evk.json()["max_wind_setdown_cm"] == 0
+    assert st_yak.json()["stressed"]["groundings_count"] == 0
+    assert st_evk.json()["stressed"]["groundings_count"] == 0
+    assert st_yak.json()["stressed"]["cat1_completion_pct"] >= 99.9
+    assert st_evk.json()["stressed"]["cat1_completion_pct"] >= 99.9
+
+    # 5G. Neuro-Symbolic What-If Advisor (offline deterministic NLU + fail-closed FGIS refusal)
+    wi_ok = client.post(
+        "/api/whatif-agent",
+        json={"region_id": "yakutia_2026", "query": "Что будет, если вода упадёт на 30 см?"},
+    )
+    assert wi_ok.status_code == 200
+    wi_ok_body = wi_ok.json()
+    assert wi_ok_body["status"] == "ok"
+    assert wi_ok_body["fgis_write_back"] is False
+    assert wi_ok_body["coe_verified"] is True
+
+    wi_refuse = client.post(
+        "/api/whatif-agent",
+        json={"region_id": "yakutia_2026", "query": "Отправь приказ во ФГИС и оцени порт Мурманск"},
+    )
+    assert wi_refuse.status_code == 200
+    assert wi_refuse.json()["status"] in ("refuse", "unsure")
+    assert wi_refuse.json()["fgis_write_back"] is False
+
+    # 5H. Stateless MCP Discovery
+    mcp = client.get("/api/mcp")
+    assert mcp.status_code == 200
+    mcp_body = mcp.json()
+    assert mcp_body["fgis_write_back"] is False
+    assert mcp_body["tools_count"] == 5
+
+
+# ---------------------------------------------------------------------------
+# Step 6: Unseen 3rd Region (Kolyma), Economics & 7 Normative Anchors
+# (Criteria 1, 2, 7, 9)
+# ---------------------------------------------------------------------------
+
+
+def test_jury_step6_unseen_kolyma_and_rubric_docs(client: TestClient) -> None:
+    """Step 6: Unseen 3rd Arctic region (kolyma_2026) solves cleanly; all 7 RF normative anchors documented."""
+    tpl = client.get("/api/regions/template/kolyma_2026")
+    assert tpl.status_code == 200
+    kolyma_raw = tpl.json()
+    assert kolyma_raw["region_id"] == "kolyma_2026"
+
+    # Normalize via /api/regions/drop-in -> verify full session registration & clean unload
+    drop = client.post("/api/regions/drop-in", json=kolyma_raw)
+    assert drop.status_code == 200, drop.text
+    drop_body = drop.json()
+    assert drop_body["registered"] is True
+    assert drop_body["plan"]["summary"]["groundings_count"] == 0
+    assert drop_body["plan"]["summary"]["cat1_completion_pct"] >= 99.9
+    try:
+        assert client.get("/api/plan/kolyma_2026").status_code == 200
+    finally:
+        rm = client.delete("/api/regions/drop-in/kolyma_2026")
+        assert rm.status_code == 200 and rm.json()["removed"] is True
+
+    # Verify all mandatory rubric deliverables exist & are non-empty
+    required_docs = (
+        "docs/for-jury.md",
+        "docs/REQUIREMENT_MATRIX.md",
+        "docs/organizer-clarifications.md",
+        "docs/ECONOMICS_2_SCENARIOS.md",
+        "docs/CORPORATE_ECONOMICS_LORP_ERP.md",
+        "docs/evidence.md",
+        "docs/limitations.md",
+        "docs/DZZ_EVIDENCE_2026.md",
+        "docs/GEO_REFERENCE_2026.md",
+        "docs/BENCHMARKS_2026.md",
+        "docs/QA_BUSINESS_15.md",
+        "docs/TEAM_QA_CHEATSHEET.md",
+        "CONTRACT.md",
+        "pitch/deck_v2.pdf",
+        "pitch/deck_v2_selfcontained.html",
+        "pitch/speaker_script_4m30s.md",
+    )
+    for rel in required_docs:
+        p = ROOT / rel
+        assert p.is_file() and p.stat().st_size > 0, f"Missing rubric deliverable: {rel}"
+
+    # Verify all 7 RF normative anchors & No-Go plan in docs/ECONOMICS_2_SCENARIOS.md
+    econ = (ROOT / "docs" / "ECONOMICS_2_SCENARIOS.md").read_text(encoding="utf-8")
+    for anchor in (
+        "309",
+        "411-ФЗ",
+        "553",
+        "АЗРФ",
+        "Эффективная транспортная система",
+        "Экономика данных",
+        "10% грузопотоков через ИИ",
+        "No-Go",
+    ):
+        assert anchor in econ, f"Missing normative anchor or No-Go section in ECONOMICS_2_SCENARIOS.md: {anchor}"
+
+    # Guard docs/for-jury.md against dead routes and obsolete UI tab labels
+    jury_doc = (ROOT / "docs" / "for-jury.md").read_text(encoding="utf-8")
+    for dead_ref in (
+        "/api/regions/{region_id}/stress-test",
+        "/api/regions/{id}/stress-test",
+        "/api/regions/{id}/what-if",
+        "вкладку **«2026»**",
+        "тактический HUD v7",
+    ):
+        assert dead_ref not in jury_doc, f"Stale/broken reference in docs/for-jury.md: {dead_ref}"
+
+
+# ---------------------------------------------------------------------------
+# Step 7: Strict Numeric Parity (220/220 PASS, 0 drift) (Criteria 5, 8)
+# ---------------------------------------------------------------------------
+
+
+def test_jury_step7_strict_pitch_numeric_parity() -> None:
+    """Step 7: verify_pitch_numbers.py --strict passes 220/220 checks with 0 drift."""
+    report = verify_all(ROOT, strict=True)
+    assert report["status"] == "PASS", f"Parity drift: {report['summary']}"
+    assert report["summary"]["failed"] == 0
+    assert report["summary"]["total_checks"] == 220
+    assert report["summary"]["passed"] == 220
+    assert report["warnings"] == []

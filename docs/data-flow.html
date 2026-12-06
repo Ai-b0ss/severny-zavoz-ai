@@ -42,14 +42,14 @@
   <div class="col">
     <div class="col-title">1. Входные данные</div>
     <div class="node active" data-id="openmeteo">
-      <h3>Open-Meteo Flood &amp; ERA5</h3>
-      <p>Открытые суточные ряды GloFAS v4 и метеоданные (2015–2026) с речной привязкой и ветром в м/с</p>
+      <h3>Open-Meteo Flood &amp; ERA5 + РЕЧ-22</h3>
+      <p>Открытые суточные ряды GloFAS v4 и ERA5 по 28 створам (1996–2026) и реальные бюллетени РЕЧ-22 АЛБВВП</p>
       <span class="tag">Ежедневно 06:00 UTC • CSV/JSON</span>
     </div>
     <div class="node" data-id="sentinel">
-      <h3>ДЗЗ Sentinel-2B L2A STAC</h3>
-      <p>Реальные снимки Эвенкии (тайл 47WNM, 11.06 vs 28.07.2026): −24,78% воды, −25,91% ширины, 6,10 км² отмелей</p>
-      <span class="tag ok">FACT_SENTINEL2_STAC • 1 444 створа</span>
+      <h3>ДЗЗ Sentinel-2B L2A + Sentinel-1 SAR</h3>
+      <p>Эвенкия (47WNM): −24,78% воды, −25,91% ширины, 6,10 км² + 13 SAR-отмелей; Якутия: 25 SAR-отмелей (6,64 км²)</p>
+      <span class="tag ok">FACT_SENTINEL2_STAC • FACT_SENTINEL1_SAR</span>
     </div>
     <div class="node" data-id="fleet">
       <h3>Конфиг регионов и флот ЛОРП / ЕРП</h3>
@@ -63,21 +63,21 @@
     <div class="node" data-id="ml">
       <h3>ml/train.py &amp; forecast_model.py (ML v3)</h3>
       <p>Pure-sklearn HistGBR (28 створов, РЕЧ-22, калибровка p01–p10) + вероятностный лёд (ice_model) + GPR</p>
-      <span class="tag">Train 2015–2024 • Val 2025 • Test 2026</span>
+      <span class="tag">28 створов 1996–2026 • Горизонт 1–14 сут</span>
     </div>
     <div class="node" data-id="windows">
-      <h3>Глубины p02–p90, триггер ≥ 0.45</h3>
-      <p>Односторонние нижние границы безопасности, окна прохода и вероятность срыва <code>P(disruption) &gt;= 0.45</code></p>
-      <span class="tag ok">Прямой вход в HiGHS MILP</span>
+      <h3>Глубины p01–p10/p50, триггер ≥ 0.45</h3>
+      <p>Иерархически откалиброванные квантили, окна прохода, вероятностный ледостав и <code>P(disruption) &gt;= 0.45</code></p>
+      <span class="tag ok">Прямой вход в HiGHS LP</span>
     </div>
   </div>
 
   <div class="col">
-    <div class="col-title">3. HiGHS MILP и доказательство</div>
+    <div class="col-title">3. HiGHS LP и доказательство</div>
     <div class="node" data-id="solver">
-      <h3>solver/optimizer.py (HiGHS MILP)</h3>
-      <p><code>scipy.optimize.milp</code> + фолбэк: груз p50+TPC, порожний возврат p05 conformal + UKC +15 см, 411-ФЗ</p>
-      <span class="tag">OPTIMAL • ~3,5 мс • MandateGuard</span>
+      <h3>solver/lp_engine.py &amp; rolling.py (HiGHS LP)</h3>
+      <p><code>scipy.optimize.linprog</code> + Ньюсвендор τ*: PARTIAL_LOAD, DEFERRED, UKC +15 см, 411-ФЗ, ветровой/негидро стресс</p>
+      <span class="tag">OPTIMAL • p50 7,5–11,8 мс • MandateGuard</span>
     </div>
     <div class="node" data-id="explain">
       <h3>LP-теневые цены, контрфакты и 2D Sensitivity</h3>
@@ -89,21 +89,21 @@
   <div class="col">
     <div class="col-title">4. Контур ЛПР и экспорт</div>
     <div class="node" data-id="ui">
-      <h3>Командный центр (React 19, 4 экрана)</h3>
-      <p>React 19 + TypeScript + Vite + SVG + офлайн MapLibre GL JS (с SVG Mercator WebGL-фолбэком) + HITL-журнал</p>
+      <h3>Геоцентр и Оперативный штаб (React 19)</h3>
+      <p>React 19 + TypeScript + Vite + SVG + офлайн MapLibre GL JS (3D/2D + 7 разделов штаба) + HITL-журнал</p>
       <span class="tag">FastAPI • 100% Offline • 0 CDN</span>
     </div>
     <div class="node" data-id="shadow">
       <h3>Открытый экспорт и Паспорт 411-ФЗ</h3>
-      <p>OpenAPI 3.1 (13+ путей), JSON Schema, <code>datapackage.json</code>, CSV UTF-8 BOM, валидатор и печатный A4 Паспорт</p>
+      <p>OpenAPI 3.1 (51 путь), JSON Schema, <code>datapackage.json</code>, CSV UTF-8 BOM, валидатор, MCP и Паспорт 411-ФЗ</p>
       <span class="tag ok">Read-Only • fgis_write_back = false</span>
     </div>
   </div>
 </div>
 
 <div class="inspector" id="inspector">
-  <h2>Open-Meteo Flood &amp; ERA5 (2015–2026)</h2>
-  <p>Открытые гидрометеорологические ряды без закрытых ведомственных API: суточный речной сток GloFAS v4 с речной привязкой ячеек и метеопараметры ERA5 (температура для FDD/TDD и формулы Стефана, осадки, скорость ветра в м/с). Обученные артефакты и метрики сохраняются в <code>ml/artifacts/</code> для автономной офлайн-работы.</p>
+  <h2>Open-Meteo Flood &amp; ERA5 (1996–2026, 28 створов) + РЕЧ-22 АЛБВВП</h2>
+  <p>Открытые гидрометеорологические ряды без закрытых ведомственных API: суточный речной сток GloFAS v4 и метеопараметры ERA5 за 1996–2026 гг. (кэш 2015–2026 для льда/GPR/ДЗЗ) + реальные путевые бюллетени РЕЧ-22 «север» АЛБВВП. Обученные артефакты и метрики сохраняются в <code>ml/artifacts/</code> для автономной офлайн-работы.</p>
 </div>
 
 <div class="trust">
@@ -113,12 +113,12 @@
 <script>
 const info = {
   openmeteo: [
-    "Open-Meteo Flood & ERA5 (2015–2026)",
-    "Открытые гидрометеорологические ряды без закрытых ведомственных API: суточный речной сток GloFAS v4 с речной привязкой ячеек и метеопараметры ERA5 (температура, осадки, скорость ветра в м/с). Обученные артефакты и метрики сохраняются в <code>ml/artifacts/</code> для автономной офлайн-работы."
+    "Open-Meteo Flood & ERA5 (1996–2026, 28 створов) + РЕЧ-22 АЛБВВП",
+    "Открытые гидрометеорологические ряды без закрытых ведомственных API: суточный речной сток GloFAS v4 и метеопараметры ERA5 за 1996–2026 гг. (кэш 2015–2026 для льда/GPR/ДЗЗ) + реальные путевые бюллетени РЕЧ-22 «север» АЛБВВП. Обученные артефакты и метрики сохраняются в <code>ml/artifacts/</code> для автономной офлайн-работы."
   ],
   sentinel: [
-    "Реальный ДЗЗ Sentinel-2B L2A STAC (Эвенкия, тайл 47WNM)",
-    "Компенсирует 9 архивных гидропостов Нижней Тунгуски (архив AllRivers с мая 2024): сопоставление безоблачных сцен <code>2026-06-11</code> и <code>2026-07-28</code> (MNDWI + SCL, сетка 20 м) подтвердило сокращение площади воды на <strong>−24,78%</strong> (23,52 → 17,69 км²), сужение фарватера по 1 444 ортогональным створам на <strong>−25,91%</strong> (398,4 → 295,2 м) и обнажение <strong>6,10 км²</strong> отмелей (<code>GET /api/sentinel/evenkia_2026</code>). В пилоте 2027 дополняется всепогодным радаром Sentinel-1 SAR RTC."
+    "Реальный ДЗЗ Sentinel-2B L2A + всепогодный радар Sentinel-1 SAR RTC",
+    "Эвенкия (тайл <code>47WNM</code>, <code>11.06</code> vs <code>28.07.2026</code>): сокращение воды на <strong>−24,78%</strong> (23,52 → 17,69 км²), сужение фарватера по 1 444 створам на <strong>−25,91%</strong> (398,4 → 295,2 м), <strong>6,10 км²</strong> валовых отмелей + <strong>13 SAR-отмелей (1,10 км²)</strong> сквозь облачность 83%. Якутия: <strong>25 SAR-отмелей (6,64 км²)</strong> по Яне и Индигирке (<code>GET /api/sentinel/{region_id}</code>, <code>GET /api/regions/{region_id}/shoals-sar</code>)."
   ],
   fleet: [
     "Универсальная конфигурация регионов и флот (data/regions_2026.json)",
@@ -129,8 +129,8 @@ const info = {
     "Pure-sklearn квантильный HistGBR (by_river, 28 створов 1996–2026, строго 1–14 сут) с реальными бюллетенями РЕЧ-22 и причинной онлайн-калибровкой p01–p10: 7/7 участков Якутии в 90% бутстрап-интервале (p05 = 7,86%, p10 = 12,34%, MAE_p50 = 41,83 см), против декадных прогнозов АЛБВВП MAE 21,28 vs 26,09 см (−18,4%), Эвенкия NSE 0,7739, вероятностный ледостав 2026 Brier 0,0213 / AUC 0,9979."
   ],
   windows: [
-    "Связка прогноза и оптимизации (ML → HiGHS MILP)",
-    "Прогнозные глубины (p02/p05/p10/p50/p90), окна навигации и вероятность срыва (единый триггер <code>P(disruption) &gt;= 0.45</code>) передаются напрямую в <code>solver/optimizer.py</code>, а <code>GET /api/regions/{id}/sensitivity</code> оценивает 2D-чувствительность стоимости и авиарейсов к просадке и ошибке прогноза."
+    "Связка прогноза и оптимизации (ML v3 → HiGHS LP)",
+    "Ежедневные квантильные глубины (<code>p01–p10, p50</code> на горизонте 1–14 сут), вероятностный ледостав и риск срыва (единый триггер <code>P(disruption) &gt;= 0.45</code>) передаются напрямую в <code>solver/lp_engine.py</code> и <code>solver/rolling.py</code>, а <code>GET /api/regions/{id}/sensitivity</code> оценивает 2D-чувствительность стоимости и авиарейсов к просадке и ошибке прогноза."
   ],
   solver: [
     "Единый многомодальный HiGHS LP + Ньюсвендор τ* (solver/lp_engine.py, solver/rolling.py)",
@@ -141,8 +141,8 @@ const info = {
     "Модуль <code>solver/explain.py</code> вычисляет LP-двойственные цены узких мест (цена +1 судна стандартного флота 2,87 млн ₽; перекаты 0,02 / 0,06 млн ₽/см), журнал отклонённых дешёвых мер, 4 контрфактуала (Якутия: +38,6 / +52,4 / +21 155,2 / +398,7 млн ₽) и относительный ±20% стресс модальных тарифов."
   ],
   ui: [
-    "Командный центр диспетчера и штаба (React 19 + TypeScript + Vite, 4 офлайн-экрана)",
-    "Собран в <code>frontend/static_app/</code> (0 внешних CDN URL) на React 19 + SVG + локальном MapLibre GL JS (с SVG Mercator WebGL-фолбэком): (1) Карта рисков, вероятностный гидрограф, Гант и интерактивная шторка Sentinel-2B; (2) HiGHS MILP, DecisionProofPanel (теневые цены и отклонённые меры) и HITL-журнал диспетчера; (3) Ретроспектива 2026 и 4×5 Sensitivity-матрица; (4) Контракт обмена, fail-closed валидатор и печатный A4 «Паспорт решения 411-ФЗ»."
+    "Геоинформационный центр и Оперативный штаб (React 19 + TypeScript + Vite, 100% офлайн)",
+    "Собран в <code>frontend/static_app/</code> (0 внешних CDN URL) на React 19 + SVG + локальном MapLibre GL JS (3D-глобус Арктики ↔ 2D спутник Sentinel-2, слои Потоки/Риск/Отмели ДЗЗ, таймлайн 2026) и 7 разделах Оперативного штаба: Обзор, Центр алертов, ML-прогнозы (ForecastV3Details + PassabilityMatrix), Оптимизация (портфель Парето + Паспорт решения 411-ФЗ), Мониторинг логистики, Ретроспектива и Журнал действий."
   ],
   shadow: [
     "Открытый экспорт и Паспорт штабного решения (JSON + CSV + A4 Print)",

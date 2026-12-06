@@ -317,6 +317,15 @@
   --map-river-attention: var(--risk-high);
   --map-river-critical: var(--risk-critical);
   --map-river-unknown: var(--risk-unknown);
+
+  /* Chart series tokens (light) */
+  --chart-mode-river: #27272A;
+  --chart-mode-lighterage: #71717A;
+  --chart-mode-winter: #A1A1AA;
+  --chart-mode-aviation: #D4D4D8;
+  --chart-bar-a: #D4D4D8;
+  --chart-bar-b: #3F3F46;
+  --chart-band: rgba(63, 63, 70, 0.16);
 }
 
 :root[data-theme="dark"] {
@@ -331,4 +340,13 @@
   --ui-strong: #D4D4D8;
   --ui-faint: #52525B;
   --ui-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px -12px rgba(0, 0, 0, 0.6);
+
+  /* Chart series tokens (dark, >=3:1 non-text contrast on #18181B) */
+  --chart-mode-river: #F4F4F5;
+  --chart-mode-lighterage: #A1A1AA;
+  --chart-mode-winter: #71717A;
+  --chart-mode-aviation: #D4D4D8;
+  --chart-bar-a: #71717A;
+  --chart-bar-b: #E4E4E7;
+  --chart-band: rgba(228, 228, 231, 0.18);
 }

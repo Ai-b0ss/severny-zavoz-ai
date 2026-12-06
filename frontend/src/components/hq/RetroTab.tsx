@@ -15,8 +15,8 @@ export function RetroTab() {
       </p>
       <Legend
         items={[
-          { label: "Статус-кво", swatch: <SwatchBox color="#D4D4D8" /> },
-          { label: "С системой", swatch: <SwatchBox color="#3F3F46" /> },
+          { label: "Статус-кво", swatch: <SwatchBox color="var(--chart-bar-a)" /> },
+          { label: "С системой", swatch: <SwatchBox color="var(--chart-bar-b)" /> },
         ]}
       />
       {list.map((b) => {

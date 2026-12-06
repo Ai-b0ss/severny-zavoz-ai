@@ -274,7 +274,7 @@ export function MonitoringTab() {
               <div className="alert-detail">
                 <p>{r.name}</p>
                 <p className="muted small">
-                  Расчётный тип флота из данных региона (<ProvTag p={r.provenance} />). Фактические позиции судов (GPS/АИС) в прототип не поступают — показан модельный план рейсов.
+                  Расчётный тип флота из данных региона · <ProvTag p={r.provenance} />. Фактические позиции судов (GPS/АИС) в прототип не поступают — показан модельный план рейсов.
                 </p>
               </div>
             )}

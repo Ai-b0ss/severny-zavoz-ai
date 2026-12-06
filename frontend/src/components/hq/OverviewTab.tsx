@@ -22,10 +22,10 @@ import { AreaChart, DonutChart, Legend, SwatchLine, type XYSeries } from "./Char
 import { Card, HqHeader, Kpi, Skeleton } from "./ui";
 
 const MODE_COLORS = {
-  river: "#27272A",
-  lighterage: "#71717A",
-  winter: "#A1A1AA",
-  aviation: "#D4D4D8",
+  river: "var(--chart-mode-river)",
+  lighterage: "var(--chart-mode-lighterage)",
+  winter: "var(--chart-mode-winter)",
+  aviation: "var(--chart-mode-aviation)",
   unmet: "var(--risk-critical)",
 };
 

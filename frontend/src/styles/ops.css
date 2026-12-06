@@ -501,8 +501,9 @@
   flex: none;
 }
 .legend-fleet {
-  flex-wrap: wrap;
-  gap: 10px !important;
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px !important;
 }
 .legend-fleet span {
   display: inline-flex;
@@ -1077,6 +1078,10 @@
 .chart .ref-label {
   fill: var(--ui-muted);
   font-size: 11px;
+  paint-order: stroke;
+  stroke: var(--ui-surface);
+  stroke-width: 3px;
+  stroke-linejoin: round;
 }
 .chart .ref-label.is-critical {
   fill: var(--risk-critical);
@@ -1092,7 +1097,7 @@
   stroke-width: 1.2;
 }
 .chart .fc-band {
-  fill: rgba(63, 63, 70, 0.16);
+  fill: var(--chart-band);
 }
 :root[data-theme="dark"] .chart .fc-band {
   fill: rgba(228, 228, 231, 0.16);
@@ -1805,8 +1810,8 @@
   width: 100%;
   border-radius: 6px 6px 0 0;
 }
-.pb-bar.is-a { background: #d4d4d8; }
-.pb-bar.is-b { background: #3f3f46; }
+.pb-bar.is-a { background: var(--chart-bar-a); }
+.pb-bar.is-b { background: var(--chart-bar-b); }
 .pb-cap {
   font-size: 11.5px;
   color: var(--ui-muted);
@@ -1870,6 +1875,7 @@
     bottom: 0;
     left: 0;
     box-shadow: var(--ui-shadow);
+    transition: none;
   }
   .sidenav.is-collapsed {
     position: relative;
@@ -1887,6 +1893,7 @@
   }
   .hq-page {
     padding: 16px 12px 40px;
+    overflow-x: clip;
   }
   .hq-head h1 {
     font-size: 20px;

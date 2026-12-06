@@ -1,14 +1,10 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   CalendarClock,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
-  Plane,
-  Ship,
-  Truck,
-  Waves,
 } from "lucide-react";
 import type { MapCompareMode, MapLayerMode } from "../ArcticMap";
 import {
@@ -49,17 +45,11 @@ export function RiskBadge({ status, label }: { status: RiskStatus; label?: strin
 /* ------------------------------------------------------------ top bar */
 
 export function GeoTopBar({
-  filter,
-  onRiver,
   projection,
   onProjection,
-  riverStatus,
 }: {
-  filter: RiverFilter;
-  onRiver: (k: RiverKey) => void;
   projection: "globe" | "mercator";
   onProjection: (p: "globe" | "mercator") => void;
-  riverStatus: Record<RiverKey, RiskStatus>;
 }) {
   return (
     <div className="geo-topbar" role="toolbar" aria-label="Панель Геоинформационного центра">
@@ -83,23 +73,50 @@ export function GeoTopBar({
           </button>
         ))}
       </div>
-      <div className="ui-seg geo-rivers" role="group" aria-label="Быстрый переход к реке">
-        {RIVERS.map((r) => (
-          <button
-            key={r.key}
-            type="button"
-            className={`ui-seg-btn ${filter === r.key ? "is-active" : ""}`}
-            aria-pressed={filter === r.key}
-            data-testid={`river-btn-${r.key}`}
-            data-region={r.regionId}
-            onClick={() => onRiver(r.key)}
-            title={`${r.label}: ${RISK_META[riverStatus[r.key]].label}`}
-          >
-            <RiskDot status={riverStatus[r.key]} size={8} />
-            {r.label}
-          </button>
-        ))}
-      </div>
+    </div>
+  );
+}
+
+/** «Нижняя Тунгуска» shortens to «Н. Тунгуска» on phones (CSS picks the form). */
+function RiverName({ label }: { label: string }) {
+  const [first, ...rest] = label.split(" ");
+  if (!rest.length) return <>{label}</>;
+  return (
+    <span>
+      <span className="rv-long">{first}</span>
+      <span className="rv-short">{first[0]}.</span> {rest.join(" ")}
+    </span>
+  );
+}
+
+/** Quick jump between the three rivers; lives in the river brief card. */
+function RiverSwitch({
+  filter,
+  onRiver,
+  riverStatus,
+}: {
+  filter: RiverFilter;
+  onRiver: (k: RiverKey) => void;
+  riverStatus: Record<RiverKey, RiskStatus>;
+}) {
+  return (
+    <div className="ui-seg geo-rivers" role="group" aria-label="Быстрый переход к реке">
+      {RIVERS.map((r) => (
+        <button
+          key={r.key}
+          type="button"
+          className={`ui-seg-btn ${filter === r.key ? "is-active" : ""}`}
+          aria-pressed={filter === r.key}
+          data-testid={`river-btn-${r.key}`}
+          data-region={r.regionId}
+          onClick={() => onRiver(r.key)}
+          title={`${r.label}: ${RISK_META[riverStatus[r.key]].label}`}
+          aria-label={r.label}
+        >
+          <RiskDot status={riverStatus[r.key]} size={8} />
+          <RiverName label={r.label} />
+        </button>
+      ))}
     </div>
   );
 }
@@ -139,13 +156,28 @@ export function GeoBrief({
   brief: Record<RiverKey, RiverBrief>;
 }) {
   const [open, setOpen] = useState(() => typeof window === "undefined" || window.innerWidth > 640);
+  const ref = useRef<HTMLElement | null>(null);
+  // Map hover chips and override cards stack under the brief, never on top of it
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const root = document.documentElement.style;
+    const sync = () => root.setProperty("--geo-brief-h", el.offsetHeight ? `${Math.round(el.offsetHeight) + 8}px` : "0px");
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    sync();
+    return () => {
+      ro.disconnect();
+      root.removeProperty("--geo-brief-h");
+    };
+  }, []);
   const attention = RIVERS.filter((r) => ["warn", "high", "critical"].includes(riverStatus[r.key])).length;
   const summary =
     attention === 0
       ? "Все реки в норме"
       : `${attention} из ${RIVERS.length} ${attention === 1 ? "реки требует" : "рек требуют"} внимания`;
   return (
-    <section className={`geo-brief ui-card ${open ? "is-open" : ""}`} aria-label="Обстановка на реках" data-testid="geo-brief">
+    <section ref={ref} className={`geo-brief ui-card ${open ? "is-open" : ""}`} aria-label="Обстановка на реках" data-testid="geo-brief">
       <button type="button" className="geo-brief-head" onClick={() => setOpen((v) => !v)} aria-expanded={open} data-testid="geo-brief-toggle">
         <span className="geo-brief-titles">
           <span className="geo-brief-title">Реки под наблюдением</span>
@@ -156,6 +188,7 @@ export function GeoBrief({
         </span>
         <ChevronUp size={14} className="geo-legend-chev" aria-hidden="true" />
       </button>
+      <RiverSwitch filter={filter} onRiver={onRiver} riverStatus={riverStatus} />
       {open && (
         <>
           <ul className="geo-brief-list">
@@ -214,32 +247,6 @@ export function GeoLegend({ layer, onLayer }: { layer: MapLayerMode; onLayer: (l
                 <span>{RISK_META[s].label}</span>
               </li>
             ))}
-          </ul>
-          <ul className="legend-list legend-list-2">
-            <li>
-              <span className="legend-river" aria-hidden="true" />
-              <span>Анализируемые реки: Яна, Н. Тунгуска, Индигирка</span>
-            </li>
-            <li>
-              <span className="alert-pin-static risk-critical" aria-hidden="true">
-                !
-              </span>
-              <span>Алерт на выбранную дату</span>
-            </li>
-            <li className="legend-fleet">
-              <span title="Речные суда">
-                <Ship size={14} aria-hidden="true" /> Суда
-              </span>
-              <span title="Баржи и лихтеры">
-                <Waves size={14} aria-hidden="true" /> Баржи
-              </span>
-              <span title="Автозимник">
-                <Truck size={14} aria-hidden="true" /> Авто
-              </span>
-              <span title="Авиамост Ан-26">
-                <Plane size={14} aria-hidden="true" /> Авиа
-              </span>
-            </li>
           </ul>
           <div className="ui-seg ui-seg-sm" role="group" aria-label="Слой карты" data-testid="map-layer-switcher">
             {(

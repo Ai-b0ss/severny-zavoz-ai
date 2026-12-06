@@ -535,11 +535,8 @@ export function App() {
               controlRef={mapControls}
             />
             <GeoTopBar
-              filter={filter}
-              onRiver={onRiver}
               projection={projection}
               onProjection={(p) => (p === "globe" ? mapControls.current?.showGlobe() : mapControls.current?.showBasin())}
-              riverStatus={riverStatus}
             />
             <GeoBrief date={effectiveDate} filter={filter} onRiver={onRiver} riverStatus={riverStatus} brief={riverBrief} />
             <div className="geo-bottom">

@@ -185,14 +185,22 @@ def test_geo_center_chrome_timeline_and_rivers(browser: Browser, server_url: str
     bar = timeline.bounding_box()
     assert bar and bar["height"] <= 48, f"collapsed timeline is too tall: {bar}"
     brief = page.locator('[data-testid="geo-brief"]')
+    # The river brief is on the left and carries the river switch; 3D/2D sits on the right
+    assert brief.is_visible()
+    bb = brief.bounding_box()
+    assert bb and bb["x"] < vw / 2, f"river brief must be on the left: {bb}"
+    assert brief.locator('[data-testid^="river-btn-"]').count() == 3
+    switch = brief.locator(".geo-rivers")
+    assert switch.evaluate("el => el.scrollWidth <= el.clientWidth + 1"), "river switch must fit the card"
+    proj = page.locator('[data-testid="projection-2D"]').bounding_box()
+    assert proj and proj["x"] > vw / 2, f"3D/2D must be on the right: {proj}"
     if vw > 640:
-        assert brief.is_visible()
         assert page.locator('[data-testid^="brief-river-"]').count() == 3
-        # The river brief sits on the right half of the map
-        bb = brief.bounding_box()
-        assert bb and bb["x"] > vw / 2, f"river brief must be on the right: {bb}"
     else:
-        assert not brief.is_visible()
+        assert not page.locator('[data-testid^="brief-river-"]').first.is_visible()
+    # The legend shows statuses and the layer switch only
+    legend_text = page.locator('[data-testid="geo-legend"]').inner_text()
+    assert "Анализируемые реки" not in legend_text and "Алерт на выбранную дату" not in legend_text
     page.locator('[data-testid="timeline-toggle"]').click()
     assert timeline.get_attribute("data-expanded") == "true"
 

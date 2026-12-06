@@ -1878,9 +1878,9 @@ export function ArcticMap({
     // Intro keeps a slower hero descent; every other globe → basin hop is a quick 520 ms swoop.
     const duration = opts.intro ? 2400 : fromGlobe ? GLOBE_DESCENT.duration : undefined;
     if (cam.bounds) {
-      // Leave room for the river brief on the right and the compact timeline bar at the bottom
+      // Leave room for the river brief on the left and the compact timeline bar at the bottom
       const wide = map.getContainer().clientWidth > 900;
-      const padding = { top: 82, bottom: 80, left: wide ? 84 : 48, right: wide ? 420 : 48 };
+      const padding = { top: 82, bottom: 80, left: wide ? 410 : 48, right: wide ? 84 : 48 };
       const fit = map.cameraForBounds(cam.bounds, { padding, maxZoom: 6.75, bearing: cam.bearing });
       const sw = cam.bounds[0];
       const ne = cam.bounds[1];

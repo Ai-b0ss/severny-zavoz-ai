@@ -10,7 +10,14 @@ from typing import Any
 import pytest
 
 from solver import rolling
-from solver.lp_engine import DAILY_HORIZON_DAYS, Shipment, _passage_with_return, _segment_lookup_maps
+from solver.lp_engine import (
+    DAILY_HORIZON_DAYS,
+    ROLLING_RISK_QUANTILE_MAX,
+    ROLLING_RISK_QUANTILE_MIN,
+    Shipment,
+    _passage_with_return,
+    _segment_lookup_maps,
+)
 from solver.models import RerouteAction
 from solver.optimizer import compare_2026_retrospective
 
@@ -43,7 +50,7 @@ def test_primary_14_day_scenario_is_causal_and_bans_21_day(region_id: str, compa
 
     cmp = compares[region_id]
     assert cmp["primary_horizon_days"] == DAILY_HORIZON_DAYS
-    assert 0.10 <= cmp["rolling_risk_quantile"] <= 0.35
+    assert ROLLING_RISK_QUANTILE_MIN <= cmp["rolling_risk_quantile"] <= ROLLING_RISK_QUANTILE_MAX
     assert set(cmp["scenario_runs"]) == {"baseline"}
     assert "optimistic_scenario" not in cmp
     assert cmp["scenario_runs"]["baseline"]["switch_date"] == nav_start.isoformat()

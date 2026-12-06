@@ -7,62 +7,71 @@
     "n": 4967,
     "n_censored": 4087,
     "coverage": {
-      "p01": 0.0534,
-      "p02": 0.0666,
-      "p05": 0.1035,
-      "p10": 0.1435,
-      "p50": 0.5494
+      "p01": 0.0503,
+      "p02": 0.063,
+      "p05": 0.0989,
+      "p10": 0.1379,
+      "p25": 0.2525,
+      "p50": 0.5277
     },
     "coverage_check": {
       "p01": {
-        "ci90_low": 0.0183,
-        "ci90_high": 0.1096,
+        "ci90_low": 0.015,
+        "ci90_high": 0.107,
         "n_weeks": 17,
         "consistent": false,
         "overstated": true
       },
       "p02": {
-        "ci90_low": 0.0273,
-        "ci90_high": 0.128,
+        "ci90_low": 0.0234,
+        "ci90_high": 0.1247,
         "n_weeks": 17,
         "consistent": false,
         "overstated": true
       },
       "p05": {
-        "ci90_low": 0.0577,
-        "ci90_high": 0.1678,
+        "ci90_low": 0.0524,
+        "ci90_high": 0.1633,
         "n_weeks": 17,
         "consistent": false,
         "overstated": true
       },
       "p10": {
-        "ci90_low": 0.092,
-        "ci90_high": 0.2096,
+        "ci90_low": 0.0851,
+        "ci90_high": 0.2042,
+        "n_weeks": 17,
+        "consistent": true,
+        "overstated": false
+      },
+      "p25": {
+        "ci90_low": 0.1722,
+        "ci90_high": 0.3329,
         "n_weeks": 17,
         "consistent": true,
         "overstated": false
       },
       "p50": {
-        "ci90_low": 0.4816,
-        "ci90_high": 0.6165,
+        "ci90_low": 0.4381,
+        "ci90_high": 0.61,
         "n_weeks": 17,
         "consistent": true,
         "overstated": false
       }
     },
     "pinball_cm": {
-      "p01": 3.784,
-      "p02": 5.368,
-      "p05": 8.984,
-      "p10": 13.076,
-      "p50": 22.29
+      "p01": 3.625,
+      "p02": 5.155,
+      "p05": 8.672,
+      "p10": 12.654,
+      "p25": 19.391,
+      "p50": 20.482
     },
-    "mae_p50_cm": 44.58,
-    "bias_p50_cm": 11.08,
-    "mean_fact_minus_p05_cm": 83.15,
-    "dangerous_miss_290_count": 122,
-    "dangerous_miss_290_rate": 0.0246,
-    "dangerous_miss_290_cond_rate": 0.0369,
+    "mae_p50_cm": 40.96,
+    "bias_p50_cm": 9.72,
+    "mean_fact_minus_p05_cm": 83.67,
+    "dangerous_miss_290_count": 102,
+    "dangerous_miss_290_rate": 0.0205,
+    "dangerous_miss_290_cond_rate": 0.0309,
     "dangerous_miss_190_count": 42,
     "dangerous_miss_190_rate": 0.0085,
     "dangerous_miss_190_cond_rate": 0.0526
@@ -71,62 +80,71 @@
     "n": 4312,
     "n_censored": 1512,
     "coverage": {
-      "p01": 0.0248,
-      "p02": 0.0373,
-      "p05": 0.0786,
-      "p10": 0.1234,
-      "p50": 0.5431
+      "p01": 0.0213,
+      "p02": 0.0332,
+      "p05": 0.0733,
+      "p10": 0.1169,
+      "p25": 0.247,
+      "p50": 0.5188
     },
     "coverage_check": {
       "p01": {
-        "ci90_low": 0.011,
-        "ci90_high": 0.0445,
+        "ci90_low": 0.0082,
+        "ci90_high": 0.0413,
         "n_weeks": 10,
-        "consistent": false,
-        "overstated": true
+        "consistent": true,
+        "overstated": false
       },
       "p02": {
-        "ci90_low": 0.0197,
-        "ci90_high": 0.0615,
+        "ci90_low": 0.0158,
+        "ci90_high": 0.058,
         "n_weeks": 10,
         "consistent": true,
         "overstated": false
       },
       "p05": {
-        "ci90_low": 0.0469,
-        "ci90_high": 0.1139,
+        "ci90_low": 0.0415,
+        "ci90_high": 0.1097,
         "n_weeks": 10,
         "consistent": true,
         "overstated": false
       },
       "p10": {
-        "ci90_low": 0.0813,
-        "ci90_high": 0.1699,
+        "ci90_low": 0.0746,
+        "ci90_high": 0.1624,
+        "n_weeks": 10,
+        "consistent": true,
+        "overstated": false
+      },
+      "p25": {
+        "ci90_low": 0.169,
+        "ci90_high": 0.3237,
         "n_weeks": 10,
         "consistent": true,
         "overstated": false
       },
       "p50": {
-        "ci90_low": 0.4724,
-        "ci90_high": 0.6134,
+        "ci90_low": 0.4213,
+        "ci90_high": 0.6078,
         "n_weeks": 10,
         "consistent": true,
         "overstated": false
       }
     },
     "pinball_cm": {
-      "p01": 1.864,
-      "p02": 3.07,
-      "p05": 6.217,
-      "p10": 10.279,
-      "p50": 20.914
+      "p01": 1.681,
+      "p02": 2.824,
+      "p05": 5.858,
+      "p10": 9.794,
+      "p25": 16.839,
+      "p50": 18.882
     },
-    "mae_p50_cm": 41.83,
-    "bias_p50_cm": 5.9,
-    "mean_fact_minus_p05_cm": 89.47,
-    "dangerous_miss_290_count": 23,
-    "dangerous_miss_290_rate": 0.0053,
-    "dangerous_miss_290_cond_rate": 0.0081,
+    "mae_p50_cm": 37.76,
+    "bias_p50_cm": 4.24,
+    "mean_fact_minus_p05_cm": 90.08,
+    "dangerous_miss_290_count": 3,
+    "dangerous_miss_290_rate": 0.0007,
+    "dangerous_miss_290_cond_rate": 0.0011,
     "dangerous_miss_190_count": 42,
     "dangerous_miss_190_rate": 0.0097,
     "dangerous_miss_190_cond_rate": 0.0556
@@ -136,62 +154,71 @@
       "n": 854,
       "n_censored": 0,
       "coverage": {
-        "p01": 0.0293,
-        "p02": 0.0597,
-        "p05": 0.0972,
-        "p10": 0.1475,
-        "p50": 0.452
+        "p01": 0.0246,
+        "p02": 0.0539,
+        "p05": 0.0878,
+        "p10": 0.1323,
+        "p25": 0.2763,
+        "p50": 0.4778
       },
       "coverage_check": {
         "p01": {
-          "ci90_low": 0.0055,
-          "ci90_high": 0.0602,
+          "ci90_low": 0.0035,
+          "ci90_high": 0.0582,
           "n_weeks": 10,
           "consistent": true,
           "overstated": false
         },
         "p02": {
-          "ci90_low": 0.0238,
-          "ci90_high": 0.1083,
+          "ci90_low": 0.0176,
+          "ci90_high": 0.1039,
           "n_weeks": 10,
-          "consistent": false,
-          "overstated": true
+          "consistent": true,
+          "overstated": false
         },
         "p05": {
-          "ci90_low": 0.0472,
-          "ci90_high": 0.1569,
+          "ci90_low": 0.0401,
+          "ci90_high": 0.1475,
           "n_weeks": 10,
           "consistent": true,
           "overstated": false
         },
         "p10": {
-          "ci90_low": 0.0831,
-          "ci90_high": 0.2248,
+          "ci90_low": 0.0714,
+          "ci90_high": 0.2062,
+          "n_weeks": 10,
+          "consistent": true,
+          "overstated": false
+        },
+        "p25": {
+          "ci90_low": 0.1721,
+          "ci90_high": 0.4004,
           "n_weeks": 10,
           "consistent": true,
           "overstated": false
         },
         "p50": {
-          "ci90_low": 0.3341,
-          "ci90_high": 0.5967,
+          "ci90_low": 0.3286,
+          "ci90_high": 0.6505,
           "n_weeks": 10,
           "consistent": true,
           "overstated": false
         }
       },
       "pinball_cm": {
-        "p01": 2.118,
-        "p02": 3.786,
-        "p05": 7.534,
-        "p10": 12.921,
-        "p50": 30.624
+        "p01": 1.881,
+        "p02": 3.35,
+        "p05": 6.747,
+        "p10": 11.748,
+        "p25": 19.496,
+        "p50": 26.314
       },
-      "mae_p50_cm": 61.25,
-      "bias_p50_cm": -3.09,
-      "mean_fact_minus_p05_cm": 100.81,
-      "dangerous_miss_290_count": 3,
-      "dangerous_miss_290_rate": 0.0035,
-      "dangerous_miss_290_cond_rate": 0.0038,
+      "mae_p50_cm": 52.63,
+      "bias_p50_cm": -1.74,
+      "mean_fact_minus_p05_cm": 101.86,
+      "dangerous_miss_290_count": 0,
+      "dangerous_miss_290_rate": 0.0,
+      "dangerous_miss_290_cond_rate": 0.0,
       "dangerous_miss_190_count": 18,
       "dangerous_miss_190_rate": 0.0211,
       "dangerous_miss_190_cond_rate": 0.0756
@@ -204,7 +231,8 @@
         "p02": 0.021,
         "p05": 0.1513,
         "p10": 0.2353,
-        "p50": 0.7017
+        "p25": 0.3782,
+        "p50": 0.6702
       },
       "coverage_check": {
         "p01": {
@@ -235,23 +263,31 @@
           "consistent": true,
           "overstated": false
         },
-        "p50": {
-          "ci90_low": 0.5414,
-          "ci90_high": 0.849,
+        "p25": {
+          "ci90_low": 0.1134,
+          "ci90_high": 0.6379,
           "n_weeks": 6,
-          "consistent": false,
-          "overstated": true
+          "consistent": true,
+          "overstated": false
+        },
+        "p50": {
+          "ci90_low": 0.4947,
+          "ci90_high": 0.8244,
+          "n_weeks": 6,
+          "consistent": true,
+          "overstated": false
         }
       },
       "pinball_cm": {
         "p01": 0.84,
         "p02": 1.552,
         "p05": 4.847,
-        "p10": 10.012,
-        "p50": 17.456
+        "p10": 10.014,
+        "p25": 19.764,
+        "p50": 16.958
       },
-      "mae_p50_cm": 34.91,
-      "bias_p50_cm": 27.01,
+      "mae_p50_cm": 33.92,
+      "bias_p50_cm": 25.64,
       "mean_fact_minus_p05_cm": 56.23,
       "dangerous_miss_290_count": 2,
       "dangerous_miss_290_rate": 0.0042,
@@ -268,7 +304,8 @@
         "p02": 0.0057,
         "p05": 0.0229,
         "p10": 0.0629,
-        "p50": 0.8314
+        "p25": 0.3314,
+        "p50": 0.7114
       },
       "coverage_check": {
         "p01": {
@@ -299,9 +336,16 @@
           "consistent": true,
           "overstated": false
         },
+        "p25": {
+          "ci90_low": 0.1758,
+          "ci90_high": 0.5,
+          "n_weeks": 4,
+          "consistent": true,
+          "overstated": false
+        },
         "p50": {
-          "ci90_low": 0.7403,
-          "ci90_high": 0.898,
+          "ci90_low": 0.6299,
+          "ci90_high": 0.7751,
           "n_weeks": 4,
           "consistent": false,
           "overstated": true
@@ -311,12 +355,13 @@
         "p01": 0.721,
         "p02": 1.268,
         "p05": 2.448,
-        "p10": 3.799,
-        "p50": 14.994
+        "p10": 3.773,
+        "p25": 9.153,
+        "p50": 14.28
       },
-      "mae_p50_cm": 29.99,
-      "bias_p50_cm": 25.93,
-      "mean_fact_minus_p05_cm": 45.8,
+      "mae_p50_cm": 28.56,
+      "bias_p50_cm": 21.03,
+      "mean_fact_minus_p05_cm": 45.81,
       "dangerous_miss_290_count": 0,
       "dangerous_miss_290_rate": 0.0,
       "dangerous_miss_290_cond_rate": 0.0,
@@ -328,62 +373,71 @@
       "n": 994,
       "n_censored": 0,
       "coverage": {
-        "p01": 0.0614,
-        "p02": 0.0674,
-        "p05": 0.0915,
-        "p10": 0.1338,
-        "p50": 0.4376
+        "p01": 0.0503,
+        "p02": 0.0543,
+        "p05": 0.0765,
+        "p10": 0.1187,
+        "p25": 0.1891,
+        "p50": 0.4155
       },
       "coverage_check": {
         "p01": {
-          "ci90_low": 0.0216,
-          "ci90_high": 0.1066,
+          "ci90_low": 0.016,
+          "ci90_high": 0.0921,
           "n_weeks": 11,
           "consistent": false,
           "overstated": true
         },
         "p02": {
-          "ci90_low": 0.0227,
-          "ci90_high": 0.1177,
+          "ci90_low": 0.016,
+          "ci90_high": 0.1002,
           "n_weeks": 11,
-          "consistent": false,
-          "overstated": true
+          "consistent": true,
+          "overstated": false
         },
         "p05": {
-          "ci90_low": 0.0367,
-          "ci90_high": 0.1524,
+          "ci90_low": 0.0282,
+          "ci90_high": 0.1345,
           "n_weeks": 11,
           "consistent": true,
           "overstated": false
         },
         "p10": {
-          "ci90_low": 0.0677,
-          "ci90_high": 0.21,
+          "ci90_low": 0.0586,
+          "ci90_high": 0.1921,
+          "n_weeks": 11,
+          "consistent": true,
+          "overstated": false
+        },
+        "p25": {
+          "ci90_low": 0.0977,
+          "ci90_high": 0.2976,
           "n_weeks": 11,
           "consistent": true,
           "overstated": false
         },
         "p50": {
-          "ci90_low": 0.3265,
-          "ci90_high": 0.5479,
+          "ci90_low": 0.2806,
+          "ci90_high": 0.5505,
           "n_weeks": 11,
           "consistent": true,
           "overstated": false
         }
       },
       "pinball_cm": {
-        "p01": 3.326,
-        "p02": 4.842,
-        "p05": 9.077,
-        "p10": 14.459,
-        "p50": 25.239
+        "p01": 2.737,
+        "p02": 4.152,
+        "p05": 8.195,
+        "p10": 13.369,
+        "p25": 19.091,
+        "p50": 20.745
       },
-      "mae_p50_cm": 50.48,
-      "bias_p50_cm": -3.8,
-      "mean_fact_minus_p05_cm": 111.79,
-      "dangerous_miss_290_count": 18,
-      "dangerous_miss_290_rate": 0.0181,
-      "dangerous_miss_290_cond_rate": 0.0268,
+      "mae_p50_cm": 41.49,
+      "bias_p50_cm": -6.58,
+      "mean_fact_minus_p05_cm": 113.5,
+      "dangerous_miss_290_count": 1,
+      "dangerous_miss_290_rate": 0.001,
+      "dangerous_miss_290_cond_rate": 0.0015,
       "dangerous_miss_190_count": 16,
       "dangerous_miss_190_rate": 0.0161,
       "dangerous_miss_190_cond_rate": 0.5714
@@ -396,6 +450,7 @@
         "p02": 0.0415,
         "p05": 0.0664,
         "p10": 0.098,
+        "p25": 0.1528,
         "p50": 0.2558
       },
       "coverage_check": {
@@ -427,6 +482,13 @@
           "consistent": true,
           "overstated": false
         },
+        "p25": {
+          "ci90_low": 0.0748,
+          "ci90_high": 0.2266,
+          "n_weeks": 8,
+          "consistent": false,
+          "overstated": false
+        },
         "p50": {
           "ci90_low": 0.1071,
           "ci90_high": 0.3988,
@@ -440,6 +502,7 @@
         "p02": 3.012,
         "p05": 6.429,
         "p10": 10.455,
+        "p25": 18.556,
         "p50": 13.901
       },
       "mae_p50_cm": 27.8,
@@ -460,7 +523,8 @@
         "p02": 0.0991,
         "p05": 0.1267,
         "p10": 0.1394,
-        "p50": 0.6567
+        "p25": 0.2143,
+        "p50": 0.6313
       },
       "coverage_check": {
         "p01": {
@@ -491,24 +555,32 @@
           "consistent": true,
           "overstated": false
         },
-        "p50": {
-          "ci90_low": 0.5368,
-          "ci90_high": 0.7764,
+        "p25": {
+          "ci90_low": 0.0914,
+          "ci90_high": 0.3818,
           "n_weeks": 12,
-          "consistent": false,
-          "overstated": true
+          "consistent": true,
+          "overstated": false
+        },
+        "p50": {
+          "ci90_low": 0.4929,
+          "ci90_high": 0.7648,
+          "n_weeks": 12,
+          "consistent": true,
+          "overstated": false
         }
       },
       "pinball_cm": {
         "p01": 6.207,
         "p02": 8.213,
-        "p05": 11.637,
+        "p05": 11.635,
         "p10": 14.124,
-        "p50": 17.905
+        "p25": 18.928,
+        "p50": 17.69
       },
-      "mae_p50_cm": 35.81,
-      "bias_p50_cm": 24.04,
-      "mean_fact_minus_p05_cm": 64.1,
+      "mae_p50_cm": 35.38,
+      "bias_p50_cm": 22.67,
+      "mean_fact_minus_p05_cm": 64.12,
       "dangerous_miss_290_count": 30,
       "dangerous_miss_290_rate": 0.0346,
       "dangerous_miss_290_cond_rate": 0.0429,
@@ -524,7 +596,8 @@
         "p02": 0.1094,
         "p05": 0.1337,
         "p10": 0.1701,
-        "p50": 0.6792
+        "p25": 0.3111,
+        "p50": 0.644
       },
       "coverage_check": {
         "p01": {
@@ -555,12 +628,19 @@
           "consistent": true,
           "overstated": false
         },
-        "p50": {
-          "ci90_low": 0.5417,
-          "ci90_high": 0.8035,
+        "p25": {
+          "ci90_low": 0.1796,
+          "ci90_high": 0.4553,
           "n_weeks": 13,
-          "consistent": false,
-          "overstated": true
+          "consistent": true,
+          "overstated": false
+        },
+        "p50": {
+          "ci90_low": 0.4848,
+          "ci90_high": 0.7917,
+          "n_weeks": 13,
+          "consistent": true,
+          "overstated": false
         }
       },
       "pinball_cm": {
@@ -568,11 +648,12 @@
         "p02": 10.318,
         "p05": 14.622,
         "p10": 18.095,
-        "p50": 26.737
+        "p25": 24.883,
+        "p50": 26.547
       },
-      "mae_p50_cm": 53.47,
-      "bias_p50_cm": 36.75,
-      "mean_fact_minus_p05_cm": 61.2,
+      "mae_p50_cm": 53.09,
+      "bias_p50_cm": 34.83,
+      "mean_fact_minus_p05_cm": 61.21,
       "dangerous_miss_290_count": 69,
       "dangerous_miss_290_rate": 0.0838,
       "dangerous_miss_290_cond_rate": 0.1204,
@@ -586,62 +667,71 @@
       "n": 854,
       "n_censored": 0,
       "coverage": {
-        "p01": 0.0293,
-        "p02": 0.0597,
-        "p05": 0.0972,
-        "p10": 0.1475,
-        "p50": 0.452
+        "p01": 0.0246,
+        "p02": 0.0539,
+        "p05": 0.0878,
+        "p10": 0.1323,
+        "p25": 0.2763,
+        "p50": 0.4778
       },
       "coverage_check": {
         "p01": {
-          "ci90_low": 0.0055,
-          "ci90_high": 0.0602,
+          "ci90_low": 0.0035,
+          "ci90_high": 0.0582,
           "n_weeks": 10,
           "consistent": true,
           "overstated": false
         },
         "p02": {
-          "ci90_low": 0.0238,
-          "ci90_high": 0.1083,
+          "ci90_low": 0.0176,
+          "ci90_high": 0.1039,
           "n_weeks": 10,
-          "consistent": false,
-          "overstated": true
+          "consistent": true,
+          "overstated": false
         },
         "p05": {
-          "ci90_low": 0.0472,
-          "ci90_high": 0.1569,
+          "ci90_low": 0.0401,
+          "ci90_high": 0.1475,
           "n_weeks": 10,
           "consistent": true,
           "overstated": false
         },
         "p10": {
-          "ci90_low": 0.0831,
-          "ci90_high": 0.2248,
+          "ci90_low": 0.0714,
+          "ci90_high": 0.2062,
+          "n_weeks": 10,
+          "consistent": true,
+          "overstated": false
+        },
+        "p25": {
+          "ci90_low": 0.1721,
+          "ci90_high": 0.4004,
           "n_weeks": 10,
           "consistent": true,
           "overstated": false
         },
         "p50": {
-          "ci90_low": 0.3341,
-          "ci90_high": 0.5967,
+          "ci90_low": 0.3286,
+          "ci90_high": 0.6505,
           "n_weeks": 10,
           "consistent": true,
           "overstated": false
         }
       },
       "pinball_cm": {
-        "p01": 2.118,
-        "p02": 3.786,
-        "p05": 7.534,
-        "p10": 12.921,
-        "p50": 30.624
+        "p01": 1.881,
+        "p02": 3.35,
+        "p05": 6.747,
+        "p10": 11.748,
+        "p25": 19.496,
+        "p50": 26.314
       },
-      "mae_p50_cm": 61.25,
-      "bias_p50_cm": -3.09,
-      "mean_fact_minus_p05_cm": 100.81,
-      "dangerous_miss_290_count": 3,
-      "dangerous_miss_290_rate": 0.0035,
-      "dangerous_miss_290_cond_rate": 0.0038,
+      "mae_p50_cm": 52.63,
+      "bias_p50_cm": -1.74,
+      "mean_fact_minus_p05_cm": 101.86,
+      "dangerous_miss_290_count": 0,
+      "dangerous_miss_290_rate": 0.0,
+      "dangerous_miss_290_cond_rate": 0.0,
       "dangerous_miss_190_count": 18,
       "dangerous_miss_190_rate": 0.0211,
       "dangerous_miss_190_cond_rate": 0.0756
@@ -654,7 +744,8 @@
         "p02": 0.023,
         "p05": 0.1659,
         "p10": 0.2581,
-        "p50": 0.7235
+        "p25": 0.4147,
+        "p50": 0.6889
       },
       "coverage_check": {
         "p01": {
@@ -685,23 +776,31 @@
           "consistent": true,
           "overstated": false
         },
-        "p50": {
-          "ci90_low": 0.5602,
-          "ci90_high": 0.8639,
+        "p25": {
+          "ci90_low": 0.1229,
+          "ci90_high": 0.6813,
           "n_weeks": 6,
-          "consistent": false,
-          "overstated": true
+          "consistent": true,
+          "overstated": false
+        },
+        "p50": {
+          "ci90_low": 0.5,
+          "ci90_high": 0.8326,
+          "n_weeks": 6,
+          "consistent": true,
+          "overstated": false
         }
       },
       "pinball_cm": {
         "p01": 0.841,
         "p02": 1.547,
         "p05": 4.937,
-        "p10": 10.287,
-        "p50": 18.813
+        "p10": 10.288,
+        "p25": 20.166,
+        "p50": 18.267
       },
-      "mae_p50_cm": 37.63,
-      "bias_p50_cm": 29.74,
+      "mae_p50_cm": 36.53,
+      "bias_p50_cm": 28.24,
       "mean_fact_minus_p05_cm": 54.09,
       "dangerous_miss_290_count": 2,
       "dangerous_miss_290_rate": 0.0046,
@@ -718,7 +817,8 @@
         "p02": 0.0065,
         "p05": 0.026,
         "p10": 0.0714,
-        "p50": 0.8539
+        "p25": 0.3766,
+        "p50": 0.7175
       },
       "coverage_check": {
         "p01": {
@@ -749,9 +849,16 @@
           "consistent": true,
           "overstated": false
         },
+        "p25": {
+          "ci90_low": 0.2286,
+          "ci90_high": 0.5,
+          "n_weeks": 4,
+          "consistent": true,
+          "overstated": false
+        },
         "p50": {
-          "ci90_low": 0.7589,
-          "ci90_high": 0.9184,
+          "ci90_low": 0.6161,
+          "ci90_high": 0.7786,
           "n_weeks": 4,
           "consistent": false,
           "overstated": true
@@ -760,13 +867,14 @@
       "pinball_cm": {
         "p01": 0.729,
         "p02": 1.28,
-        "p05": 2.448,
-        "p10": 3.764,
-        "p50": 16.187
+        "p05": 2.449,
+        "p10": 3.735,
+        "p25": 9.532,
+        "p50": 15.377
       },
-      "mae_p50_cm": 32.37,
-      "bias_p50_cm": 28.23,
-      "mean_fact_minus_p05_cm": 45.39,
+      "mae_p50_cm": 30.75,
+      "bias_p50_cm": 22.65,
+      "mean_fact_minus_p05_cm": 45.4,
       "dangerous_miss_290_count": 0,
       "dangerous_miss_290_rate": 0.0,
       "dangerous_miss_290_cond_rate": 0.0,
@@ -778,62 +886,71 @@
       "n": 826,
       "n_censored": 0,
       "coverage": {
-        "p01": 0.0738,
-        "p02": 0.0811,
-        "p05": 0.1077,
-        "p10": 0.1538,
-        "p50": 0.3995
+        "p01": 0.0605,
+        "p02": 0.0654,
+        "p05": 0.0896,
+        "p10": 0.1356,
+        "p25": 0.2191,
+        "p50": 0.3753
       },
       "coverage_check": {
         "p01": {
-          "ci90_low": 0.0308,
-          "ci90_high": 0.1268,
+          "ci90_low": 0.0226,
+          "ci90_high": 0.1102,
           "n_weeks": 10,
           "consistent": false,
           "overstated": true
         },
         "p02": {
-          "ci90_low": 0.033,
-          "ci90_high": 0.1393,
+          "ci90_low": 0.0227,
+          "ci90_high": 0.1202,
           "n_weeks": 10,
           "consistent": false,
           "overstated": true
         },
         "p05": {
-          "ci90_low": 0.0476,
-          "ci90_high": 0.1806,
+          "ci90_low": 0.0351,
+          "ci90_high": 0.1593,
           "n_weeks": 10,
           "consistent": true,
           "overstated": false
         },
         "p10": {
-          "ci90_low": 0.0816,
-          "ci90_high": 0.2457,
+          "ci90_low": 0.0684,
+          "ci90_high": 0.2253,
+          "n_weeks": 10,
+          "consistent": true,
+          "overstated": false
+        },
+        "p25": {
+          "ci90_low": 0.1143,
+          "ci90_high": 0.3498,
           "n_weeks": 10,
           "consistent": true,
           "overstated": false
         },
         "p50": {
-          "ci90_low": 0.2949,
-          "ci90_high": 0.5165,
+          "ci90_low": 0.2318,
+          "ci90_high": 0.5321,
           "n_weeks": 10,
           "consistent": true,
           "overstated": false
         }
       },
       "pinball_cm": {
-        "p01": 3.679,
-        "p02": 5.201,
-        "p05": 9.464,
-        "p10": 14.803,
-        "p50": 24.944
+        "p01": 2.97,
+        "p02": 4.371,
+        "p05": 8.403,
+        "p10": 13.491,
+        "p25": 18.516,
+        "p50": 19.804
       },
-      "mae_p50_cm": 49.89,
-      "bias_p50_cm": -9.57,
-      "mean_fact_minus_p05_cm": 105.83,
-      "dangerous_miss_290_count": 18,
-      "dangerous_miss_290_rate": 0.0218,
-      "dangerous_miss_290_cond_rate": 0.0347,
+      "mae_p50_cm": 39.61,
+      "bias_p50_cm": -13.41,
+      "mean_fact_minus_p05_cm": 107.89,
+      "dangerous_miss_290_count": 1,
+      "dangerous_miss_290_rate": 0.0012,
+      "dangerous_miss_290_cond_rate": 0.0019,
       "dangerous_miss_190_count": 16,
       "dangerous_miss_190_rate": 0.0194,
       "dangerous_miss_190_cond_rate": 0.5714
@@ -846,6 +963,7 @@
         "p02": 0.0415,
         "p05": 0.0664,
         "p10": 0.098,
+        "p25": 0.1528,
         "p50": 0.2558
       },
       "coverage_check": {
@@ -877,6 +995,13 @@
           "consistent": true,
           "overstated": false
         },
+        "p25": {
+          "ci90_low": 0.0748,
+          "ci90_high": 0.2266,
+          "n_weeks": 8,
+          "consistent": false,
+          "overstated": false
+        },
         "p50": {
           "ci90_low": 0.1071,
           "ci90_high": 0.3988,
@@ -890,6 +1015,7 @@
         "p02": 3.012,
         "p05": 6.429,
         "p10": 10.455,
+        "p25": 18.556,
         "p50": 13.901
       },
       "mae_p50_cm": 27.8,
@@ -910,7 +1036,8 @@
         "p02": 0.003,
         "p05": 0.038,
         "p10": 0.0532,
-        "p50": 0.6702
+        "p25": 0.1474,
+        "p50": 0.6383
       },
       "coverage_check": {
         "p01": {
@@ -941,24 +1068,32 @@
           "consistent": true,
           "overstated": false
         },
-        "p50": {
-          "ci90_low": 0.5425,
-          "ci90_high": 0.7994,
+        "p25": {
+          "ci90_low": 0.0658,
+          "ci90_high": 0.25,
           "n_weeks": 8,
-          "consistent": false,
-          "overstated": true
+          "consistent": true,
+          "overstated": false
+        },
+        "p50": {
+          "ci90_low": 0.4872,
+          "ci90_high": 0.7827,
+          "n_weeks": 8,
+          "consistent": true,
+          "overstated": false
         }
       },
       "pinball_cm": {
         "p01": 1.321,
         "p02": 2.255,
-        "p05": 4.318,
+        "p05": 4.315,
         "p10": 6.402,
-        "p50": 12.941
+        "p25": 11.788,
+        "p50": 12.649
       },
-      "mae_p50_cm": 25.88,
-      "bias_p50_cm": 14.38,
-      "mean_fact_minus_p05_cm": 81.91,
+      "mae_p50_cm": 25.3,
+      "bias_p50_cm": 12.59,
+      "mean_fact_minus_p05_cm": 81.94,
       "dangerous_miss_290_count": 0,
       "dangerous_miss_290_rate": 0.0,
       "dangerous_miss_290_cond_rate": 0.0,
@@ -974,7 +1109,8 @@
         "p02": 0.0063,
         "p05": 0.0349,
         "p10": 0.081,
-        "p50": 0.7206
+        "p25": 0.2587,
+        "p50": 0.6746
       },
       "coverage_check": {
         "p01": {
@@ -1005,12 +1141,19 @@
           "consistent": true,
           "overstated": false
         },
-        "p50": {
-          "ci90_low": 0.5789,
-          "ci90_high": 0.8647,
+        "p25": {
+          "ci90_low": 0.1238,
+          "ci90_high": 0.3976,
           "n_weeks": 8,
-          "consistent": false,
-          "overstated": true
+          "consistent": true,
+          "overstated": false
+        },
+        "p50": {
+          "ci90_low": 0.4869,
+          "ci90_high": 0.8542,
+          "n_weeks": 8,
+          "consistent": true,
+          "overstated": false
         }
       },
       "pinball_cm": {
@@ -1018,10 +1161,11 @@
         "p02": 2.134,
         "p05": 4.68,
         "p10": 7.83,
-        "p50": 21.255
+        "p25": 15.957,
+        "p50": 21.007
       },
-      "mae_p50_cm": 42.51,
-      "bias_p50_cm": 26.2,
+      "mae_p50_cm": 42.01,
+      "bias_p50_cm": 23.69,
       "mean_fact_minus_p05_cm": 85.65,
       "dangerous_miss_290_count": 0,
       "dangerous_miss_290_rate": 0.0,
@@ -1039,8 +1183,9 @@
         "p01": 0.0347,
         "p02": 0.0441,
         "p05": 0.0779,
-        "p10": 0.1286,
-        "p50": 0.5268
+        "p10": 0.1277,
+        "p25": 0.2216,
+        "p50": 0.4573
       },
       "coverage_check": {
         "p01": {
@@ -1065,33 +1210,41 @@
           "overstated": true
         },
         "p10": {
-          "ci90_low": 0.1006,
-          "ci90_high": 0.1655,
+          "ci90_low": 0.0998,
+          "ci90_high": 0.1651,
           "n_weeks": 17,
-          "consistent": false,
-          "overstated": true
+          "consistent": true,
+          "overstated": false
+        },
+        "p25": {
+          "ci90_low": 0.1789,
+          "ci90_high": 0.2711,
+          "n_weeks": 17,
+          "consistent": true,
+          "overstated": false
         },
         "p50": {
-          "ci90_low": 0.4697,
-          "ci90_high": 0.582,
+          "ci90_low": 0.3794,
+          "ci90_high": 0.542,
           "n_weeks": 17,
           "consistent": true,
           "overstated": false
         }
       },
       "pinball_cm": {
-        "p01": 2.62,
-        "p02": 3.368,
-        "p05": 5.264,
-        "p10": 7.621,
-        "p50": 13.232
+        "p01": 2.607,
+        "p02": 3.356,
+        "p05": 5.169,
+        "p10": 7.4,
+        "p25": 11.136,
+        "p50": 12.186
       },
-      "mae_p50_cm": 26.46,
-      "bias_p50_cm": 2.47,
-      "mean_fact_minus_p05_cm": 56.31,
-      "dangerous_miss_290_count": 9,
-      "dangerous_miss_290_rate": 0.0085,
-      "dangerous_miss_290_cond_rate": 0.0127,
+      "mae_p50_cm": 24.37,
+      "bias_p50_cm": -1.06,
+      "mean_fact_minus_p05_cm": 56.42,
+      "dangerous_miss_290_count": 5,
+      "dangerous_miss_290_rate": 0.0047,
+      "dangerous_miss_290_cond_rate": 0.0071,
       "dangerous_miss_190_count": 2,
       "dangerous_miss_190_rate": 0.0019,
       "dangerous_miss_190_cond_rate": 0.0117
@@ -1100,62 +1253,71 @@
       "n": 1420,
       "n_censored": 1184,
       "coverage": {
-        "p01": 0.057,
-        "p02": 0.0683,
-        "p05": 0.0986,
-        "p10": 0.1289,
-        "p50": 0.512
+        "p01": 0.0563,
+        "p02": 0.0669,
+        "p05": 0.0958,
+        "p10": 0.1254,
+        "p25": 0.2303,
+        "p50": 0.5007
       },
       "coverage_check": {
         "p01": {
-          "ci90_low": 0.0121,
-          "ci90_high": 0.1203,
+          "ci90_low": 0.0112,
+          "ci90_high": 0.1192,
           "n_weeks": 17,
           "consistent": false,
           "overstated": true
         },
         "p02": {
-          "ci90_low": 0.0208,
-          "ci90_high": 0.1366,
+          "ci90_low": 0.0195,
+          "ci90_high": 0.1348,
           "n_weeks": 17,
-          "consistent": false,
-          "overstated": true
+          "consistent": true,
+          "overstated": false
         },
         "p05": {
-          "ci90_low": 0.052,
-          "ci90_high": 0.1652,
+          "ci90_low": 0.0484,
+          "ci90_high": 0.1628,
           "n_weeks": 17,
-          "consistent": false,
-          "overstated": true
+          "consistent": true,
+          "overstated": false
         },
         "p10": {
-          "ci90_low": 0.0795,
-          "ci90_high": 0.1986,
+          "ci90_low": 0.0747,
+          "ci90_high": 0.1955,
+          "n_weeks": 17,
+          "consistent": true,
+          "overstated": false
+        },
+        "p25": {
+          "ci90_low": 0.1411,
+          "ci90_high": 0.3353,
           "n_weeks": 17,
           "consistent": true,
           "overstated": false
         },
         "p50": {
-          "ci90_low": 0.4316,
-          "ci90_high": 0.5926,
+          "ci90_low": 0.4024,
+          "ci90_high": 0.5976,
           "n_weeks": 17,
           "consistent": true,
           "overstated": false
         }
       },
       "pinball_cm": {
-        "p01": 4.722,
-        "p02": 6.141,
-        "p05": 9.22,
-        "p10": 12.912,
-        "p50": 21.336
+        "p01": 4.626,
+        "p02": 5.997,
+        "p05": 8.971,
+        "p10": 12.611,
+        "p25": 17.961,
+        "p50": 19.35
       },
-      "mae_p50_cm": 42.67,
-      "bias_p50_cm": 8.68,
-      "mean_fact_minus_p05_cm": 83.45,
-      "dangerous_miss_290_count": 33,
-      "dangerous_miss_290_rate": 0.0232,
-      "dangerous_miss_290_cond_rate": 0.035,
+      "mae_p50_cm": 38.7,
+      "bias_p50_cm": 5.98,
+      "mean_fact_minus_p05_cm": 83.83,
+      "dangerous_miss_290_count": 28,
+      "dangerous_miss_290_rate": 0.0197,
+      "dangerous_miss_290_cond_rate": 0.0297,
       "dangerous_miss_190_count": 14,
       "dangerous_miss_190_rate": 0.0099,
       "dangerous_miss_190_cond_rate": 0.0614
@@ -1164,62 +1326,71 @@
       "n": 2482,
       "n_censored": 2015,
       "coverage": {
-        "p01": 0.0592,
-        "p02": 0.0753,
-        "p05": 0.1172,
-        "p10": 0.1583,
-        "p50": 0.5806
+        "p01": 0.0536,
+        "p02": 0.0689,
+        "p05": 0.1096,
+        "p10": 0.1495,
+        "p25": 0.2784,
+        "p50": 0.5733
       },
       "coverage_check": {
         "p01": {
-          "ci90_low": 0.0205,
-          "ci90_high": 0.1262,
+          "ci90_low": 0.0149,
+          "ci90_high": 0.1215,
           "n_weeks": 17,
           "consistent": false,
           "overstated": true
         },
         "p02": {
-          "ci90_low": 0.03,
-          "ci90_high": 0.1514,
+          "ci90_low": 0.0232,
+          "ci90_high": 0.144,
           "n_weeks": 17,
           "consistent": false,
           "overstated": true
         },
         "p05": {
-          "ci90_low": 0.0559,
-          "ci90_high": 0.1957,
+          "ci90_low": 0.0481,
+          "ci90_high": 0.1896,
           "n_weeks": 17,
-          "consistent": false,
-          "overstated": true
+          "consistent": true,
+          "overstated": false
         },
         "p10": {
-          "ci90_low": 0.0865,
-          "ci90_high": 0.2394,
+          "ci90_low": 0.0783,
+          "ci90_high": 0.2313,
+          "n_weeks": 17,
+          "consistent": true,
+          "overstated": false
+        },
+        "p25": {
+          "ci90_low": 0.169,
+          "ci90_high": 0.3789,
           "n_weeks": 17,
           "consistent": true,
           "overstated": false
         },
         "p50": {
-          "ci90_low": 0.4915,
-          "ci90_high": 0.6624,
+          "ci90_low": 0.4725,
+          "ci90_high": 0.6644,
           "n_weeks": 17,
           "consistent": true,
           "overstated": false
         }
       },
       "pinball_cm": {
-        "p01": 3.747,
-        "p02": 5.784,
-        "p05": 10.446,
-        "p10": 15.51,
-        "p50": 26.722
+        "p01": 3.49,
+        "p02": 5.445,
+        "p05": 10.004,
+        "p10": 14.934,
+        "p25": 23.751,
+        "p50": 24.69
       },
-      "mae_p50_cm": 53.44,
-      "bias_p50_cm": 16.14,
-      "mean_fact_minus_p05_cm": 94.49,
-      "dangerous_miss_290_count": 80,
-      "dangerous_miss_290_rate": 0.0322,
-      "dangerous_miss_290_cond_rate": 0.0485,
+      "mae_p50_cm": 49.38,
+      "bias_p50_cm": 16.49,
+      "mean_fact_minus_p05_cm": 95.28,
+      "dangerous_miss_290_count": 69,
+      "dangerous_miss_290_rate": 0.0278,
+      "dangerous_miss_290_cond_rate": 0.0418,
       "dangerous_miss_190_count": 26,
       "dangerous_miss_190_rate": 0.0105,
       "dangerous_miss_190_cond_rate": 0.0652
@@ -1233,8 +1404,9 @@
         "p01": 0.0195,
         "p02": 0.0292,
         "p05": 0.066,
-        "p10": 0.119,
-        "p50": 0.5455
+        "p10": 0.118,
+        "p25": 0.2197,
+        "p50": 0.4686
       },
       "coverage_check": {
         "p01": {
@@ -1259,33 +1431,41 @@
           "overstated": false
         },
         "p10": {
-          "ci90_low": 0.0955,
-          "ci90_high": 0.1481,
+          "ci90_low": 0.0942,
+          "ci90_high": 0.1476,
+          "n_weeks": 10,
+          "consistent": true,
+          "overstated": false
+        },
+        "p25": {
+          "ci90_low": 0.1762,
+          "ci90_high": 0.2717,
           "n_weeks": 10,
           "consistent": true,
           "overstated": false
         },
         "p50": {
-          "ci90_low": 0.4894,
-          "ci90_high": 0.6088,
+          "ci90_low": 0.3876,
+          "ci90_high": 0.5659,
           "n_weeks": 10,
           "consistent": true,
           "overstated": false
         }
       },
       "pinball_cm": {
-        "p01": 1.352,
-        "p02": 2.083,
-        "p05": 3.981,
-        "p10": 6.449,
-        "p50": 12.89
+        "p01": 1.337,
+        "p02": 2.069,
+        "p05": 3.872,
+        "p10": 6.193,
+        "p25": 10.206,
+        "p50": 11.711
       },
-      "mae_p50_cm": 25.78,
-      "bias_p50_cm": 1.45,
-      "mean_fact_minus_p05_cm": 58.21,
-      "dangerous_miss_290_count": 6,
-      "dangerous_miss_290_rate": 0.0065,
-      "dangerous_miss_290_cond_rate": 0.0098,
+      "mae_p50_cm": 23.42,
+      "bias_p50_cm": -2.63,
+      "mean_fact_minus_p05_cm": 58.33,
+      "dangerous_miss_290_count": 2,
+      "dangerous_miss_290_rate": 0.0022,
+      "dangerous_miss_290_cond_rate": 0.0033,
       "dangerous_miss_190_count": 2,
       "dangerous_miss_190_rate": 0.0022,
       "dangerous_miss_190_cond_rate": 0.0123
@@ -1294,62 +1474,71 @@
       "n": 1232,
       "n_censored": 432,
       "coverage": {
-        "p01": 0.03,
-        "p02": 0.0422,
-        "p05": 0.0763,
-        "p10": 0.1104,
-        "p50": 0.5154
+        "p01": 0.0292,
+        "p02": 0.0406,
+        "p05": 0.0731,
+        "p10": 0.1063,
+        "p25": 0.2256,
+        "p50": 0.5024
       },
       "coverage_check": {
         "p01": {
-          "ci90_low": 0.0031,
-          "ci90_high": 0.0696,
+          "ci90_low": 0.0021,
+          "ci90_high": 0.0688,
           "n_weeks": 10,
           "consistent": true,
           "overstated": false
         },
         "p02": {
-          "ci90_low": 0.0107,
-          "ci90_high": 0.0886,
+          "ci90_low": 0.0091,
+          "ci90_high": 0.0874,
           "n_weeks": 10,
           "consistent": true,
           "overstated": false
         },
         "p05": {
-          "ci90_low": 0.044,
-          "ci90_high": 0.1226,
+          "ci90_low": 0.0396,
+          "ci90_high": 0.121,
           "n_weeks": 10,
           "consistent": true,
           "overstated": false
         },
         "p10": {
-          "ci90_low": 0.0724,
-          "ci90_high": 0.1611,
+          "ci90_low": 0.0663,
+          "ci90_high": 0.1584,
+          "n_weeks": 10,
+          "consistent": true,
+          "overstated": false
+        },
+        "p25": {
+          "ci90_low": 0.1396,
+          "ci90_high": 0.3414,
           "n_weeks": 10,
           "consistent": true,
           "overstated": false
         },
         "p50": {
-          "ci90_low": 0.4367,
-          "ci90_high": 0.5968,
+          "ci90_low": 0.4005,
+          "ci90_high": 0.6034,
           "n_weeks": 10,
           "consistent": true,
           "overstated": false
         }
       },
       "pinball_cm": {
-        "p01": 2.066,
-        "p02": 3.417,
-        "p05": 6.431,
-        "p10": 10.14,
-        "p50": 19.755
+        "p01": 1.955,
+        "p02": 3.251,
+        "p05": 6.143,
+        "p10": 9.793,
+        "p25": 15.621,
+        "p50": 17.59
       },
-      "mae_p50_cm": 39.51,
-      "bias_p50_cm": 4.03,
-      "mean_fact_minus_p05_cm": 90.69,
-      "dangerous_miss_290_count": 6,
-      "dangerous_miss_290_rate": 0.0049,
-      "dangerous_miss_290_cond_rate": 0.0074,
+      "mae_p50_cm": 35.18,
+      "bias_p50_cm": 0.66,
+      "mean_fact_minus_p05_cm": 91.13,
+      "dangerous_miss_290_count": 1,
+      "dangerous_miss_290_rate": 0.0008,
+      "dangerous_miss_290_cond_rate": 0.0012,
       "dangerous_miss_190_count": 14,
       "dangerous_miss_190_rate": 0.0114,
       "dangerous_miss_190_cond_rate": 0.0648
@@ -1358,62 +1547,71 @@
       "n": 2156,
       "n_censored": 756,
       "coverage": {
-        "p01": 0.0241,
-        "p02": 0.038,
-        "p05": 0.0853,
-        "p10": 0.1327,
-        "p50": 0.558
+        "p01": 0.0176,
+        "p02": 0.0306,
+        "p05": 0.0765,
+        "p10": 0.1224,
+        "p25": 0.2709,
+        "p50": 0.5496
       },
       "coverage_check": {
         "p01": {
-          "ci90_low": 0.0129,
-          "ci90_high": 0.0365,
+          "ci90_low": 0.0071,
+          "ci90_high": 0.0306,
           "n_weeks": 10,
-          "consistent": false,
-          "overstated": true
+          "consistent": true,
+          "overstated": false
         },
         "p02": {
-          "ci90_low": 0.0186,
-          "ci90_high": 0.0577,
+          "ci90_low": 0.0112,
+          "ci90_high": 0.0513,
           "n_weeks": 10,
           "consistent": true,
           "overstated": false
         },
         "p05": {
-          "ci90_low": 0.0408,
-          "ci90_high": 0.13,
+          "ci90_low": 0.0303,
+          "ci90_high": 0.1224,
           "n_weeks": 10,
           "consistent": true,
           "overstated": false
         },
         "p10": {
-          "ci90_low": 0.07,
-          "ci90_high": 0.1926,
+          "ci90_low": 0.0606,
+          "ci90_high": 0.1822,
+          "n_weeks": 10,
+          "consistent": true,
+          "overstated": false
+        },
+        "p25": {
+          "ci90_low": 0.1529,
+          "ci90_high": 0.3674,
           "n_weeks": 10,
           "consistent": true,
           "overstated": false
         },
         "p50": {
-          "ci90_low": 0.4646,
-          "ci90_high": 0.6401,
+          "ci90_low": 0.4383,
+          "ci90_high": 0.6442,
           "n_weeks": 10,
           "consistent": true,
           "overstated": false
         }
       },
       "pinball_cm": {
-        "p01": 1.968,
-        "p02": 3.294,
-        "p05": 7.053,
-        "p10": 12.001,
-        "p50": 25.015
+        "p01": 1.672,
+        "p02": 2.904,
+        "p05": 6.545,
+        "p10": 11.337,
+        "p25": 20.379,
+        "p50": 22.694
       },
-      "mae_p50_cm": 50.03,
-      "bias_p50_cm": 8.86,
-      "mean_fact_minus_p05_cm": 102.17,
-      "dangerous_miss_290_count": 11,
-      "dangerous_miss_290_rate": 0.0051,
-      "dangerous_miss_290_cond_rate": 0.0077,
+      "mae_p50_cm": 45.39,
+      "bias_p50_cm": 9.23,
+      "mean_fact_minus_p05_cm": 103.08,
+      "dangerous_miss_290_count": 0,
+      "dangerous_miss_290_rate": 0.0,
+      "dangerous_miss_290_cond_rate": 0.0,
       "dangerous_miss_190_count": 26,
       "dangerous_miss_190_rate": 0.0121,
       "dangerous_miss_190_cond_rate": 0.0688
@@ -1428,6 +1626,7 @@
         "p02": 0.7692,
         "p05": 0.7828,
         "p10": 0.7919,
+        "p25": 0.8145,
         "p50": 0.8462
       },
       "coverage_check": {
@@ -1459,6 +1658,13 @@
           "consistent": false,
           "overstated": true
         },
+        "p25": {
+          "ci90_low": 0.6296,
+          "ci90_high": 0.8807,
+          "n_weeks": 3,
+          "consistent": false,
+          "overstated": true
+        },
         "p50": {
           "ci90_low": 0.6296,
           "ci90_high": 0.9128,
@@ -1472,6 +1678,7 @@
         "p02": 56.566,
         "p05": 71.053,
         "p10": 76.689,
+        "p25": 79.061,
         "p50": 64.793
       },
       "mae_p50_cm": 129.59,
@@ -1492,7 +1699,8 @@
         "p02": 0.0,
         "p05": 0.0057,
         "p10": 0.0171,
-        "p50": 0.4343
+        "p25": 0.0257,
+        "p50": 0.4257
       },
       "coverage_check": {
         "p01": {
@@ -1523,9 +1731,16 @@
           "consistent": false,
           "overstated": false
         },
+        "p25": {
+          "ci90_low": 0.0089,
+          "ci90_high": 0.0461,
+          "n_weeks": 5,
+          "consistent": false,
+          "overstated": false
+        },
         "p50": {
-          "ci90_low": 0.2188,
-          "ci90_high": 0.6259,
+          "ci90_low": 0.2098,
+          "ci90_high": 0.6161,
           "n_weeks": 5,
           "consistent": true,
           "overstated": false
@@ -1536,10 +1751,11 @@
         "p02": 2.308,
         "p05": 5.279,
         "p10": 9.152,
-        "p50": 16.587
+        "p25": 15.165,
+        "p50": 15.97
       },
-      "mae_p50_cm": 33.17,
-      "bias_p50_cm": 6.49,
+      "mae_p50_cm": 31.94,
+      "bias_p50_cm": 7.64,
       "mean_fact_minus_p05_cm": 104.45,
       "dangerous_miss_290_count": 0,
       "dangerous_miss_290_rate": 0.0,
@@ -1552,62 +1768,71 @@
       "n": 1596,
       "n_censored": 1372,
       "coverage": {
-        "p01": 0.0238,
-        "p02": 0.0326,
-        "p05": 0.0457,
-        "p10": 0.0689,
-        "p50": 0.4198
+        "p01": 0.0163,
+        "p02": 0.0232,
+        "p05": 0.0345,
+        "p10": 0.057,
+        "p25": 0.1053,
+        "p50": 0.3521
       },
       "coverage_check": {
         "p01": {
-          "ci90_low": 0.0128,
-          "ci90_high": 0.0324,
+          "ci90_low": 0.0088,
+          "ci90_high": 0.0249,
           "n_weeks": 6,
-          "consistent": false,
-          "overstated": true
+          "consistent": true,
+          "overstated": false
         },
         "p02": {
-          "ci90_low": 0.0195,
-          "ci90_high": 0.0456,
+          "ci90_low": 0.0128,
+          "ci90_high": 0.0385,
           "n_weeks": 6,
           "consistent": true,
           "overstated": false
         },
         "p05": {
-          "ci90_low": 0.0302,
-          "ci90_high": 0.0624,
+          "ci90_low": 0.0213,
+          "ci90_high": 0.0539,
           "n_weeks": 6,
           "consistent": true,
           "overstated": false
         },
         "p10": {
-          "ci90_low": 0.0516,
-          "ci90_high": 0.0944,
+          "ci90_low": 0.0405,
+          "ci90_high": 0.0859,
+          "n_weeks": 6,
+          "consistent": false,
+          "overstated": false
+        },
+        "p25": {
+          "ci90_low": 0.0818,
+          "ci90_high": 0.154,
           "n_weeks": 6,
           "consistent": false,
           "overstated": false
         },
         "p50": {
-          "ci90_low": 0.3609,
-          "ci90_high": 0.4836,
+          "ci90_low": 0.2642,
+          "ci90_high": 0.4467,
           "n_weeks": 6,
           "consistent": false,
           "overstated": false
         }
       },
       "pinball_cm": {
-        "p01": 2.177,
-        "p02": 3.788,
-        "p05": 8.031,
-        "p10": 13.352,
-        "p50": 23.993
+        "p01": 1.806,
+        "p02": 3.346,
+        "p05": 7.444,
+        "p10": 12.689,
+        "p25": 22.447,
+        "p50": 22.833
       },
-      "mae_p50_cm": 47.99,
-      "bias_p50_cm": -5.74,
-      "mean_fact_minus_p05_cm": 135.31,
-      "dangerous_miss_290_count": 18,
-      "dangerous_miss_290_rate": 0.0113,
-      "dangerous_miss_290_cond_rate": 0.0201,
+      "mae_p50_cm": 45.67,
+      "bias_p50_cm": -10.86,
+      "mean_fact_minus_p05_cm": 136.51,
+      "dangerous_miss_290_count": 1,
+      "dangerous_miss_290_rate": 0.0006,
+      "dangerous_miss_290_cond_rate": 0.0011,
       "dangerous_miss_190_count": 1,
       "dangerous_miss_190_rate": 0.0006,
       "dangerous_miss_190_cond_rate": 0.006
@@ -1616,62 +1841,71 @@
       "n": 2716,
       "n_censored": 140,
       "coverage": {
-        "p01": 0.0254,
-        "p02": 0.0401,
-        "p05": 0.0979,
-        "p10": 0.1554,
-        "p50": 0.6156
+        "p01": 0.0243,
+        "p02": 0.039,
+        "p05": 0.0961,
+        "p10": 0.1521,
+        "p25": 0.3303,
+        "p50": 0.6167
       },
       "coverage_check": {
         "p01": {
-          "ci90_low": 0.0064,
-          "ci90_high": 0.0577,
+          "ci90_low": 0.0057,
+          "ci90_high": 0.0566,
           "n_weeks": 5,
           "consistent": true,
           "overstated": false
         },
         "p02": {
           "ci90_low": 0.0127,
-          "ci90_high": 0.0804,
+          "ci90_high": 0.0794,
           "n_weeks": 5,
           "consistent": true,
           "overstated": false
         },
         "p05": {
           "ci90_low": 0.0497,
-          "ci90_high": 0.1547,
+          "ci90_high": 0.1518,
           "n_weeks": 5,
           "consistent": true,
           "overstated": false
         },
         "p10": {
           "ci90_low": 0.0931,
-          "ci90_high": 0.2175,
+          "ci90_high": 0.2121,
           "n_weeks": 5,
           "consistent": true,
           "overstated": false
         },
+        "p25": {
+          "ci90_low": 0.2547,
+          "ci90_high": 0.4082,
+          "n_weeks": 5,
+          "consistent": false,
+          "overstated": true
+        },
         "p50": {
-          "ci90_low": 0.5626,
-          "ci90_high": 0.697,
+          "ci90_low": 0.541,
+          "ci90_high": 0.7068,
           "n_weeks": 5,
           "consistent": false,
           "overstated": true
         }
       },
       "pinball_cm": {
-        "p01": 1.68,
-        "p02": 2.647,
-        "p05": 5.151,
-        "p10": 8.474,
-        "p50": 19.105
+        "p01": 1.608,
+        "p02": 2.517,
+        "p05": 4.925,
+        "p10": 8.092,
+        "p25": 13.544,
+        "p50": 16.561
       },
-      "mae_p50_cm": 38.21,
-      "bias_p50_cm": 12.73,
-      "mean_fact_minus_p05_cm": 62.53,
-      "dangerous_miss_290_count": 5,
-      "dangerous_miss_290_rate": 0.0018,
-      "dangerous_miss_290_cond_rate": 0.0026,
+      "mae_p50_cm": 33.12,
+      "bias_p50_cm": 13.12,
+      "mean_fact_minus_p05_cm": 62.79,
+      "dangerous_miss_290_count": 2,
+      "dangerous_miss_290_rate": 0.0007,
+      "dangerous_miss_290_cond_rate": 0.001,
       "dangerous_miss_190_count": 41,
       "dangerous_miss_190_rate": 0.0151,
       "dangerous_miss_190_cond_rate": 0.0697
@@ -1684,6 +1918,7 @@
         "p02": 0.0,
         "p05": 0.0,
         "p10": 0.0,
+        "p25": 0.0,
         "p50": 0.5714
       },
       "coverage_check": {
@@ -1715,6 +1950,13 @@
           "consistent": false,
           "overstated": false
         },
+        "p25": {
+          "ci90_low": 0.0,
+          "ci90_high": 0.0,
+          "n_weeks": 1,
+          "consistent": false,
+          "overstated": false
+        },
         "p50": {
           "ci90_low": 0.5714,
           "ci90_high": 0.5714,
@@ -1727,7 +1969,8 @@
         "p01": 0.749,
         "p02": 1.396,
         "p05": 3.179,
-        "p10": 5.616,
+        "p10": 5.622,
+        "p25": 10.992,
         "p50": 4.836
       },
       "mae_p50_cm": 9.67,
@@ -1746,62 +1989,71 @@
       "n": 3882,
       "n_censored": 388,
       "coverage": {
-        "p01": 0.0276,
-        "p02": 0.0379,
-        "p05": 0.0796,
-        "p10": 0.1229,
-        "p50": 0.5075
+        "p01": 0.0237,
+        "p02": 0.0332,
+        "p05": 0.0737,
+        "p10": 0.1157,
+        "p25": 0.2383,
+        "p50": 0.4825
       },
       "coverage_check": {
         "p01": {
-          "ci90_low": 0.0125,
-          "ci90_high": 0.0484,
+          "ci90_low": 0.0097,
+          "ci90_high": 0.0449,
           "n_weeks": 17,
-          "consistent": false,
-          "overstated": true
+          "consistent": true,
+          "overstated": false
         },
         "p02": {
-          "ci90_low": 0.019,
-          "ci90_high": 0.0635,
+          "ci90_low": 0.0152,
+          "ci90_high": 0.0599,
           "n_weeks": 17,
           "consistent": true,
           "overstated": false
         },
         "p05": {
-          "ci90_low": 0.0464,
-          "ci90_high": 0.116,
+          "ci90_low": 0.0402,
+          "ci90_high": 0.1109,
           "n_weeks": 17,
           "consistent": true,
           "overstated": false
         },
         "p10": {
-          "ci90_low": 0.081,
-          "ci90_high": 0.1663,
+          "ci90_low": 0.0739,
+          "ci90_high": 0.1599,
+          "n_weeks": 17,
+          "consistent": true,
+          "overstated": false
+        },
+        "p25": {
+          "ci90_low": 0.1644,
+          "ci90_high": 0.3087,
           "n_weeks": 17,
           "consistent": true,
           "overstated": false
         },
         "p50": {
-          "ci90_low": 0.4101,
-          "ci90_high": 0.5907,
+          "ci90_low": 0.3548,
+          "ci90_high": 0.5846,
           "n_weeks": 17,
           "consistent": true,
           "overstated": false
         }
       },
       "pinball_cm": {
-        "p01": 1.918,
-        "p02": 3.079,
-        "p05": 6.146,
-        "p10": 10.049,
-        "p50": 19.342
+        "p01": 1.715,
+        "p02": 2.806,
+        "p05": 5.747,
+        "p10": 9.509,
+        "p25": 15.229,
+        "p50": 17.044
       },
-      "mae_p50_cm": 38.68,
-      "bias_p50_cm": -0.09,
-      "mean_fact_minus_p05_cm": 85.68,
-      "dangerous_miss_290_count": 23,
-      "dangerous_miss_290_rate": 0.0059,
-      "dangerous_miss_290_cond_rate": 0.0082,
+      "mae_p50_cm": 34.09,
+      "bias_p50_cm": -1.66,
+      "mean_fact_minus_p05_cm": 86.35,
+      "dangerous_miss_290_count": 3,
+      "dangerous_miss_290_rate": 0.0008,
+      "dangerous_miss_290_cond_rate": 0.0011,
       "dangerous_miss_190_count": 42,
       "dangerous_miss_190_rate": 0.0108,
       "dangerous_miss_190_cond_rate": 0.059
@@ -1814,7 +2066,8 @@
         "p02": 0.1037,
         "p05": 0.1204,
         "p10": 0.1511,
-        "p50": 0.5826
+        "p25": 0.2522,
+        "p50": 0.5685
       },
       "coverage_check": {
         "p01": {
@@ -1845,9 +2098,16 @@
           "consistent": true,
           "overstated": false
         },
+        "p25": {
+          "ci90_low": 0.1068,
+          "ci90_high": 0.4671,
+          "n_weeks": 14,
+          "consistent": true,
+          "overstated": false
+        },
         "p50": {
-          "ci90_low": 0.4712,
-          "ci90_high": 0.6837,
+          "ci90_low": 0.4623,
+          "ci90_high": 0.6641,
           "n_weeks": 14,
           "consistent": true,
           "overstated": false
@@ -1857,12 +2117,13 @@
         "p01": 8.397,
         "p02": 10.182,
         "p05": 14.17,
-        "p10": 18.544,
-        "p50": 22.214
+        "p10": 18.545,
+        "p25": 28.743,
+        "p50": 22.141
       },
-      "mae_p50_cm": 44.43,
-      "bias_p50_cm": 24.12,
-      "mean_fact_minus_p05_cm": 93.33,
+      "mae_p50_cm": 44.28,
+      "bias_p50_cm": 23.27,
+      "mean_fact_minus_p05_cm": 93.34,
       "dangerous_miss_290_count": 39,
       "dangerous_miss_290_rate": 0.0499,
       "dangerous_miss_290_cond_rate": 0.1789,
@@ -1878,6 +2139,7 @@
         "p02": 1.0,
         "p05": 1.0,
         "p10": 1.0,
+        "p25": 1.0,
         "p50": 1.0
       },
       "coverage_check": {
@@ -1909,6 +2171,13 @@
           "consistent": false,
           "overstated": true
         },
+        "p25": {
+          "ci90_low": 1.0,
+          "ci90_high": 1.0,
+          "n_weeks": 3,
+          "consistent": false,
+          "overstated": true
+        },
         "p50": {
           "ci90_low": 1.0,
           "ci90_high": 1.0,
@@ -1922,6 +2191,7 @@
         "p02": 67.675,
         "p05": 92.924,
         "p10": 102.052,
+        "p25": 106.092,
         "p50": 87.887
       },
       "mae_p50_cm": 175.77,
@@ -1942,6 +2212,7 @@
         "p02": 0.0429,
         "p05": 0.081,
         "p10": 0.1143,
+        "p25": 0.181,
         "p50": 1.0
       },
       "coverage_check": {
@@ -1973,6 +2244,13 @@
           "consistent": true,
           "overstated": false
         },
+        "p25": {
+          "ci90_low": 0.0732,
+          "ci90_high": 0.2712,
+          "n_weeks": 4,
+          "consistent": true,
+          "overstated": false
+        },
         "p50": {
           "ci90_low": 1.0,
           "ci90_high": 1.0,
@@ -1983,14 +2261,15 @@
       },
       "pinball_cm": {
         "p01": 0.891,
-        "p02": 1.894,
-        "p05": 4.591,
-        "p10": 8.864,
+        "p02": 1.895,
+        "p05": 4.592,
+        "p10": 8.867,
+        "p25": 22.748,
         "p50": 47.699
       },
       "mae_p50_cm": 95.4,
       "bias_p50_cm": 95.4,
-      "mean_fact_minus_p05_cm": 79.51,
+      "mean_fact_minus_p05_cm": 79.53,
       "dangerous_miss_290_count": 0,
       "dangerous_miss_290_rate": 0.0,
       "dangerous_miss_290_cond_rate": 0.0,
@@ -2008,7 +2287,8 @@
         "p02": 0.0113,
         "p05": 0.0523,
         "p10": 0.0894,
-        "p50": 0.5614
+        "p25": 0.1977,
+        "p50": 0.5097
       },
       "coverage_check": {
         "p01": {
@@ -2039,9 +2319,16 @@
           "consistent": true,
           "overstated": false
         },
+        "p25": {
+          "ci90_low": 0.0845,
+          "ci90_high": 0.3457,
+          "n_weeks": 13,
+          "consistent": true,
+          "overstated": false
+        },
         "p50": {
-          "ci90_low": 0.4575,
-          "ci90_high": 0.6958,
+          "ci90_low": 0.4055,
+          "ci90_high": 0.6382,
           "n_weeks": 13,
           "consistent": true,
           "overstated": false
@@ -2051,11 +2338,12 @@
         "p01": 1.441,
         "p02": 2.798,
         "p05": 6.793,
-        "p10": 12.252,
-        "p50": 24.501
+        "p10": 12.243,
+        "p25": 22.444,
+        "p50": 23.621
       },
-      "mae_p50_cm": 49.0,
-      "bias_p50_cm": 10.28,
+      "mae_p50_cm": 47.24,
+      "bias_p50_cm": 7.57,
       "mean_fact_minus_p05_cm": 123.43,
       "dangerous_miss_290_count": 2,
       "dangerous_miss_290_rate": 0.0011,
@@ -2072,6 +2360,7 @@
         "p02": 0.4348,
         "p05": 0.4425,
         "p10": 0.4476,
+        "p25": 0.4629,
         "p50": 0.5959
       },
       "coverage_check": {
@@ -2103,6 +2392,13 @@
           "consistent": true,
           "overstated": false
         },
+        "p25": {
+          "ci90_low": 0.0733,
+          "ci90_high": 0.7809,
+          "n_weeks": 7,
+          "consistent": true,
+          "overstated": false
+        },
         "p50": {
           "ci90_low": 0.2944,
           "ci90_high": 0.8205,
@@ -2116,6 +2412,7 @@
         "p02": 32.584,
         "p05": 41.503,
         "p10": 45.561,
+        "p25": 48.342,
         "p50": 39.795
       },
       "mae_p50_cm": 79.59,
@@ -2132,62 +2429,71 @@
       "n": 2720,
       "n_censored": 241,
       "coverage": {
-        "p01": 0.0375,
-        "p02": 0.0515,
-        "p05": 0.0897,
-        "p10": 0.1368,
-        "p50": 0.5346
+        "p01": 0.032,
+        "p02": 0.0449,
+        "p05": 0.0813,
+        "p10": 0.1265,
+        "p25": 0.2596,
+        "p50": 0.5301
       },
       "coverage_check": {
         "p01": {
-          "ci90_low": 0.0139,
-          "ci90_high": 0.0719,
+          "ci90_low": 0.0099,
+          "ci90_high": 0.0647,
           "n_weeks": 9,
-          "consistent": false,
-          "overstated": true
+          "consistent": true,
+          "overstated": false
         },
         "p02": {
-          "ci90_low": 0.0222,
-          "ci90_high": 0.0933,
+          "ci90_low": 0.017,
+          "ci90_high": 0.0848,
           "n_weeks": 9,
-          "consistent": false,
-          "overstated": true
+          "consistent": true,
+          "overstated": false
         },
         "p05": {
-          "ci90_low": 0.0442,
-          "ci90_high": 0.153,
+          "ci90_low": 0.0357,
+          "ci90_high": 0.1436,
           "n_weeks": 9,
           "consistent": true,
           "overstated": false
         },
         "p10": {
-          "ci90_low": 0.0798,
-          "ci90_high": 0.2117,
+          "ci90_low": 0.0706,
+          "ci90_high": 0.1987,
+          "n_weeks": 9,
+          "consistent": true,
+          "overstated": false
+        },
+        "p25": {
+          "ci90_low": 0.1638,
+          "ci90_high": 0.373,
           "n_weeks": 9,
           "consistent": true,
           "overstated": false
         },
         "p50": {
-          "ci90_low": 0.4437,
-          "ci90_high": 0.6383,
+          "ci90_low": 0.4072,
+          "ci90_high": 0.6556,
           "n_weeks": 9,
           "consistent": true,
           "overstated": false
         }
       },
       "pinball_cm": {
-        "p01": 2.103,
-        "p02": 3.209,
-        "p05": 5.805,
-        "p10": 8.968,
-        "p50": 18.265
+        "p01": 1.812,
+        "p02": 2.82,
+        "p05": 5.235,
+        "p10": 8.205,
+        "p25": 13.146,
+        "p50": 15.564
       },
-      "mae_p50_cm": 36.53,
-      "bias_p50_cm": 3.84,
-      "mean_fact_minus_p05_cm": 69.16,
-      "dangerous_miss_290_count": 21,
-      "dangerous_miss_290_rate": 0.0077,
-      "dangerous_miss_290_cond_rate": 0.0104,
+      "mae_p50_cm": 31.13,
+      "bias_p50_cm": 3.21,
+      "mean_fact_minus_p05_cm": 70.12,
+      "dangerous_miss_290_count": 1,
+      "dangerous_miss_290_rate": 0.0004,
+      "dangerous_miss_290_cond_rate": 0.0005,
       "dangerous_miss_190_count": 42,
       "dangerous_miss_190_rate": 0.0154,
       "dangerous_miss_190_cond_rate": 0.0698
@@ -2197,62 +2503,71 @@
     "n": 4312,
     "n_censored": 1512,
     "coverage": {
-      "p01": 0.0248,
-      "p02": 0.0373,
-      "p05": 0.0786,
-      "p10": 0.1234,
-      "p50": 0.5431
+      "p01": 0.0213,
+      "p02": 0.0332,
+      "p05": 0.0733,
+      "p10": 0.1169,
+      "p25": 0.247,
+      "p50": 0.5188
     },
     "coverage_check": {
       "p01": {
-        "ci90_low": 0.011,
-        "ci90_high": 0.0445,
+        "ci90_low": 0.0082,
+        "ci90_high": 0.0413,
         "n_weeks": 10,
-        "consistent": false,
-        "overstated": true
+        "consistent": true,
+        "overstated": false
       },
       "p02": {
-        "ci90_low": 0.0197,
-        "ci90_high": 0.0615,
+        "ci90_low": 0.0158,
+        "ci90_high": 0.058,
         "n_weeks": 10,
         "consistent": true,
         "overstated": false
       },
       "p05": {
-        "ci90_low": 0.0469,
-        "ci90_high": 0.1139,
+        "ci90_low": 0.0415,
+        "ci90_high": 0.1097,
         "n_weeks": 10,
         "consistent": true,
         "overstated": false
       },
       "p10": {
-        "ci90_low": 0.0813,
-        "ci90_high": 0.1699,
+        "ci90_low": 0.0746,
+        "ci90_high": 0.1624,
+        "n_weeks": 10,
+        "consistent": true,
+        "overstated": false
+      },
+      "p25": {
+        "ci90_low": 0.169,
+        "ci90_high": 0.3237,
         "n_weeks": 10,
         "consistent": true,
         "overstated": false
       },
       "p50": {
-        "ci90_low": 0.4724,
-        "ci90_high": 0.6134,
+        "ci90_low": 0.4213,
+        "ci90_high": 0.6078,
         "n_weeks": 10,
         "consistent": true,
         "overstated": false
       }
     },
     "pinball_cm": {
-      "p01": 1.864,
-      "p02": 3.07,
-      "p05": 6.217,
-      "p10": 10.279,
-      "p50": 20.914
+      "p01": 1.681,
+      "p02": 2.824,
+      "p05": 5.858,
+      "p10": 9.794,
+      "p25": 16.839,
+      "p50": 18.882
     },
-    "mae_p50_cm": 41.83,
-    "bias_p50_cm": 5.9,
-    "mean_fact_minus_p05_cm": 89.47,
-    "dangerous_miss_290_count": 23,
-    "dangerous_miss_290_rate": 0.0053,
-    "dangerous_miss_290_cond_rate": 0.0081,
+    "mae_p50_cm": 37.76,
+    "bias_p50_cm": 4.24,
+    "mean_fact_minus_p05_cm": 90.08,
+    "dangerous_miss_290_count": 3,
+    "dangerous_miss_290_rate": 0.0007,
+    "dangerous_miss_290_cond_rate": 0.0011,
     "dangerous_miss_190_count": 42,
     "dangerous_miss_190_rate": 0.0097,
     "dangerous_miss_190_cond_rate": 0.0556
@@ -2262,62 +2577,71 @@
       "n": 854,
       "n_censored": 0,
       "coverage": {
-        "p01": 0.0293,
-        "p02": 0.0597,
-        "p05": 0.0972,
-        "p10": 0.1475,
-        "p50": 0.452
+        "p01": 0.0246,
+        "p02": 0.0539,
+        "p05": 0.0878,
+        "p10": 0.1323,
+        "p25": 0.2763,
+        "p50": 0.4778
       },
       "coverage_check": {
         "p01": {
-          "ci90_low": 0.0055,
-          "ci90_high": 0.0602,
+          "ci90_low": 0.0035,
+          "ci90_high": 0.0582,
           "n_weeks": 10,
           "consistent": true,
           "overstated": false
         },
         "p02": {
-          "ci90_low": 0.0238,
-          "ci90_high": 0.1083,
+          "ci90_low": 0.0176,
+          "ci90_high": 0.1039,
           "n_weeks": 10,
-          "consistent": false,
-          "overstated": true
+          "consistent": true,
+          "overstated": false
         },
         "p05": {
-          "ci90_low": 0.0472,
-          "ci90_high": 0.1569,
+          "ci90_low": 0.0401,
+          "ci90_high": 0.1475,
           "n_weeks": 10,
           "consistent": true,
           "overstated": false
         },
         "p10": {
-          "ci90_low": 0.0831,
-          "ci90_high": 0.2248,
+          "ci90_low": 0.0714,
+          "ci90_high": 0.2062,
+          "n_weeks": 10,
+          "consistent": true,
+          "overstated": false
+        },
+        "p25": {
+          "ci90_low": 0.1721,
+          "ci90_high": 0.4004,
           "n_weeks": 10,
           "consistent": true,
           "overstated": false
         },
         "p50": {
-          "ci90_low": 0.3341,
-          "ci90_high": 0.5967,
+          "ci90_low": 0.3286,
+          "ci90_high": 0.6505,
           "n_weeks": 10,
           "consistent": true,
           "overstated": false
         }
       },
       "pinball_cm": {
-        "p01": 2.118,
-        "p02": 3.786,
-        "p05": 7.534,
-        "p10": 12.921,
-        "p50": 30.624
+        "p01": 1.881,
+        "p02": 3.35,
+        "p05": 6.747,
+        "p10": 11.748,
+        "p25": 19.496,
+        "p50": 26.314
       },
-      "mae_p50_cm": 61.25,
-      "bias_p50_cm": -3.09,
-      "mean_fact_minus_p05_cm": 100.81,
-      "dangerous_miss_290_count": 3,
-      "dangerous_miss_290_rate": 0.0035,
-      "dangerous_miss_290_cond_rate": 0.0038,
+      "mae_p50_cm": 52.63,
+      "bias_p50_cm": -1.74,
+      "mean_fact_minus_p05_cm": 101.86,
+      "dangerous_miss_290_count": 0,
+      "dangerous_miss_290_rate": 0.0,
+      "dangerous_miss_290_cond_rate": 0.0,
       "dangerous_miss_190_count": 18,
       "dangerous_miss_190_rate": 0.0211,
       "dangerous_miss_190_cond_rate": 0.0756
@@ -2330,7 +2654,8 @@
         "p02": 0.021,
         "p05": 0.1513,
         "p10": 0.2353,
-        "p50": 0.7017
+        "p25": 0.3782,
+        "p50": 0.6702
       },
       "coverage_check": {
         "p01": {
@@ -2361,23 +2686,31 @@
           "consistent": true,
           "overstated": false
         },
-        "p50": {
-          "ci90_low": 0.5414,
-          "ci90_high": 0.849,
+        "p25": {
+          "ci90_low": 0.1134,
+          "ci90_high": 0.6379,
           "n_weeks": 6,
-          "consistent": false,
-          "overstated": true
+          "consistent": true,
+          "overstated": false
+        },
+        "p50": {
+          "ci90_low": 0.4947,
+          "ci90_high": 0.8244,
+          "n_weeks": 6,
+          "consistent": true,
+          "overstated": false
         }
       },
       "pinball_cm": {
         "p01": 0.84,
         "p02": 1.552,
         "p05": 4.847,
-        "p10": 10.012,
-        "p50": 17.456
+        "p10": 10.014,
+        "p25": 19.764,
+        "p50": 16.958
       },
-      "mae_p50_cm": 34.91,
-      "bias_p50_cm": 27.01,
+      "mae_p50_cm": 33.92,
+      "bias_p50_cm": 25.64,
       "mean_fact_minus_p05_cm": 56.23,
       "dangerous_miss_290_count": 2,
       "dangerous_miss_290_rate": 0.0042,
@@ -2394,7 +2727,8 @@
         "p02": 0.0057,
         "p05": 0.0229,
         "p10": 0.0629,
-        "p50": 0.8314
+        "p25": 0.3314,
+        "p50": 0.7114
       },
       "coverage_check": {
         "p01": {
@@ -2425,9 +2759,16 @@
           "consistent": true,
           "overstated": false
         },
+        "p25": {
+          "ci90_low": 0.1758,
+          "ci90_high": 0.5,
+          "n_weeks": 4,
+          "consistent": true,
+          "overstated": false
+        },
         "p50": {
-          "ci90_low": 0.7403,
-          "ci90_high": 0.898,
+          "ci90_low": 0.6299,
+          "ci90_high": 0.7751,
           "n_weeks": 4,
           "consistent": false,
           "overstated": true
@@ -2437,12 +2778,13 @@
         "p01": 0.721,
         "p02": 1.268,
         "p05": 2.448,
-        "p10": 3.799,
-        "p50": 14.994
+        "p10": 3.773,
+        "p25": 9.153,
+        "p50": 14.28
       },
-      "mae_p50_cm": 29.99,
-      "bias_p50_cm": 25.93,
-      "mean_fact_minus_p05_cm": 45.8,
+      "mae_p50_cm": 28.56,
+      "bias_p50_cm": 21.03,
+      "mean_fact_minus_p05_cm": 45.81,
       "dangerous_miss_290_count": 0,
       "dangerous_miss_290_rate": 0.0,
       "dangerous_miss_290_cond_rate": 0.0,
@@ -2454,62 +2796,71 @@
       "n": 991,
       "n_censored": 0,
       "coverage": {
-        "p01": 0.0616,
-        "p02": 0.0676,
-        "p05": 0.0918,
-        "p10": 0.1342,
-        "p50": 0.4359
+        "p01": 0.0505,
+        "p02": 0.0545,
+        "p05": 0.0767,
+        "p10": 0.1191,
+        "p25": 0.1897,
+        "p50": 0.4137
       },
       "coverage_check": {
         "p01": {
-          "ci90_low": 0.0217,
-          "ci90_high": 0.1074,
+          "ci90_low": 0.0161,
+          "ci90_high": 0.0921,
           "n_weeks": 11,
           "consistent": false,
           "overstated": true
         },
         "p02": {
-          "ci90_low": 0.023,
-          "ci90_high": 0.1181,
+          "ci90_low": 0.0161,
+          "ci90_high": 0.1002,
           "n_weeks": 11,
-          "consistent": false,
-          "overstated": true
+          "consistent": true,
+          "overstated": false
         },
         "p05": {
-          "ci90_low": 0.0369,
-          "ci90_high": 0.1526,
+          "ci90_low": 0.0284,
+          "ci90_high": 0.1347,
           "n_weeks": 11,
           "consistent": true,
           "overstated": false
         },
         "p10": {
-          "ci90_low": 0.0679,
-          "ci90_high": 0.2105,
+          "ci90_low": 0.0588,
+          "ci90_high": 0.1922,
+          "n_weeks": 11,
+          "consistent": true,
+          "overstated": false
+        },
+        "p25": {
+          "ci90_low": 0.0984,
+          "ci90_high": 0.298,
           "n_weeks": 11,
           "consistent": true,
           "overstated": false
         },
         "p50": {
-          "ci90_low": 0.326,
-          "ci90_high": 0.5451,
+          "ci90_low": 0.2783,
+          "ci90_high": 0.5489,
           "n_weeks": 11,
           "consistent": true,
           "overstated": false
         }
       },
       "pinball_cm": {
-        "p01": 3.334,
-        "p02": 4.852,
-        "p05": 9.096,
-        "p10": 14.492,
-        "p50": 25.262
+        "p01": 2.743,
+        "p02": 4.16,
+        "p05": 8.211,
+        "p10": 13.399,
+        "p25": 19.143,
+        "p50": 20.755
       },
-      "mae_p50_cm": 50.52,
-      "bias_p50_cm": -3.92,
-      "mean_fact_minus_p05_cm": 111.95,
-      "dangerous_miss_290_count": 18,
-      "dangerous_miss_290_rate": 0.0182,
-      "dangerous_miss_290_cond_rate": 0.0269,
+      "mae_p50_cm": 41.51,
+      "bias_p50_cm": -6.71,
+      "mean_fact_minus_p05_cm": 113.66,
+      "dangerous_miss_290_count": 1,
+      "dangerous_miss_290_rate": 0.001,
+      "dangerous_miss_290_cond_rate": 0.0015,
       "dangerous_miss_190_count": 16,
       "dangerous_miss_190_rate": 0.0161,
       "dangerous_miss_190_cond_rate": 0.5714
@@ -2522,6 +2873,7 @@
         "p02": 0.0415,
         "p05": 0.0664,
         "p10": 0.098,
+        "p25": 0.1528,
         "p50": 0.2558
       },
       "coverage_check": {
@@ -2553,6 +2905,13 @@
           "consistent": true,
           "overstated": false
         },
+        "p25": {
+          "ci90_low": 0.0748,
+          "ci90_high": 0.2266,
+          "n_weeks": 8,
+          "consistent": false,
+          "overstated": false
+        },
         "p50": {
           "ci90_low": 0.1071,
           "ci90_high": 0.3988,
@@ -2566,6 +2925,7 @@
         "p02": 3.012,
         "p05": 6.429,
         "p10": 10.455,
+        "p25": 18.556,
         "p50": 13.901
       },
       "mae_p50_cm": 27.8,
@@ -2586,7 +2946,8 @@
         "p02": 0.003,
         "p05": 0.0371,
         "p10": 0.052,
-        "p50": 0.6612
+        "p25": 0.1456,
+        "p50": 0.6285
       },
       "coverage_check": {
         "p01": {
@@ -2617,24 +2978,32 @@
           "consistent": true,
           "overstated": false
         },
-        "p50": {
-          "ci90_low": 0.5326,
-          "ci90_high": 0.7891,
+        "p25": {
+          "ci90_low": 0.0694,
+          "ci90_high": 0.2534,
           "n_weeks": 10,
-          "consistent": false,
-          "overstated": true
+          "consistent": true,
+          "overstated": false
+        },
+        "p50": {
+          "ci90_low": 0.4754,
+          "ci90_high": 0.7721,
+          "n_weeks": 10,
+          "consistent": true,
+          "overstated": false
         }
       },
       "pinball_cm": {
         "p01": 1.334,
         "p02": 2.288,
-        "p05": 4.409,
+        "p05": 4.407,
         "p10": 6.559,
-        "p50": 12.851
+        "p25": 11.825,
+        "p50": 12.574
       },
-      "mae_p50_cm": 25.7,
-      "bias_p50_cm": 13.68,
-      "mean_fact_minus_p05_cm": 83.85,
+      "mae_p50_cm": 25.15,
+      "bias_p50_cm": 11.91,
+      "mean_fact_minus_p05_cm": 83.87,
       "dangerous_miss_290_count": 0,
       "dangerous_miss_290_rate": 0.0,
       "dangerous_miss_290_cond_rate": 0.0,
@@ -2650,7 +3019,8 @@
         "p02": 0.0063,
         "p05": 0.0349,
         "p10": 0.081,
-        "p50": 0.7206
+        "p25": 0.2587,
+        "p50": 0.6746
       },
       "coverage_check": {
         "p01": {
@@ -2681,12 +3051,19 @@
           "consistent": true,
           "overstated": false
         },
-        "p50": {
-          "ci90_low": 0.5789,
-          "ci90_high": 0.8647,
+        "p25": {
+          "ci90_low": 0.1238,
+          "ci90_high": 0.3976,
           "n_weeks": 8,
-          "consistent": false,
-          "overstated": true
+          "consistent": true,
+          "overstated": false
+        },
+        "p50": {
+          "ci90_low": 0.4869,
+          "ci90_high": 0.8542,
+          "n_weeks": 8,
+          "consistent": true,
+          "overstated": false
         }
       },
       "pinball_cm": {
@@ -2694,10 +3071,11 @@
         "p02": 2.134,
         "p05": 4.68,
         "p10": 7.83,
-        "p50": 21.255
+        "p25": 15.957,
+        "p50": 21.007
       },
-      "mae_p50_cm": 42.51,
-      "bias_p50_cm": 26.2,
+      "mae_p50_cm": 42.01,
+      "bias_p50_cm": 23.69,
       "mean_fact_minus_p05_cm": 85.65,
       "dangerous_miss_290_count": 0,
       "dangerous_miss_290_rate": 0.0,

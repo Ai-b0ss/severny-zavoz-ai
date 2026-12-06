@@ -89,7 +89,9 @@ export interface SensorHealthInfo {
 export interface ForecastDay {
   date: string;
   h: number;
+  depth_p75_cm?: number;
   depth_p50_cm: number;
+  depth_p25_cm?: number;
   depth_p10_cm: number;
   depth_p05_cm: number;
   depth_p02_cm: number;
@@ -98,6 +100,54 @@ export interface ForecastDay {
   p_below_lgt_draft: number;
   passable_std_at_p05: boolean;
   passable_lgt_at_p05: boolean;
+}
+
+export interface IceRoadClassOpening {
+  required_ice_cm: number;
+  p10_date: string;
+  p50_date: string;
+  p90_date: string;
+  climatology_p50_date: string;
+  delay_vs_climatology_days: number;
+  prob_ready_by_dec15: number;
+  prob_ready_by_jan01: number;
+  gap_after_freeze_days?: number | null;
+}
+
+export interface IceRoadReadiness {
+  point_id: string;
+  river: string;
+  as_of_date: string;
+  winter_season_start: string;
+  observed_days_in_winter: number;
+  observed_fdd: number;
+  observed_ice_cm: number;
+  climatology_years: number;
+  opening_dates: Record<string, IceRoadClassOpening>;
+  provenance: Provenance;
+}
+
+export interface StormDowntimePointSummary {
+  point_id: string;
+  river: string;
+  observed_wind_ms: number | null;
+  observed_gust_ms: number | null;
+  expected_storm_days_14d: number;
+  max_storm_prob_14d: number;
+}
+
+export interface StormDowntimeRisk extends StormDowntimePointSummary {
+  as_of_date: string;
+  wind_threshold_ms: number;
+  gust_threshold_ms: number;
+  days: Array<{
+    date: string;
+    h: number;
+    prob_storm_downtime: number;
+    climatology_prob: number;
+  }>;
+  by_point?: Record<string, StormDowntimePointSummary>;
+  provenance: Provenance;
 }
 
 export interface QuantileValues<T> {
@@ -251,6 +301,8 @@ export interface RegionForecast {
   predicted_freeze_up_date?: string | null;
   predicted_winter_road_open_date?: string | null;
   predicted_dead_gap_days?: number | null;
+  ice_road_readiness?: IceRoadReadiness | null;
+  storm_downtime_risk?: StormDowntimeRisk | null;
   ice_forecast_method?: string | null;
   ice_forecast_provenance?: Provenance | null;
   fact_freeze_up_date?: string | null;

@@ -25,6 +25,7 @@ QUANTILES: tuple[tuple[str, float], ...] = (
     ("p02", 0.02),
     ("p05", 0.05),
     ("p10", 0.10),
+    ("p25", 0.25),
     ("p50", 0.50),
 )
 
@@ -221,6 +222,7 @@ def evaluate_serving(
                             "p02": float(day["depth_p02_cm"]),
                             "p05": float(day["depth_p05_cm"]),
                             "p10": float(day["depth_p10_cm"]),
+                            "p25": float(day["depth_p25_cm"]),
                             "p50": float(day["depth_p50_cm"]),
                         }
                     )
@@ -260,7 +262,7 @@ def _print_summary(report: dict[str, Any]) -> None:
         cov = block["coverage"]
         print(
             f"[{title}] n={block['n']} | cov p01={cov['p01']:.3f} p02={cov['p02']:.3f} "
-            f"p05={cov['p05']:.3f} p10={cov['p10']:.3f} p50={cov['p50']:.3f} | "
+            f"p05={cov['p05']:.3f} p10={cov['p10']:.3f} p25={cov['p25']:.3f} p50={cov['p50']:.3f} | "
             f"MAE={block['mae_p50_cm']:.1f}cm bias={block['bias_p50_cm']:+.1f}cm | "
             f"miss290={block['dangerous_miss_290_count']} ({block['dangerous_miss_290_rate']:.3f}) "
             f"miss190={block['dangerous_miss_190_count']} ({block['dangerous_miss_190_rate']:.3f}) | "

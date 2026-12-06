@@ -84,7 +84,7 @@ def _shift_forecast_depths(
             if target_segment_id is not None and str(seg.get("segment_id")) != target_segment_id:
                 continue
             for row in seg.get("days", []):
-                for k in ("depth_p50_cm", "depth_p10_cm", "depth_p05_cm", "depth_p02_cm", "depth_p01_cm"):
+                for k in ("depth_p75_cm", "depth_p50_cm", "depth_p25_cm", "depth_p10_cm", "depth_p05_cm", "depth_p02_cm", "depth_p01_cm"):
                     if row.get(k) is not None:
                         row[k] = round(max(0.0, float(row[k]) + delta_cm), 2)
     return fc_copy

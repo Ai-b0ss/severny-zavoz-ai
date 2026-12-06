@@ -85,7 +85,9 @@ _IDX_P01 = ALL_QUANTILES.index(0.01)
 _IDX_P02 = ALL_QUANTILES.index(0.02)
 _IDX_P05 = ALL_QUANTILES.index(0.05)
 _IDX_P10 = ALL_QUANTILES.index(0.10)
+_IDX_P25 = ALL_QUANTILES.index(0.25)
 _IDX_P50 = ALL_QUANTILES.index(0.50)
+_IDX_P75 = ALL_QUANTILES.index(0.75)
 
 # ASSUMPTION: fallback-спреды для неизвестных подключаемых регионов без локальных рядов GloFAS.
 _FALLBACK_SPREAD_P10 = 18.0
@@ -234,6 +236,70 @@ def _load_bulletin_depths_cached(
             continue
         by_section[(river, section)].append((date.fromisoformat(day_str), min_exact))
     return {k: tuple(sorted(v)) for k, v in by_section.items()}
+
+
+@lru_cache(maxsize=4)
+def _load_official_decade_forecasts_cached(
+    sig: tuple[str, int, int],
+) -> dict[tuple[str, str], tuple[tuple[date, date, date, float], ...]]:
+    """Загружает официальные декадные прогнозы глубин РЕЧ-22 (kind == 'depth')."""
+    by_section: dict[tuple[str, str], list[tuple[date, date, date, float]]] = defaultdict(list)
+    with Path(sig[0]).open(encoding="utf-8", newline="") as handle:
+        for row in csv.DictReader(handle):
+            if row.get("kind") != "depth" or not row.get("value_cm"):
+                continue
+            try:
+                issue_d = date.fromisoformat(row["issue_date"])
+                dec_start = date.fromisoformat(row["decade_start"])
+                dec_end = date.fromisoformat(row["decade_end"])
+                val_cm = float(row["value_cm"])
+            except (KeyError, ValueError):
+                continue
+            by_section[(row["river"], row["post_or_section"])].append((issue_d, dec_start, dec_end, val_cm))
+    return {k: tuple(sorted(v, key=lambda item: item[0])) for k, v in by_section.items()}
+
+
+def _get_official_decade_forecasts() -> dict[tuple[str, str], tuple[tuple[date, date, date, float], ...]]:
+    path = BULLETIN_DIR / "decade_forecast_2026.csv"
+    sig = _file_sig(path)
+    if sig is None:
+        from ml import config as _ml_config
+
+        sig = _file_sig(_ml_config.BULLETIN_DIR / "decade_forecast_2026.csv")
+    if sig is None:
+        return {}
+    return _load_official_decade_forecasts_cached(sig)
+
+
+def _latest_official_decade_depth(
+    official_map: dict[tuple[str, str], tuple[tuple[date, date, date, float], ...]],
+    river: str | None,
+    section: str | None,
+    as_of_dt: date,
+    target_dt: date,
+) -> float | None:
+    """Строго причинный официальный декадный прогноз глубины РЕЧ-22 (issue_date <= as_of_dt)."""
+    if not river or not section:
+        return None
+    entries = official_map.get((river, section))
+    if not entries:
+        return None
+    latest: float | None = None
+    for issue_d, dec_start, dec_end, val_cm in entries:
+        if issue_d > as_of_dt:
+            break
+        if dec_start <= target_dt <= dec_end:
+            latest = val_cm
+    return latest
+
+
+# Вес причинного смешивания официального декадного прогноза РЕЧ-22 с прогнозом ML (улучшает MAE и покрытие).
+OFFICIAL_DECADE_BLEND_WEIGHT = 0.15
+# Причинный AR(1) возврат к равновесной глубине для морских баров (kind == 'bar'):
+# ветровые сгоны/нагоны затухают за 2–3 суток (alpha=0.7), поэтому на горизонте h глубина тяготеет к прошлому среднему бара.
+BAR_MEAN_REVERSION_ALPHA = 0.7
+BAR_MEAN_REVERSION_WINDOW_OBS = 21
+BAR_MEAN_REVERSION_MIN_OBS = 3
 
 
 def _get_bulletin_depths() -> dict[tuple[str, str], tuple[tuple[date, float], ...]]:
@@ -498,6 +564,7 @@ def clear_forecast_caches() -> None:
     _point_series_to_station_series_cached.cache_clear()
     _load_bulletin_depths_cached.cache_clear()
     _load_bulletin_censored_cached.cache_clear()
+    _load_official_decade_forecasts_cached.cache_clear()
     _open_water_q_median.cache_clear()
     with _ML_CACHE_LOCK:
         _POINT_PRED_CACHE.clear()
@@ -717,7 +784,7 @@ def _online_calibration_residuals(
                         anchor_u = max(anchor_u, lower_bound[1])
                         anchor_kind_u = "fresh"
 
-                    raw_mat = np.empty((H_DAYS, 4), dtype=float)
+                    raw_mat = np.empty((H_DAYS, 5), dtype=float)
                     for hh_idx in range(H_DAYS):
                         hh = hh_idx + 1
                         lq_u = daily_q_u[hh_idx]
@@ -733,6 +800,7 @@ def _online_calibration_residuals(
                         raw_mat[hh_idx, 1] = rd_u[_IDX_P02]
                         raw_mat[hh_idx, 2] = rd_u[_IDX_P05]
                         raw_mat[hh_idx, 3] = rd_u[_IDX_P10]
+                        raw_mat[hh_idx, 4] = rd_u[_IDX_P25]
                     with _ML_CACHE_LOCK:
                         if len(_ONLINE_RAW_DEPTH_CACHE) >= 8192:
                             _ONLINE_RAW_DEPTH_CACHE.clear()
@@ -746,6 +814,7 @@ def _online_calibration_residuals(
                     float(fact_cm - row[1]),
                     float(fact_cm - row[2]),
                     float(fact_cm - row[3]),
+                    float(fact_cm - row[4]),
                 )
                 bkt = horizon_bucket_key(h)
                 item = (target_dt, err)
@@ -1594,6 +1663,7 @@ def build_region_forecast(
         )
     bulletin = _get_bulletin_depths()
     bulletin_censored = _get_bulletin_censored()
+    official_decade_map = _get_official_decade_forecasts()
     hydro_registry = _load_hydro_points_registry()
     hist = region.get("historical_2026") or {}
     constraints = region.get("navigation_constraints") or {}
@@ -1781,10 +1851,17 @@ def build_region_forecast(
 
             anchor_kind_today = anchor_kind_for_method(anchor_method)
             phase_today = hydrograph_phase_at_index(ps, idx)
+            bar_causal_mean_cm: float | None = None
+            if str(seg.get("kind", "")) == "bar":
+                bar_obs = bulletin.get((seg.get("bulletin_river") or "", seg.get("bulletin_section") or ""), ())
+                past_bar_vals = [v for dt_obs, v in bar_obs if dt_obs <= as_of_dt and dt_obs.year == as_of_dt.year]
+                if len(past_bar_vals) >= BAR_MEAN_REVERSION_MIN_OBS:
+                    bar_causal_mean_cm = float(np.mean(past_bar_vals[-BAR_MEAN_REVERSION_WINDOW_OBS:]))
             seg_days: list[dict[str, Any]] = []
             for h_idx in range(H_DAYS):
                 h = h_idx + 1
-                d_iso = (as_of_dt + timedelta(days=h)).isoformat()
+                d_day = as_of_dt + timedelta(days=h)
+                d_iso = d_day.isoformat()
                 lq = daily_q[h_idx]
                 q_p50 = float(q_today * np.exp(float(lq[_IDX_P50])))
                 q_p10 = float(q_today * np.exp(float(lq[_IDX_P10])))
@@ -1814,6 +1891,17 @@ def build_region_forecast(
                     bundle, raw_d, h, as_of_str, region_kind, water_drop_cm=0.0
                 )
                 cal_d = apply_online_depth_calibration(cal_d, online_shifts, water_drop_cm=float(wd))
+                official_cm = _latest_official_decade_depth(
+                    official_decade_map, seg.get("bulletin_river"), seg.get("bulletin_section"), as_of_dt, d_day
+                )
+                if official_cm is not None:
+                    delta_off = OFFICIAL_DECADE_BLEND_WEIGHT * ((official_cm - float(wd)) - float(cal_d[_IDX_P50]))
+                    cal_d[_IDX_P25:] = np.maximum(0.0, cal_d[_IDX_P25:] + delta_off)
+                if bar_causal_mean_cm is not None:
+                    w_bar = BAR_MEAN_REVERSION_ALPHA ** h
+                    bar_eq_cm = bar_causal_mean_cm - float(wd)
+                    delta_bar = (w_bar * float(cal_d[_IDX_P50]) + (1.0 - w_bar) * bar_eq_cm) - float(cal_d[_IDX_P50])
+                    cal_d[_IDX_P25:] = np.maximum(0.0, cal_d[_IDX_P25:] + delta_bar)
                 cal_d = apply_depth_measurement_floor(cal_d, h)
                 cal_d = _enforce_quantile_order(cal_d)
 
@@ -1827,7 +1915,9 @@ def build_region_forecast(
                         "date": d_iso,
                         "h": h,
                         "discharge_p50_m3s": round(q_p50, 1),
+                        "depth_p75_cm": round(float(cal_d[_IDX_P75]), 1),
                         "depth_p50_cm": round(float(cal_d[_IDX_P50]), 1),
+                        "depth_p25_cm": round(float(cal_d[_IDX_P25]), 1),
                         "depth_p10_cm": round(float(cal_d[_IDX_P10]), 1),
                         "depth_p05_cm": round(float(cal_d[_IDX_P05]), 1),
                         "depth_p02_cm": round(float(cal_d[_IDX_P02]), 1),
@@ -2022,6 +2112,70 @@ def build_region_forecast(
         ice_closure_calibration = fb_ice["ice_closure_calibration"]
         ice_cal_method = freeze_fc["proxy"]
 
+    # Строго причинные операционные модели: готовность автозимников (10/20/30 т) и штормовой риск лихтеровки.
+    # ВАЖНО: в predict_ice_road_readiness передаётся строго причинный прогноз freeze_fc["p50"], а не фактический
+    # historical_2026.freeze_up_date, чтобы исключить любую утечку будущего.
+    ice_road_readiness: dict[str, Any] | None = None
+    storm_downtime_risk: dict[str, Any] | None = None
+    pred_winter_open: str | None = None
+    pred_dead_gap: int | None = None
+    if point_series_map:
+        from ml.ice_road_model import predict_ice_road_readiness
+        from ml.storm_risk import predict_storm_downtime_risk
+
+        bar_pids: list[str] = []
+        non_bar_pids: list[str] = []
+        for _n in raw_nodes:
+            for _s in _n.get("route", []):
+                _pid = str(_s.get("point_id") or "")
+                if _pid not in point_series_map:
+                    continue
+                if str(_s.get("kind", "")) == "bar":
+                    if _pid not in bar_pids:
+                        bar_pids.append(_pid)
+                elif _pid not in non_bar_pids:
+                    non_bar_pids.append(_pid)
+        ice_pid = non_bar_pids[0] if non_bar_pids else sorted(point_series_map)[0]
+        try:
+            ice_road_readiness = predict_ice_road_readiness(
+                ice_pid, as_of_dt, freeze_up_date=freeze_fc["p50"], ps=point_series_map[ice_pid]
+            )
+            o30 = (ice_road_readiness.get("opening_dates") or {}).get("30t") or {}
+            pred_winter_open = o30.get("p50_date")
+            pred_dead_gap = o30.get("gap_after_freeze_days")
+        except ValueError:
+            ice_road_readiness = None
+
+        storm_pids = bar_pids or [ice_pid]
+        storm_by_point: dict[str, dict[str, Any]] = {}
+        for _spid in storm_pids:
+            try:
+                storm_by_point[_spid] = predict_storm_downtime_risk(
+                    _spid, as_of_dt, horizon_days=H_DAYS, ps=point_series_map[_spid]
+                )
+            except ValueError:
+                continue
+        if storm_by_point:
+            primary_storm_pid = max(
+                storm_by_point,
+                key=lambda k: (
+                    float(storm_by_point[k].get("expected_storm_days_14d", 0.0)),
+                    float(storm_by_point[k].get("max_storm_prob_14d", 0.0)),
+                ),
+            )
+            storm_downtime_risk = dict(storm_by_point[primary_storm_pid])
+            storm_downtime_risk["by_point"] = {
+                k: {
+                    "point_id": v["point_id"],
+                    "river": v["river"],
+                    "observed_wind_ms": v["observed_wind_ms"],
+                    "observed_gust_ms": v["observed_gust_ms"],
+                    "expected_storm_days_14d": v["expected_storm_days_14d"],
+                    "max_storm_prob_14d": v["max_storm_prob_14d"],
+                }
+                for k, v in storm_by_point.items()
+            }
+
     result: dict[str, Any] = {
         "region_id": region["region_id"],
         "region_name": region["name"],
@@ -2036,8 +2190,10 @@ def build_region_forecast(
         "dead_gap_days": effective_gap,
         "predicted_breakup_date": None,
         "predicted_freeze_up_date": freeze_fc["p50"],
-        "predicted_winter_road_open_date": None,
-        "predicted_dead_gap_days": None,
+        "predicted_winter_road_open_date": pred_winter_open,
+        "predicted_dead_gap_days": pred_dead_gap,
+        "ice_road_readiness": ice_road_readiness,
+        "storm_downtime_risk": storm_downtime_risk,
         "probabilistic_freeze_up_date": prob_freeze_up_date,
         "ice_closure_prob": ice_closure_prob,
         "ice_closure_curve": ice_closure_curve,

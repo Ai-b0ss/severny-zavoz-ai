@@ -221,10 +221,16 @@ export function ForecastV3Details({
   node: ForecastNode;
 }): ReactElement | null {
   const hasDetails = Boolean(
-    node.days?.length || node.route?.length || forecast.freeze_up_forecast
+    node.days?.length ||
+      node.route?.length ||
+      forecast.freeze_up_forecast ||
+      forecast.ice_road_readiness ||
+      forecast.storm_downtime_risk
   );
   if (!hasDetails) return null;
   const freeze = forecast.freeze_up_forecast;
+  const iceRoad = forecast.ice_road_readiness;
+  const stormRisk = forecast.storm_downtime_risk;
   return (
     <div className="forecast-v3-stack">
       {node.days && node.days.length > 0 && <DailyCurve node={node} />}
@@ -238,6 +244,79 @@ export function ForecastV3Details({
             p10 {fmtDate(freeze.p10)} · p50 {fmtDate(freeze.p50)} · p90 {fmtDate(freeze.p90)}
           </div>
           {freeze.proxy && <div className="card-sub">Метод: {humanizeFreezeProxy(freeze.proxy)}</div>}
+        </div>
+      )}
+      {iceRoad && iceRoad.opening_dates && (
+        <div className="card forecast-v3-card" data-testid="ice-road-readiness-card">
+          <div className="row-between">
+            <h3 className="card-title">Готовность автозимников (10 / 20 / 30 т)</h3>
+            {sourceBadge(iceRoad.provenance)}
+          </div>
+          <div className="card-sub">
+            Закон Стефана (ОДМ 218.2.030-2013) · ансамбль {iceRoad.climatology_years} лет · р. {iceRoad.river}
+            {iceRoad.observed_ice_cm > 0
+              ? ` · лёд ${iceRoad.observed_ice_cm} см (FDD ${iceRoad.observed_fdd})`
+              : ""}
+          </div>
+          <div className="forecast-decade-list">
+            {(["10t", "20t", "30t"] as const).map((cls) => {
+              const entry = iceRoad.opening_dates[cls];
+              if (!entry) return null;
+              const label = cls === "10t" ? "10 т (40 см)" : cls === "20t" ? "20 т (55 см)" : "30 т (70 см)";
+              const delayStr =
+                entry.delay_vs_climatology_days > 0
+                  ? `+${entry.delay_vs_climatology_days} сут к норме`
+                  : entry.delay_vs_climatology_days < 0
+                    ? `${entry.delay_vs_climatology_days} сут к норме`
+                    : "в норме";
+              return (
+                <div className="forecast-decade-row" key={cls}>
+                  <strong>{label}</strong>
+                  <span className="tnum">
+                    p10 {fmtDate(entry.p10_date)} · <strong>p50 {fmtDate(entry.p50_date)}</strong> · p90{" "}
+                    {fmtDate(entry.p90_date)}
+                  </span>
+                  <span>
+                    {delayStr}
+                    {entry.gap_after_freeze_days != null
+                      ? ` · разрыв после ледостава ${entry.gap_after_freeze_days} сут`
+                      : ""}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+      {stormRisk && (
+        <div className="card forecast-v3-card" data-testid="storm-downtime-card">
+          <div className="row-between">
+            <h3 className="card-title">Штормовой риск лихтеровки (14 сут)</h3>
+            {sourceBadge(stormRisk.provenance)}
+          </div>
+          <div className="card-sub">
+            Ожидаемый штормовой простой: <strong>{stormRisk.expected_storm_days_14d} сут</strong> · пик вероятности{" "}
+            <strong>{Math.round(stormRisk.max_storm_prob_14d * 100)}%</strong> (порог ≥{stormRisk.wind_threshold_ms} м/с
+            или порывы ≥{stormRisk.gust_threshold_ms} м/с)
+          </div>
+          {stormRisk.by_point && Object.keys(stormRisk.by_point).length > 0 && (
+            <div className="forecast-decade-list">
+              {Object.values(stormRisk.by_point).map((pt) => (
+                <div className="forecast-decade-row" key={pt.point_id}>
+                  <strong>
+                    {pt.river} ({pt.point_id})
+                  </strong>
+                  <span>
+                    Ветер {pt.observed_wind_ms != null ? `${pt.observed_wind_ms} м/с` : "н/д"}
+                    {pt.observed_gust_ms != null ? ` (порывы ${pt.observed_gust_ms} м/с)` : ""}
+                  </span>
+                  <span>
+                    Простой {pt.expected_storm_days_14d} сут · макс. {Math.round(pt.max_storm_prob_14d * 100)}%
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
       {node.route && node.route.length > 0 && (

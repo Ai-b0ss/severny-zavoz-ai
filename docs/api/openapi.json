@@ -116,7 +116,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DropInRegionPayload-Output"
+                  "$ref": "#/components/schemas/DropInRegionPayload"
                 }
               }
             }
@@ -133,7 +133,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DropInRegionPayload-Input"
+                "$ref": "#/components/schemas/DropInRegionPayload"
               }
             }
           },
@@ -630,6 +630,75 @@
               "application/geo+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ShoalsSarFeatureCollection"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/regions/{region_id}/operational-risk": {
+      "get": {
+        "summary": "Get Region Operational Risk",
+        "description": "Строго причинный расчёт готовности автозимников (10/20/30 т) и 14-сут штормового риска лихтеровки.",
+        "operationId": "get_region_operational_risk_api_regions__region_id__operational_risk_get",
+        "parameters": [
+          {
+            "name": "region_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Region Id"
+            }
+          },
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Дата расчёта YYYY-MM-DD (по умолчанию — текущая дата прогноза региона)",
+              "title": "As Of Date"
+            },
+            "description": "Дата расчёта YYYY-MM-DD (по умолчанию — текущая дата прогноза региона)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "title": "Response Get Region Operational Risk Api Regions  Region Id  Operational Risk Get"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Регион не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -3019,7 +3088,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "anyOf": [
+                "oneOf": [
                   {
                     "$ref": "#/components/schemas/ForecastInferenceJobRequest"
                   },
@@ -3030,6 +3099,14 @@
                     "$ref": "#/components/schemas/TrainingJobRequest"
                   }
                 ],
+                "discriminator": {
+                  "propertyName": "kind",
+                  "mapping": {
+                    "forecast_inference": "#/components/schemas/ForecastInferenceJobRequest",
+                    "optimization": "#/components/schemas/OptimizationJobRequest",
+                    "model_training": "#/components/schemas/TrainingJobRequest"
+                  }
+                },
                 "title": "Body"
               }
             }
@@ -5986,40 +6063,7 @@
         ],
         "title": "DropInGeoFeature"
       },
-      "DropInGeoFeatureCollection-Input": {
-        "properties": {
-          "type": {
-            "type": "string",
-            "const": "FeatureCollection",
-            "title": "Type",
-            "default": "FeatureCollection"
-          },
-          "name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Name"
-          },
-          "features": {
-            "items": {
-              "$ref": "#/components/schemas/DropInGeoFeature"
-            },
-            "type": "array",
-            "title": "Features"
-          }
-        },
-        "type": "object",
-        "required": [
-          "features"
-        ],
-        "title": "DropInGeoFeatureCollection"
-      },
-      "DropInGeoFeatureCollection-Output": {
+      "DropInGeoFeatureCollection": {
         "properties": {
           "type": {
             "type": "string",
@@ -6472,7 +6516,7 @@
         ],
         "title": "DropInNode"
       },
-      "DropInRegionPayload-Input": {
+      "DropInRegionPayload": {
         "properties": {
           "region_id": {
             "type": "string",
@@ -6647,199 +6691,7 @@
           "geojson": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/DropInGeoFeatureCollection-Input"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "type": "object",
-        "required": [
-          "region_id",
-          "name",
-          "nodes",
-          "fleet"
-        ],
-        "title": "DropInRegionPayload"
-      },
-      "DropInRegionPayload-Output": {
-        "properties": {
-          "region_id": {
-            "type": "string",
-            "maxLength": 64,
-            "minLength": 2,
-            "title": "Region Id",
-            "description": "Уникальный идентификатор бассейна (латиница, цифры, '_' или '-')"
-          },
-          "name": {
-            "type": "string",
-            "maxLength": 220,
-            "minLength": 2,
-            "title": "Name"
-          },
-          "short_name": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 120
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Short Name"
-          },
-          "year": {
-            "type": "integer",
-            "maximum": 2040.0,
-            "minimum": 2020.0,
-            "title": "Year",
-            "default": 2026
-          },
-          "rivers": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rivers"
-          },
-          "center": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/DropInCenter"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "planned_tons": {
-            "anyOf": [
-              {
-                "type": "number",
-                "exclusiveMinimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Planned Tons"
-          },
-          "delivered_fact_tons": {
-            "anyOf": [
-              {
-                "type": "number",
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Delivered Fact Tons"
-          },
-          "fact_completion_pct": {
-            "anyOf": [
-              {
-                "type": "number",
-                "maximum": 100.0,
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Fact Completion Pct"
-          },
-          "sentinel_available": {
-            "type": "boolean",
-            "title": "Sentinel Available",
-            "default": false
-          },
-          "provenance": {
-            "type": "string",
-            "enum": [
-              "FACT_2026",
-              "MODEL",
-              "ASSUMPTION"
-            ],
-            "title": "Provenance",
-            "default": "ASSUMPTION"
-          },
-          "carrier": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/DropInCarrier"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "navigation_constraints": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/DropInNavConstraints"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "historical_2026": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/DropInHistorical"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "nodes": {
-            "items": {
-              "$ref": "#/components/schemas/DropInNode"
-            },
-            "type": "array",
-            "maxItems": 25,
-            "minItems": 1,
-            "title": "Nodes"
-          },
-          "fleet": {
-            "items": {
-              "$ref": "#/components/schemas/DropInFleetItem"
-            },
-            "type": "array",
-            "maxItems": 12,
-            "minItems": 4,
-            "title": "Fleet"
-          },
-          "hydrology_series": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/HydrologySeriesPoint"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Hydrology Series"
-          },
-          "geojson": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/DropInGeoFeatureCollection-Output"
+                "$ref": "#/components/schemas/DropInGeoFeatureCollection"
               },
               {
                 "type": "null"
@@ -8228,6 +8080,28 @@
               }
             ],
             "title": "Predicted Dead Gap Days"
+          },
+          "ice_road_readiness": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ice Road Readiness"
+          },
+          "storm_downtime_risk": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Storm Downtime Risk"
           },
           "ice_calendar_method": {
             "anyOf": [

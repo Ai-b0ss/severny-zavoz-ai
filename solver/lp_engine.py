@@ -42,13 +42,20 @@ EMPTY_RETURN_WAIT_TRANSITS = 1.0
 # ASSUMPTION: ставка простоя судна, если в конфиге нет carrier.demurrage_rate_rub_per_day.
 DEFAULT_DEMURRAGE_RATE_RUB_PER_DAY = 220_000.0
 # ASSUMPTION: в ежедневной замкнутой ретроспективе квантиль прохода выбирается по правилу
-# Ньюсвендора из соотношения цены переноса на зимник (c_u) и цены срыва рейса (2·c_u + демередж),
-# ограниченному коридором [0.10, 0.35], и интерполируется поверх откалиброванных по участкам квантилей (p01–p10, p50).
-NEWSVENDOR_SAFETY_MULTIPLIER = 2.0
+# Ньюсвендора из соотношения цены переноса на зимник (c_u) и цены срыва рейса (1.5·c_u + демередж),
+# ограниченному коридором [0.10, 0.45], и интерполируется поверх откалиброванных по участкам квантилей (p01–p25, p50).
+NEWSVENDOR_SAFETY_MULTIPLIER = 1.5
 ROLLING_RISK_QUANTILE_MIN = 0.10
-ROLLING_RISK_QUANTILE_MAX = 0.35
+ROLLING_RISK_QUANTILE_MAX = 0.45
 _STD_NORM = NormalDist(0.0, 1.0)
 _Z_P10 = _STD_NORM.inv_cdf(0.10)
+_Z_P25 = _STD_NORM.inv_cdf(0.25)
+# Безразмерные коэффициенты продолжения (DP continuation value) для скользящего горизонта (allow_defer=False):
+# опционная стоимость ожидания более глубокой воды при запасе дней и приоритет узлов с более ранним закрытием (EDF).
+ROLLING_WAIT_BETA = 1.5
+ROLLING_TREND_GAMMA = 1.0
+ROLLING_EDF_ALPHA = 1.5
+ROLLING_CAT1_PROTECT_SHARE = 0.8
 
 
 @dataclass(frozen=True)
@@ -153,10 +160,29 @@ def _below_probability(row: dict[str, Any], required_cm: float) -> float:
             ("depth_p02_cm", 0.02),
             ("depth_p05_cm", 0.05),
             ("depth_p10_cm", 0.10),
+            ("depth_p25_cm", 0.25),
             ("depth_p50_cm", 0.50),
+            ("depth_p75_cm", 0.75),
         )
         if row.get(key) is not None
     ]
+    is_flat_base = (
+        row.get("depth_p01_cm") is not None
+        and row.get("depth_p50_cm") is not None
+        and abs(float(row["depth_p50_cm"]) - float(row["depth_p01_cm"])) <= 1e-9
+    )
+    if is_flat_base or (len(points) > 1 and any(d1 < d0 - 1e-9 for (d0, _), (d1, _) in zip(points, points[1:]))):
+        points = [
+            (float(row[key]), tau)
+            for key, tau in (
+                ("depth_p01_cm", 0.01),
+                ("depth_p02_cm", 0.02),
+                ("depth_p05_cm", 0.05),
+                ("depth_p10_cm", 0.10),
+                ("depth_p50_cm", 0.50),
+            )
+            if row.get(key) is not None
+        ]
     low_depth, low_tau = points[0]
     high_depth, high_tau = points[-1]
     if len(points) > 1 and high_depth - low_depth <= 1e-9:
@@ -180,7 +206,7 @@ def calibrated_rolling_risk_quantile(region: dict[str, Any]) -> float:
     midpoint partial-load factor ``(1 + F_MIN) / 2``) against overage cost
     ``c_o = NEWSVENDOR_SAFETY_MULTIPLIER * c_u + c_dem`` (lost vessel cycle + operational safety
     buffer + turnaround demurrage per ton of an aborted loaded trip):
-        tau* = clamp(c_u / (3 * c_u + c_dem), 0.10, 0.35).
+        tau* = clamp(c_u / ((1 + NEWSVENDOR_SAFETY_MULTIPLIER) * c_u + c_dem), ROLLING_RISK_QUANTILE_MIN, ROLLING_RISK_QUANTILE_MAX).
     Uses only static region fleet/tariff/carrier/demand/season config (zero observations, zero region IDs).
     """
     fleet = {item["type"]: item for item in region.get("fleet", [])}
@@ -244,8 +270,9 @@ def _interpolate_quantile_depth(
     *,
     p01: float | None = None,
     p02: float | None = None,
+    p25: float | None = None,
 ) -> float:
-    """Monotone causal interpolation across per-segment calibrated lower quantiles (p01..p10) and p50."""
+    """Monotone causal interpolation across per-segment calibrated lower quantiles (p01..p25) and p50."""
     q05 = float(p05)
     q10 = max(q05, float(p10))
     q50 = max(q10, float(p50))
@@ -273,13 +300,23 @@ def _interpolate_quantile_depth(
         return q05 + w * (q10 - q05)
     if risk_quantile >= 0.50:
         return q50
+    if p25 is not None:
+        q25 = min(q50, max(q10, float(p25)))
+        if abs(risk_quantile - 0.25) <= 1e-9:
+            return q25
+        z_r = _STD_NORM.inv_cdf(risk_quantile)
+        if risk_quantile < 0.25:
+            w = (z_r - _Z_P10) / max(1e-12, _Z_P25 - _Z_P10)
+            return q10 + w * (q25 - q10)
+        w = 1.0 - (z_r / _Z_P25)
+        return q25 + w * (q50 - q25)
     # Normal-quantile-scale interpolation anchored on per-segment calibrated p10 and p50.
     w = 1.0 - (_STD_NORM.inv_cdf(risk_quantile) / _Z_P10)
     return q10 + w * (q50 - q10)
 
 
 def _row_depth_at_quantile(row: dict[str, Any], risk_quantile: float) -> float:
-    """Resolve passage depth at ``risk_quantile`` from a daily forecast row (using calibrated p01..p10, p50)."""
+    """Resolve passage depth at ``risk_quantile`` from a daily forecast row (using calibrated p01..p25, p50)."""
     p05 = float(row["depth_p05_cm"])
     if abs(risk_quantile - 0.05) <= 1e-9:
         return p05
@@ -289,7 +326,12 @@ def _row_depth_at_quantile(row: dict[str, Any], risk_quantile: float) -> float:
     p50 = float(row.get("depth_p50_cm", p10))
     p01 = float(row["depth_p01_cm"]) if row.get("depth_p01_cm") is not None else None
     p02 = float(row["depth_p02_cm"]) if row.get("depth_p02_cm") is not None else None
-    return _interpolate_quantile_depth(p05, p10, p50, risk_quantile, p01=p01, p02=p02)
+    p25 = (
+        float(row["depth_p25_cm"])
+        if row.get("depth_p25_cm") is not None and abs(p50 - p05) > 1e-9
+        else None
+    )
+    return _interpolate_quantile_depth(p05, p10, p50, risk_quantile, p01=p01, p02=p02, p25=p25)
 
 
 def _planning_depth(row: dict[str, Any], risk_quantile: float | None = None) -> float:
@@ -635,6 +677,23 @@ def optimize(
     total_demand_all = 0.0
     defer_rows: dict[str, float] = {}
     last_window_departure = issued + timedelta(days=DAILY_HORIZON_DAYS - 1)
+    # Даты закрытия речного окна по узлам (для EDF-приоритета в скользящем горизонте, allow_defer=False).
+    node_last_river_dep: dict[str, date] = {}
+    for _n in region["nodes"]:
+        _nf_e = freeze_by_river.get(str(_n.get("river", "")))
+        _nf = (
+            date.fromisoformat(str(_nf_e["p10"]))
+            if isinstance(_nf_e, dict) and _nf_e.get("p10")
+            else freeze
+        )
+        _river_transit = max(1, int(_n.get("river_transit_days") or 10))
+        node_last_river_dep[str(_n["id"])] = _nf - timedelta(days=_river_transit)
+    min_node_last_dep = min(node_last_river_dep.values())
+    std_river_tariff = float(fleet["RIVER_STANDARD"].get("tariff_rub_per_ton") or 0.0)
+    winter_road_tariff = float(fleet["WINTER_ROAD"].get("tariff_rub_per_ton") or 0.0)
+    avia_base_tariff = float(fleet["AVIATION_AN26"].get("tariff_rub_per_ton") or 0.0)
+    spread_winter_river = max(0.0, winter_road_tariff - std_river_tariff)
+    cat1_perishable_value = perishable_share * max(0.0, avia_base_tariff - winter_road_tariff)
 
     for node in region["nodes"]:
         node_id = node["id"]
@@ -750,6 +809,7 @@ def optimize(
                             "return_depth": min_ret,
                             "risk": risk,
                             "return_risk": ret_risk,
+                            "days_left": max(0, (last_departure - current).days),
                         }
                     )
                 elif block_reason == "EMPTY_RETURN_DRAFT_BLOCKED":
@@ -867,7 +927,22 @@ def optimize(
 
                 # ASSUMPTION: приоритет 411-ФЗ — грузы 1-й категории отгружаются раньше 2-й при равной цене.
                 priority_tie = (10.0 if category == 1 else 1.0) * EARLY_DISPATCH_TIE_BREAK_RUB_PER_TON_DAY
-                for p in feasible:
+                apply_rolling_dp = not allow_defer
+                extra_open_days = max(0, (node_last_river_dep[node_id] - min_node_last_dep).days)
+                node_rem_dem = sum(
+                    max(0.0, float(demand_override.get((node_id, _c), 0.0)))
+                    if demand_override is not None
+                    else max(0.0, float(node[f"demand_cat{_c}_tons"]))
+                    for _c in (1, 2)
+                )
+                days_needed_full = node_rem_dem / max(1.0, vessels_cnt * capacity / max(1.0, cycle_days))
+                max_f_from_idx: list[float] = [0.0] * len(feasible)
+                if feasible:
+                    running_max_f = 0.0
+                    for _idx in range(len(feasible) - 1, -1, -1):
+                        max_f_from_idx[_idx] = running_max_f
+                        running_max_f = max(running_max_f, feasible[_idx]["fraction"])
+                for _p_idx, p in enumerate(feasible):
                     current = p["date"]
                     fraction = p["fraction"]
                     # Флот как поток судо-суток: рейс узла n с загрузкой f занимает судно на цикл
@@ -880,10 +955,28 @@ def optimize(
                         / (capacity * fraction)
                     )
                     effective_tariff = tariff / fraction
+                    dp_cont = 0.0
+                    if apply_rolling_dp:
+                        slack_ratio = max(0.0, min(1.0, (p["days_left"] - days_needed_full) / float(DAILY_HORIZON_DAYS)))
+                        future_upside = max(0.0, max_f_from_idx[_p_idx] - fraction)
+                        if mode == "RIVER_STANDARD":
+                            opt_wait = slack_ratio * tariff * (
+                                ROLLING_WAIT_BETA * (1.0 - fraction) + ROLLING_TREND_GAMMA * future_upside
+                            )
+                        else:
+                            opt_wait = ROLLING_WAIT_BETA * 0.5 * slack_ratio * max(0.0, tariff - std_river_tariff)
+                        edf_cost = (
+                            ROLLING_EDF_ALPHA * spread_winter_river * (extra_open_days / float(DAILY_HORIZON_DAYS))
+                            if current <= min_node_last_dep
+                            else 0.0
+                        )
+                        c1_protect = ROLLING_CAT1_PROTECT_SHARE * cat1_perishable_value if category == 1 else 0.0
+                        dp_cont = opt_wait + edf_cost - c1_protect
                     cost = (
                         effective_tariff
                         + p["risk"] * failure_cost(effective_tariff, fraction)
                         + return_risk_cost
+                        + dp_cont
                         + (current - decision_date).days * priority_tie
                     )
                     variables.append(

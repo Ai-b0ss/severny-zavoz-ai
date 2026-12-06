@@ -92,7 +92,7 @@
 
 ### 6 самых жёстких вопросов жюри Семёну
 1. **«Если полностью выключить интернет и запустить без GPU/WebGL — что сломается?»**  
-   *Ответ:* Ничего: `0` CDN URL (подтверждено `test_defense_hygiene.py` и `test_ui_visual_audit.py`), все тайлы и GeoJSON локальны, а без WebGL автоматически включается полноценная Mercator SVG-карта.
+   *Ответ:* Ничего: `0` CDN URL (подтверждено `test_defense_hygiene.py` и `test_e2e_ops_hq.py`), все тайлы и GeoJSON локальны, а без WebGL автоматически включается полноценная Mercator SVG-карта.
 2. **«Как вы гарантируете совместимость CSV с Excel и JSON-контрактом?»**  
    *Ответ:* `GET /api/regions/{id}/export-csv` отдаёт `CSV UTF-8 с BOM` (`;`), 12 колонок автоматически сверяются с `datapackage.json`, `reroute_export.schema.json` (вкл. `PARTIAL_LOAD` и `DEFERRED`) и эталонными CSV.
 3. **«Что ловит fail-closed валидатор `/api/validate-contract`?»**  

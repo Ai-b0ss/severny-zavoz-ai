@@ -133,7 +133,7 @@
 - `--radius-sm: 4px` (кнопки `btn-xs`, сегментные переключатели, бейджи)
 - `--radius-md: 6px` (кнопки `.btn`, вложенные панели, поля ввода)
 - `--radius-lg: 8px` / `--radius-widget: 8px` (карточки `.card`, `.kpi-grid`, плавающие панели на карте, модальные окна)
-- `--radius-pill: 9999px` (индикаторы-точки, маркер ползунка шторки)
+- `--radius-pill: 9999px` (индикаторы-точки, маркеры-пилюли)
 - **Elevation:**
   - Карточки в доке: плоские (`border: 1px solid var(--border-subtle)`, `box-shadow: var(--shadow-raised)` — минимальный шум).
   - Плавающие элементы на карте (`.glass-pill`, `.segmented-glass`, `.season-scrubber`, `.icon-btn`): `var(--shadow-float)` + `1px solid var(--border-subtle)`.
@@ -147,7 +147,7 @@
 | Класс | Смысл | Визуальное кодирование (форма + цвет) |
 | :--- | :--- | :--- |
 | `.badge-FACT_2026`, `.badge-FACT_SENTINEL2_STAC`, `.prov-fact` | Подтверждённые замеры 2026: гидропосты, архивные данные завоза, снимки ESA Copernicus Sentinel-2 L2A / Sentinel-1 SAR | Изумрудный tint (`--status-success-soft`), текст `--status-success`, **сплошная (`solid`)** рамка `1px`, сплошная точка-маркер |
-| `.badge-MODEL`, `.prov-model` | Прогноз walk-forward ML (глубины/p10–p90/p05) или оптимальный план солвера **HiGHS MILP** | Кобальтовый tint (`--accent-soft`), текст `--accent-primary`, **штриховая (`dashed`)** рамка `1px`, полый кольцевой маркер |
+| `.badge-MODEL`, `.prov-model` | Прогноз ML v3 (глубины `p01–p10, p50`) или оптимальный план солвера **HiGHS LP** | Кобальтовый tint (`--accent-soft`), текст `--accent-primary`, **штриховая (`dashed`)** рамка `1px`, полый кольцевой маркер |
 | `.badge-ASSUMPTION`, `.prov-assumption` | Нормативные и тарифные допущения (ставки простоя, УКЦ +15 см, тарифные шоки) | Янтарный tint (`--status-warning-soft`), текст `--status-warning`, **точечная (`dotted`)** рамка `1px` |
 | `.badge-dzz`, `.badge-sar`, `.prov-sar` | Спутниковый контур ДЗЗ (`Sentinel-2 MNDWI` / всепогодный радар `Sentinel-1 SAR RTC C-band`) | Радарный оранжевый tint (`--status-sar-soft`), текст `--status-sar`, сплошная рамка `1px` — тот же цвет, что у SAR-полигонов на карте |
 | `.badge-CRITICAL` / `.badge-danger` | Критический риск, нарушение контракта, блокировка осадки | Малиновый tint (`--status-danger-soft`), текст `--status-danger`, сплошная рамка `1px` |
@@ -161,8 +161,8 @@
 | **Числа** | `.tabular-nums`, `.num`, `.mono`, `.num-col` | Гарантированный `font-variant-numeric: tabular-nums` и выравнивание по правому краю в таблицах |
 | **Executive Shell** | `.exec-kpi-strip`, `.exec-kpi-cell`, `.exec-kpi-label`, `.exec-kpi-val`, `.exec-kpi-sub` | Постоянная 4-ячеечная полоса ключевых показателей в `.dock-header` |
 | **Состояния** | `.state-loading`, `.panel-skeleton`, `.state-empty`, `.state-error`, `.panel-error` | Нераздражающие скелетоны, пустые состояния с подсказкой и fail-closed ошибки с кнопкой повтора |
-| **Sentinel ДЗЗ** | `.sentinel-wipe-stage`, `.sentinel-wipe-stage.dragging`, `.sentinel-wipe-knob`, `.sentinel-sar-box`, `.sentinel-sar-head`, `.sentinel-sar-grid`, `.sentinel-sar-cell` | Плавная touch-шторка (`touch-action: none`, 44px hit-зона ползунка) и блок кросс-валидации Sentinel-1 SAR |
-| **MILP Proof** | `.solver-integrity-strip`, `.proof-row-btn`, `.proof-reason-drawer`, `.shoal-dual-callout` | Лента целостности солвера, адаптивная таблица отклонённых мер (2 колонки на `<=520px`), теневые цены |
+| **Sentinel ДЗЗ (CSS-утилиты)** | `.sentinel-sar-box`, `.sentinel-sar-head`, `.sentinel-sar-grid`, `.sentinel-sar-cell` *(legacy wipe-утилиты в `app.css`)* | Блок кросс-валидации Sentinel-1 SAR и оформление слоя **«Отмели ДЗЗ»** (в Штабе v8 смонтирован слой отмелей на карте; сравнительные PNG доступны через `/api/sentinel/{id}/image`) |
+| **LP Proof** | `.solver-integrity-strip`, `.proof-row-btn`, `.proof-reason-drawer`, `.shoal-dual-callout` | Лента целостности солвера, адаптивная таблица отклонённых мер (2 колонки на `<=520px`), теневые цены |
 | **Drop-in Modal** | `.dropin-modal`, `.dropin-modal-body`, `.dropin-upload-zone.drag-over` | Адаптивный диалог загрузки 3-го/4-го региона с `overscroll-behavior: contain` |
 
 ---
@@ -178,7 +178,7 @@
 - **Zero Horizontal Overflow:** строгое соблюдение `document.documentElement.scrollWidth <= window.innerWidth` на всех 5 вкладках, всех регионах и в модальных окнах (`.card`, `.kpi-grid`, `.decision-proof-stack`, `.passport-wrapper` ограничены `min-width: 0; max-width: 100%`; широкие таблицы прокручиваются внутри собственного контейнера `.table-wrap` с `tabindex="0"` и `role="region"`).
 - **Вертикальный сплит:** `grid-template-columns: 1fr; grid-template-rows: 38dvh minmax(0, 1fr);` (на `<=640px`) — карта компактна и чиста, 62% экрана отдано читаемой аналитике.
 - **Чистая карта на мобильном:** `.season-scrubber` и `.map-legend-wrap` скрыты на узком мобильном экране; второстепенные кнопки карты (2D/3D, сброс) скрыты на `<=640px`, оставляя 4 крупные кнопки (`>=44px` hit-зона: тема, панель, +, −). Верхняя панель `.map-topbar` компактно переносится с отступом справа от кнопок управления, без наездов и обрезаний.
-- **Сенсорные цели `>= 44×44px`:** через `@media (pointer: coarse)` и `@media (max-width: 640px)` устанавливается `--target-size: 44px` для вкладок, кнопок, переключателей, закрытия модальных окон и ползунка Sentinel-шторки (визуально компактные иконки расширяют hit-область через `::after`).
+- **Сенсорные цели `>= 44×44px`:** через `@media (pointer: coarse)` и `@media (max-width: 640px)` устанавливается `--target-size: 44px` для вкладок, кнопок, переключателей, закрытия модальных окон и элементов управления картой (визуально компактные иконки расширяют hit-область через `::after`).
 - **Адаптивные карточки на `<=520px`:**
   - `.dock-tabs`: все 5 вкладок помещаются в одну строку без обрезания на `390px` (с `min-block-size: 44px` и резервным `overflow-x: auto` для `320px`).
   - `.exec-kpi-strip`: сетка `2×2` с чёткими `tabular-nums`.
@@ -209,6 +209,6 @@
 - **Структура листа A4:**
   1. Шапка с номером контракта, SHA-256 прекомпьюта, активным сценарием, UTC-меткой и штампом Shadow Mode (`fgis_write_back = FALSE · ПДн 152-ФЗ = 0`).
   2. Блок двух кошельков (`.passport-a4-wallets`, `break-inside: avoid`): Кошелёк 1 (Перевозчик) и Кошелёк 2 (Региональный бюджет 411-ФЗ).
-  3. Секция верификации **HiGHS MILP** (статус `OPTIMAL`, `0 посадок на мель`, `MandateGuard: PASS`, теневая цена переката `₽/см`, отклонённые более дешёвые меры).
+  3. Секция верификации **HiGHS LP** (статус `OPTIMAL`, `0 посадок на мель`, `MandateGuard: PASS`, теневая цена переката `₽/см`, отклонённые более дешёвые меры).
   4. Таблица рекомендованных мер и статусов HITL (`.passport-a4-table`, `tabular-nums`, `thead { display: table-header-group; }`, `tr { break-inside: avoid; }`).
   5. Нижний колонтитул с метриками Holdout 2026 и легендой происхождения данных (`FACT_2026`, `FACT_SENTINEL2_STAC`, `MODEL`, `ASSUMPTION`).

@@ -49,7 +49,7 @@ _load_local_dotenv()
 
 from typing import Any, Literal
 
-from fastapi import Body, FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -70,7 +70,13 @@ from backend.dropin_region import (
     set_cached_dynamic_sensitivity,
     unregister_dynamic_region,
 )
-from backend.stress_test import RegionStressTestRequest, StressTestRequest, StressTestResponse, run_stress_test
+from backend.stress_test import (
+    RegionStressTestRequest,
+    StressTestRequest,
+    StressTestResponse,
+    invalidate_stress_caches,
+    run_stress_test,
+)
 from backend.whatif_agent import WhatIfAgentRequest, WhatIfAgentResponse, run_whatif_agent
 from ml.forecast_model import (
     ALERT_THRESHOLD,
@@ -114,7 +120,7 @@ from backend.ops.common import OpsError, active_model_version as _ops_model_vers
 from backend.ops.db import (
     StorageUnavailable,
     database_url as _ops_database_url,
-    is_available as _ops_is_available,
+    is_available as _ops_db_available,
     truncate_all_for_tests,
 )
 from backend.ops.hitl import commit_quote as _ops_commit_quote, create_quote as _ops_create_quote
@@ -337,11 +343,11 @@ class HealthResponse(BaseModel):
     regions_loaded: int = Field(ge=0)
     geo_files_ready: bool
     frontend_ready: bool
+    ops_storage_ready: bool = False
     precomputed_loaded: bool = False
     precomputed_sha256: str | None = None
     precomputed_regions: list[str] = Field(default_factory=list)
     model_bundle_sha256: str | None = None
-    ops_storage_ready: bool = False
     applicability_boundaries_ru: list[str] = Field(default_factory=list)
 
 
@@ -1348,6 +1354,37 @@ async def _unhandled_exception_handler(_request: Request, _exc: Exception) -> JS
     )
 
 
+def canonicalize_openapi_spec(spec: dict[str, Any]) -> dict[str, Any]:
+    """Normalize Pydantic/FastAPI minor-version OpenAPI noise without dropping constraints.
+
+    Pydantic >= 2.12 emits explicit ``"additionalProperties": true`` (the JSON Schema
+    default) on untyped ``type: "object"`` nodes (``dict[str, Any]``) and adds optional
+    ``ctx`` / ``input`` properties to the built-in ``ValidationError`` schema. Stripping
+    only those version-dependent defaults keeps ``docs/api/openapi.json`` parity checks
+    stable across Pydantic 2.10 (requirements pin) and Pydantic 2.12 (Python 3.13 host).
+    """
+
+    def _walk(node: Any) -> Any:
+        if isinstance(node, dict):
+            is_untyped_obj = node.get("type") == "object" and "properties" not in node
+            out: dict[str, Any] = {}
+            for k, v in node.items():
+                if k == "additionalProperties" and v is True and is_untyped_obj:
+                    continue
+                out[k] = _walk(v)
+            return out
+        if isinstance(node, list):
+            return [_walk(x) for x in node]
+        return node
+
+    normalized: dict[str, Any] = _walk(spec)
+    val_err = normalized.get("components", {}).get("schemas", {}).get("ValidationError")
+    if isinstance(val_err, dict) and isinstance(val_err.get("properties"), dict):
+        val_err["properties"].pop("ctx", None)
+        val_err["properties"].pop("input", None)
+    return normalized
+
+
 # ---------------------------------------------------------------------------
 # Sprint 4B: Оперативный штаб и Геоинформационный центр (/api/ops, PostgreSQL)
 # ---------------------------------------------------------------------------
@@ -2061,21 +2098,17 @@ def health() -> HealthResponse:
     ).is_file()
     pre = _load_precomputed_status()
     model_bundle_sha256 = _cached_file_sha256(ML_BUNDLE_PATH)
-    try:
-        ops_storage_ready = bool(_ops_is_available())
-    except Exception:  # noqa: BLE001 — /api/health никогда не должен падать с 503 из-за недоступной БД штаба
-        ops_storage_ready = False
     return HealthResponse(
         status="ok",
         version=CONTRACT_VERSION,
         regions_loaded=len(regs),
         geo_files_ready=geo_ready,
         frontend_ready=frontend_ready,
+        ops_storage_ready=bool(_ops_db_available()),
         precomputed_loaded=bool(pre["available"] and pre["valid_json"]),
         precomputed_sha256=pre["sha256"],
         precomputed_regions=pre["regions"],
         model_bundle_sha256=model_bundle_sha256,
-        ops_storage_ready=ops_storage_ready,
         applicability_boundaries_ru=list(APPLICABILITY_BOUNDARIES_RU),
     )
 
@@ -2248,7 +2281,7 @@ def get_region_plan(
     responses={404: {"model": ErrorResponse, "description": "Регион не найден"}},
 )
 def post_stress_test(req: StressTestRequest) -> StressTestResponse:
-    """Live interactive HiGHS LP stress-test («Сломай наш план») across built-in & dynamic basins."""
+    """Live interactive HiGHS MILP stress-test («Сломай наш план») across built-in & dynamic basins."""
     region = _get(req.region_id)
     return run_stress_test(region, req)
 
@@ -2258,24 +2291,36 @@ def post_stress_test(req: StressTestRequest) -> StressTestResponse:
     response_model=StressTestResponse,
     responses={
         404: {"model": ErrorResponse, "description": "Регион не найден"},
-        422: {"model": ErrorResponse, "description": "Несоответствие region_id в теле и пути"},
+        422: {
+            "model": ErrorResponse,
+            "description": "Некорректные параметры стресс-теста или несовпадение region_id",
+        },
     },
 )
 def post_region_stress_test(
     region_id: str,
-    req: RegionStressTestRequest = Body(default_factory=RegionStressTestRequest),
+    req: RegionStressTestRequest | None = None,
 ) -> StressTestResponse:
-    """Совместимый алиас POST /api/stress-test с region_id в пути URL."""
-    if req.region_id is not None and req.region_id != region_id:
+    """Path-scoped compatible alias for POST /api/stress-test («Сломай наш план»)."""
+    payload = req or RegionStressTestRequest()
+    if payload.region_id is not None and payload.region_id != region_id:
         raise HTTPException(
             status_code=422,
-            detail=f"region_id в теле ({req.region_id!r}) не совпадает с путём ({region_id!r})",
+            detail=f"region_id в теле запроса ('{payload.region_id}') не совпадает с region_id в пути ('{region_id}')",
         )
-    payload = StressTestRequest(
+    region = _get(region_id)
+    full_req = StressTestRequest(
         region_id=region_id,
-        **req.model_dump(exclude={"region_id"}),
+        depth_shift_cm=payload.depth_shift_cm,
+        freeze_shift_days=payload.freeze_shift_days,
+        aviation_tariff_pct=payload.aviation_tariff_pct,
+        wind_speed_ms=payload.wind_speed_ms,
+        wind_direction_deg=payload.wind_direction_deg,
+        fuel_shortage_pct=payload.fuel_shortage_pct,
+        vessel_breakdown_count=payload.vessel_breakdown_count,
+        scenario=payload.scenario,
     )
-    return post_stress_test(payload)
+    return run_stress_test(region, full_req)
 
 
 def _resolve_baseline_plan_for_agent(region_id: str, scenario: str = "baseline") -> ReroutePlan:

@@ -74,6 +74,8 @@ def try_startup() -> None:
         ensure_ready()
     except StorageUnavailable as exc:
         log.warning("ops: PostgreSQL недоступен при старте (%s) — эндпоинты штаба вернут 503", exc)
+    except Exception as exc:  # noqa: BLE001 — не ронять старт офлайн-сервиса при сбое миграции/БД
+        log.warning("ops: ошибка инициализации хранилища штаба при старте (%s) — легаси-эндпоинты доступны", exc)
 
 
 __all__ = ["configure", "ensure_ready", "invalidate_data", "try_startup"]

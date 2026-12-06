@@ -58,7 +58,7 @@
 
 | Метод и путь | Назначение | Ключевые поля / коды |
 | :--- | :--- | :--- |
-| `GET /api/health` | Статус сервиса, число регионов, SHA-256 предрасчёта | `status`, `regions_loaded`, `precomputed_sha256` (HTTP `200`/`503`) |
+| `GET /api/health` | Статус сервиса, число регионов, готовность Ops БД (`ops_storage_ready`), SHA-256 предрасчёта | `status`, `regions_loaded`, `ops_storage_ready`, `precomputed_sha256` (HTTP `200`/`503`) |
 | `GET /api/provenance` | Справочник тегов достоверности (`FACT_2026`, `FACT_SENTINEL2_STAC`, `FACT_SENTINEL1_SAR`, `MODEL`, `ASSUMPTION`) | Словарь описаний и метаданных источников |
 | `GET /api/regions` | Реестр подключённых субъектов РФ без хардкода | `region_id`, `region_name`, `sentinel_available`, `total_arctic_fleet_vessels`, `affected_vessels_count` |
 | `GET /api/regions/{region_id}/geo` | Геометрия коридоров, узлов и перекатов | `GeoJSON FeatureCollection (RFC 7946)` (HTTP `404` для неизвестного ID) |
@@ -66,7 +66,7 @@
 | `GET /api/regions/{region_id}/forecast-scrubber` | Предрасчитанная шкала прогнозов на сезон `2026-06-01 .. 2026-10-15` для таймлайна карты | `dates[]`, `as_of_date`, `nodes{}` (`data/forecast_scrubber_2026.json`) |
 | `GET /api/plan/{region_id}` | Предрасчитанный базовый план региона на дату решения | `summary`, `actions[]`, `passage_checks` |
 | `POST /api/regions/{region_id}/reroute` | Разовый 14-суточный план HiGHS LP с проверкой осадки + UKC `15 см`, `PARTIAL_LOAD`, `DEFERRED`, ветровым сгоном, негидрологическими факторами и целями `objective` | `scenario_label_ru`, `explain_basis`, `summary` (`deferred_tons`, `cat1_timely_pre_freeze_pct`), `passage_checks`, `shadow_prices[]`, `rejected_measures[]`, `robustness` (`±20%`) |
-| `POST /api/stress-test` *(+ алиас `POST /api/regions/{region_id}/stress-test`)* | Интерактивный стресс-тест по `region_id`: сдвиг глубины, ледостава, тарифов, ветровой сгон на барах (`wind_speed_ms`, `wind_direction_deg`), дефицит топлива (`fuel_shortage_pct`), поломки судов (`vessel_breakdown_count`) | `max_wind_setdown_cm`, `water_fleet_capacity_factor`, `motorized_fuel_capacity_factor`, `deferred_tons`, `shoal_profile[]`, `status_badge` |
+| `POST /api/stress-test` *(+ алиас `POST /api/regions/{region_id}/stress-test`)* | Интерактивный стресс-тест по `region_id` (в JSON-теле или в пути): сдвиг глубины, ледостава, тарифов, ветровой сгон на барах (`wind_speed_ms`, `wind_direction_deg`), дефицит топлива (`fuel_shortage_pct`), поломки судов (`vessel_breakdown_count`) | `max_wind_setdown_cm`, `water_fleet_capacity_factor`, `motorized_fuel_capacity_factor`, `deferred_tons`, `shoal_profile[]`, `status_badge` |
 | `POST /api/whatif-agent` | Нейросимволический What-If советчик (LLM tool calling или 100% офлайн детерминированный NLU при `OFFLINE_MODE=1` → строго HiGHS LP, fail-closed отказ на ФГИС write-back) | `status`, `selected_tool`, `parsed_params`, `coe_verified`, `fgis_write_back = false` |
 | `GET` / `POST /api/mcp` | Встроенный stateless MCP JSON-RPC 2.0 сервер (5 read-only аналитических инструментов поверх прогноза и LP) | `protocol`, `tools_count = 5`, `jsonrpc`, `result` / `error` (`-32602` на `NaN`/`Inf`), `fgis_write_back = false` |
 | `POST /api/regions/{region_id}/pareto` | Парето-фронт стратегий (`portfolio_mode = legacy_scenarios \| objectives`) | `strategies[]`, `recommended_strategy_id`, `compute_ms`, `fgis_write_back = false` |

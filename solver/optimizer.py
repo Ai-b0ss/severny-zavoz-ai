@@ -1462,21 +1462,25 @@ def quote_from_plans(
 
 
 def _region_with_fleet_mults(region: dict[str, Any], mults: dict[str, float], lgt_cap_scale: float = 1.0) -> dict[str, Any]:
+    """Region copy for a Pareto strategy.
+
+    ``mults`` are steering weights for the LP objective only (``_steering_cost_mults``): the fleet
+    tariffs stay real, so the strategy's reported costs are comparable with «Мин. бюджет».
+    ``lgt_cap_scale`` is a real constraint (reserve of barge capacity).
+    """
     reg_copy = dict(region)
-    new_fleet: list[dict[str, Any]] = []
-    for f in region.get("fleet", []):
-        fc = dict(f)
-        ftype = str(fc.get("type", ""))
-        m = mults.get(ftype, 1.0)
-        if m != 1.0 and "tariff_rub_per_ton" in fc:
-            fc["tariff_rub_per_ton"] = round(float(fc["tariff_rub_per_ton"]) * m, 2)
-        if m != 1.0 and "cost_per_flight_rub" in fc:
-            fc["cost_per_flight_rub"] = round(float(fc["cost_per_flight_rub"]) * m, 2)
-        if ftype == "LIGHTERAGE_BARGE" and lgt_cap_scale != 1.0 and fc.get("max_seasonal_capacity_tons") is not None:
-            fc["max_seasonal_capacity_tons"] = round(float(fc["max_seasonal_capacity_tons"]) * lgt_cap_scale, 1)
-        new_fleet.append(fc)
-    reg_copy["fleet"] = new_fleet
-    reg_copy["_already_cost_fleet"] = region.get("_already_cost_fleet") or region.get("fleet", [])
+    steering = dict(region.get("_steering_cost_mults") or {})
+    for mode, mult in mults.items():
+        steering[mode] = float(steering.get(mode, 1.0)) * float(mult)
+    reg_copy["_steering_cost_mults"] = steering
+    if lgt_cap_scale != 1.0:
+        new_fleet: list[dict[str, Any]] = []
+        for f in region.get("fleet", []):
+            fc = dict(f)
+            if str(fc.get("type", "")) == "LIGHTERAGE_BARGE" and fc.get("max_seasonal_capacity_tons") is not None:
+                fc["max_seasonal_capacity_tons"] = round(float(fc["max_seasonal_capacity_tons"]) * lgt_cap_scale, 1)
+            new_fleet.append(fc)
+        reg_copy["fleet"] = new_fleet
     return reg_copy
 
 
@@ -1486,45 +1490,53 @@ def compute_pareto_portfolio(
     *,
     forecast: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    """Compute QD-Rec 4-strategy Pareto portfolio via unified HiGHS LP."""
-    clean_req = base_request.model_copy(update={"excluded_actions": [], "node_caps": {}, "pareto_mode": False})
-    decision = _decision_date(region, clean_req)
-    fc = _ensure_route_forecast(region, clean_req, forecast, decision)
+    """Compute QD-Rec 4-strategy Pareto portfolio via unified HiGHS LP.
+
+    Every strategy honours the dispatcher's restrictions (``excluded_actions``/``node_caps``), so
+    whichever strategy the UI picks for the goal never brings back a measure the dispatcher removed.
+    Strategy steering changes only the LP objective; all costs are reported at real tariffs.
+    With restrictions, a fifth strategy ``dispatcher_override`` (= «Мин. бюджет» under the
+    restrictions) is appended: its trade-off shows the cost of the manual edits against the
+    unrestricted minimum budget.
+    """
+    req = base_request.model_copy(update={"pareto_mode": False})
+    decision = _decision_date(region, req)
+    fc = _ensure_route_forecast(region, req, forecast, decision)
 
     plan_min_budget = _compute_plan_core(
-        region, clean_req, forecast=fc, include_explain=False, extract_lp_duals_only=True
+        region, req, forecast=fc, include_explain=False, extract_lp_duals_only=True
     )
     base_shadow_prices = list(plan_min_budget.shadow_prices)
 
     reg_cat1 = _region_with_fleet_mults(region, {"WINTER_ROAD": 1.35})
-    plan_max_cat1 = _compute_plan_core(reg_cat1, clean_req, forecast=fc, include_explain=False)
+    plan_max_cat1 = _compute_plan_core(reg_cat1, req, forecast=fc, include_explain=False)
 
     reg_min_avia = _region_with_fleet_mults(region, {"AVIATION_AN26": 2.5})
-    plan_min_avia = _compute_plan_core(reg_min_avia, clean_req, forecast=fc, include_explain=False)
+    plan_min_avia = _compute_plan_core(reg_min_avia, req, forecast=fc, include_explain=False)
 
-    has_override = bool(base_request.excluded_actions or base_request.node_caps)
-    if has_override:
-        override_req = base_request.model_copy(update={"pareto_mode": False})
-        plan_fourth = _compute_plan_core(region, override_req, forecast=fc, include_explain=False)
-        fourth_id = "dispatcher_override"
-        fourth_label = "План с правками диспетчера"
-    else:
-        reg_bal = _region_with_fleet_mults(region, {"AVIATION_AN26": 1.4}, lgt_cap_scale=0.80)
-        plan_fourth = _compute_plan_core(reg_bal, clean_req, forecast=fc, include_explain=False)
-        fourth_id = "balanced_resilient"
-        fourth_label = "Сбалансированный резерв"
+    reg_bal = _region_with_fleet_mults(region, {"AVIATION_AN26": 1.4}, lgt_cap_scale=0.80)
+    plan_balanced = _compute_plan_core(reg_bal, req, forecast=fc, include_explain=False)
 
     candidates: list[tuple[str, str, ReroutePlan]] = [
         ("min_budget", "Мин. бюджет", plan_min_budget),
         ("max_cat1_pre_freeze", "Макс. Cat-1 до ледостава", plan_max_cat1),
         ("min_aviation", "Мин. авиарейсов", plan_min_avia),
-        (fourth_id, fourth_label, plan_fourth),
+        ("balanced_resilient", "Сбалансированный резерв", plan_balanced),
     ]
 
-    bs = plan_min_budget.summary
+    has_override = bool(base_request.excluded_actions or base_request.node_caps)
+    clean_min_budget: ReroutePlan | None = None
+    if has_override:
+        clean_req = req.model_copy(update={"excluded_actions": [], "node_caps": {}})
+        clean_min_budget = _compute_plan_core(region, clean_req, forecast=fc, include_explain=False)
+        candidates.append(("dispatcher_override", "План с правками диспетчера", plan_min_budget))
+
     raw_items: list[ParetoStrategy] = []
     for sid, label_ru, pl in candidates:
         s = pl.summary
+        # dispatcher_override is compared with the unrestricted minimum budget (price of manual edits).
+        ref_plan = clean_min_budget if (sid == "dispatcher_override" and clean_min_budget is not None) else plan_min_budget
+        bs = ref_plan.summary
         delta_cost = round(s.total_cost_mln_rub - bs.total_cost_mln_rub, 1)
         delta_cost_pct = round((delta_cost / bs.total_cost_mln_rub) * 100.0, 2) if bs.total_cost_mln_rub > 0.0 else 0.0
         delta_fl = int(s.aviation_flights_count - bs.aviation_flights_count)
@@ -1534,7 +1546,7 @@ def compute_pareto_portfolio(
             strategy_id=sid,
             label_ru=label_ru,
             plan=pl,
-            base_plan=plan_min_budget,
+            base_plan=ref_plan,
             shadow_prices=base_shadow_prices,
             excluded_actions=base_request.excluded_actions if sid == "dispatcher_override" else None,
             node_caps=base_request.node_caps if sid == "dispatcher_override" else None,

@@ -59,6 +59,8 @@ interface RunResult {
   wallMs: number;
   goal: Goal;
   regionId: string;
+  /** Decision date the portfolio was computed for (the date selected in the HQ header). */
+  asOfDate: string | null;
   excluded: string[];
   allowLighterage: boolean;
   allowWinter: boolean;
@@ -109,6 +111,7 @@ export function OptimizationTab() {
   const run = useMutation({
     mutationFn: async (): Promise<RunResult> => {
       const t0 = performance.now();
+      const asOfDate = ops.date ?? null;
       // The HQ server solves and stores the plan for the date (job), the portfolio gives the alternatives
       const serverJob =
         ops.server.ready && ops.date
@@ -132,6 +135,7 @@ export function OptimizationTab() {
           : Promise.resolve(null);
       const [portfolio, job] = await Promise.all([
         api.postParetoPortfolio(regionId, {
+          as_of_date: asOfDate,
           excluded_actions: excluded,
           allow_lighterage: allowed.lighterage,
           allow_winter_road: allowed.winter,
@@ -139,7 +143,7 @@ export function OptimizationTab() {
         serverJob,
       ]);
       const serverPlanId = job?.result_ref?.type === "plan" ? job.result_ref.id : null;
-      return { serverPlanId, portfolio, wallMs: performance.now() - t0, goal, regionId, excluded, allowLighterage: allowed.lighterage, allowWinter: allowed.winter };
+      return { serverPlanId, portfolio, wallMs: performance.now() - t0, goal, regionId, asOfDate, excluded, allowLighterage: allowed.lighterage, allowWinter: allowed.winter };
     },
     onSuccess: (r) => {
       setResult(r);
@@ -184,7 +188,30 @@ export function OptimizationTab() {
   const server = srvTotals && srvPlan.data && srvBase.data ? { totals: srvTotals, before: srvBase.data.plan.actions, after: srvPlan.data.plan.actions } : null;
   const serverLoading = Boolean(srvId) && !server && !srvCmp.isError && srvCmp.data?.status !== "comparison_unavailable" && !srvPlan.isError && !srvBase.isError;
 
-  const beforeActions = server ? server.before : b?.plan?.actions ?? [];
+  // Offline «До» must be the current plan on the same decision date as the portfolio, not the default issue date.
+  const resultDate = result?.regionId === regionId ? result.asOfDate : null;
+  const beforePlanQ = useQuery({
+    queryKey: ["ops-plan-at", regionId, resultDate],
+    queryFn: () =>
+      api.reroute(
+        regionId,
+        {
+          water_drop_cm: 0,
+          early_warning_days: 14,
+          storm_disruption: true,
+          allow_lighterage: true,
+          allow_winter_road: true,
+          scenario: "baseline",
+          as_of_date: resultDate,
+        },
+        "all"
+      ),
+    enabled: Boolean(resultDate),
+    staleTime: 300_000,
+  });
+  const offlineBefore = resultDate ? beforePlanQ.data : b?.plan;
+
+  const beforeActions = server ? server.before : offlineBefore?.actions ?? [];
   const afterActions = server ? server.after : chosen?.actions ?? null;
   const tot = server?.totals;
   const diff = (k: keyof ComparisonTotals) => (tot && tot.after[k] != null && tot.before[k] != null ? tot.after[k]! - tot.before[k]! : null);
@@ -213,6 +240,7 @@ export function OptimizationTab() {
   const quoteMut = useMutation({
     mutationFn: () =>
       api.postHitlQuote(regionId, {
+        as_of_date: result ? result.asOfDate : ops.date ?? null,
         excluded_actions: result?.excluded ?? excluded,
         allow_lighterage: result?.allowLighterage ?? allowed.lighterage,
         allow_winter_road: result?.allowWinter ?? allowed.winter,

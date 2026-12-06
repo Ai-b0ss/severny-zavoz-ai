@@ -1279,6 +1279,24 @@ def optimize(
         aircraft.get("cost_per_flight_rub", float(aircraft["tariff_rub_per_ton"]) * flight_capacity)
     )
 
+    # Steering multipliers (Pareto portfolio strategies) change only what the LP minimises.
+    # Reported costs (transport_rub, objective_rub, shipment cost_rub) always use the real tariffs.
+    steering = {
+        str(mode): float(mult)
+        for mode, mult in (region.get("_steering_cost_mults") or {}).items()
+        if float(mult) != 1.0
+    }
+    solve_variables = (
+        [
+            dict(variable, cost=float(variable["cost"]) * steering[variable["mode"]])
+            if variable["mode"] in steering
+            else variable
+            for variable in variables
+        ]
+        if steering
+        else variables
+    )
+
     def _rounding_cost(x: np.ndarray) -> float:
         extra = 0.0
         for node in region["nodes"]:
@@ -1297,7 +1315,7 @@ def optimize(
     objective_info: dict[str, Any] = {}
     if objective is None and transport_budget_rub is None:
         result = linprog(
-            np.array([variable["cost"] for variable in variables], dtype=float),
+            np.array([variable["cost"] for variable in solve_variables], dtype=float),
             A_ub=upper.tocsr(),
             b_ub=np.array(bounds, dtype=float),
             A_eq=eq.tocsr(),
@@ -1317,7 +1335,7 @@ def optimize(
         iterations = 0
         while True:
             result, objective_info = _solve_objective_stages(
-                variables,
+                solve_variables,
                 upper.tocsr(),
                 np.array(bounds, dtype=float),
                 eq.tocsr(),
@@ -1419,7 +1437,11 @@ def optimize(
             }
         objective_rub_value = legacy_cost + flight_rounding_cost
     else:
-        objective_rub_value = float(result.fun) + flight_rounding_cost
+        objective_rub_value = (
+            float(np.dot([v["cost"] for v in variables], np.asarray(result.x, dtype=float)))
+            if steering
+            else float(result.fun)
+        ) + flight_rounding_cost
     return LPResult(
         shipments=tuple(shipments),
         objective_rub=objective_rub_value,

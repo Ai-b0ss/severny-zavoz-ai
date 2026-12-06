@@ -169,12 +169,14 @@ def test_opt_in_excluded_actions_and_node_caps_change_highs_allocation(client: T
     body = r_api.json()
     assert re.fullmatch(r"[0-9a-f]{64}", body["plan_sha256"])
     assert isinstance(body["pareto_portfolio"], list)
-    assert len(body["pareto_portfolio"]) == 4
+    # With dispatcher restrictions all four strategies honour them, plus «План с правками диспетчера».
+    assert len(body["pareto_portfolio"]) == 5
     strategy_ids = {s["strategy_id"] for s in body["pareto_portfolio"]}
     assert strategy_ids == {
         "min_budget",
         "max_cat1_pre_freeze",
         "min_aviation",
+        "balanced_resilient",
         "dispatcher_override",
     }
 
@@ -412,7 +414,7 @@ def test_qd_rec_pareto_portfolio_diversity_duals_and_speed(client: TestClient):
                     assert act["physical_depth_cm"] >= act["required_draft_cm"] > 0
                     assert act["return_depth_cm"] >= act["required_empty_draft_cm"] > 0
 
-    # With excluded_actions, 4th strategy switches to dispatcher_override
+    # With excluded_actions, dispatcher_override is added and balanced_resilient stays
     r_ov = client.post(
         "/api/regions/yakutia_2026/pareto",
         json={"scenario": "baseline", "excluded_actions": ["yana_bar:LIGHTERAGE:1"]},
@@ -420,6 +422,7 @@ def test_qd_rec_pareto_portfolio_diversity_duals_and_speed(client: TestClient):
     assert r_ov.status_code == 200
     ov_ids = [s["strategy_id"] for s in r_ov.json()["strategies"]]
     assert "dispatcher_override" in ov_ids
+    assert "balanced_resilient" in ov_ids
 
 
 # ---------------------------------------------------------------------------

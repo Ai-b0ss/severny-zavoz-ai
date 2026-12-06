@@ -138,7 +138,7 @@ export function OverviewTab() {
   const unknownDate = m.known.length === 0;
   const regionProv = list.map((b) => b.region?.provenance).find(Boolean) ?? null;
   const singleAsOf = list.length === 1 ? list[0].scrubber?.as_of_date ?? null : null;
-  const series: XYSeries[] = [{ id: "fc", label: "Прогноз системы (MILP)", points: m.curve, variant: "area" }];
+  const series: XYSeries[] = [{ id: "fc", label: "Прогноз системы (HiGHS LP)", points: m.curve, variant: "area" }];
 
   const rivers = RIVERS.filter((r) => filter === "all" || r.key === filter).map((r) => {
     const b = bundles[r.regionId];
@@ -207,7 +207,7 @@ export function OverviewTab() {
           />
         </GlowingEffect>
         <GlowingEffect testId="kpi-plan-forecast">
-          <Kpi label="Прогноз выполнения плана" value={fmtNum(m.planPct, 1)} unit="%" prov="MODEL" sub={m.unmet > 0 ? `Недовоз ${fmtNum(m.unmet)} т` : "План системы HiGHS MILP, горизонт 14 сут"} />
+          <Kpi label="Прогноз выполнения плана" value={fmtNum(m.planPct, 1)} unit="%" prov="MODEL" sub={m.unmet > 0 ? `Недовоз ${fmtNum(m.unmet)} т` : "План системы HiGHS LP, горизонт 14 сут"} />
         </GlowingEffect>
         <GlowingEffect testId="kpi-decisions">
           <Kpi label="Принятые решения" value={fmtNum(m.decisions)} unit="шт" sub="Журнал LATCH + решения диспетчера" />

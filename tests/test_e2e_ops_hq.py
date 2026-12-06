@@ -102,11 +102,13 @@ class _Watch:
         self.external: list[str] = []
         self.console_errors: list[str] = []
         self.page_errors: list[str] = []
+        self.http_errors: list[str] = []
 
     def assert_clean(self) -> None:
         assert self.external == [], f"external requests: {self.external}"
         assert self.console_errors == [], f"console errors: {self.console_errors}"
         assert self.page_errors == [], f"page errors: {self.page_errors}"
+        assert self.http_errors == [], f"http errors: {self.http_errors}"
 
 
 def _open(browser: Browser, url: str, width: int, height: int, query: str = "") -> tuple[Page, _Watch]:
@@ -126,6 +128,7 @@ def _open(browser: Browser, url: str, width: int, height: int, query: str = "") 
     page = ctx.new_page()
     page.on("console", lambda m: watch.console_errors.append(m.text) if m.type == "error" else None)
     page.on("pageerror", lambda e: watch.page_errors.append(str(e)))
+    page.on("response", lambda r: watch.http_errors.append(f"{r.status} {r.url}") if r.status >= 400 else None)
     page.goto(f"{url}/{query}", wait_until="domcontentloaded", timeout=25000)
     page.wait_for_selector('[data-testid="sidenav"]', timeout=15000)
     return page, watch
@@ -146,12 +149,12 @@ def _wait_map(page: Page) -> None:
     page.wait_for_selector('[data-testid="timeline-date"]', timeout=25000)
 
 
-@pytest.mark.parametrize("viewport", [(1440, 900), (390, 844)], ids=["desktop", "mobile"])
+@pytest.mark.parametrize("viewport", [(1440, 900), (1920, 1080), (390, 844)], ids=["desktop", "desktop_1920", "mobile"])
 def test_geo_center_chrome_timeline_and_rivers(browser: Browser, server_url: str, viewport: tuple[int, int]) -> None:
     vw, vh = viewport
     page, watch = _open(browser, server_url, vw, vh)
     _wait_map(page)
-    tag = "desktop" if vw > 640 else "mobile"
+    tag = "desktop-1920" if vw >= 1900 else ("desktop" if vw > 640 else "mobile")
 
     # The old right inspector and top layer block are gone; the new chrome is present
     assert page.locator(".panel-dock").count() == 0
@@ -212,12 +215,12 @@ def test_geo_center_chrome_timeline_and_rivers(browser: Browser, server_url: str
     page.context.close()
 
 
-@pytest.mark.parametrize("viewport", [(1440, 900), (390, 844)], ids=["desktop", "mobile"])
+@pytest.mark.parametrize("viewport", [(1440, 900), (1920, 1080), (390, 844)], ids=["desktop", "desktop_1920", "mobile"])
 def test_hq_seven_tabs_nav_and_url_state(browser: Browser, server_url: str, viewport: tuple[int, int]) -> None:
     vw, vh = viewport
     page, watch = _open(browser, server_url, vw, vh)
     _wait_map(page)
-    tag = "desktop" if vw > 640 else "mobile"
+    tag = "desktop-1920" if vw >= 1900 else ("desktop" if vw > 640 else "mobile")
     nav = page.locator('[data-testid="sidenav"]')
 
     # Expanded by default on desktop, collapsed on a phone; toggle works both ways

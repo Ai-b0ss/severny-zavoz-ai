@@ -43,6 +43,7 @@ export interface OpsContextValue {
   bundles: Record<string, RegionBundle>;
   provenance: ProvenanceResponse | undefined;
   opsStorageReady: boolean | null;
+  reportOpsStorageReady: (ready: boolean) => void;
   filter: RiverFilter;
   setFilter: (f: RiverFilter) => void;
   date: string | null;

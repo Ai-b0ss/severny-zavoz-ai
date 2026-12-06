@@ -3,6 +3,7 @@ import { useMutation } from "@tanstack/react-query";
 import { Check, Play, ShieldAlert, X } from "lucide-react";
 import {
   api,
+  isStorageUnavailableError,
   type HitlQuoteResponse,
   type ParetoPortfolioResponse,
   type ParetoStrategy,
@@ -105,7 +106,7 @@ export function OptimizationTab() {
       ops.addJournal({
         kind: "run",
         regionId: r.regionId,
-        title: "Запуск оптимизации (Pareto HiGHS MILP)",
+        title: "Запуск оптимизации (Pareto HiGHS LP)",
         detail: `Цель: ${GOALS.find((g) => g.id === r.goal)?.label}; исключено мер: ${r.excluded.length}; баржи ${r.allowLighterage ? "да" : "нет"}, зимники ${r.allowWinter ? "да" : "нет"}; ${Math.round(r.wallMs)} мс`,
       });
     },
@@ -136,13 +137,14 @@ export function OptimizationTab() {
         allow_winter_road: result?.allowWinter ?? allowed.winter,
       }),
     onSuccess: (q) => {
+      if (ops.opsStorageReady === null) ops.reportOpsStorageReady(true);
       setQuote(q);
       setLocalAcceptOpen(false);
       setConfirmRed(false);
     },
     onError: (err) => {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (/503|PostgreSQL|storage_unavailable|OPS_DATABASE_URL/i.test(msg)) {
+      if (isStorageUnavailableError(err)) {
+        ops.reportOpsStorageReady(false);
         setLocalAcceptOpen(true);
         setRejectOpen(false);
       }
@@ -150,7 +152,7 @@ export function OptimizationTab() {
   });
   const handleAcceptClick = () => {
     setRejectOpen(false);
-    if (ops.opsStorageReady !== true) {
+    if (ops.opsStorageReady === false) {
       setLocalAcceptOpen(true);
       return;
     }
@@ -276,7 +278,7 @@ export function OptimizationTab() {
             </button>
             <span className="muted small tnum" role="status">
               {run.isPending
-                ? "HiGHS MILP решает портфель стратегий…"
+                ? "HiGHS LP решает портфель стратегий…"
                 : result
                   ? `Готово: ${Math.round(result.wallMs)} мс (солвер ${fmtNum(result.portfolio.compute_ms, 1)} мс)`
                   : "Расчёт ещё не запускался"}
@@ -288,7 +290,7 @@ export function OptimizationTab() {
         <div className="stack">
           {!result ? (
             <Card title="Рекомендация" testId="opt-empty">
-              <p className="muted">Выберите цель и меры, затем запустите расчёт. Сценарий рассчитывается HiGHS MILP на 14-суточном прогнозе.</p>
+              <p className="muted">Выберите цель и меры, затем запустите расчёт. Сценарий рассчитывается HiGHS LP на 14-суточном прогнозе.</p>
             </Card>
           ) : !chosen ? (
             <ErrorNote text="Солвер не вернул стратегию для выбранной цели." />

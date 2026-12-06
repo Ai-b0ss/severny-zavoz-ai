@@ -358,7 +358,7 @@ export const PROV_TITLE_RU: Record<string, string> = {
   FACT_2026: "Фактические данные навигации 2026",
   FACT_SENTINEL2_STAC: "Спутниковый снимок Sentinel-2 (ДЗЗ)",
   FACT_SENTINEL1_SAR: "Радарный снимок Sentinel-1 SAR (ДЗЗ)",
-  MODEL: "Расчёт модели ML / HiGHS MILP",
+  MODEL: "Расчёт модели ML / HiGHS LP",
   ASSUMPTION: "Нормативное или тарифное допущение",
   CLIMATOLOGY: "Климатологическая оценка",
 };

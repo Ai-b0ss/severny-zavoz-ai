@@ -8,17 +8,16 @@ os.environ.setdefault("OMP_NUM_THREADS", "1")
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 os.environ.setdefault("MKL_NUM_THREADS", "1")
 
+import contextlib
 import copy
 import csv
 import hashlib
-import hmac
 import io
 import json
 import math
 import re
 import threading
 import time
-import uuid
 from collections import OrderedDict
 from datetime import date, datetime, timezone
 from decimal import InvalidOperation
@@ -103,10 +102,18 @@ from solver.optimizer import (
     compare_2026_retrospective,
     compute_counterfactuals,
     compute_hitl_quote,
+    compute_objective_portfolio,
     compute_pareto_portfolio,
     compute_plan_sha256,
+    objective_portfolio_strategies,
     solve_reroute,
 )
+from solver.models import Objective
+from backend.ops import bootstrap as ops_bootstrap
+from backend.ops.common import OpsError, active_model_version as _ops_model_version, data_version as _ops_data_version
+from backend.ops.db import StorageUnavailable, database_url as _ops_database_url, truncate_all_for_tests
+from backend.ops.hitl import commit_quote as _ops_commit_quote, create_quote as _ops_create_quote
+from backend.ops import store as ops_store
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_PATH = ROOT_DIR / "data" / "regions_2026.json"
@@ -984,7 +991,34 @@ class ShoalsSarFeatureCollection(BaseModel):
     features: list[ShoalsSarFeature] = Field(default_factory=list)
 
 
-class HitlQuoteRequest(BaseModel):
+class _Sprint4RequestFields(BaseModel):
+    """Необязательные поля Sprint 4B (общие для котировки и портфеля). По умолчанию — legacy-поведение."""
+
+    as_of_date: str | None = Field(default=None, description="Дата выпуска прогноза/решения YYYY-MM-DD")
+    objective: Objective | None = Field(default=None)
+    max_budget_increase_pct: float | None = Field(default=None, ge=0.0, le=500.0)
+    allow_aviation: bool = Field(default=True)
+    allow_partial_load: bool = Field(default=True)
+    allow_reallocation: bool = Field(default=True)
+
+    def base_request(self) -> RerouteRequest:
+        return RerouteRequest(
+            as_of_date=self.as_of_date,
+            water_drop_cm=self.water_drop_cm,  # type: ignore[attr-defined]
+            early_warning_days=self.early_warning_days,  # type: ignore[attr-defined]
+            storm_disruption=self.storm_disruption,  # type: ignore[attr-defined]
+            allow_lighterage=self.allow_lighterage,  # type: ignore[attr-defined]
+            allow_winter_road=self.allow_winter_road,  # type: ignore[attr-defined]
+            scenario=self.scenario,  # type: ignore[attr-defined]
+            objective=self.objective,
+            max_budget_increase_pct=self.max_budget_increase_pct,
+            allow_aviation=self.allow_aviation,
+            allow_partial_load=self.allow_partial_load,
+            allow_reallocation=self.allow_reallocation,
+        )
+
+
+class HitlQuoteRequest(_Sprint4RequestFields):
     water_drop_cm: int = Field(default=0, ge=0, le=120)
     early_warning_days: int = Field(default=14, ge=3, le=14)
     storm_disruption: bool = Field(default=True)
@@ -993,11 +1027,14 @@ class HitlQuoteRequest(BaseModel):
     scenario: Literal["baseline"] = Field(default="baseline")
     excluded_actions: list[str] = Field(default_factory=list)
     node_caps: dict[str, dict[str, float]] = Field(default_factory=dict)
+    plan_id: str | None = Field(default=None, max_length=64, description="Котировать правки к сохранённому плану")
+    recommendation_id: str | None = Field(default=None, max_length=64)
 
     @model_validator(mode="after")
     def _validate_caps(self) -> "HitlQuoteRequest":
         # Reuse RerouteRequest validation for excluded_actions & node_caps
         RerouteRequest(
+            as_of_date=self.as_of_date,
             water_drop_cm=self.water_drop_cm,
             early_warning_days=self.early_warning_days,
             storm_disruption=self.storm_disruption,
@@ -1036,6 +1073,10 @@ class HitlQuoteResponse(BaseModel):
     quoted_plan: ReroutePlan
     fgis_write_back: bool = False
     provenance: Provenance = "MODEL"
+    as_of_date: str | None = None
+    forecast_issue_date: str | None = None
+    plan_id: str | None = None
+    recommendation_id: str | None = None
 
 
 class HitlCommitRequest(BaseModel):
@@ -1089,6 +1130,10 @@ class HitlCommitResponse(BaseModel):
     committed_plan: ReroutePlan
     fgis_write_back: bool = False
     provenance: Provenance = "MODEL"
+    plan_id: str | None = None
+    recommendation_id: str | None = None
+    decision_id: str | None = None
+    alert_ids: list[str] = Field(default_factory=list)
 
 
 class HitlJournalResponse(BaseModel):
@@ -1099,7 +1144,7 @@ class HitlJournalResponse(BaseModel):
     provenance: Provenance = "MODEL"
 
 
-class ParetoPortfolioRequest(BaseModel):
+class ParetoPortfolioRequest(_Sprint4RequestFields):
     water_drop_cm: int = Field(default=0, ge=0, le=120)
     early_warning_days: int = Field(default=14, ge=3, le=14)
     storm_disruption: bool = Field(default=True)
@@ -1109,9 +1154,13 @@ class ParetoPortfolioRequest(BaseModel):
     excluded_actions: list[str] = Field(default_factory=list)
     node_caps: dict[str, dict[str, float]] = Field(default_factory=dict)
 
+    portfolio_mode: Literal["legacy_scenarios", "objectives"] = Field(default="legacy_scenarios")
+    baseline_plan_id: str | None = Field(default=None, max_length=64)
+
     @model_validator(mode="after")
     def _validate_caps(self) -> "ParetoPortfolioRequest":
         RerouteRequest(
+            as_of_date=self.as_of_date,
             water_drop_cm=self.water_drop_cm,
             early_warning_days=self.early_warning_days,
             storm_disruption=self.storm_disruption,
@@ -1131,6 +1180,8 @@ class ParetoPortfolioResponse(BaseModel):
     compute_ms: float = Field(ge=0.0, allow_inf_nan=False)
     fgis_write_back: bool = False
     provenance: Provenance = "MODEL"
+    portfolio_mode: Literal["legacy_scenarios", "objectives"] = "legacy_scenarios"
+    forecast_issue_date: str | None = None
 
 
 class McpJsonRpcRequest(BaseModel):
@@ -1196,11 +1247,19 @@ def _cors_origins() -> list[str]:
     ]
 
 
-app = FastAPI(title="Северный завоз AI — Команда #3 «АйТам»", version=CONTRACT_VERSION)
+@contextlib.asynccontextmanager
+async def _lifespan(_app: FastAPI):  # type: ignore[no-untyped-def]
+    # Sprint 4B: PostgreSQL штаба (миграции, восстановление job, алерты скраббера). Без БД API стартует,
+    # а эндпоинты штаба/LATCH отвечают 503 storage_unavailable.
+    ops_bootstrap.try_startup()
+    yield
+
+
+app = FastAPI(title="Северный завоз AI — Команда #3 «АйТам»", version=CONTRACT_VERSION, lifespan=_lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins(),
-    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Accept"],
 )
 
@@ -1233,11 +1292,53 @@ async def _request_validation_exception_handler(
     )
 
 
+@app.exception_handler(OpsError)
+async def _ops_error_handler(_request: Request, exc: OpsError) -> JSONResponse:
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail, "error_code": exc.error_code})
+
+
+@app.exception_handler(StorageUnavailable)
+async def _storage_unavailable_handler(_request: Request, _exc: StorageUnavailable) -> JSONResponse:
+    return JSONResponse(
+        status_code=503,
+        content={
+            "detail": "Хранилище штаба (PostgreSQL) недоступно: задайте OPS_DATABASE_URL и запустите БД",
+            "error_code": "storage_unavailable",
+        },
+    )
+
+
 @app.exception_handler(Exception)
 async def _unhandled_exception_handler(_request: Request, _exc: Exception) -> JSONResponse:
     return JSONResponse(
         status_code=500,
         content={"detail": "Внутренняя ошибка сервера при обработке запроса"},
+    )
+
+
+# ---------------------------------------------------------------------------
+# Sprint 4B: Оперативный штаб и Геоинформационный центр (/api/ops, PostgreSQL)
+# ---------------------------------------------------------------------------
+
+def _ops_list_regions() -> list[dict[str, Any]]:
+    return list(_load_all_regions().values())
+
+
+def _ops_on_model_published() -> None:
+    with _COMPUTE_CACHE_LOCK:
+        _COMPUTE_CACHE.clear()
+
+
+def _include_ops_router() -> None:
+    from fastapi import Depends
+
+    from backend.ops.router import build_router
+
+    ops_bootstrap.configure(lambda rid: _get(rid), _ops_list_regions, lambda: _load_scrubber_payload())
+    ops_bootstrap.set_model_published_hook(_ops_on_model_published)
+    app.include_router(
+        build_router(lambda rid: _get(rid), _ops_list_regions, lambda: _load_scrubber_payload()),
+        dependencies=[Depends(ops_bootstrap.ensure_ready)],
     )
 
 
@@ -1266,21 +1367,15 @@ _SHA256_CACHE_LOCK = threading.Lock()
 _SHA256_CACHE: OrderedDict[tuple[str, int, int], str] = OrderedDict()
 _SHA256_CACHE_MAXSIZE = 32
 
-_HITL_LOCK = threading.Lock()
-_HITL_QUOTES: OrderedDict[str, dict[str, Any]] = OrderedDict()
-_HITL_QUOTES_MAXSIZE = 256
-_HITL_COMMITS_BY_KEY: OrderedDict[tuple[str, str], dict[str, Any]] = OrderedDict()
-_HITL_COMMITS_MAXSIZE = 512
-_HITL_JOURNAL: dict[str, list[dict[str, Any]]] = {}
+# LATCH HITL (котировки, ключи идемпотентности, журнал) хранится в PostgreSQL: backend/ops/hitl.py.
 _HITL_JOURNAL_MAX_PER_REGION = 200
 
 
 def clear_hitl_state() -> None:
-    """Clear in-memory LATCH quotes, idempotency keys, and disputed-trips journal (for tests)."""
-    with _HITL_LOCK:
-        _HITL_QUOTES.clear()
-        _HITL_COMMITS_BY_KEY.clear()
-        _HITL_JOURNAL.clear()
+    """Очистка состояния LATCH/штаба для тестов: таблицы тестовой PostgreSQL (если настроена)."""
+    if _ops_database_url() is not None:
+        truncate_all_for_tests()
+        ops_bootstrap.invalidate_data()
 
 
 def _cached_file_sha256(path: Path) -> str | None:
@@ -1718,6 +1813,12 @@ def _req_cache_tuple(req: RerouteRequest) -> tuple[Any, ...]:
         float(req.wind_direction_deg),
         float(req.fuel_shortage_pct),
         int(req.vessel_breakdown_count),
+        req.objective,
+        req.max_budget_increase_pct,
+        req.baseline_plan_id,
+        bool(req.allow_aviation),
+        bool(req.allow_partial_load),
+        bool(req.allow_reallocation),
     )
 
 
@@ -2356,8 +2457,10 @@ def get_forecast_scrubber(region_id: str) -> dict[str, Any]:
     "/api/regions/{region_id}/reroute",
     response_model=ReroutePlan,
     responses={
-        404: {"model": ErrorResponse, "description": "Регион не найден"},
+        404: {"model": ErrorResponse, "description": "Регион или baseline_plan_id не найдены"},
+        409: {"model": ErrorResponse, "description": "baseline_plan_id несопоставим (другой регион)"},
         422: {"model": ErrorResponse, "description": "Некорректные параметры запроса или as_of_date"},
+        503: {"model": ErrorResponse, "description": "baseline_plan_id требует PostgreSQL-хранилища"},
     },
 )
 def post_reroute(
@@ -2369,8 +2472,15 @@ def post_reroute(
     ),
 ) -> ReroutePlan:
     region = _get(region_id)
-    if req.has_opt_in_overrides:
-        fc = _cached_region_forecast(region_id, region, req.water_drop_cm)
+    if req.has_sprint4_fields:
+        # Sprint 4B: цель/бюджет/запреты видов транспорта. Прогноз — тот же выпуск, что у котировки и портфеля.
+        from backend.ops.planning import solve_and_store_reroute
+
+        fc = _request_forecast(region_id, region, req)
+        plan = solve_and_store_reroute(region, req, fc)
+        plan = _persist_plan_if_possible(region, plan, source="reroute")
+    elif req.has_opt_in_overrides:
+        fc = _request_forecast(region_id, region, req)
         plan = solve_reroute(region, req, forecast=fc, with_counterfactuals=True)
     else:
         plan = _cached_reroute_plan(region_id, region, req, with_counterfactuals=True)
@@ -2381,44 +2491,127 @@ def post_reroute(
     return plan
 
 
+def _request_forecast(region_id: str, region: dict[str, Any], req: RerouteRequest) -> dict[str, Any]:
+    """Единый выпуск прогноза для reroute/overrides/quote/pareto: as_of_date запроса, иначе дата решения солвера.
+
+    Для даты по умолчанию (дата срыва − 14 сут) используется предрасчитанный прогноз (тот же выпуск).
+    """
+    issue = req.as_of_date or _solver_decision_date(region, req).isoformat()
+    default_issue = _solver_decision_date(region, RerouteRequest()).isoformat()
+    if req.as_of_date is None and issue == default_issue:
+        return _cached_region_forecast(region_id, region, req.water_drop_cm)
+    return _cached_region_forecast(region_id, region, req.water_drop_cm, issue)
+
+
+def _persist_plan_if_possible(region: dict[str, Any], plan: ReroutePlan, *, source: str) -> ReroutePlan:
+    """Сохраняет неизменяемый план (plan_id, action_id). Без PostgreSQL план возвращается без plan_id."""
+    try:
+        from backend.ops.db import transaction as _ops_tx
+
+        decision = plan.request.as_of_date or _solver_decision_date(region, plan.request).isoformat()
+        dump = plan.model_dump(mode="json")
+        with _ops_tx() as conn:
+            pid, _ = ops_store.save_plan(
+                conn,
+                plan=dump,
+                region_id=str(region["region_id"]),
+                as_of_date=decision,
+                request=plan.request.model_dump(mode="json"),
+                model_version=_ops_model_version(),
+                data_ver=_ops_data_version(region),
+                forecast_issue_date=plan.forecast_issue_date,
+                source=source,
+                kind=source,
+            )
+        return plan.model_copy(update={"plan_id": pid})
+    except StorageUnavailable:
+        return plan
+
+
+def _load_saved_plan(region_id: str, plan_id: str) -> ReroutePlan:
+    row = ops_store.require_plan_row(plan_id)
+    if row["region_id"] != region_id:
+        raise OpsError(409, "baseline_incompatible", f"План '{plan_id[:64]}' относится к другому региону")
+    return ReroutePlan.model_validate(row["plan"]).model_copy(update={"plan_id": plan_id})
+
+
 @app.post(
     "/api/regions/{region_id}/hitl/quote",
     response_model=HitlQuoteResponse,
-    responses={404: {"model": ErrorResponse, "description": "Регион не найден"}},
+    responses={
+        404: {"model": ErrorResponse, "description": "Регион или plan_id не найдены"},
+        503: {"model": ErrorResponse, "description": "PostgreSQL-хранилище LATCH недоступно"},
+    },
 )
 def post_hitl_quote(region_id: str, req: HitlQuoteRequest) -> HitlQuoteResponse:
-    """LATCH Phase 1 (quote): live HiGHS re-solve computing exact price of manual override & SHA-256."""
+    """LATCH Phase 1 (quote): live HiGHS re-solve computing exact price of manual override & SHA-256.
+
+    Sprint 4B: ``recommendation_id``/``plan_id`` без правок — котировка фиксирует именно сохранённый неизменяемый
+    план (против его «До»); с правками — пересчёт от сохранённого плана, новый plan_id/hash."""
     region = _get(region_id)
-    fc = _cached_region_forecast(region_id, region, req.water_drop_cm)
-    base_req = RerouteRequest(
-        water_drop_cm=req.water_drop_cm,
-        early_warning_days=req.early_warning_days,
-        storm_disruption=req.storm_disruption,
-        allow_lighterage=req.allow_lighterage,
-        allow_winter_road=req.allow_winter_road,
-        scenario=req.scenario,
-    )
-    baseline_plan = _cached_reroute_plan(region_id, region, base_req, with_counterfactuals=False)
-    quote_raw = compute_hitl_quote(
-        region,
-        baseline_plan,
-        excluded_actions=req.excluded_actions,
-        node_caps=req.node_caps,
-        scenario=req.scenario,
-        forecast=fc,
-    )
-    quote_id = f"q-{uuid.uuid4().hex[:12]}"
-    created_at_utc = datetime.now(timezone.utc).isoformat()
-    record = dict(quote_raw)
-    record["quote_id"] = quote_id
-    record["created_at_utc"] = created_at_utc
+    plan_id = req.plan_id
+    rec_version: int | None = None
+    if req.recommendation_id:
+        from backend.ops.planning import get_recommendation
 
-    with _HITL_LOCK:
-        _HITL_QUOTES[quote_id] = copy.deepcopy(record)
-        _HITL_QUOTES.move_to_end(quote_id)
-        while len(_HITL_QUOTES) > _HITL_QUOTES_MAXSIZE:
-            _HITL_QUOTES.popitem(last=False)
+        rec = get_recommendation(req.recommendation_id)
+        if rec["region_id"] != region_id:
+            raise OpsError(409, "invalid_scope", "Рекомендация относится к другому региону")
+        if plan_id and plan_id != rec["plan_id"]:
+            raise OpsError(409, "plan_mismatch", "plan_id не совпадает с планом рекомендации")
+        plan_id, rec_version = rec["plan_id"], int(rec["version"])
+    has_overrides = bool(req.excluded_actions or req.node_caps)
+    if plan_id and not has_overrides:
+        from backend.ops.planning import comparison_baseline_row
+        from solver.optimizer import quote_from_plans
 
+        prop_row = ops_store.require_plan_row(plan_id)
+        if prop_row["region_id"] != region_id:
+            raise OpsError(409, "baseline_incompatible", f"План '{plan_id[:64]}' относится к другому региону")
+        prop = ReroutePlan.model_validate(prop_row["plan"]).model_copy(update={"plan_id": plan_id})
+        base_row = comparison_baseline_row(prop_row) if prop_row["source"] != "status_quo" else None
+        base = ReroutePlan.model_validate(base_row["plan"]) if base_row else prop
+        quote_raw = quote_from_plans(region, base, prop)
+        issue = prop.forecast_issue_date
+        as_of = ops_store.iso_date(prop_row["as_of_date"])
+    else:
+        saved_base: ReroutePlan | None = None
+        if plan_id:
+            saved_base = _load_saved_plan(region_id, plan_id)
+            base_req = saved_base.request.model_copy(update={"excluded_actions": [], "node_caps": {}, "pareto_mode": False})
+            baseline_plan = saved_base
+        else:
+            base_req = req.base_request()
+            if base_req.has_sprint4_fields:
+                from solver.optimizer import solve_objective_plan
+
+                baseline_plan = solve_objective_plan(region, base_req, _request_forecast(region_id, region, base_req))
+            else:
+                baseline_plan = _cached_reroute_plan(region_id, region, base_req, with_counterfactuals=False)
+        fc = _request_forecast(region_id, region, base_req)
+        quote_raw = compute_hitl_quote(
+            region,
+            baseline_plan,
+            excluded_actions=req.excluded_actions,
+            node_caps=req.node_caps,
+            scenario=req.scenario,
+            forecast=fc,
+            budget_baseline_plan=saved_base,
+        )
+        if plan_id or base_req.has_sprint4_fields:
+            # Ручные правки к плану штаба — новый неизменяемый план (новый plan_id/hash) для повторного просмотра.
+            quote_raw["quoted_plan"] = _persist_plan_if_possible(region, quote_raw["quoted_plan"], source="hitl_override")
+        issue = str(fc.get("as_of_date")) if fc.get("as_of_date") else None
+        as_of = base_req.as_of_date or issue
+    record = _ops_create_quote(
+        region_id,
+        quote_raw,
+        plan_id=getattr(quote_raw["quoted_plan"], "plan_id", None) or plan_id,
+        recommendation_id=req.recommendation_id,
+        as_of_date=as_of,
+        recommendation_version=rec_version,
+    )
+    record["forecast_issue_date"] = issue
     return HitlQuoteResponse.model_validate(record)
 
 
@@ -2429,128 +2622,37 @@ def post_hitl_quote(region_id: str, req: HitlQuoteRequest) -> HitlQuoteResponse:
         404: {"model": ErrorResponse, "description": "Регион или котировка LATCH не найдены"},
         409: {"model": ErrorResponse, "description": "Конфликт SHA-256 целостности плана LATCH"},
         422: {"model": ErrorResponse, "description": "Красный шлюз Anti-Approval-Fatigue: требуется причина и подтверждение"},
+        503: {"model": ErrorResponse, "description": "PostgreSQL-хранилище LATCH недоступно"},
     },
 )
 def post_hitl_commit(region_id: str, req: HitlCommitRequest) -> HitlCommitResponse:
-    """LATCH Phase 2–3 (approve SHA-256 -> idempotent commit): read-only Shadow Mode journal."""
+    """LATCH Phase 2–3 (approve SHA-256 -> idempotent commit): read-only Shadow Mode journal (PostgreSQL)."""
     _get(region_id)
-    idem_key = req.idempotency_key.strip()
-    expected_hash = req.expected_plan_sha256.strip().lower()
-
-    with _HITL_LOCK:
-        cache_key = (region_id, idem_key)
-        existing = _HITL_COMMITS_BY_KEY.get(cache_key)
-        if existing is not None:
-            _HITL_COMMITS_BY_KEY.move_to_end(cache_key)
-            stored_entry = existing["entry"]
-            if (
-                stored_entry["quote_id"] != req.quote_id
-                or not hmac.compare_digest(expected_hash, stored_entry["plan_sha256"].lower())
-            ):
-                raise HTTPException(
-                    status_code=409,
-                    detail="Ключ идемпотентности уже привязан к другой котировке или SHA-256 плана",
-                )
-            replay = copy.deepcopy(existing)
-            replay["idempotent_replay"] = True
-            return HitlCommitResponse.model_validate(replay)
-
-        quote = _HITL_QUOTES.get(req.quote_id)
-        if quote is None or quote.get("region_id") != region_id:
-            raise HTTPException(
-                status_code=404,
-                detail=f"Котировка LATCH '{req.quote_id[:64]}' для региона '{region_id[:64]}' не найдена",
-            )
-        _HITL_QUOTES.move_to_end(req.quote_id)
-
-        actual_hash = str(quote["plan_sha256"]).lower()
-        if not hmac.compare_digest(expected_hash, actual_hash):
-            raise HTTPException(
-                status_code=409,
-                detail=(
-                    "Конфликт целостности LATCH: expected_plan_sha256 не совпадает с SHA-256 "
-                    "зафиксированной котировки плана."
-                ),
-            )
-
-        if quote.get("risk_tier") == "red" or quote.get("requires_reason_confirmation"):
-            reason_code_clean = (req.reason_code or "").strip()
-            if not req.confirm_red_override or not reason_code_clean:
-                raise HTTPException(
-                    status_code=422,
-                    detail=(
-                        "Красный шлюз Anti-Approval-Fatigue: для рискового вмешательства обязательны "
-                        "confirm_red_override=true и непустой reason_code."
-                    ),
-                )
-
-        commit_id = f"c-{uuid.uuid4().hex[:12]}"
-        committed_at_utc = datetime.now(timezone.utc).isoformat()
-        entry_dict: dict[str, Any] = {
-            "commit_id": commit_id,
-            "quote_id": req.quote_id,
-            "region_id": region_id,
-            "scenario": quote["scenario"],
-            "idempotency_key": idem_key,
-            "committed_at_utc": committed_at_utc,
-            "approved_by": (req.approved_by or "Диспетчер штаба").strip() or "Диспетчер штаба",
-            "reason_code": (req.reason_code or "").strip() or None,
-            "reason_text": (req.reason_text or "").strip() or None,
-            "excluded_actions": list(quote.get("excluded_actions", [])),
-            "node_caps": copy.deepcopy(quote.get("node_caps", {})),
-            "plan_sha256": quote["plan_sha256"],
-            "baseline_sha256": quote["baseline_sha256"],
-            "risk_tier": quote["risk_tier"],
-            "critical_budget_impact": bool(quote.get("critical_budget_impact", False)),
-            "slo_411fz_status": quote["slo_411fz_status"],
-            "delta_cost_mln_rub": quote["delta_cost_mln_rub"],
-            "delta_cost_pct": quote["delta_cost_pct"],
-            "delta_aviation_flights": quote["delta_aviation_flights"],
-            "delta_cat1_timely_pre_freeze_pct": quote["delta_cat1_timely_pre_freeze_pct"],
-            "delta_unmet_tons": quote["delta_unmet_tons"],
-            "price_of_override_ru": quote["price_of_override_ru"],
-            "quoted_summary": copy.deepcopy(quote["quoted_summary"]),
-            "fgis_write_back": False,
-            "provenance": "MODEL",
-        }
-        response_dict: dict[str, Any] = {
-            "committed": True,
-            "idempotent_replay": False,
-            "commit_id": commit_id,
-            "quote_id": req.quote_id,
-            "region_id": region_id,
-            "plan_sha256": quote["plan_sha256"],
-            "risk_tier": quote["risk_tier"],
-            "slo_411fz_status": quote["slo_411fz_status"],
-            "entry": entry_dict,
-            "committed_plan": copy.deepcopy(quote["quoted_plan"]),
-            "fgis_write_back": False,
-            "provenance": "MODEL",
-        }
-
-        _HITL_COMMITS_BY_KEY[cache_key] = copy.deepcopy(response_dict)
-        _HITL_COMMITS_BY_KEY.move_to_end(cache_key)
-        while len(_HITL_COMMITS_BY_KEY) > _HITL_COMMITS_MAXSIZE:
-            _HITL_COMMITS_BY_KEY.popitem(last=False)
-
-        journal = _HITL_JOURNAL.setdefault(region_id, [])
-        journal.append(copy.deepcopy(entry_dict))
-        if len(journal) > _HITL_JOURNAL_MAX_PER_REGION:
-            del journal[:-_HITL_JOURNAL_MAX_PER_REGION]
-
-    return HitlCommitResponse.model_validate(response_dict)
+    response = _ops_commit_quote(
+        region_id,
+        quote_id=req.quote_id,
+        expected_plan_sha256=req.expected_plan_sha256,
+        idempotency_key=req.idempotency_key,
+        approved_by=req.approved_by,
+        reason_code=req.reason_code,
+        reason_text=req.reason_text,
+        confirm_red_override=req.confirm_red_override,
+    )
+    return HitlCommitResponse.model_validate(response)
 
 
 @app.get(
     "/api/regions/{region_id}/hitl/journal",
     response_model=HitlJournalResponse,
-    responses={404: {"model": ErrorResponse, "description": "Регион не найден"}},
+    responses={
+        404: {"model": ErrorResponse, "description": "Регион не найден"},
+        503: {"model": ErrorResponse, "description": "PostgreSQL-хранилище LATCH недоступно"},
+    },
 )
 def get_hitl_journal(region_id: str) -> HitlJournalResponse:
     """Return disputed-trips LATCH commit journal for a region (read-only Shadow Mode)."""
     _get(region_id)
-    with _HITL_LOCK:
-        entries = copy.deepcopy(_HITL_JOURNAL.get(region_id, []))
+    entries = ops_store.journal_entries(region_id, _HITL_JOURNAL_MAX_PER_REGION)
     return HitlJournalResponse(
         region_id=region_id,
         entries_count=len(entries),
@@ -2566,22 +2668,25 @@ def get_hitl_journal(region_id: str) -> HitlJournalResponse:
     responses={404: {"model": ErrorResponse, "description": "Регион не найден"}},
 )
 def post_pareto_portfolio(region_id: str, req: ParetoPortfolioRequest) -> ParetoPortfolioResponse:
-    """QD-Rec epsilon-constraint Pareto portfolio (3-4 distinct HiGHS MILP strategies in <50 ms)."""
+    """Портфель стратегий. legacy_scenarios (по умолчанию) — прежние 4 стратегии QD-Rec;
+    objectives — по одному плану на цель (max_delivery/min_cost/min_risk/balanced), с plan_id при наличии БД."""
     region = _get(region_id)
-    fc = _cached_region_forecast(region_id, region, req.water_drop_cm)
-    base_req = RerouteRequest(
-        water_drop_cm=req.water_drop_cm,
-        early_warning_days=req.early_warning_days,
-        storm_disruption=req.storm_disruption,
-        allow_lighterage=req.allow_lighterage,
-        allow_winter_road=req.allow_winter_road,
-        scenario=req.scenario,
-        excluded_actions=list(req.excluded_actions),
-        node_caps={k: dict(v) for k, v in req.node_caps.items()},
-        pareto_mode=False,
+    base_req = req.base_request().model_copy(
+        update={"excluded_actions": list(req.excluded_actions), "node_caps": {k: dict(v) for k, v in req.node_caps.items()}}
     )
+    fc = _request_forecast(region_id, region, base_req)
     t0 = time.perf_counter()
-    strategies = compute_pareto_portfolio(region, base_req, forecast=fc)
+    if req.portfolio_mode == "objectives":
+        saved_base = _load_saved_plan(region_id, req.baseline_plan_id) if req.baseline_plan_id else None
+        plans = compute_objective_portfolio(region, base_req, forecast=fc, baseline_plan=saved_base)
+        plans = [_persist_plan_if_possible(region, pl, source="pareto_objectives") for pl in plans]
+        legacy_req = base_req.model_copy(update={"objective": None, "max_budget_increase_pct": None, "baseline_plan_id": None})
+        from solver.optimizer import _compute_plan_core
+
+        reference = _compute_plan_core(region, legacy_req, forecast=fc, include_explain=False)
+        strategies = objective_portfolio_strategies(plans, reference)
+    else:
+        strategies = compute_pareto_portfolio(region, base_req, forecast=fc)
     compute_ms = round((time.perf_counter() - t0) * 1000.0, 2)
     return ParetoPortfolioResponse(
         region_id=region_id,
@@ -2590,6 +2695,8 @@ def post_pareto_portfolio(region_id: str, req: ParetoPortfolioRequest) -> Pareto
         compute_ms=compute_ms,
         fgis_write_back=False,
         provenance="MODEL",
+        portfolio_mode=req.portfolio_mode,
+        forecast_issue_date=str(fc.get("as_of_date")) if fc.get("as_of_date") else None,
     )
 
 
@@ -3589,6 +3696,8 @@ def get_sentinel_by_region_shoals(region_id: str) -> dict[str, Any]:
     shoals_path = _resolve_sentinel_shoals_path(region_id, meta)
     return _load_geo_payload(shoals_path)
 
+
+_include_ops_router()
 
 FRONTEND_STATIC_APP = FRONTEND_DIR / "static_app"
 

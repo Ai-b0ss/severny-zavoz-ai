@@ -21,6 +21,7 @@ import { averageLoadPct } from "../TransportLoadIcon";
 import { RiskBadge, RiskDot } from "../geo/GeoOverlay";
 import { DataTable } from "./DataTable";
 import { Card, HqHeader, ProvTag } from "./ui";
+import { humanizePlanText } from "../../ops/labels";
 
 type Sub = "deliveries" | "fleet" | "settlements";
 
@@ -156,7 +157,7 @@ export function MonitoringTab() {
       { id: "voy", header: "Рейсы", accessorFn: (r) => r.voyages_count ?? null, cell: ({ getValue }) => <span className="tnum">{fmtNum(getValue() as number | null)}</span> },
       { id: "cost", header: "Млн ₽", accessorFn: (r) => r.cost_mln_rub, cell: ({ getValue }) => <span className="tnum">{fmtNum(getValue() as number, 1)}</span> },
       { id: "due", header: "Срок (план)", accessorFn: (r) => r.dueDate ?? "", cell: ({ row }) => <span className="tnum">{fmtDate(row.original.dueDate)}</span> },
-      { id: "gps", header: "GPS факт", enableSorting: false, cell: () => <span className="muted">н/д (модельный план)</span> },
+      { id: "gps", header: "GPS факт", enableSorting: false, cell: () => <span className="muted" title="GPS-трекинг судов в данных нет: позиции по модельному плану">нет данных · модельный план</span> },
     ],
     []
   );
@@ -193,7 +194,7 @@ export function MonitoringTab() {
             <span className="load-track">
               <span className="load-fill" style={{ width: `${Math.min(100, row.original.loadPct ?? 0)}%` }} />
             </span>
-            <span className="tnum">{row.original.loadPct == null ? "н/д" : `${Math.round(row.original.loadPct)}%`}</span>
+            <span className="tnum">{row.original.loadPct == null ? "нет данных" : `${Math.round(row.original.loadPct)}%`}</span>
           </span>
         ),
       },
@@ -207,7 +208,7 @@ export function MonitoringTab() {
           </span>
         ),
       },
-      { id: "gps", header: "Позиция", enableSorting: false, cell: () => <span className="muted">н/д (модельный план)</span> },
+      { id: "gps", header: "Позиция", enableSorting: false, cell: () => <span className="muted" title="GPS-трекинг судов в данных нет: позиции по модельному плану">нет данных · модельный план</span> },
     ],
     []
   );
@@ -219,9 +220,8 @@ export function MonitoringTab() {
       { id: "pop", header: "Население", accessorFn: (r) => r.population, cell: ({ getValue }) => <span className="tnum">{fmtNum(getValue() as number | null)}</span> },
       { id: "demand", header: "Спрос, т", accessorFn: (r) => r.demand, cell: ({ getValue }) => <span className="tnum">{fmtNum(getValue() as number | null)}</span> },
       { id: "fact", header: "Завезено 2026", accessorFn: (r) => r.factPct, cell: ({ row }) => <span className="tnum">{fmtNum(row.original.delivered)} т · {fmtPct(row.original.factPct)}</span> },
-      { id: "depth", header: "Глубина на дату", accessorFn: (r) => r.depth, cell: ({ getValue }) => <span className="tnum">{getValue() == null ? "н/д" : `${getValue()} см`}</span> },
-      { id: "stock", header: "Остаток склада", enableSorting: false, cell: () => <span className="muted">н/д (нет данных складов)</span> },
-      { id: "prov", header: "Источник", accessorFn: (r) => r.provenance, cell: ({ getValue }) => <ProvTag p={getValue() as string} /> },
+      { id: "depth", header: "Глубина на дату", accessorFn: (r) => r.depth, cell: ({ getValue }) => <span className="tnum">{getValue() == null ? "нет данных" : `${getValue()} см`}</span> },
+      { id: "stock", header: "Остаток склада", enableSorting: false, cell: () => <span className="muted">нет данных складов</span> },
     ],
     []
   );
@@ -252,13 +252,13 @@ export function MonitoringTab() {
             initialSort={[{ id: "status", desc: true }]}
             renderDetail={(r) => (
               <div className="alert-detail">
-                <p>{r.explanation_ru}</p>
+                <p>{humanizePlanText(r.explanation_ru)}</p>
                 <p className="muted small">
                   {r.measure_label_ru}
                   {(r.required_draft_cm ?? 0) > 0
                     ? ` · глубина ${fmtNum(r.physical_depth_cm ?? null)} см · осадка ${fmtNum(r.required_draft_cm ?? null)} см · запас под килем ${fmtNum(r.under_keel_clearance_cm ?? null)} см`
-                    : ""}{" "}
-                  · <ProvTag p={r.provenance} />
+                    : ""}
+                  <ProvTag p={r.provenance} />
                 </p>
               </div>
             )}
@@ -274,7 +274,7 @@ export function MonitoringTab() {
               <div className="alert-detail">
                 <p>{r.name}</p>
                 <p className="muted small">
-                  Расчётный тип флота из данных региона · <ProvTag p={r.provenance} />. Фактические позиции судов (GPS/АИС) в прототип не поступают — показан модельный план рейсов.
+                  Расчётный тип флота из данных региона. Фактические позиции судов (GPS/АИС) в прототип не поступают — показан план рейсов.
                 </p>
               </div>
             )}

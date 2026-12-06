@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   CalendarClock,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
@@ -28,6 +29,7 @@ import {
   type RiverKey,
   type ScrubberSegment,
 } from "../../ops/model";
+import { dayMonthRu } from "../../ops/labels";
 
 const DAYS_IN_YEAR = diffDays(YEAR_START, YEAR_END) + 1;
 const MONTHS = ["Янв", "Фев", "Мар", "Апр", "Май", "Июн", "Июл", "Авг", "Сен", "Окт", "Ноя", "Дек"];
@@ -106,6 +108,112 @@ export function GeoTopBar({
         ))}
       </div>
     </div>
+  );
+}
+
+/* ------------------------------------------------------------ start brief */
+
+export interface RiverBrief {
+  /** Active, unresolved alerts on the selected date. */
+  alerts: number;
+  /** The worst rift of the river, when something needs attention. */
+  worst: { name: string; status: RiskStatus } | null;
+}
+
+const alertsWord = (n: number) => {
+  const m10 = n % 10;
+  const m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return "алерт";
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return "алерта";
+  return "алертов";
+};
+
+/**
+ * First-glance orientation over the map: which rivers are watched, where the trouble is and one
+ * click to fly there. Collapsible; on phones it starts folded.
+ */
+export function GeoBrief({
+  date,
+  filter,
+  onRiver,
+  riverStatus,
+  brief,
+}: {
+  date: string | null;
+  filter: RiverFilter;
+  onRiver: (k: RiverKey) => void;
+  riverStatus: Record<RiverKey, RiskStatus>;
+  brief: Record<RiverKey, RiverBrief>;
+}) {
+  const [open, setOpen] = useState(() => typeof window === "undefined" || window.innerWidth > 640);
+  const ref = useRef<HTMLElement | null>(null);
+  // Map hover chips and override cards stack under the brief, never on top of it
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const root = document.documentElement.style;
+    const sync = () => root.setProperty("--geo-brief-h", el.offsetHeight ? `${Math.round(el.offsetHeight) + 8}px` : "0px");
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    sync();
+    return () => {
+      ro.disconnect();
+      root.removeProperty("--geo-brief-h");
+    };
+  }, []);
+  const attention = RIVERS.filter((r) => ["warn", "high", "critical"].includes(riverStatus[r.key])).length;
+  const summary =
+    attention === 0
+      ? "Все реки в норме"
+      : `${attention} из ${RIVERS.length} ${attention === 1 ? "реки требует" : "рек требуют"} внимания`;
+  return (
+    <section ref={ref} className={`geo-brief ui-card ${open ? "is-open" : ""}`} aria-label="Обстановка на реках" data-testid="geo-brief">
+      <button type="button" className="geo-brief-head" onClick={() => setOpen((v) => !v)} aria-expanded={open} data-testid="geo-brief-toggle">
+        <span className="geo-brief-titles">
+          <span className="geo-brief-title">Реки под наблюдением</span>
+          <span className="geo-brief-sub">
+            {date ? `${dayMonthRu(date)} · ` : ""}
+            {summary}
+          </span>
+        </span>
+        <ChevronUp size={14} className="geo-legend-chev" aria-hidden="true" />
+      </button>
+      {open && (
+        <>
+          <ul className="geo-brief-list">
+            {RIVERS.map((r) => {
+              const st = riverStatus[r.key];
+              const b = brief[r.key];
+              return (
+                <li key={r.key}>
+                  <button
+                    type="button"
+                    className={`geo-brief-row ${filter === r.key ? "is-active" : ""}`}
+                    onClick={() => onRiver(r.key)}
+                    data-testid={`brief-river-${r.key}`}
+                    aria-label={`${r.label}: ${RISK_META[st].label}. Показать на карте`}
+                  >
+                    <RiskDot status={st} size={10} />
+                    <span className="geo-brief-name">
+                      <b>{r.label}</b>
+                      <small>
+                        {b?.worst && b.worst.status !== "ok" ? `${b.worst.name} · ${RISK_META[b.worst.status].short.toLowerCase()}` : RISK_META[st].label}
+                      </small>
+                    </span>
+                    {b && b.alerts > 0 && (
+                      <span className={`geo-brief-alerts risk-${st}`}>
+                        {b.alerts} {alertsWord(b.alerts)}
+                      </span>
+                    )}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="geo-brief-hint">Наведите на точку реки — глубина и риск срыва</p>
+        </>
+      )}
+    </section>
   );
 }
 
@@ -190,10 +298,15 @@ export interface TimelineDomain {
 
 const pctOf = (iso: string) => (diffDays(YEAR_START, iso) / (DAYS_IN_YEAR - 1)) * 100;
 
-function segmentLabel(seg: ScrubberSegment | null, asOf: string | null, date: string): string {
+/** Short, human caption next to the date; the issue details stay in the tooltip. */
+function segmentLabel(seg: ScrubberSegment | null): string {
+  return seg ? "Прогноз на 14 суток" : "";
+}
+
+function segmentHint(seg: ScrubberSegment | null, asOf: string | null, date: string): string {
   if (!seg) return "";
-  if (seg.kind === "forecast" && asOf) return `Горизонт плана Д+${diffDays(asOf, date)} от ${fmtDateShort(asOf)} · выпуск ML v3 от ${fmtDateShort(date)}`;
-  return `Выпуск ML v3 от ${fmtDateShort(date)} · Д+1`;
+  if (seg.kind === "forecast" && asOf) return `День ${diffDays(asOf, date)} горизонта плана от ${fmtDateShort(asOf)}`;
+  return `Ежедневный прогноз, выпуск от ${fmtDateShort(date)}`;
 }
 
 export function GeoTimeline({
@@ -228,8 +341,44 @@ export function GeoTimeline({
     const next = addDays(date, d);
     if (next >= YEAR_START && next <= YEAR_END) onDate(next);
   };
+  const [expanded, setExpanded] = useState(false);
+  const modeLabel = mapMode === "plan" ? "План системы" : "Факт / Статус-кво";
+
+  if (!expanded) {
+    // Compact bar by default: the date, the route mode and one click to open the year ruler
+    return (
+      <section className="geo-timeline ui-card is-collapsed" aria-label="Таймлайн 2026" data-testid="geo-timeline" data-expanded="false">
+        <button
+          type="button"
+          className="tl-mini"
+          onClick={() => setExpanded(true)}
+          aria-expanded={false}
+          aria-label={`Развернуть таймлайн: ${fmtDateLong(date)}, ${modeLabel}`}
+          data-testid="timeline-toggle"
+        >
+          <CalendarClock size={15} aria-hidden="true" />
+          <strong className="tnum" data-testid="timeline-date">
+            {fmtDateLong(date)}
+          </strong>
+          {noData ? (
+            <span className="risk-badge risk-unknown" data-testid="no-data-badge" role="status">
+              <RiskDot status="unknown" size={8} />
+              Нет данных
+            </span>
+          ) : (
+            <span className="tl-mini-mode">{modeLabel}</span>
+          )}
+          <span className="tl-mini-open">
+            Таймлайн
+            <ChevronUp size={15} aria-hidden="true" />
+          </span>
+        </button>
+      </section>
+    );
+  }
+
   return (
-    <section className="geo-timeline ui-card" aria-label="Таймлайн 2026" data-testid="geo-timeline">
+    <section className="geo-timeline ui-card is-expanded" aria-label="Таймлайн 2026" data-testid="geo-timeline" data-expanded="true">
       <div className="tl-row tl-head">
         <div className="tl-date">
           <CalendarClock size={16} aria-hidden="true" />
@@ -242,8 +391,8 @@ export function GeoTimeline({
               Нет данных за эту дату
             </span>
           ) : (
-            <span className="tl-seg-label" data-testid="timeline-segment">
-              {segmentLabel(activeSegment, asOf, date)}
+            <span className="tl-seg-label" data-testid="timeline-segment" title={segmentHint(activeSegment, asOf, date)}>
+              {segmentLabel(activeSegment)}
             </span>
           )}
         </div>
@@ -284,6 +433,17 @@ export function GeoTimeline({
               План системы
             </button>
           </div>
+          <button
+            type="button"
+            className="ui-icon-btn tl-collapse"
+            onClick={() => setExpanded(false)}
+            aria-expanded={true}
+            aria-label="Свернуть таймлайн"
+            title="Свернуть таймлайн"
+            data-testid="timeline-toggle"
+          >
+            <ChevronDown size={16} />
+          </button>
         </div>
       </div>
       <div className="tl-track-wrap">
@@ -323,7 +483,7 @@ export function GeoTimeline({
           {domains.length > 1 ? " (объединение бассейнов)" : ""}
         </span>
         <span className="tl-key">
-          <i className="tl-key-obs" /> ежедневные выпуски ML <i className="tl-key-fc" /> горизонт плана 14 сут
+          <i className="tl-key-obs" /> ежедневные прогнозы <i className="tl-key-fc" /> план на 14 суток
         </span>
       </div>
     </section>

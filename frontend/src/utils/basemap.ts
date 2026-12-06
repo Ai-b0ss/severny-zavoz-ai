@@ -4,6 +4,8 @@
  * - the globe raster stays underneath at every zoom, so nothing ever flashes to a blank canvas
  * - basin satellite tiles cross-fade in on top of it (z6..z8 basins, z9..z10 river corridors,
  *   z11..z12 ports and shoals), listed in a manifest so a missing tile is never requested
+ * - the z6 basin level is also served at a 128 px tile size from map zoom ~3.6, so the medium
+ *   distance (z4–z6) is drawn from downsampled Sentinel-2 instead of an overzoomed Blue Marble
  * - one paint table drives both the initial style and every runtime theme / mode switch
  */
 
@@ -21,12 +23,28 @@ const SAT_BOUNDS: [number, number, number, number] = [84.4, 55.0, 168.7, 76.5];
 export const MAP_CREDITS_SATELLITE = "Спутник: Sentinel-2 cloudless 2016 © EOX, CC BY 4.0 · NASA Blue Marble";
 export const MAP_CREDITS_RIVERS = "Русла: © OpenStreetMap (ODbL)";
 
-/** [source id, first tile zoom, last tile zoom, map zoom where the fade starts, where it ends] */
-const SAT_PYRAMID = [
-  ["sat-basin", 6, 8, 4.5, 5.7],
-  ["sat-corridor", 9, 10, 7.5, 8.2],
-  ["sat-ports", 11, 12, 9.5, 10.2],
-] as const;
+interface SatLevel {
+  id: string;
+  /** First / last tile zoom of the bundled pyramid this source reads. */
+  minzoom: number;
+  maxzoom: number;
+  /** Map zoom where the layer starts to fade in and where it is fully opaque. */
+  fadeFrom: number;
+  fadeTo: number;
+  /** Map zoom where the layer hands over to the next level (omitted = never). */
+  until?: number;
+  /** 128 px tiles are picked up two zoom levels earlier and drawn downsampled (crisp). */
+  tileSize: 128 | 256;
+}
+
+const SAT_PYRAMID: SatLevel[] = [
+  // Medium distance: the z6 basin tiles drawn at half size — sharp from the globe exit onwards
+  { id: "sat-basin-far", minzoom: 6, maxzoom: 6, fadeFrom: 3.6, fadeTo: 4.05, until: 5.0, tileSize: 128 },
+  // Native z6..z8: takes over at once (same imagery, so the hand-over is invisible)
+  { id: "sat-basin", minzoom: 6, maxzoom: 8, fadeFrom: 4.5, fadeTo: 4.7, tileSize: 256 },
+  { id: "sat-corridor", minzoom: 9, maxzoom: 10, fadeFrom: 7.5, fadeTo: 7.9, tileSize: 256 },
+  { id: "sat-ports", minzoom: 11, maxzoom: 12, fadeFrom: 9.5, fadeTo: 9.9, tileSize: 256 },
+];
 
 type TileRanges = Record<string, Record<string, [number, number][]>>;
 let manifest: Promise<TileRanges> | null = null;
@@ -60,12 +78,12 @@ export async function loadBasinTile(params: { url: string }): Promise<{ data: Ar
 
 export function satelliteSources(): Record<string, maplibregl.RasterSourceSpecification> {
   return Object.fromEntries(
-    SAT_PYRAMID.map(([id, minzoom, maxzoom]) => [
+    SAT_PYRAMID.map(({ id, minzoom, maxzoom, tileSize }) => [
       id,
       {
         type: "raster",
         tiles: [`${SAT_PROTOCOL}:/${SAT_ROOT}/{z}/{x}/{y}.webp`],
-        tileSize: 256,
+        tileSize,
         minzoom,
         maxzoom,
         bounds: SAT_BOUNDS,
@@ -75,11 +93,12 @@ export function satelliteSources(): Record<string, maplibregl.RasterSourceSpecif
 }
 
 export function satelliteLayers(fadeMs: number): maplibregl.RasterLayerSpecification[] {
-  return SAT_PYRAMID.map(([id, , , fadeFrom]) => ({
+  return SAT_PYRAMID.map(({ id, fadeFrom, until }) => ({
     id: `${id}-raster`,
     type: "raster",
     source: id,
     minzoom: fadeFrom,
+    ...(until != null ? { maxzoom: until } : {}),
     paint: { "raster-fade-duration": fadeMs },
   }));
 }
@@ -232,7 +251,7 @@ export function basemapRules(mode: BasemapMode, dark: boolean, hasGlobeRaster: b
   });
   paint("bluemarble-raster", globeRasterPaint(mode, dark));
   paint("bluemarble-arctic-raster", globeRasterPaint(mode, dark));
-  for (const [id, , , fadeFrom, fadeTo] of SAT_PYRAMID) {
+  for (const { id, fadeFrom, fadeTo } of SAT_PYRAMID) {
     const layer = `${id}-raster`;
     rules.push({ layer, kind: "layout", prop: "visibility", value: hybrid ? "visible" : "none" });
     paint(layer, { ...satellitePaint(dark), "raster-opacity": byZoom(fadeFrom, 0, fadeTo, 1) });

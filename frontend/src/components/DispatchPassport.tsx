@@ -25,6 +25,7 @@ import {
   useLatchJournal,
 } from "../utils/dispositions";
 import { DEFAULT_APPLICABILITY_BOUNDARIES_RU } from "./DecisionProofPanel";
+import { humanizePlanText } from "../ops/labels";
 
 interface DispatchPassportProps {
   regionId: string;
@@ -322,7 +323,7 @@ export function DispatchPassport({
                 <div className="passport-a4-callout">
                   <strong>Теневая цена лимитирующего переката:</strong> {shoalDual.label_ru} ={" "}
                   <strong className="mono">{fmtShadowPrice(shoalDual.shadow_price_rub_per_unit, shoalDual.unit)}</strong>.{" "}
-                  {shoalDual.explanation_ru}
+                  {humanizePlanText(shoalDual.explanation_ru)}
                 </div>
               )}
               {rejected.length > 0 && (

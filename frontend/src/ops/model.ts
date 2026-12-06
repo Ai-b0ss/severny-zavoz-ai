@@ -12,6 +12,7 @@ import type {
   ReroutePlan,
   RiskLevel,
 } from "../api/client";
+import { sourceLabel } from "./labels";
 
 /* ------------------------------------------------------------------ risk */
 
@@ -51,12 +52,15 @@ export interface RiverSpec {
   /** Exact `river` value used by the forecast nodes and the region catalog. */
   river: string;
   regionId: string;
-  /** Camera frame for the fly-to (bounds of the surveyed channel / the demo corridor). */
+  /**
+   * Camera frame for the quick fly-to: the reach with the forecast nodes, tight enough that the
+   * camera lands at z ≥ 6.2 where the Sentinel-2 basin imagery is at its sharpest.
+   */
   bounds: [[number, number], [number, number]];
 }
 
 export const RIVERS: RiverSpec[] = [
-  { key: "yana", label: "Яна", river: "Яна", regionId: "yakutia_2026", bounds: [[133.0, 67.4], [136.9, 71.6]] },
+  { key: "yana", label: "Яна", river: "Яна", regionId: "yakutia_2026", bounds: [[134.1, 69.65], [137.3, 71.75]] },
   {
     key: "lower-tunguska",
     label: "Нижняя Тунгуска",
@@ -64,7 +68,7 @@ export const RIVERS: RiverSpec[] = [
     regionId: "evenkia_2026",
     bounds: [[98.6, 62.95], [105.5, 64.75]],
   },
-  { key: "indigirka", label: "Индигирка", river: "Индигирка", regionId: "yakutia_2026", bounds: [[141.8, 66.6], [150.8, 71.5]] },
+  { key: "indigirka", label: "Индигирка", river: "Индигирка", regionId: "yakutia_2026", bounds: [[144.4, 67.75], [148.2, 69.4]] },
 ];
 
 export const riverByKey = (k: string | null | undefined): RiverSpec | undefined => RIVERS.find((r) => r.key === k);
@@ -347,7 +351,7 @@ export function deriveAlerts(
       ...at(n),
       validFrom: asOf,
       validTo: horizonEnd,
-      source: "ML-прогноз глубин",
+      source: "Прогноз глубины на 14 суток",
       provenance: n.provenance,
     });
     const sh = n.sensor_health;
@@ -359,14 +363,14 @@ export function deriveAlerts(
         title: `Датчик: ${sh.flatline_detected ? "залипание ряда" : /ARCHIVED/i.test(sh.status) ? "гидропост в архиве" : "низкое качество данных"} — ${short(n.node_name)}`,
         detail:
           sh.summary_ru ??
-          `Статус источника: ${hydropostStatusRu(sh.status)}${sh.data_health_score != null ? `, качество данных ${Math.round(sh.data_health_score * 100)}%` : ""}${
-            sh.active_source_chain?.length ? `; цепочка: ${sh.active_source_chain.join(" → ")}` : ""
+          `Источник: ${sourceLabel(sh.status)}${sh.data_health_score != null ? `, качество данных ${Math.round(sh.data_health_score * 100)}%` : ""}${
+            sh.active_source_chain?.length ? `; цепочка: ${sh.active_source_chain.join(", ")}` : ""
           }.`,
         regionId,
         ...at(n),
         validFrom: asOf,
         validTo: horizonEnd,
-        source: "Контроль датчиков",
+        source: "Контроль качества данных гидропоста",
         provenance: "MODEL",
       });
     }
@@ -377,13 +381,13 @@ export function deriveAlerts(
       id: `fc-signal:${regionId}:${forecast.first_alert_date}`,
       kind: "forecast",
       severity: "high",
-      title: `Первый устойчивый ML-сигнал P≥${forecast.alert_threshold ?? 0.45} — ${forecast.region_name.split("—")[0].trim()}`,
+      title: `Первый устойчивый сигнал риска ≥ ${Math.round((forecast.alert_threshold ?? 0.45) * 100)}% — ${forecast.region_name.split("—")[0].trim()}`,
       detail: forecast.lead_warning_note_ru ?? `ML-модель выдала сигнал ${fmtDate(forecast.first_alert_date)}.`,
       regionId,
       ...at(top),
       validFrom: forecast.first_alert_date,
       validTo: horizonEnd,
-      source: "ML-прогноз глубин",
+      source: "Прогноз глубины на 14 суток",
       provenance: "MODEL",
     });
   }
@@ -411,13 +415,13 @@ export function deriveAlerts(
         id: `rej:${r.node_id}:${r.measure_type}:${r.reason_code}`,
         kind: "logistics",
         severity: r.reason_code === "CAPACITY_EXHAUSTED" ? "warn" : "high",
-        title: `Солвер отклонил меру — ${short(r.node_name)}`,
+        title: `Оптимизатор отклонил меру — ${short(r.node_name)}`,
         detail: r.reason_ru,
         regionId,
         ...at(node),
         validFrom: asOf,
         validTo: horizonEnd,
-        source: "Оптимизатор HiGHS LP",
+        source: "Оптимизатор плана системы",
         provenance: r.provenance,
       });
     }
@@ -433,7 +437,7 @@ export function deriveAlerts(
         ...at(top),
         validFrom: asOf,
         validTo: horizonEnd,
-        source: "Оптимизатор HiGHS LP",
+        source: "Оптимизатор плана системы",
         provenance: "MODEL",
       });
     }
@@ -443,13 +447,13 @@ export function deriveAlerts(
         id: `infeasible:${regionId}`,
         kind: "logistics",
         severity: "critical",
-        title: "Солвер: допустимого плана нет",
-        detail: "HiGHS LP вернул отказ — ограничения несовместны.",
+        title: "Оптимизатор: допустимого плана нет",
+        detail: "Оптимизатор вернул отказ — ограничения несовместны.",
         regionId,
         ...at(top),
         validFrom: asOf,
         validTo: horizonEnd,
-        source: "Оптимизатор HiGHS LP",
+        source: "Оптимизатор плана системы",
         provenance: "MODEL",
       });
     }
@@ -464,7 +468,7 @@ export function deriveAlerts(
         ...at(top),
         validFrom: asOf,
         validTo: horizonEnd,
-        source: "Оптимизатор HiGHS LP",
+        source: "Оптимизатор плана системы",
         provenance: "MODEL",
       });
     }
@@ -580,38 +584,3 @@ export const fmtNum = (n: number | null | undefined, digits = 0): string =>
     : new Intl.NumberFormat("ru-RU", { maximumFractionDigits: digits, minimumFractionDigits: 0 }).format(n);
 
 export const fmtPct = (n: number | null | undefined, digits = 1) => (n == null || !Number.isFinite(n) ? "н/д" : `${fmtNum(n, digits)}%`);
-
-export function hydropostStatusRu(status: string | null | undefined): string {
-  if (!status) return "Источник не указан";
-  if (/SENTINEL|ARCHIVED/i.test(status)) return "Спутник Sentinel-2 / SAR (пост в архиве)";
-  if (/ALLRIVERS|LIVE/i.test(status)) return "Гидропост AllRivers + GloFAS";
-  if (/FLATLINE/i.test(status)) return "Залипание ряда гидропоста";
-  return status;
-}
-
-export function solverStatusRu(status: string | null | undefined): string {
-  if (!status) return "н/д";
-  if (status === "OPTIMAL") return "оптимально";
-  if (status === "FEASIBLE_FALLBACK" || status === "FEASIBLE") return "допустимо";
-  if (status === "INFEASIBLE_REFUSAL" || status === "INFEASIBLE") return "отказ (нет допустимого плана)";
-  return status;
-}
-
-export function sloStatusRu(status: string | null | undefined): string {
-  if (!status) return "н/д";
-  if (status === "PASS") return "Выполнен";
-  if (status === "WARN") return "Внимание";
-  if (status === "BREACH") return "Нарушен";
-  return status;
-}
-
-export function humanizeProvenanceNotes(notes: string | null | undefined): string {
-  if (!notes) return "";
-  return notes
-    .replace(/\bFACT_2026\b/g, "Факт 2026")
-    .replace(/\bFACT_SENTINEL2_STAC\b/g, "Факт ДЗЗ (Sentinel-2)")
-    .replace(/\bFACT_SENTINEL1_SAR\b/g, "Факт ДЗЗ (Sentinel-1 SAR)")
-    .replace(/\bASSUMPTION\b/g, "Допущение")
-    .replace(/\bMODEL\b/g, "Модель")
-    .replace(/docs\/evidence\.md/g, "реестр подтверждённых источников 2026");
-}

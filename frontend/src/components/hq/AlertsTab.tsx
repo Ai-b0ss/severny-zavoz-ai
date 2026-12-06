@@ -19,7 +19,7 @@ import {
 } from "../../ops/model";
 import { RiskBadge } from "../geo/GeoOverlay";
 import { DataTable } from "./DataTable";
-import { Card, HqHeader, ProvTag } from "./ui";
+import { Card, ErrorNote, HqHeader } from "./ui";
 
 type Scope = "date" | "all";
 
@@ -71,9 +71,7 @@ export function AlertsTab() {
         cell: ({ row }) => (
           <div className="cell-title">
             <strong>{row.original.title}</strong>
-            <span className="muted">
-              {row.original.river ?? "—"} · {row.original.source}
-            </span>
+            <span className="muted">{[row.original.river, row.original.nodeName].filter(Boolean).join(" · ") || "Весь регион"}</span>
           </div>
         ),
       },
@@ -148,6 +146,7 @@ export function AlertsTab() {
   return (
     <div className="hq-page" data-testid="tab-alerts">
       <HqHeader title="Центр алертов" />
+      {ops.server.error && <ErrorNote text={ops.server.error} onRetry={ops.server.refresh} />}
       <div className="life-strip" aria-label="Жизненный цикл алертов">
         {ALERT_LIFECYCLE.map((s, i) => (
           <button
@@ -163,7 +162,7 @@ export function AlertsTab() {
           </button>
         ))}
       </div>
-      <Card title="Реестр алертов" sub="Прогнозные — риск узлов ML; логистические — отказы солвера и недовоз; технические — контроль датчиков. «Решение принято» ≠ «Устранён».">
+      <Card title="Реестр алертов" sub="Прогнозные — риск срыва навигации по прогнозу глубины; логистические — отклонённые меры и недовоз; технические — качество данных гидропостов. «Решение принято» ≠ «Устранён».">
         <DataTable
           testId="alerts-table"
           data={rows}
@@ -203,9 +202,6 @@ export function AlertsTab() {
               <div className="alert-detail">
                 <p>{a.detail}</p>
                 <div className="alert-detail-meta">
-                  <span>
-                    Источник: {a.source} <ProvTag p={a.provenance} />
-                  </span>
                   {a.nodeName && <span>Участок: {a.nodeName}</span>}
                 </div>
                 {st?.history?.length ? (

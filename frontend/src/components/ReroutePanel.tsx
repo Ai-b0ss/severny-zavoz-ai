@@ -45,6 +45,7 @@ import {
 } from "../utils/dispositions";
 import type { MapFlowSnapshot } from "./ArcticMap";
 import { DecisionProofPanel } from "./DecisionProofPanel";
+import { humanizePlanText } from "../ops/labels";
 
 interface ReroutePanelProps {
   request: RerouteRequest;
@@ -475,7 +476,7 @@ export function ReroutePanel({
           <div>
             <h3 className="card-title">Параметры навигации и рычаги MILP</h3>
             <div className="card-sub">
-              Находить → объяснять → предлагать · советчик диспетчера (Shadow Mode)
+              Находить, объяснять, предлагать · советчик диспетчера (Shadow Mode)
             </div>
           </div>
           <button type="button" className="btn btn-primary btn-xs" onClick={onRefresh}>
@@ -554,7 +555,7 @@ export function ReroutePanel({
           <div className="kpi-value ok">
             {hasTimelyPreFreeze ? `${fmt(s.cat1_timely_pre_freeze_pct!)}%` : `${fmt(s.cat1_completion_pct)}%`}
             {hasTimelyPreFreeze && (
-              <span className="badge badge-success" style={{ fontSize: 11.5 }}>
+              <span className="badge badge-success" style={{ fontSize: 13 }}>
                 до льда · всего {fmt(s.cat1_completion_pct)}%
               </span>
             )}
@@ -708,7 +709,7 @@ export function ReroutePanel({
                 >
                   <div className="row-between" style={{ gap: 6, marginBottom: 4 }}>
                     <strong className="pareto-strategy-title">{st.label_ru}</strong>
-                    <span className={`badge ${sloBadgeClass(st.slo_411fz_status)} mono`} style={{ fontSize: 10 }}>
+                    <span className={`badge ${sloBadgeClass(st.slo_411fz_status)} mono`} style={{ fontSize: 12 }}>
                       SLO {st.slo_411fz_status}
                     </span>
                   </div>
@@ -726,8 +727,7 @@ export function ReroutePanel({
                       Кат.1 до льда: <strong>{fmt(getParetoCat1PreFreezePct(st))}%</strong>
                     </span>
                   </div>
-                  <div className="pareto-hypothesis">{st.hypothesis_ru}</div>
-                  <div className="pareto-tradeoff">{st.tradeoff_ru}</div>
+                  <div className="pareto-hypothesis">{humanizePlanText(st.hypothesis_ru)}</div>
                   <div className="pareto-foot">
                     {st.plan_sha256 && (
                       <span className="mono pareto-sha" title={st.plan_sha256}>
@@ -836,7 +836,7 @@ export function ReroutePanel({
                 >
                   <div className="row-between">
                     <strong
-                      style={{ fontSize: 12.5 }}
+                      style={{ fontSize: 14.5 }}
                       title={
                         a.measure_type === "PARTIAL_LOAD"
                           ? "Недогруз: судно берёт часть груза, чтобы уменьшить осадку и пройти мелкие участки"
@@ -847,7 +847,7 @@ export function ReroutePanel({
                     >
                       {a.measure_type === "PARTIAL_LOAD" ? "Недогруз" : a.measure_label_ru}
                     </strong>
-                    <span className="mono" style={{ fontSize: 11.5, fontWeight: 600 }}>
+                    <span className="mono" style={{ fontSize: 13, fontWeight: 600 }}>
                       {fmt(a.tons)} т · {fmt(a.cost_mln_rub)} млн ₽
                     </span>
                   </div>
@@ -902,7 +902,7 @@ export function ReroutePanel({
                     )}
                     <span className="telemetry-prov">{a.provenance}</span>
                   </div>
-                  <div className="meta-line">{a.explanation_ru}</div>
+                  <div className="meta-line">{humanizePlanText(a.explanation_ru)}</div>
                   {((a.passage_checks?.length ?? 0) > 0 || (a.return_passage_checks?.length ?? 0) > 0) && (
                     <details className="passage-checks">
                       <summary>
@@ -1026,12 +1026,12 @@ export function ReroutePanel({
                   <span
                     className={`badge ${sloBadgeClass(hitlQuote.slo_411fz_status)} mono`}
                     data-testid="latch-slo-badge"
-                    style={{ fontSize: 10.5 }}
+                    style={{ fontSize: 12 }}
                   >
                     SLO 411-ФЗ: {hitlQuote.slo_411fz_status}
                   </span>
                 )}
-                <span className="badge badge-quiet mono" style={{ fontSize: 10 }}>
+                <span className="badge badge-quiet mono" style={{ fontSize: 12 }}>
                   fgis_write_back=false
                 </span>
               </div>
@@ -1160,7 +1160,7 @@ export function ReroutePanel({
                         onChange={(e) => setRedReasonText(e.target.value)}
                       />
                       <div className="latch-red-foot">
-                        <span className="mono" style={{ fontSize: 10.5, color: "var(--text-muted)" }}>
+                        <span className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>
                           Привязка: {hitlQuote.plan_sha256.slice(0, 16)}…
                         </span>
                         <button
@@ -1192,10 +1192,10 @@ export function ReroutePanel({
         {latchJournalEntries.length > 0 && (
           <div className="latch-journal-box" data-testid="latch-disputed-journal">
             <div className="row-between" style={{ marginBottom: 6, gap: 6 }}>
-              <strong style={{ fontSize: 12, display: "inline-flex", alignItems: "center", gap: 5 }}>
+              <strong style={{ fontSize: 14, display: "inline-flex", alignItems: "center", gap: 5 }}>
                 <Lock size={12} /> Журнал спорных рейсов (LATCH SHA-256)
               </strong>
-              <span className="badge badge-quiet mono" style={{ fontSize: 10 }}>
+              <span className="badge badge-quiet mono" style={{ fontSize: 12 }}>
                 Записей: {latchJournalEntries.length} · fgis_write_back=false
               </span>
             </div>
@@ -1207,23 +1207,23 @@ export function ReroutePanel({
                   data-testid="latch-journal-entry"
                 >
                   <div className="row-between" style={{ gap: 6, flexWrap: "wrap" }}>
-                    <span className="mono" style={{ fontWeight: 600, fontSize: 11 }} title={entry.plan_sha256}>
+                    <span className="mono" style={{ fontWeight: 600, fontSize: 12.5 }} title={entry.plan_sha256}>
                       SHA:{entry.plan_sha256.slice(0, 12)}
                     </span>
                     <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                      <span className={`badge ${entry.risk_tier === "red" ? "badge-danger" : "badge-success"} mono`} style={{ fontSize: 10 }}>
+                      <span className={`badge ${entry.risk_tier === "red" ? "badge-danger" : "badge-success"} mono`} style={{ fontSize: 12 }}>
                         {entry.risk_tier.toUpperCase()}
                       </span>
-                      <span className={`badge ${sloBadgeClass(entry.slo_411fz_status)} mono`} style={{ fontSize: 10 }}>
+                      <span className={`badge ${sloBadgeClass(entry.slo_411fz_status)} mono`} style={{ fontSize: 12 }}>
                         SLO {entry.slo_411fz_status}
                       </span>
                     </div>
                   </div>
-                  <div className="meta-line mono" style={{ marginTop: 2, fontSize: 11 }}>
+                  <div className="meta-line mono" style={{ marginTop: 2, fontSize: 12.5 }}>
                     Δ {fmtSigned(entry.delta_cost_mln_rub)} млн ₽ ({fmtSigned(entry.delta_cost_pct)}%) · авиа {fmtSigned(entry.delta_aviation_flights)} р. · Cat-1 {fmtSigned(entry.delta_cat1_timely_pre_freeze_pct)}%
                   </div>
                   {(entry.reason_code || entry.reason_text) && (
-                    <div className="meta-line" style={{ marginTop: 2, fontSize: 11 }}>
+                    <div className="meta-line" style={{ marginTop: 2, fontSize: 12.5 }}>
                       Причина: <strong>{LATCH_REASON_LABEL_MAP[entry.reason_code ?? ""] ?? entry.reason_code ?? "—"}</strong>
                       {entry.reason_text && entry.reason_text !== LATCH_REASON_LABEL_MAP[entry.reason_code ?? ""]
                         ? ` — ${entry.reason_text}`

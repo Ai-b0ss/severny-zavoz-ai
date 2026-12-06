@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import { AlertTriangle, RefreshCw } from "lucide-react";
-import { PROV_RU, PROV_TITLE_RU } from "./Charts";
 import { RIVERS, fmtDateLong, type RiverFilter } from "../../ops/model";
 import { useOps } from "../../ops/context";
 
@@ -35,15 +34,12 @@ export function Card({
   );
 }
 
-export function ProvTag({ p }: { p: string | null | undefined }) {
-  if (!p) return null;
-  const label = PROV_RU[p] ?? p;
-  const desc = PROV_TITLE_RU[p] ?? label;
-  return (
-    <span className={`prov-tag prov-${p}`} title={`Источник: ${desc}`}>
-      {label}
-    </span>
-  );
+/**
+ * Data-origin marks (fact / model / assumption) are technical meta-captions: the interface does not
+ * show them. Kept as a no-op so call sites stay simple.
+ */
+export function ProvTag(_props: { p: string | null | undefined }) {
+  return null;
 }
 
 export function RiverSelect({ value, onChange }: { value: RiverFilter; onChange: (v: RiverFilter) => void }) {
@@ -99,18 +95,41 @@ export function Skeleton({ h = 120 }: { h?: number }) {
   return <div className="skel" style={{ height: h }} aria-busy="true" aria-label="Загрузка" />;
 }
 
-export function Kpi({ label, value, unit, sub, prov, tone }: { label: string; value: string; unit?: string; sub?: ReactNode; prov?: string | null; tone?: string }) {
+export function Kpi({
+  label,
+  value,
+  unit,
+  sub,
+  prov: _prov,
+  tone,
+  extra,
+  hint,
+}: {
+  label: string;
+  value: string;
+  unit?: string;
+  sub?: ReactNode;
+  prov?: string | null;
+  tone?: string;
+  /** Second line under the number (e.g. the effect of the system plan). */
+  extra?: ReactNode;
+  hint?: string;
+}) {
   return (
-    <div className={`kpi ${tone ? `kpi-${tone}` : ""}`}>
+    <div className={`kpi ${tone ? `kpi-${tone}` : ""}`} title={hint}>
       <div className="kpi-label">
         <span>{label}</span>
-        <ProvTag p={prov} />
       </div>
       <div className="kpi-value tnum">
         {value}
         {unit && value !== "н/д" && <span className="kpi-unit">{unit}</span>}
       </div>
-      {sub && <div className="kpi-sub">{sub}</div>}
+      {extra && <div className="kpi-extra">{extra}</div>}
+      {sub && (
+        <div className="kpi-foot">
+          <span className="kpi-sub">{sub}</span>
+        </div>
+      )}
     </div>
   );
 }

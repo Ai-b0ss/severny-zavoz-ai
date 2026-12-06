@@ -1,8 +1,9 @@
 import { useMemo } from "react";
-import { ArrowRight, Bell, MapPin } from "lucide-react";
+import { Bell, MapPin } from "lucide-react";
 import { useOps } from "../../ops/context";
 import {
   RIVERS,
+  addDays,
   alertActiveOn,
   fmtNum,
   fmtPct,
@@ -10,7 +11,6 @@ import {
   nodeStateAt,
   regionIdsFor,
   riskRank,
-  solverStatusRu,
   worstRisk,
   type RiskStatus,
 } from "../../ops/model";
@@ -18,16 +18,29 @@ import { groupByTransport } from "../../ops/transport";
 import { GlowingEffect } from "../fx/Effects";
 import { RiskBadge, RiskDot } from "../geo/GeoOverlay";
 import { TransportLoadIcon } from "../TransportLoadIcon";
+import { dayMonthRu } from "../../ops/labels";
 import { AreaChart, DonutChart, Legend, SwatchLine, type XYSeries } from "./Charts";
 import { Card, HqHeader, Kpi, Skeleton } from "./ui";
 
 const MODE_COLORS = {
-  river: "var(--chart-mode-river)",
-  lighterage: "var(--chart-mode-lighterage)",
-  winter: "var(--chart-mode-winter)",
-  aviation: "var(--chart-mode-aviation)",
-  unmet: "var(--risk-critical)",
+  river: "#3B82F6",
+  lighterage: "#06B6D4",
+  winter: "#F59E0B",
+  aviation: "#EF4444",
+  unmet: "#71717A",
 };
+
+/** Russian plural: plural(5, ["авиарейс", "авиарейса", "авиарейсов"]). */
+function plural(n: number, forms: [string, string, string]): string {
+  const a = Math.abs(Math.round(n)) % 100;
+  const b = a % 10;
+  if (a > 10 && a < 20) return forms[2];
+  if (b === 1) return forms[0];
+  if (b >= 2 && b <= 4) return forms[1];
+  return forms[2];
+}
+
+const signed = (v: number, digits = 0) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${fmtNum(Math.abs(v), digits)}`;
 
 export function OverviewTab() {
   const ops = useOps();
@@ -53,7 +66,7 @@ export function OverviewTab() {
     const tonsAtRisk = atRisk.reduce((a, s) => a + (s.n.demand_cat1_tons ?? 0) + (s.n.demand_cat2_tons ?? 0), 0);
     const popAtRisk = atRisk.reduce((a, s) => a + (s.n.population ?? 0), 0);
 
-    // Plan of the system (LP) per node set
+    // Plan of the system (HiGHS LP) per node set
     const nodeIds = new Set(catalog.map(({ n }) => n.node_id));
     const actions = list.flatMap((b) => (b.plan?.actions ?? []).filter((a) => nodeIds.has(a.node_id)));
     const unmet = actions.filter((a) => (a.measure_type as string) === "UNMET_DEMAND").reduce((a, x) => a + x.tons, 0);
@@ -93,17 +106,26 @@ export function OverviewTab() {
     const corrective = actions.filter((a) => (a.measure_type as string) !== "UNMET_DEMAND");
     const correctiveTons = corrective.reduce((a, x) => a + x.tons, 0);
     const base = Math.max(0, demand - unmet - correctiveTons);
-    const leads = Array.from(new Set([0, ...corrective.map((a) => a.lead_time_days)])).sort((a, b) => a - b);
+    const lastLead = Math.max(1, ...corrective.map((a) => a.lead_time_days));
     const curve =
       planReady && demand > 0
-        ? leads.map((d) => ({
+        ? Array.from({ length: lastLead + 1 }, (_, d) => ({
             x: d,
             y: (100 * (base + corrective.filter((a) => a.lead_time_days <= d).reduce((s, a) => s + a.tons, 0))) / demand,
           }))
         : [];
 
+    // The HQ server snapshot on the date takes precedence over the client-side estimate
+    const snap = ops.server.ready ? ops.server.snapshot?.kpis ?? null : null;
+    const serverTonsAtRisk = snap?.cargo_at_risk_tons ?? null;
+    const serverSettlements = snap?.settlements_at_risk_count ?? null;
+    const serverDecisions = snap?.accepted_decisions_count ?? null;
+
     return {
       demand,
+      serverTonsAtRisk,
+      serverSettlements,
+      serverDecisions,
       factPct: factCoverage && demand > 0 ? (100 * factDelivered) / demand : null,
       known,
       atRisk,
@@ -123,7 +145,7 @@ export function OverviewTab() {
       catalog,
       states,
     };
-  }, [list, filter, date, alerts, alertStates, journal, regionIds]);
+  }, [list, filter, date, alerts, alertStates, journal, regionIds, ops.server.ready, ops.server.snapshot]);
 
   if (loading) {
     return (
@@ -136,9 +158,16 @@ export function OverviewTab() {
   }
 
   const unknownDate = m.known.length === 0;
-  const regionProv = list.map((b) => b.region?.provenance).find(Boolean) ?? null;
   const singleAsOf = list.length === 1 ? list[0].scrubber?.as_of_date ?? null : null;
-  const series: XYSeries[] = [{ id: "fc", label: "Прогноз системы (HiGHS LP)", points: m.curve, variant: "area" }];
+  const lastDay = m.curve.length ? m.curve[m.curve.length - 1].x : 0;
+  const series: XYSeries[] = [
+    { id: "plan", label: "План системы", points: m.curve, variant: "area", color: "var(--viz-plan)" },
+    ...(m.factPct != null ? [{ id: "fact", label: "Факт 2026", points: m.curve.map((p) => ({ x: p.x, y: m.factPct! })), variant: "dashed" as const, color: "var(--viz-fact)" }] : []),
+  ];
+  const tickStep = Math.max(7, Math.ceil(lastDay / 5 / 7) * 7);
+  const xTicks = Array.from({ length: Math.floor(lastDay / tickStep) + 1 }, (_, i) => i * tickStep);
+  const dayLabel = (x: number) => (singleAsOf ? dayMonthRu(addDays(singleAsOf, Math.round(x))) : `Нед. ${Math.floor(x / 7) + 1}`);
+  const dayTip = (x: number) => (singleAsOf ? `${dayMonthRu(addDays(singleAsOf, Math.round(x)))} · день ${Math.round(x)} плана` : `День ${Math.round(x)} плана`);
 
   const rivers = RIVERS.filter((r) => filter === "all" || r.key === filter).map((r) => {
     const b = bundles[r.regionId];
@@ -158,6 +187,7 @@ export function OverviewTab() {
   });
 
   const attention = [...m.openAlerts].sort((a, b) => riskRank(b.severity) - riskRank(a.severity)).slice(0, 5);
+  const basinName = list.length === 1 ? list[0].region?.short_name ?? null : null;
 
   return (
     <div className="hq-page" data-testid="tab-overview">
@@ -168,34 +198,55 @@ export function OverviewTab() {
         </div>
       )}
 
-      <div className="kpi-grid">
+      <div className="kpi-grid kpi-grid-main">
         <GlowingEffect testId="kpi-plan-fact">
-          <Kpi label="Выполнение плана" value={fmtNum(m.factPct, 1)} unit="%" prov="FACT_2026" sub={`Факт навигации 2026 · спрос ${fmtNum(m.demand / 1000, 1)} тыс. т`} />
-        </GlowingEffect>
-        <GlowingEffect testId="kpi-tons-risk">
           <Kpi
-            label="Грузы под угрозой"
-            value={unknownDate ? "н/д" : fmtNum(m.tonsAtRisk)}
-            unit="т"
-            prov="MODEL"
-            tone={m.tonsAtRisk > 0 ? "risk" : undefined}
-            sub="Спрос пунктов за участками с риском ≥ высокий"
-          />
-        </GlowingEffect>
-        <GlowingEffect testId="kpi-critical-alerts">
-          <Kpi label="Критические алерты" value={fmtNum(m.critical)} unit="шт" tone={m.critical > 0 ? "critical" : undefined} sub={`Открыто всего: ${m.openAlerts.length}`} />
-        </GlowingEffect>
-        <GlowingEffect testId="kpi-settlements-risk">
-          <Kpi
-            label="Населённые пункты под угрозой"
-            value={unknownDate ? "н/д" : fmtNum(m.atRisk.length)}
-            unit="шт"
-            prov="ASSUMPTION"
-            sub={unknownDate ? "Нет данных за дату" : `Пунктов доставки из ${m.catalog.length} · ${fmtNum(m.popAtRisk)} жит.`}
+            label="Выполнение плана"
+            value={fmtNum(m.factPct, 1)}
+            unit="%"
+            prov="FACT_2026"
+            extra={
+              m.planPct != null ? (
+                <span className="kpi-delta is-good">
+                  {fmtNum(m.planPct, m.planPct >= 99.95 ? 0 : 1)}% с системой
+                </span>
+              ) : undefined
+            }
+            sub={`Спрос ${fmtNum(m.demand / 1000, 1)} тыс. т`}
+            hint="Доля спроса, доставленная в навигацию 2026, и прогноз выполнения по плану системы"
           />
         </GlowingEffect>
         <GlowingEffect testId="kpi-saving">
-          <Kpi label="Ожидаемая экономия" value={fmtNum(m.saving, 1)} unit="млн ₽" prov="MODEL" sub="К статус-кво 2026, горизонт ≤14 сут" />
+          <Kpi
+            label="Экономия за сезон"
+            value={m.saving == null ? "н/д" : signed(m.saving, 1)}
+            unit="млн ₽"
+            prov="MODEL"
+            tone={m.saving != null && m.saving > 0 ? "good" : undefined}
+            sub={basinName ? `К статус-кво 2026 · ${basinName}` : `К статус-кво 2026 · ${list.length} бассейна`}
+            hint="Снижение затрат плана системы относительно статус-кво 2026 (горизонт ≤14 сут, базовый сценарий)"
+          />
+        </GlowingEffect>
+        <GlowingEffect testId="kpi-critical-alerts" className="kpi-clickable">
+          <button
+            type="button"
+            className="kpi-link"
+            onClick={() => ops.setTab("alerts")}
+            aria-label={`Угрозы навигации: ${m.critical} критических из ${m.openAlerts.length}. Открыть центр алертов`}
+          >
+            <Kpi
+              label="Угрозы навигации"
+              value={fmtNum(m.critical)}
+              unit={plural(m.critical, ["критическая", "критические", "критических"])}
+              tone={m.critical > 0 ? "critical" : undefined}
+              extra={
+                <span className="kpi-link-hint">
+                  Центр алертов
+                </span>
+              }
+              sub={`Всего открыто: ${m.openAlerts.length}`}
+            />
+          </button>
         </GlowingEffect>
         <GlowingEffect testId="kpi-fleet">
           <Kpi
@@ -203,32 +254,56 @@ export function OverviewTab() {
             value={fmtNum(m.fleetPct, 1)}
             unit="%"
             prov="ASSUMPTION"
-            sub={m.fleetPct == null ? "Нет данных перевозчика" : `Расчётно: ${m.total - m.affected} из ${m.total} судов вне зоны мелей`}
+            sub={m.fleetPct == null ? "Нет данных перевозчика" : `${m.total - m.affected} из ${m.total} судов вне мелей`}
+            hint="Расчётная доля арктического флота вне участков с недостаточной глубиной"
           />
         </GlowingEffect>
-        <GlowingEffect testId="kpi-plan-forecast">
-          <Kpi label="Прогноз выполнения плана" value={fmtNum(m.planPct, 1)} unit="%" prov="MODEL" sub={m.unmet > 0 ? `Недовоз ${fmtNum(m.unmet)} т` : "План системы HiGHS LP, горизонт 14 сут"} />
-        </GlowingEffect>
-        <GlowingEffect testId="kpi-decisions">
-          <Kpi label="Принятые решения" value={fmtNum(m.decisions)} unit="шт" sub="Журнал LATCH + решения диспетчера" />
-        </GlowingEffect>
+      </div>
+
+      <div className="status-strip" role="list" aria-label="Статус на выбранную дату" data-testid="overview-status">
+        <span className="status-item" role="listitem" data-testid="status-tons-risk">
+          <span className="status-cap">Грузы под угрозой</span>
+          <b className="tnum">{unknownDate ? "нет данных" : `${fmtNum(m.serverTonsAtRisk ?? m.tonsAtRisk)} т`}</b>
+        </span>
+        <span className="status-item" role="listitem" data-testid="status-settlements-risk">
+          <span className="status-cap">Пункты под угрозой</span>
+          <b className="tnum">{unknownDate ? "нет данных" : `${fmtNum(m.serverSettlements ?? m.atRisk.length)} из ${m.catalog.length}`}</b>
+          {!unknownDate && m.popAtRisk > 0 && <span className="muted tnum">· {fmtNum(m.popAtRisk)} жит.</span>}
+        </span>
+        <span className="status-item" role="listitem" data-testid="status-plan-forecast">
+          <span className="status-cap">Недовоз по плану системы</span>
+          <b className="tnum">{fmtNum(m.unmet)} т</b>
+        </span>
+        <button type="button" className="status-item status-link" role="listitem" onClick={() => ops.setTab("journal")} data-testid="status-decisions">
+          <span className="status-cap">Принятые решения</span>
+          <b className="tnum">{fmtNum(m.serverDecisions ?? m.decisions)}</b>
+        </button>
       </div>
 
       <div className="grid-2-1">
         <Card
           title="Динамика выполнения плана"
-          sub="Накопленная доля спроса по срокам мер плана системы (сут от даты расчёта)"
+          sub="Накопленная доля спроса, закрытая мерами плана системы, по дням от даты расчёта"
           testId="overview-area"
-          action={<Legend items={[{ label: "Прогноз системы", swatch: <SwatchLine /> }, { label: "План 100%", swatch: <SwatchLine dashed color="var(--ui-faint)" /> }, { label: "Факт 2026", swatch: <SwatchLine dashed color="var(--ui-muted)" /> }]} />}
+          action={
+            <Legend
+              items={[
+                { label: "План системы", swatch: <SwatchLine color="var(--viz-plan)" /> },
+                { label: "Факт 2026", swatch: <SwatchLine dashed color="var(--viz-fact)" /> },
+              ]}
+            />
+          }
         >
           {m.curve.length ? (
             <AreaChart
               series={series}
               yMax={100}
-              xFormat={(x) => (singleAsOf ? `${x === 0 ? "Расчёт" : `Д+${Math.round(x)}`}` : `Д+${Math.round(x)}`)}
-              yFormat={(y) => `${Math.round(y)}%`}
-              refLines={[{ y: 100, label: "План 100%" }, ...(m.factPct != null ? [{ y: m.factPct, label: `Факт 2026 · ${fmtPct(m.factPct)}` }] : [])]}
-              ariaLabel="Накопленное выполнение плана по срокам мер"
+              xFormat={dayLabel}
+              xTipFormat={dayTip}
+              xTickValues={xTicks}
+              yFormat={(y) => `${fmtNum(y, y % 1 === 0 ? 0 : 1)}%`}
+              refLines={[{ y: 100, label: "100% плана" }]}
+              ariaLabel="Накопленное выполнение плана по дням"
               testId="area-chart"
             />
           ) : (
@@ -297,7 +372,7 @@ export function OverviewTab() {
                   <RiskDot status={a.severity} />
                   <div className="attn-body">
                     <strong>{a.title}</strong>
-                    <span className="muted">{a.source}</span>
+                    {(a.river || a.nodeName) && <span className="muted">{[a.river, a.nodeName].filter(Boolean).join(" · ")}</span>}
                   </div>
                   <div className="attn-actions">
                     <button
@@ -312,15 +387,14 @@ export function OverviewTab() {
                     </button>
                     <button
                       type="button"
-                      className="ui-icon-btn"
+                      className="ui-btn ui-btn-sm"
                       title="Открыть в Центре алертов"
-                      aria-label="Открыть в Центре алертов"
                       onClick={() => {
                         ops.setFocusAlertId(a.id);
                         ops.setTab("alerts");
                       }}
                     >
-                      <ArrowRight size={15} />
+                      Открыть
                     </button>
                   </div>
                 </li>
@@ -332,15 +406,15 @@ export function OverviewTab() {
 
       <Card
         title="Последние рекомендации оптимизатора"
-        sub="«До» — статус-кво 2026, «После» — план системы (≤14 сут); заливка силуэта = средняя загрузка рейса"
+        sub="Расчёт оптимизатора по данным навигации 2026: «До» — статус-кво 2026 (без прогноза), «После» — план системы (≤14 сут)"
         testId="overview-recos"
         action={
           <button type="button" className="ui-btn ui-btn-sm" onClick={() => ops.setTab("optimization")}>
-            Оптимизация <ArrowRight size={13} aria-hidden="true" />
+            Оптимизация
           </button>
         }
       >
-        <div className="reco-grid">
+        <div className={`reco-grid ${list.length > 1 ? "is-multi" : ""}`}>
           {list.map((b) => {
             const region = regions.find((r) => r.region_id === b.regionId);
             const nodeIds = new Set((region?.nodes ?? []).filter((n) => nodeMatchesFilter(n.river, filter)).map((n) => n.node_id));
@@ -348,44 +422,110 @@ export function OverviewTab() {
             const sq = b.compare?.status_quo_2026;
             const was = b.compare?.as_was_2026;
             const s = b.compare?.baseline_scenario?.summary ?? b.plan?.summary;
+            const fm = b.compare?.baseline_scenario?.fleet_metrics;
+            const afterIdle =
+              sq?.idle_vessel_days != null && fm?.saved_vessel_days != null
+                ? Math.max(0, sq.idle_vessel_days - fm.saved_vessel_days)
+                : null;
+            const rows: Array<{ id: string; label: string; before: number | null; after: number | null; unit: string; digits: number; delta: (d: number, after: number) => string }> = [
+              {
+                id: "cost",
+                label: "Затраты",
+                before: sq?.total_cost_mln_rub ?? was?.estimated_total_cost_mln_rub ?? null,
+                after: s?.total_cost_mln_rub ?? null,
+                unit: "млн ₽",
+                digits: 1,
+                delta: (d) => `${signed(d, 1)} млн ₽`,
+              },
+              {
+                id: "avia",
+                label: "Авиарейсы",
+                before: sq?.aviation_flights ?? was?.emergency_aviation_flights ?? null,
+                after: s?.aviation_flights_count ?? null,
+                unit: "",
+                digits: 0,
+                delta: (d) => `${signed(d)} ${plural(d, ["авиарейс", "авиарейса", "авиарейсов"])}`,
+              },
+              sq?.idle_vessel_days != null
+                ? {
+                    id: "idle",
+                    label: "Простои",
+                    before: sq.idle_vessel_days,
+                    after: afterIdle,
+                    unit: "судо-сут",
+                    digits: 1,
+                    delta: (d) => `${signed(d, 1)} судо-сут`,
+                  }
+                : {
+                    id: "unmet",
+                    label: "Недовоз",
+                    before: was?.shortfall_tons ?? null,
+                    after: s ? s.unmet_tons ?? 0 : null,
+                    unit: "т",
+                    digits: 0,
+                    delta: (d, after) => (after === 0 ? "0 т недовоза" : `${signed(d)} т`),
+                  },
+            ];
             return (
               <div key={b.regionId} className="reco" data-testid={`overview-reco-${b.regionId}`}>
                 <div className="reco-head">
                   <strong>{region?.short_name ?? b.regionId}</strong>
-                  {b.plan?.solver_status && <span className="muted">HiGHS LP · {solverStatusRu(b.plan.solver_status)}</span>}
+                  {b.plan?.solver_status && (
+                    <span className="reco-status" title={`Статус расчёта: ${b.plan.solver_status}`}>
+                      {b.plan.solver_status === "OPTIMAL" ? "Оптимальный план на 14 суток" : "План системы на 14 суток"}
+                    </span>
+                  )}
                 </div>
-                <div className="reco-ba">
-                  <div className="reco-col">
-                    <span className="reco-cap">До · статус-кво 2026</span>
-                    <dl>
-                      <dt>Затраты</dt>
-                      <dd className="tnum">{fmtNum(sq?.total_cost_mln_rub ?? was?.estimated_total_cost_mln_rub, 1)} млн ₽</dd>
-                      <dt>Авиарейсы</dt>
-                      <dd className="tnum">{fmtNum(sq?.aviation_flights ?? was?.emergency_aviation_flights)}</dd>
-                      <dt>Простои</dt>
-                      <dd className="tnum">
-                        {sq?.idle_vessel_days != null ? `${fmtNum(sq.idle_vessel_days, 1)} судо-сут` : `${fmtNum(was?.shortfall_tons)} т`}
-                      </dd>
-                    </dl>
-                  </div>
-                  <div className="reco-col">
-                    <span className="reco-cap">После · план системы</span>
-                    <dl>
-                      <dt>Затраты</dt>
-                      <dd className="tnum">{fmtNum(s?.total_cost_mln_rub, 1)} млн ₽</dd>
-                      <dt>Авиарейсы</dt>
-                      <dd className="tnum">{fmtNum(s?.aviation_flights_count)}</dd>
-                      <dt>Недовоз</dt>
-                      <dd className="tnum">{fmtNum(s?.unmet_tons ?? 0)} т</dd>
-                    </dl>
-                  </div>
-                </div>
-                <div className="reco-icons">
-                  {grouped.groups.map((g) => (
-                    <TransportLoadIcon key={g.key} compact kind={g.kind} tons={g.tons} capacityTons={g.capacityTons} voyages={g.voyages} />
-                  ))}
-                </div>
-                <span className="muted small">Источник: {regionProv ? "План оптимизатора HiGHS LP и ретроспектива 2026" : "н/д"}</span>
+                <table className="reco-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">
+                        <span className="sr-only">Показатель</span>
+                      </th>
+                      <th scope="col">До · статус-кво 2026</th>
+                      <th scope="col">После · план системы</th>
+                      <th scope="col">Изменение</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((r) => {
+                      const d = r.before != null && r.after != null ? r.after - r.before : null;
+                      return (
+                        <tr key={r.id}>
+                          <th scope="row">{r.label}</th>
+                          <td className="tnum">
+                            {fmtNum(r.before, r.digits)}
+                            {r.unit && r.before != null ? ` ${r.unit}` : ""}
+                          </td>
+                          <td className="tnum">
+                            {fmtNum(r.after, r.digits)}
+                            {r.unit && r.after != null ? ` ${r.unit}` : ""}
+                          </td>
+                          <td
+                            className={`tnum reco-delta ${d == null ? "" : d < 0 || (r.id === "unmet" && r.after === 0) ? "is-good" : d > 0 && r.id !== "cost" ? "is-bad" : ""}`}
+                            title={
+                              r.id === "cost" && d != null && d > 0 && was && s
+                                ? `План довозит на ${fmtNum((was.shortfall_tons ?? 0) - (s.unmet_tons ?? 0))} т больше груза рекой и зимником вместо экстренной авиации`
+                                : undefined
+                            }
+                          >
+                            {d == null ? "н/д" : r.delta(d, r.after ?? 0)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+                {grouped.groups.length > 0 && (
+                  <figure className="reco-fleet">
+                    <figcaption>Транспорт плана системы · заливка силуэта — средняя загрузка рейса</figcaption>
+                    <div className="reco-icons">
+                      {grouped.groups.map((g) => (
+                        <TransportLoadIcon key={g.key} compact kind={g.kind} tons={g.tons} capacityTons={g.capacityTons} voyages={g.voyages} />
+                      ))}
+                    </div>
+                  </figure>
+                )}
               </div>
             );
           })}

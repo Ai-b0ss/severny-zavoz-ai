@@ -1,7 +1,8 @@
 import { useOps } from "../../ops/context";
-import { fmtNum, humanizeProvenanceNotes, regionIdsFor } from "../../ops/model";
+import { humanizeCodes } from "../../ops/labels";
+import { fmtNum, regionIdsFor } from "../../ops/model";
 import { Legend, PairedBars, SwatchBox, type PairedMetric } from "./Charts";
-import { Card, ErrorNote, HqHeader, ProvTag, Skeleton } from "./ui";
+import { Card, ErrorNote, HqHeader, Skeleton } from "./ui";
 
 export function RetroTab() {
   const { bundles, filter } = useOps();
@@ -10,8 +11,7 @@ export function RetroTab() {
     <div className="hq-page" data-testid="tab-retro">
       <HqHeader title="Ретроспектива" />
       <p className="muted">
-        Навигация 2026: «Статус-кво» — сезонный прогон без прогноза глубин на едином движке флота, «С системой» — базовый сценарий HiGHS LP
-        (горизонт ≤14 сут) на тех же данных. Справочный факт 2026 указан отдельно; каждое значение помечено: Факт / Модель / Допущение.
+        Навигация 2026: «Статус-кво» — сезонный прогон без прогноза глубин на едином движке флота, «С системой» — оптимальный план (горизонт ≤14 сут) на тех же данных. Справочный факт навигации 2026 указан отдельно.
       </p>
       <Legend
         items={[
@@ -68,7 +68,7 @@ export function RetroTab() {
             unit: "шт",
             a: null,
             b: plan.solver_diagnostics?.groundings_count ?? plan.summary.groundings_count ?? null,
-            provenanceA: "н/д",
+            provenanceA: "",
             provenanceB: "MODEL",
             format: (v) => fmtNum(v),
             better: "lower",
@@ -76,7 +76,7 @@ export function RetroTab() {
         ];
         const fm = plan.fleet_metrics;
         return (
-          <Card key={b.regionId} title={c.region_name} sub={was.summary_ru} testId={`retro-${b.regionId}`}>
+          <Card key={b.regionId} title={c.region_name} sub={humanizeCodes(was.summary_ru)} testId={`retro-${b.regionId}`}>
             <PairedBars metrics={metrics} labelA="Статус-кво" labelB="С системой" />
             <div className="retro-foot">
               <div className="retro-idle" data-testid="retro-idle">
@@ -84,24 +84,20 @@ export function RetroTab() {
                 <span>
                   Статус-кво:{" "}
                   <b className="tnum">
-                    {sq?.idle_vessel_days != null ? `${fmtNum(sq.idle_vessel_days, 1)} судо-сут` : "н/д"}
+                    {sq?.idle_vessel_days != null ? `${fmtNum(sq.idle_vessel_days, 1)} судо-сут` : "простои в сезоне 2026 не учитывались"}
                   </b>{" "}
-                  <ProvTag p={sq?.provenance ?? "MODEL"} /> · С системой: сокращение на{" "}
-                  <b className="tnum">{fmtNum(fm?.saved_vessel_days ?? null, 1)} судо-сут</b> (
-                  {fmtNum(fm?.demurrage_saving_mln_rub ?? null, 1)} млн ₽) <ProvTag p={fm?.provenance ?? "MODEL"} />
+                  · С системой: сокращение на{" "}
+                  <b className="tnum">{fmtNum(fm?.saved_vessel_days ?? null, 1)} судо-сут</b> ({fmtNum(fm?.demurrage_saving_mln_rub ?? null, 1)} млн ₽)
                 </span>
               </div>
               <div className="retro-idle" data-testid="retro-fact">
                 <strong>Факт навигации 2026</strong>
                 <span>
-                  Недовоз рекой: <b className="tnum">{fmtNum(was.shortfall_tons)} т</b>{" "}
-                  <ProvTag p={fp.shortfall_tons ?? "FACT_2026"} /> · Экстренная авиация:{" "}
-                  <b className="tnum">{fmtNum(was.emergency_aviation_flights)} рейс.</b> (
-                  {fmtNum(was.emergency_aviation_tons)} т){" "}
-                  <ProvTag p={fp.emergency_aviation_flights ?? "FACT_2026"} />
+                  Недовоз рекой: <b className="tnum">{fmtNum(was.shortfall_tons)} т</b> · Экстренная авиация:{" "}
+                  <b className="tnum">{fmtNum(was.emergency_aviation_flights)} рейс.</b> ({fmtNum(was.emergency_aviation_tons)} т)
                 </span>
               </div>
-              <p className="muted small">{humanizeProvenanceNotes(was.provenance_notes)}</p>
+              <p className="muted small">{humanizeCodes(was.provenance_notes)}</p>
             </div>
           </Card>
         );

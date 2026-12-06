@@ -258,7 +258,7 @@ export function QuickJumpModal({
         </div>
 
         <div className="quickjump-foot mono">
-          <span>↑↓ выбор</span>
+          <span>Вверх / вниз — выбор</span>
           <span>Enter выполнить</span>
           <span>Esc закрыть</span>
         </div>

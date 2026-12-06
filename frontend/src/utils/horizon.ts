@@ -36,6 +36,19 @@ export function depthAt(node: ForecastNode, day: number, shiftCm = 0): DepthBand
   return { p50: lerp(startP50, endP50), p05: lerp(startP05, endP05), p02: lerp(startP02, endP02) };
 }
 
+/**
+ * Depth band on horizon day `day` from the model's own daily quantiles where the API publishes
+ * them (ML v3 `days`), falling back to the anchor interpolation of {@link depthAt}.
+ */
+export function dailyBand(node: ForecastNode, day: number, shiftCm = 0): DepthBand {
+  const real = node.days?.find((x) => x.h === clampDay(day));
+  if (!real || !Number.isFinite(real.depth_p50_cm)) return depthAt(node, day, shiftCm);
+  const r = (v: number | undefined | null, fb: number) => Math.round((Number.isFinite(v as number) ? (v as number) : fb) + shiftCm);
+  const p50 = r(real.depth_p50_cm, 0);
+  const p05 = r(real.depth_p05_cm, p50 - shiftCm);
+  return { p50, p05, p02: r(real.depth_p02_cm, p05 - shiftCm) };
+}
+
 export function horizonDate(asOf: string | null | undefined, day: number): Date | null {
   if (!asOf) return null;
   const d = new Date(`${asOf}T00:00:00Z`);
@@ -69,10 +82,10 @@ export function fleetProfiles(node: ForecastNode, risk?: NodeRiskProfile | null)
   const empty = risk?.std_empty_req_cm ?? Math.round(loaded * 0.48);
   const lighter = risk?.lgt_loaded_req_cm ?? node.lighterage_draft_cm;
   return [
-    { id: "river_loaded", label: "Речное гружёное", requiredCm: loaded, basis: "p50" },
-    { id: "river_half", label: "Речное 50%", requiredCm: Math.round((loaded + empty) / 2), basis: "p50" },
-    { id: "river_return", label: "Порожний возврат p05", requiredCm: empty, basis: "p05" },
-    { id: "lighter", label: "Мелкосидящий лихтер", requiredCm: lighter, basis: "p50" },
+    { id: "river_loaded", label: "Судно с грузом", requiredCm: loaded, basis: "p50" },
+    { id: "river_half", label: "Судно, загрузка 50%", requiredCm: Math.round((loaded + empty) / 2), basis: "p50" },
+    { id: "river_return", label: "Порожний возврат", requiredCm: empty, basis: "p05" },
+    { id: "lighter", label: "Мелкосидящая баржа", requiredCm: lighter, basis: "p50" },
   ];
 }
 

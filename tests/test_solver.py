@@ -461,7 +461,8 @@ def test_region_stress_test_alias_matches_primary(client: TestClient):
     b_alias = r_alias.json()
     assert b_alias["region_id"] == "yakutia_2026"
     assert b_alias["max_wind_setdown_cm"] == b_main["max_wind_setdown_cm"]
-    assert b_alias["stressed_summary"]["total_cost_mln_rub"] == b_main["stressed_summary"]["total_cost_mln_rub"]
+    assert b_alias["total_cost_mln_rub"] == b_main["total_cost_mln_rub"]
+    assert b_alias["stressed"]["total_cost_mln_rub"] == b_main["stressed"]["total_cost_mln_rub"]
 
     # Default empty body works too
     assert client.post("/api/regions/evenkia_2026/stress-test", json={}).status_code == 200

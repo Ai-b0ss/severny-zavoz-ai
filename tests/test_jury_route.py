@@ -172,6 +172,30 @@ def test_jury_step2_retrospective_2026_and_two_wallets(client: TestClient) -> No
     assert round(ev_k2, 2) == pytest.approx(29.93, abs=0.02)
     assert round(yk_k2 + ev_k2, 2) == pytest.approx(41.48, abs=0.02)
 
+    # RetroTab baseline invariants: status_quo_2026 must be strictly costlier than HiGHS LP baseline
+    for rid, body in (("yakutia_2026", yk), ("evenkia_2026", ev)):
+        sq = body["status_quo_2026"]
+        plan_cost = body["baseline_scenario"]["summary"]["total_cost_mln_rub"]
+        assert sq["total_cost_mln_rub"] > plan_cost, (
+            f"{rid}: status_quo_2026.total_cost_mln_rub ({sq['total_cost_mln_rub']}) "
+            f"must exceed baseline_scenario cost ({plan_cost})"
+        )
+        assert sq["idle_vessel_days"] > 0.0, f"{rid}: status_quo_2026.idle_vessel_days must be > 0"
+
+    retro_src = (ROOT / "frontend" / "src" / "components" / "hq" / "RetroTab.tsx").read_text(encoding="utf-8")
+    assert "c.status_quo_2026" in retro_src, "RetroTab must bind status-quo column to c.status_quo_2026"
+    assert "sq?.total_cost_mln_rub" in retro_src, "RetroTab cost bar must read sq.total_cost_mln_rub"
+    assert "sq?.idle_vessel_days" in retro_src, "RetroTab idle block must display sq.idle_vessel_days"
+    overview_src = (ROOT / "frontend" / "src" / "components" / "hq" / "OverviewTab.tsx").read_text(encoding="utf-8")
+    assert "К статус-кво 2026" in overview_src, "OverviewTab saving KPI must be labeled against status-quo 2026"
+    assert "HiGHS MILP" not in retro_src and "HiGHS MILP" not in overview_src
+
+    ops_mat_path = ROOT / "data" / "ops_materialized_2026.json"
+    assert ops_mat_path.is_file() and ops_mat_path.stat().st_size > 1000
+    ops_mat = json.loads(ops_mat_path.read_text(encoding="utf-8"))
+    for rid in ("yakutia_2026", "evenkia_2026"):
+        assert rid in ops_mat.get("regions", {}), f"Missing {rid} in data/ops_materialized_2026.json"
+
     # Aviation flights: Yakutia 46 -> 37 (-9 vs SQ, -68 vs fact 105); Evenkia 0 vs 57 fact
     assert yk["status_quo_2026"]["aviation_flights"] == 46
     assert yk["baseline_scenario"]["summary"]["aviation_flights_count"] == 37

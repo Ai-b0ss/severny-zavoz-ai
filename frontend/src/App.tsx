@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { MotionConfig, motion } from "motion/react";
-import { api, type RerouteRequest } from "./api/client";
+import { api, cleanNodeShort, type RerouteRequest } from "./api/client";
 import { ArcticMap, type MapAlertPin, type MapCompareMode, type MapControls, type MapFlowSnapshot, type MapLayerMode } from "./components/ArcticMap";
-import { GeoLegend, GeoTimeline, GeoTopBar } from "./components/geo/GeoOverlay";
+import { GeoBrief, GeoLegend, GeoTimeline, GeoTopBar, type RiverBrief } from "./components/geo/GeoOverlay";
 import { SideNav, HQ_TAB_META } from "./components/shell/SideNav";
 import { OverviewTab } from "./components/hq/OverviewTab";
 import { AlertsTab } from "./components/hq/AlertsTab";
@@ -87,6 +87,7 @@ export function App() {
   const [journal, setJournal] = useState<LocalJournalEntry[]>(() => loadJournal());
   const [optimizationTarget, setOptimizationTarget] = useState<OptimizationTarget | null>(null);
   const [focusAlertId, setFocusAlertId] = useState<string | null>(null);
+  const [focusNodeId, setFocusNodeId] = useState<string | null>(null);
   const [pendingFly, setPendingFly] = useState<{ kind: "bounds"; bounds: [[number, number], [number, number]] } | { kind: "point"; lon: number; lat: number } | null>(null);
   const mapControls = useRef<MapControls | null>(null);
   const [theme, setTheme] = useState<"light" | "dark">(() =>
@@ -173,7 +174,7 @@ export function App() {
         return { ...prev, [alert.id]: { status, history: [...(cur?.history ?? []), { at, status, note }] } };
       });
       const labels: Record<AlertLifecycle, string> = { detected: "Обнаружен", reviewed: "Рассмотрен", decided: "Решение принято", resolved: "Устранён" };
-      addJournal({ kind: "alert", regionId: alert.regionId, title: `Алерт → «${labels[status]}»`, detail: `${alert.title}${note ? ` · ${note}` : ""}` });
+      addJournal({ kind: "alert", regionId: alert.regionId, title: `Статус алерта: «${labels[status]}»`, detail: `${alert.title}${note ? ` · ${note}` : ""}` });
     },
     [addJournal]
   );
@@ -261,6 +262,27 @@ export function App() {
     return out;
   }, [bundles, effectiveDate]);
 
+  /** Start-screen brief: active alerts and the worst rift per river on the selected date. */
+  const riverBrief = useMemo(() => {
+    const out = {} as Record<RiverKey, RiverBrief>;
+    for (const r of RIVERS) {
+      const b = bundles[r.regionId];
+      const states = (b?.forecast?.nodes ?? [])
+        .filter((n) => n.river === r.river)
+        .map((n) => ({ n, status: effectiveDate ? nodeStateAt(n, b?.scrubber, effectiveDate).status : ("unknown" as RiskStatus) }))
+        .filter((x) => x.status !== "unknown");
+      const worstStatus = states.length ? worstRisk(states.map((x) => x.status)) : null;
+      const worst = worstStatus ? states.find((x) => x.status === worstStatus)! : null;
+      out[r.key] = {
+        alerts: effectiveDate
+          ? alerts.filter((a) => a.river === r.river && alertActiveOn(a, effectiveDate) && alertStates[a.id]?.status !== "resolved").length
+          : 0,
+        worst: worst ? { name: cleanNodeShort(worst.n.node_name), status: worst.status } : null,
+      };
+    }
+    return out;
+  }, [bundles, alerts, alertStates, effectiveDate]);
+
   const alertPins = useMemo<MapAlertPin[]>(
     () =>
       effectiveDate
@@ -287,7 +309,7 @@ export function App() {
     return {
       source: "baseline",
       regionId: plan.region_id,
-      labelRu: "План системы (HiGHS MILP)",
+      labelRu: "План системы",
       isLiveOverride: false,
       riverTons: Math.max(0, s.delivered_tons - s.lighterage_tons - s.winter_road_tons - s.aviation_tons - (s.deferred_tons ?? 0)),
       lighterageTons: s.lighterage_tons,
@@ -330,6 +352,8 @@ export function App() {
     optimizationTarget,
     focusAlertId,
     setFocusAlertId,
+    focusNodeId,
+    setFocusNodeId,
   };
 
   const TabView = TABS[tab];
@@ -379,6 +403,13 @@ export function App() {
                 setFocusAlertId(id);
                 setTab("alerts");
               }}
+              onNodeOpen={(n) => {
+                const spec = RIVERS.find((r) => r.river === n.river);
+                if (spec) setFilterState(spec.key);
+                setSelectedNodeId(n.node_id);
+                setFocusNodeId(n.node_id);
+                setTab("forecast");
+              }}
               layer={mapLayer}
               controlRef={mapControls}
             />
@@ -390,6 +421,7 @@ export function App() {
               onOpenHq={() => setView("hq")}
               riverStatus={riverStatus}
             />
+            <GeoBrief date={effectiveDate} filter={filter} onRiver={onRiver} riverStatus={riverStatus} brief={riverBrief} />
             <div className="geo-bottom">
               <GeoLegend layer={mapLayer} onLayer={setMapLayer} />
               {effectiveDate && (

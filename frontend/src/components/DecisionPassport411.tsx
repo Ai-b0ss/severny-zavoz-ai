@@ -132,13 +132,13 @@ export const DecisionPassport411 = memo(function DecisionPassport411({ node, pla
     const p50 = node.forecast_min_depth_cm;
     out.push(
       p50 < node.lighterage_draft_cm
-        ? `Глубина p50 ${p50} см ниже осадки даже лихтера ${node.lighterage_draft_cm} см — груз уходит на зимник и авиацию.`
+        ? `Базовый прогноз глубины ${p50} см ниже осадки даже мелкосидящей баржи (${node.lighterage_draft_cm} см) — груз уходит на зимник и авиацию.`
         : p50 < node.required_loaded_draft_cm
-          ? `Глубина p50 ${p50} см < осадки в грузу ${node.required_loaded_draft_cm} см, но ≥ лихтера ${node.lighterage_draft_cm} см.`
-          : `Глубина p50 ${p50} см ≥ осадки в грузу ${node.required_loaded_draft_cm} см — штатный рейс проходит.`
+          ? `Базовый прогноз глубины ${p50} см меньше осадки судна с грузом (${node.required_loaded_draft_cm} см), но достаточен для мелкосидящей баржи (${node.lighterage_draft_cm} см).`
+          : `Базовый прогноз глубины ${p50} см не ниже осадки судна с грузом (${node.required_loaded_draft_cm} см) — штатный рейс проходит.`
     );
     const groundings = plan.summary.groundings_count ?? 0;
-    out.push(`Возврат порожнём проверен по p05 — ${groundings} посадок на мель в плане.`);
+    out.push(`Возврат порожнём проверен по осторожной оценке глубины — ${groundings} посадок на мель в плане.`);
     return out.slice(0, 3);
   }, [rows, node, plan.summary.groundings_count]);
 

@@ -155,6 +155,21 @@ def test_geo_center_chrome_timeline_and_rivers(browser: Browser, server_url: str
         assert box["x"] >= -0.5 and box["x"] + box["width"] <= vw + 0.5, f"{sel} overflows: {box}"
         assert box["y"] >= -0.5 and box["y"] + box["height"] <= vh + 0.5, f"{sel} overflows: {box}"
 
+    # Start screen: the timeline is a compact bar until opened; desktop shows the river brief
+    timeline = page.locator('[data-testid="geo-timeline"]')
+    assert timeline.get_attribute("data-expanded") == "false"
+    assert page.locator('[data-testid="timeline-slider"]').count() == 0
+    bar = timeline.bounding_box()
+    assert bar and bar["height"] <= 48, f"collapsed timeline is too tall: {bar}"
+    brief = page.locator('[data-testid="geo-brief"]')
+    if vw > 640:
+        assert brief.is_visible()
+        assert page.locator('[data-testid^="brief-river-"]').count() == 3
+    else:
+        assert not brief.is_visible()
+    page.locator('[data-testid="timeline-toggle"]').click()
+    assert timeline.get_attribute("data-expanded") == "true"
+
     # Legend never covers the timeline slider
     legend = page.locator('[data-testid="geo-legend"]').bounding_box()
     slider = page.locator('[data-testid="timeline-slider"]').bounding_box()
@@ -185,6 +200,7 @@ def test_geo_center_chrome_timeline_and_rivers(browser: Browser, server_url: str
     # Timeline: within the data window there is no badge; 1 January is outside → honest «Нет данных»
     page.locator('[data-testid="tl-asof"]').click()
     assert page.locator('[data-testid="no-data-badge"]').count() == 0
+    assert page.locator('[data-testid="timeline-segment"]').inner_text().strip() == "Прогноз на 14 суток"
     asof = _query(page)["date"]
     page.locator('[data-testid="timeline-slider"]').fill("0")
     page.wait_for_function("() => new URLSearchParams(location.search).get('date') === '2026-01-01'", timeout=5000)
@@ -199,6 +215,36 @@ def test_geo_center_chrome_timeline_and_rivers(browser: Browser, server_url: str
     page.locator('[data-testid="tl-prev"]').click()
     assert _query(page)["date"] == asof
 
+    # The ruler folds back into the compact bar
+    page.locator('[data-testid="timeline-toggle"]').click()
+    assert timeline.get_attribute("data-expanded") == "false"
+
+    watch.assert_clean()
+    page.context.close()
+
+
+def test_geo_map_labels_and_node_card(browser: Browser, server_url: str) -> None:
+    """Permanent labels carry no probability; hovering a node shows depth, risk and a jump to the HQ."""
+    page, watch = _open(browser, server_url, 1440, 900)
+    _wait_map(page)
+    page.locator('[data-testid="river-btn-yana"]').click()
+    page.wait_for_selector(".shoal-marker", timeout=15000)
+    page.wait_for_timeout(1500)
+    for layer in ("milp_flows", "disruption_risk"):
+        page.locator(f'[data-testid="layer-btn-{layer}"]').click()
+        page.wait_for_timeout(400)
+        labels = page.locator(".shoal-pill").all_inner_texts()
+        assert labels, "no node labels on the map"
+        assert not any("P=" in t or "%" in t for t in labels), labels
+    marker = page.locator(".shoal-marker:not(.is-culled) .shoal-dot").first
+    marker.hover()
+    card = page.locator('[data-testid="node-popup"]')
+    card.wait_for(state="visible", timeout=5000)
+    text = card.inner_text()
+    assert "Прогноз глубины" in text and "Вероятность срыва" in text and "%" in text, text
+    page.locator('[data-testid="node-open-hq"]').click()
+    page.wait_for_selector('[data-testid="tab-forecast"]', timeout=15000)
+    assert _query(page)["tab"] == "forecast"
     watch.assert_clean()
     page.context.close()
 
@@ -264,9 +310,21 @@ def test_overview_kpis_alerts_and_map_fly(browser: Browser, server_url: str) -> 
     page, watch = _open(browser, server_url, 1440, 900, "?view=hq&tab=overview&region=yana")
     page.wait_for_selector('[data-testid="kpi-plan-fact"]', timeout=20000)
     kpis = page.locator('[data-testid^="kpi-"]')
-    assert kpis.count() == 8
-    assert page.locator(".kpi-grid .glow-ring").count() == 8
-    assert page.locator(".glow-ring").count() == 8, "GlowingEffect is reserved for the Overview KPI cards"
+    assert kpis.count() == 4, "Overview shows exactly 4 headline KPIs in one row"
+    assert page.locator(".kpi-grid .glow-ring").count() == 4
+    assert page.locator(".glow-ring").count() == 4, "GlowingEffect is reserved for the Overview KPI cards"
+    # Secondary counters stay in the data, in the compact status strip
+    for sid in ("status-tons-risk", "status-settlements-risk", "status-decisions"):
+        assert page.locator(f'[data-testid="{sid}"]').count() == 1
+    # No raw backend codes / API paths on the open screen
+    main_text = page.locator("main").inner_text()
+    for raw in ("/api/", "/reroute", "/compare-2026", "FACT_2026", "ASSUMPTION", "LIVE_ALLRIVERS", "HiGHS", "LATCH"):
+        assert raw not in main_text, raw
+    # The critical-threats KPI opens the alert center
+    page.locator('[data-testid="kpi-critical-alerts"] .kpi-link').click()
+    page.wait_for_function("() => new URLSearchParams(location.search).get('tab') === 'alerts'", timeout=5000)
+    page.locator('[data-testid="nav-tab-overview"]').click()
+    page.wait_for_selector('[data-testid="kpi-plan-fact"]', timeout=10000)
     assert page.locator('[data-testid="transport-load-icon"]').count() >= 2
 
     # Alert center: lifecycle + show on map moves the camera and marks the alert as reviewed
@@ -330,6 +388,13 @@ def test_forecast_monitoring_retro_honesty(browser: Browser, server_url: str) ->
     page.wait_for_selector('[data-testid="forecast-chart"]', timeout=20000)
     assert page.locator('[data-testid="forecast-chart"] .ref-line.is-critical').count() >= 1
     assert page.locator('[data-testid="forecast-chart"] .asof-line').count() == 1
+    # One depth chart only (the duplicate ML v3 curve is gone); the technical block starts collapsed
+    assert page.locator('[data-testid="forecast-daily-card"]').count() == 0
+    assert page.locator('[data-testid="forecast-retrain"]').count() == 0
+    forecast_text = page.locator('[data-testid="tab-forecast"]').inner_text()
+    for raw in ("FDD_since", "LIVE_ALLRIVERS", "FACT_2026", "SHA-256", "н/д", "p50 ", "p05 "):
+        assert raw not in forecast_text, raw
+    page.locator('[data-testid="forecast-tech-toggle"]').click()
     page.locator('[data-testid="forecast-retrain"]').click()
     status = page.locator('[data-testid="retrain-status"]')
     status.wait_for(state="visible", timeout=5000)
@@ -340,7 +405,7 @@ def test_forecast_monitoring_retro_honesty(browser: Browser, server_url: str) ->
     page.locator('[data-testid="mon-sub-fleet"]').click()
     fleet = page.locator('[data-testid="table-fleet"]')
     fleet.wait_for(state="visible", timeout=10000)
-    assert "н/д" in fleet.inner_text(), "fleet GPS is not in the data: must read н/д"
+    assert "нет данных" in fleet.inner_text(), "fleet GPS is not in the data: must say so"
     page.locator('[data-testid="mon-sub-settlements"]').click()
     page.wait_for_selector('[data-testid="table-settlements"]', timeout=10000)
 

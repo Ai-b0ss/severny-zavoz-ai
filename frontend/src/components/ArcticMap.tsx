@@ -11,7 +11,6 @@ import {
   type ForecastNode,
   type RegionForecast,
   type RegionItem,
-  RISK_LABEL_RU,
   type SarShoalsGeoJson,
   type SeasonFilter,
 } from "../api/client";
@@ -22,6 +21,7 @@ import {
   GLOBE_CAMERA,
   GLOBE_PROJECTION,
   GLOBE_EXIT_ZOOM,
+  GLOBE_FLAT_ZOOM,
   GLOBE_DESCENT,
   GLOBE_SPIN_DEG_PER_S,
   nextProjectionMode,
@@ -70,6 +70,7 @@ import {
   type VehicleKind,
 } from "../utils/vehicles";
 import { depthAt } from "../utils/horizon";
+import { sourceLabel } from "../ops/labels";
 import type { RiskStatus } from "../ops/model";
 import { GLOBE_OVERVIEW_EVENT } from "./QuickJumpModal";
 
@@ -219,7 +220,17 @@ interface CameraSpec {
 }
 
 const REGION_CAMERAS: Record<string, CameraSpec> = {
-  yakutia_2026: { center: [141.0, 69.75], zoom: 4.15, pitch: 22, bearing: -4 },
+  // North-up, both Yakut rivers in frame (Yana on the left, Indigirka on the right)
+  yakutia_2026: {
+    center: [141.0, 69.75],
+    zoom: 4.6,
+    pitch: 0,
+    bearing: 0,
+    bounds: [
+      [133.4, 67.7],
+      [149.0, 71.9],
+    ],
+  },
   // Tightly framed on Lower Tunguska (p. Tura — Ilimpiya corridor, ~12% padding, zero wasted canvas)
   evenkia_2026: {
     center: [101.95, 63.92],
@@ -232,6 +243,13 @@ const REGION_CAMERAS: Record<string, CameraSpec> = {
     ],
   },
 };
+
+/** lucide ArrowRight as static markup for the DOM-built map popups (16 px, inherits the text colour). */
+const ARROW_RIGHT_SVG =
+  '<svg class="pop-arrow" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>';
+
+/** Quick river jumps land here or closer: the zoom where the basin satellite tiles are crisp. */
+const RIVER_FLY_MIN_ZOOM = 6.2;
 
 const CORRIDOR_KIND_RU: Record<string, string> = {
   smp: "Севморпуть (подвод)",
@@ -246,6 +264,79 @@ function escapeHtml(raw: unknown): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+const MARKER_STATUS_RU: Record<string, string> = {
+  CRITICAL: "Критическая ситуация",
+  HIGH: "Высокий риск срыва",
+  WARN: "Прогнозируется проблема",
+  MEDIUM: "Прогнозируется проблема",
+  LOW: "Штатно",
+  NODATA: "Нет данных",
+};
+
+/**
+ * Node card for hover / click: depth, required depths, disruption probability and a jump to the HQ.
+ * The probability lives only here, never on the permanent map label.
+ */
+function buildNodePopup(
+  n: ForecastNode,
+  opts: { depth: number; probPct: number; risk: string; noData: boolean; stressCm: number; onOpen: () => void }
+): { key: string; el: HTMLDivElement } {
+  const key = [n.node_id, opts.depth, opts.probPct, opts.risk, opts.noData ? 1 : 0, opts.stressCm].join("|");
+  const el = document.createElement("div");
+  el.className = "node-pop";
+  el.setAttribute("data-testid", "node-popup");
+  const head = document.createElement("div");
+  head.className = "node-pop-head";
+  head.innerHTML = `<i class="node-pop-dot ${escapeHtml(opts.risk)}"></i><strong>${escapeHtml(cleanNodeShort(n.node_name))}</strong>`;
+  const status = document.createElement("div");
+  status.className = `node-pop-status ${opts.risk}`;
+  status.textContent = MARKER_STATUS_RU[opts.risk] ?? "";
+  el.append(head, status);
+  if (opts.noData) {
+    const empty = document.createElement("div");
+    empty.className = "node-pop-sub";
+    empty.textContent = "Нет данных за выбранную дату — статус не определён.";
+    el.append(empty);
+  } else {
+    const rows: [string, string][] = [
+      ["Прогноз глубины", `${opts.depth} см${opts.stressCm ? ` (${opts.stressCm > 0 ? "+" : ""}${opts.stressCm} см сценарий)` : ""}`],
+      ["Нужно судну с грузом", `${n.required_loaded_draft_cm} см`],
+      ["Мелкосидящей барже", `${n.lighterage_draft_cm} см`],
+      ["Вероятность срыва", `${opts.probPct}%`],
+    ];
+    const grid = document.createElement("dl");
+    grid.className = "node-pop-grid";
+    for (const [k, v] of rows) {
+      const dt = document.createElement("dt");
+      dt.textContent = k;
+      const dd = document.createElement("dd");
+      dd.textContent = v;
+      grid.append(dt, dd);
+    }
+    const sub = document.createElement("div");
+    sub.className = "node-pop-sub";
+    const shoal = n.limiting_shoal?.trim() ?? "";
+    const shoalText = !shoal ? "" : /^перекат/i.test(shoal) ? shoal : `Перекат ${shoal}`;
+    // «Бар р. Яна / Нижнеянск (входной перекат)» → the settlement after the slash
+    const alias = n.node_name.split("/")[1]?.split("(")[0].trim() ?? "";
+    const place = /перекат/i.test(alias) ? "" : alias;
+    sub.textContent = [place, shoalText, sourceLabel(n.hydropost_status)].filter(Boolean).join(" · ");
+    el.append(grid, sub);
+  }
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "alert-pop-btn node-pop-btn";
+  btn.setAttribute("data-testid", "node-open-hq");
+  btn.append(document.createTextNode("Открыть в Штабе"));
+  btn.insertAdjacentHTML("beforeend", ARROW_RIGHT_SVG);
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    opts.onOpen();
+  });
+  el.append(btn);
+  return { key, el };
 }
 
 function prefersReducedMotion(): boolean {
@@ -397,6 +488,8 @@ interface ArcticMapProps {
   /** Geo-referenced alerts active on the selected date («!» markers). */
   alertPins?: MapAlertPin[];
   onAlertOpen?: (alertId: string) => void;
+  /** «Открыть в Штабе» from a node card: the forecast tab focused on that node. */
+  onNodeOpen?: (node: ForecastNode) => void;
   /** Analytical layer, driven by the compact filter of the legend. */
   layer?: MapLayerMode;
   /** Imperative camera commands for the top bar and the HQ («Показать на карте»). */
@@ -707,7 +800,8 @@ function buildStyleFromTokens(basemap: BasemapMode): StyleSpecification {
         source: "risk-nodes-geo",
         layout: { visibility: "none" },
         paint: {
-          "circle-radius": ["interpolate", ["linear"], ["get", "prob"], 0.2, 16, 0.45, 28, 0.95, 48],
+          // A tight status ring around the node dot, not a blob: the probability itself is in the card
+          "circle-radius": ["interpolate", ["linear"], ["get", "prob"], 0.2, 9, 0.45, 11, 0.95, 13],
           "circle-color": [
             "case",
             [">=", ["get", "prob"], 0.7],
@@ -716,8 +810,9 @@ function buildStyleFromTokens(basemap: BasemapMode): StyleSpecification {
             "#f59e0b",
             "#30aa6e",
           ],
-          "circle-opacity": ["case", [">=", ["get", "prob"], 0.45], 0.34, 0.14],
-          "circle-stroke-width": ["case", [">=", ["get", "prob"], 0.45], 2.2, 1.0],
+          "circle-opacity": ["case", [">=", ["get", "prob"], 0.45], 0.16, 0],
+          "circle-stroke-width": ["case", [">=", ["get", "prob"], 0.45], 1.6, 0],
+          "circle-stroke-opacity": 0.9,
           "circle-stroke-color": [
             "case",
             [">=", ["get", "prob"], 0.7],
@@ -788,6 +883,7 @@ export function ArcticMap({
   nodeRisk,
   alertPins,
   onAlertOpen,
+  onNodeOpen,
   layer,
   controlRef,
 }: ArcticMapProps) {
@@ -809,6 +905,8 @@ export function ArcticMap({
       depthEl: HTMLSpanElement;
       popup: maplibregl.Popup;
       lastPopupHtml: string;
+      pinned: boolean;
+      hideTimer: number;
       lon: number;
       lat: number;
     }>;
@@ -841,6 +939,8 @@ export function ArcticMap({
   const alertMarkersRef = useRef<maplibregl.Marker[]>([]);
   const onAlertOpenRef = useRef(onAlertOpen);
   onAlertOpenRef.current = onAlertOpen;
+  const onNodeOpenRef = useRef(onNodeOpen);
+  onNodeOpenRef.current = onNodeOpen;
   const [fallbackView, setFallbackView] = useState<"basin" | "globe">("basin");
   const [hoveredBeacon, setHoveredBeacon] = useState<{ rid: string; name: string; x: number; y: number } | null>(null);
   const onSelectRegionRef = useRef(onSelectRegion);
@@ -1205,6 +1305,10 @@ export function ArcticMap({
       stopVisibilityWatch?.();
       fleetRef.current?.dispose();
       fleetRef.current = null;
+      for (const it of markerEntriesRef.current.items) {
+        window.clearTimeout(it.hideTimer);
+        it.popup.remove();
+      }
       markersRef.current.forEach((m) => m.remove());
       markersRef.current = [];
       markerEntriesRef.current = { regionId: "", key: "", items: [] };
@@ -1737,19 +1841,22 @@ export function ArcticMap({
     if (!map) return;
     const cam = resolvedCamera;
     const reduced = prefersReducedMotion();
-    const fromGlobe = map.getZoom() < GLOBE_EXIT_ZOOM + 0.6;
+    const fromGlobe = map.getZoom() < GLOBE_FLAT_ZOOM;
     // Intro keeps a slower hero descent; every other globe → basin hop is a quick 520 ms swoop.
     const duration = opts.intro ? 2400 : fromGlobe ? GLOBE_DESCENT.duration : undefined;
     if (cam.bounds) {
-      map.fitBounds(cam.bounds, {
-        padding: { top: 82, bottom: 96, left: 64, right: 112 },
-        maxZoom: 6.75,
-        pitch: is3D ? cam.pitch : 0,
-        bearing: cam.bearing,
-        duration: reduced ? 0 : (duration ?? 750),
-        easing: smoothstep,
-        essential: true,
-      });
+      // Leave room for the river brief on the left and the compact timeline bar at the bottom
+      const wide = map.getContainer().clientWidth > 900;
+      const padding = { top: 82, bottom: 80, left: wide ? 340 : 48, right: wide ? 84 : 48 };
+      const fit = map.cameraForBounds(cam.bounds, { padding, maxZoom: 6.75, bearing: cam.bearing });
+      const sw = cam.bounds[0];
+      const ne = cam.bounds[1];
+      // A basin always lands on the flat map: on narrow screens the fit would fall back onto the globe
+      const zoom = Math.max(fit?.zoom ?? cam.zoom, GLOBE_FLAT_ZOOM + 0.2);
+      const center = fit?.center ?? [(sw[0] + ne[0]) / 2, (sw[1] + ne[1]) / 2];
+      const target = { center, zoom, pitch: is3D ? cam.pitch : 0, bearing: cam.bearing };
+      if (reduced) map.jumpTo(target);
+      else map.flyTo({ ...target, duration: duration ?? 750, easing: smoothstep, essential: true });
     } else if (reduced) {
       map.jumpTo({
         center: cam.center,
@@ -1891,19 +1998,22 @@ export function ArcticMap({
     if (!map || !loaded) return;
     let raf = 0;
     let wasCulled = true;
-    const CULL_BELOW_ZOOM = 3.6;
+    const CULL_BELOW_ZOOM = GLOBE_FLAT_ZOOM;
     const cull = () => {
       raf = 0;
       const zoom = map.getZoom();
       if (zoom >= CULL_BELOW_ZOOM) {
-        if (!wasCulled) return;
-        for (const m of markersRef.current) m.getElement().classList.remove("is-culled");
-        wasCulled = false;
+        if (wasCulled) {
+          for (const m of markersRef.current) m.getElement().classList.remove("is-culled");
+          wasCulled = false;
+        }
+        declutterFlat();
         return;
       }
+      for (const m of markersRef.current) m.getElement().classList.remove("is-label-folded");
       wasCulled = true;
       const center = map.getCenter();
-      const onSphere = zoom < GLOBE_EXIT_ZOOM + 0.65;
+      const onSphere = zoom < GLOBE_FLAT_ZOOM;
       const candidates = markersRef.current
         .map((m) => {
           const el = m.getElement();
@@ -1927,6 +2037,25 @@ export function ArcticMap({
         c.el.classList.toggle("is-culled", !visible);
       }
     };
+    // Flat map: every node dot stays, but a label that would overlap a riskier neighbour's
+    // label (or its «!» pin) folds away; hover still opens the full card.
+    const declutterFlat = () => {
+      const items = markersRef.current
+        .map((m) => {
+          const el = m.getElement();
+          const pill = el.querySelector<HTMLElement>(".shoal-pill");
+          return { el, pt: map.project(m.getLngLat()), w: (pill?.offsetWidth ?? 120) + 14, importance: Number(el.dataset.importance ?? "0.5") };
+        })
+        .sort((a, b) => b.importance - a.importance);
+      const placed: { x0: number; x1: number; y0: number; y1: number }[] = [];
+      for (const it of items) {
+        const box = { x0: it.pt.x - NODE_DOT_RADIUS - 4, x1: it.pt.x + it.w, y0: it.pt.y - 12, y1: it.pt.y + 12 };
+        const hit = placed.some((p) => box.x0 < p.x1 && box.x1 > p.x0 && box.y0 < p.y1 && box.y1 > p.y0);
+        it.el.classList.toggle("is-label-folded", hit);
+        if (!hit) placed.push(box);
+        else placed.push({ x0: it.pt.x - 8, x1: it.pt.x + 8, y0: it.pt.y - 8, y1: it.pt.y + 8 });
+      }
+    };
     const request = () => {
       if (!raf) raf = requestAnimationFrame(cull);
     };
@@ -1936,13 +2065,13 @@ export function ArcticMap({
       map.off("move", request);
       if (raf) cancelAnimationFrame(raf);
     };
-  }, [loaded, forecast?.region_id, forecast?.nodes.length]);
+  }, [loaded, forecast?.region_id, forecast?.nodes.length, mapLayer, noData]);
 
   // Analytical layers live in the tactical view: switching to SAR / risk on the globe descends first
   useEffect(() => {
     if (!loaded || mapLayer === "milp_flows") return;
     const map = mapRef.current;
-    if (map && map.getZoom() < 3.8) flyToRegion();
+    if (map && map.getZoom() < GLOBE_FLAT_ZOOM) flyToRegion();
   }, [mapLayer, loaded]);
 
   // Islands stacked next to the dock (KPI pill) and under the top-left island (left stack,
@@ -1981,7 +2110,6 @@ export function ArcticMap({
     const depthDelta = flowMetrics.isLiveOverride ? flowMetrics.depthShiftCm : 0;
     const nodes = forecast.nodes;
     const nextKey = `${forecast.region_id}|${nodes.map((n) => n.node_id).join(",")}`;
-    const periodLabel = periods[seasonIndex] ?? "прогноз";
 
     const markerRisk = (n: ForecastNode, liveDepth: number): string => {
       if (noData) return "NODATA";
@@ -1990,28 +2118,17 @@ export function ArcticMap({
       return liveDepth < n.lighterage_draft_cm ? "CRITICAL" : liveDepth < n.required_loaded_draft_cm ? "HIGH" : "LOW";
     };
 
-    const buildPopupHtml = (n: ForecastNode, liveDepth: number, probPct: number) => {
-      if (noData) {
-        return `
-        <div style="min-width:200px">
-          <div style="font-weight:600;font-size:13px;margin-bottom:4px">${escapeHtml(n.node_name)}</div>
-          <div>Нет данных за выбранную дату — статус не определён.</div>
-        </div>`;
-      }
-      const hydroLabel = n.hydropost_status.includes("SENTINEL")
-        ? "Спутник Sentinel-2 / SAR (пост в архиве)"
-        : "Гидропост AllRivers + GloFAS";
-      return `
-        <div style="min-width:225px">
-          <div style="font-weight:600;font-size:13px;margin-bottom:4px">${escapeHtml(n.node_name)}</div>
-          <div style="font-size:11px;opacity:0.78;margin-bottom:7px">${escapeHtml(hydroLabel)}</div>
-          <div>Перекат: <strong>${escapeHtml(n.limiting_shoal)}</strong></div>
-          <div>Глубина (${escapeHtml(periodLabel)}): <strong style="font-family:var(--font-mono)">${escapeHtml(liveDepth)} см</strong>${depthDelta !== 0 ? ` <span style="opacity:0.8">(${depthDelta > 0 ? `+${depthDelta}` : depthDelta} см стресс)</span>` : ""}</div>
-          <div>Осадка в грузу: <strong style="font-family:var(--font-mono)">${escapeHtml(n.required_loaded_draft_cm)} см</strong> · Лихтеровка: <strong style="font-family:var(--font-mono)">${escapeHtml(n.lighterage_draft_cm)} см</strong></div>
-          <div>Риск срыва: <strong>${escapeHtml(probPct)}% (${escapeHtml(RISK_LABEL_RU[n.risk_level])})</strong></div>
-        </div>
-      `;
-    };
+    const nodePopup = (n: ForecastNode, liveDepth: number, probPct: number, liveRisk: string) =>
+      buildNodePopup(n, {
+        depth: liveDepth,
+        probPct,
+        risk: liveRisk,
+        noData,
+        stressCm: depthDelta,
+        onOpen: () => onNodeOpenRef.current?.(n),
+      });
+    // Permanent label: name + depth (flows) or name only (risk); probability only in the card
+    const labelMetric = (liveDepth: number) => (noData ? "нет данных" : mapLayer === "disruption_risk" ? "" : `${liveDepth} см`);
 
     const existing = markerEntriesRef.current;
     if (existing.key === nextKey && existing.items.length === nodes.length) {
@@ -2036,8 +2153,9 @@ export function ArcticMap({
         if (entry.nameEl.textContent !== shortName) entry.nameEl.textContent = shortName;
         const nextDepthClass = `shoal-depth readout ${liveRisk}`;
         if (entry.depthEl.className !== nextDepthClass) entry.depthEl.className = nextDepthClass;
-        const nextMetric = noData ? "н/д" : mapLayer === "disruption_risk" ? `P=${probPct}%` : `${liveDepth} см`;
+        const nextMetric = labelMetric(liveDepth);
         if (entry.depthEl.textContent !== nextMetric) entry.depthEl.textContent = nextMetric;
+        entry.depthEl.hidden = !nextMetric;
 
         if (entry.lon !== n.lon || entry.lat !== n.lat) {
           entry.lon = n.lon;
@@ -2045,15 +2163,19 @@ export function ArcticMap({
           entry.marker.setLngLat([n.lon, n.lat]);
         }
 
-        const popupHtml = buildPopupHtml(n, liveDepth, probPct);
-        if (entry.lastPopupHtml !== popupHtml) {
-          entry.lastPopupHtml = popupHtml;
-          entry.popup.setHTML(popupHtml);
+        const card = nodePopup(n, liveDepth, probPct, liveRisk);
+        if (entry.lastPopupHtml !== card.key) {
+          entry.lastPopupHtml = card.key;
+          entry.popup.setDOMContent(card.el);
         }
       }
       return;
     }
 
+    for (const it of existing.items) {
+      window.clearTimeout(it.hideTimer);
+      it.popup.remove();
+    }
     markersRef.current.forEach((m) => m.remove());
     markersRef.current = [];
     const nextItems: typeof markerEntriesRef.current.items = [];
@@ -2082,17 +2204,19 @@ export function ArcticMap({
       nameEl.textContent = shortName;
       const depthEl = document.createElement("span");
       depthEl.className = `shoal-depth readout ${liveRisk}`;
-      depthEl.textContent = noData ? "н/д" : mapLayer === "disruption_risk" ? `P=${probPct}%` : `${liveDepth} см`;
+      depthEl.textContent = labelMetric(liveDepth);
+      depthEl.hidden = !depthEl.textContent;
       pillEl.append(nameEl, depthEl);
       el.append(dotEl, pillEl);
 
-      const popupHtml = buildPopupHtml(n, liveDepth, probPct);
-      const popup = new maplibregl.Popup({ offset: 18, closeOnClick: false }).setHTML(popupHtml);
+      const card = nodePopup(n, liveDepth, probPct, liveRisk);
+      const popup = new maplibregl.Popup({ offset: 14, closeOnClick: true, maxWidth: "280px", className: "node-popup" })
+        .setLngLat([n.lon, n.lat])
+        .setDOMContent(card.el);
 
       // The status dot sits exactly on the node; the label pill trails to the right of the channel point
       const marker = new maplibregl.Marker({ element: el, anchor: "left", offset: [-NODE_DOT_RADIUS, 0] })
         .setLngLat([n.lon, n.lat])
-        .setPopup(popup)
         .addTo(map);
 
       const entry = {
@@ -2104,20 +2228,49 @@ export function ArcticMap({
         nameEl,
         depthEl,
         popup,
-        lastPopupHtml: popupHtml,
+        lastPopupHtml: card.key,
+        pinned: false,
+        hideTimer: 0,
         lon: n.lon,
         lat: n.lat,
       };
 
-      el.addEventListener("click", () => {
+      // Hover shows the card, leaving hides it (with a grace period to reach its button); a click pins it
+      const showCard = () => {
+        window.clearTimeout(entry.hideTimer);
+        if (!entry.popup.isOpen()) entry.popup.setLngLat([entry.lon, entry.lat]).addTo(map);
+      };
+      const hideCardSoon = () => {
+        window.clearTimeout(entry.hideTimer);
+        if (entry.pinned) return;
+        entry.hideTimer = window.setTimeout(() => {
+          if (!entry.pinned) entry.popup.remove();
+        }, 220);
+      };
+      popup.on("open", () => {
+        const pe = popup.getElement();
+        pe?.addEventListener("mouseenter", () => window.clearTimeout(entry.hideTimer));
+        pe?.addEventListener("mouseleave", hideCardSoon);
+      });
+      popup.on("close", () => {
+        entry.pinned = false;
+      });
+      el.addEventListener("mouseenter", showCard);
+      el.addEventListener("mouseleave", hideCardSoon);
+
+      el.addEventListener("click", (ev) => {
+        ev.stopPropagation();
         const currentNode = entry.node;
         onSelectNodeRef.current(currentNode);
+        showCard();
+        entry.pinned = true;
+        const targetZoom = Math.max(map.getZoom(), RIVER_FLY_MIN_ZOOM);
         if (prefersReducedMotion()) {
-          map.jumpTo({ center: [currentNode.lon, currentNode.lat], zoom: 6.1, pitch: is3DRef.current ? 30 : 0 });
+          map.jumpTo({ center: [currentNode.lon, currentNode.lat], zoom: targetZoom, pitch: is3DRef.current ? 30 : 0 });
         } else {
           map.flyTo({
             center: [currentNode.lon, currentNode.lat],
-            zoom: 6.1,
+            zoom: targetZoom,
             pitch: is3DRef.current ? 30 : 0,
             speed: 1.2,
             easing: smoothstep,
@@ -2171,7 +2324,8 @@ export function ArcticMap({
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "alert-pop-btn";
-        btn.textContent = "Открыть в Штабе →";
+        btn.append(document.createTextNode("Открыть в Штабе"));
+        btn.insertAdjacentHTML("beforeend", ARROW_RIGHT_SVG);
         btn.setAttribute("data-testid", "alert-open-hq");
         btn.addEventListener("click", () => onAlertOpenRef.current?.(pin.id));
         row.append(head, body, btn);
@@ -2251,15 +2405,23 @@ export function ArcticMap({
     }
     const map = mapRef.current;
     if (!map) return;
-    map.fitBounds(bounds, {
-      padding: { top: 96, bottom: 150, left: 72, right: 72 },
-      maxZoom: 7.2,
-      pitch: 18,
-      bearing: 0,
-      duration: prefersReducedMotion() ? 0 : map.getZoom() < GLOBE_EXIT_ZOOM + 0.6 ? GLOBE_DESCENT.duration : 1100,
-      easing: smoothstep,
-      essential: true,
-    });
+    const padding = { top: 96, bottom: 150, left: 72, right: 72 };
+    const duration = prefersReducedMotion() ? 0 : map.getZoom() < GLOBE_FLAT_ZOOM ? GLOBE_DESCENT.duration : 1100;
+    // Land straight on the sharp basin imagery: never frame a river wider than z6.2
+    const fit = map.cameraForBounds(bounds, { padding, maxZoom: 7.2, bearing: 0 });
+    if (fit?.center && fit.zoom != null) {
+      map.flyTo({
+        center: fit.center,
+        zoom: Math.max(RIVER_FLY_MIN_ZOOM, fit.zoom),
+        pitch: 18,
+        bearing: 0,
+        duration,
+        easing: smoothstep,
+        essential: true,
+      });
+      return;
+    }
+    map.fitBounds(bounds, { padding, maxZoom: 7.2, pitch: 18, bearing: 0, duration, easing: smoothstep, essential: true });
   };
   const flyToPoint = (lon: number, lat: number, zoom = 6.4) => {
     if (webglUnavailable) {

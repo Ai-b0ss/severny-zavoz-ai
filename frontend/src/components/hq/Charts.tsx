@@ -3,6 +3,7 @@
  * a legend + direct labels for identity (grey hues alone never carry meaning), hover tooltips.
  */
 import { useCallback, useId, useRef, useState, type ReactNode } from "react";
+import { provHint, provLabel, provTone } from "../../ops/labels";
 
 /* ------------------------------------------------------------ helpers */
 
@@ -15,20 +16,22 @@ function niceMax(v: number): number {
 }
 
 function Measured({ children, className, height }: { children: (w: number) => ReactNode; className?: string; height: number }) {
-  const [w, setW] = useState(640);
+  // No guessed width: a chart drawn at a default 640 px before the first measure overflows a phone
+  const [w, setW] = useState<number | null>(null);
   const roRef = useRef<ResizeObserver | null>(null);
   const setRef = useCallback((el: HTMLDivElement | null) => {
     roRef.current?.disconnect();
     roRef.current = null;
-    if (el && typeof ResizeObserver !== "undefined") {
-      setW(Math.max(240, Math.round(el.getBoundingClientRect().width)));
+    if (!el) return;
+    setW(Math.max(240, Math.round(el.getBoundingClientRect().width)));
+    if (typeof ResizeObserver !== "undefined") {
       roRef.current = new ResizeObserver(([e]) => setW(Math.max(240, Math.round(e.contentRect.width))));
       roRef.current.observe(el);
     }
   }, []);
   return (
     <div ref={setRef} className={className} style={{ height, position: "relative" }}>
-      {children(w)}
+      {w != null && children(w)}
     </div>
   );
 }
@@ -75,6 +78,8 @@ export function AreaChart({
   refLines = [],
   testId,
   ariaLabel,
+  xTickValues,
+  xTipFormat,
 }: {
   series: XYSeries[];
   height?: number;
@@ -84,6 +89,10 @@ export function AreaChart({
   refLines?: Array<{ y: number; label: string; tone?: "neutral" | "critical" }>;
   testId?: string;
   ariaLabel: string;
+  /** Explicit x tick positions (e.g. week starts); default: up to 5 evenly spaced. */
+  xTickValues?: number[];
+  /** Tooltip title for the hovered x (default: xFormat). */
+  xTipFormat?: (x: number) => string;
 }) {
   const [hover, setHover] = useState<number | null>(null);
   const all = series.flatMap((s) => s.points);
@@ -93,6 +102,8 @@ export function AreaChart({
   const xMax = Math.max(...all.map((p) => p.x));
   const top = yMax ?? niceMax(Math.max(...all.map((p) => p.y), ...refLines.map((r) => r.y)) * 1.05);
   const xsSorted = Array.from(new Set(all.map((p) => p.x))).sort((a, b) => a - b);
+  const areaColor = series.find((s) => s.variant === "area")?.color ?? "var(--ui-strong)";
+  const tipTitle = xTipFormat ?? xFormat;
 
   return (
     <Measured className="chart" height={height}>
@@ -103,15 +114,17 @@ export function AreaChart({
         const sx = (x: number) => m.l + (xMax === xMin ? iw / 2 : ((x - xMin) / (xMax - xMin)) * iw);
         const sy = (y: number) => m.t + ih - (y / top) * ih;
         const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * top);
-        const xTicks = xsSorted.length <= 6 ? xsSorted : [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(xMin + f * (xMax - xMin)));
+        const xTicks =
+          xTickValues?.filter((x) => x >= xMin && x <= xMax) ??
+          (xsSorted.length <= 6 ? xsSorted : [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(xMin + f * (xMax - xMin))));
         const hoverX = hover != null ? xsSorted[hover] : null;
         return (
           <>
             <svg width={w} height={height} role="img" aria-label={ariaLabel} data-testid={testId}>
               <defs>
                 <linearGradient id={gid} x1="0" x2="0" y1="0" y2="1">
-                  <stop offset="0%" stopColor="var(--ui-strong)" stopOpacity="0.28" />
-                  <stop offset="100%" stopColor="var(--ui-strong)" stopOpacity="0.02" />
+                  <stop offset="0%" stopColor={areaColor} stopOpacity="0.32" />
+                  <stop offset="100%" stopColor={areaColor} stopOpacity="0.02" />
                 </linearGradient>
               </defs>
               {ticks.map((t) => (
@@ -185,12 +198,17 @@ export function AreaChart({
               />
             </svg>
             {hoverX != null && (
-              <div className="chart-tip" style={{ left: Math.min(w - 170, Math.max(0, sx(hoverX) + 10)), top: 8 }} role="status">
-                <strong>{xFormat(hoverX)}</strong>
+              <div
+                className="chart-tip"
+                style={sx(hoverX) > w - 210 ? { right: Math.max(0, w - sx(hoverX) + 10), top: 8 } : { left: Math.max(0, sx(hoverX) + 10), top: 8 }}
+                role="status"
+              >
+                <strong>{tipTitle(hoverX)}</strong>
                 {series.map((s) => {
                   const p = s.points.find((q) => q.x === hoverX);
                   return p ? (
-                    <span key={s.id}>
+                    <span key={s.id} className="tip-row">
+                      <i className="tip-swatch" style={{ background: s.color ?? "var(--ui-accent)" }} aria-hidden="true" />
                       {s.label}: <b className="tnum">{yFormat(p.y)}</b>
                     </span>
                   ) : null;
@@ -252,33 +270,41 @@ export function DonutChart({
                   r={r}
                   fill="none"
                   stroke={s.color}
-                  strokeWidth={hover === s.id ? sw + 4 : sw}
+                  strokeWidth={hover === s.id ? sw + 5 : sw}
                   strokeDasharray={`${dash} ${c - dash}`}
+                  className={`donut-seg ${hover && hover !== s.id ? "is-dim" : ""}`}
                   strokeDashoffset={-acc}
                   onMouseEnter={() => setHover(s.id)}
                   onMouseLeave={() => setHover(null)}
                 >
-                  <title>{`${s.label}: ${format(s.value)} (${((s.value / total) * 100).toFixed(1)}%)`}</title>
+                  <title>{`${s.label}: ${format(s.value)} (${((s.value / total) * 100).toFixed(1).replace(".", ",")}%)`}</title>
                 </circle>
               );
               acc += len;
               return el;
             })}
         </g>
-        <text x={size / 2} y={size / 2 - 2} textAnchor="middle" className="donut-value tnum">
-          {centerValue}
-        </text>
-        <text x={size / 2} y={size / 2 + 16} textAnchor="middle" className="donut-label">
-          {centerLabel}
-        </text>
+        {(() => {
+          const hs = hover ? segments.find((x) => x.id === hover) : null;
+          return (
+            <>
+              <text x={size / 2} y={size / 2 - 2} textAnchor="middle" className="donut-value tnum">
+                {hs && total > 0 ? `${((hs.value / total) * 100).toFixed(1).replace(".", ",")}%` : centerValue}
+              </text>
+              <text x={size / 2} y={size / 2 + 16} textAnchor="middle" className="donut-label">
+                {hs ? hs.label : centerLabel}
+              </text>
+            </>
+          );
+        })()}
       </svg>
       <ul className="donut-legend">
         {segments.map((s) => (
-          <li key={s.id} className={hover === s.id ? "is-hover" : ""} onMouseEnter={() => setHover(s.id)} onMouseLeave={() => setHover(null)}>
+          <li key={s.id} className={hover === s.id ? "is-hover" : hover ? "is-dim" : ""} onMouseEnter={() => setHover(s.id)} onMouseLeave={() => setHover(null)}>
             <SwatchBox color={s.color} />
             <span className="dl-label">{s.label}</span>
             <span className="dl-val tnum">{format(s.value)}</span>
-            <span className="dl-share tnum">{total > 0 ? `${((s.value / total) * 100).toFixed(1)}%` : "н/д"}</span>
+            <span className="dl-share tnum">{total > 0 ? `${((s.value / total) * 100).toFixed(1).replace(".", ",")}%` : "н/д"}</span>
           </li>
         ))}
       </ul>
@@ -310,13 +336,20 @@ export function PairedBars({ metrics, labelA, labelB }: { metrics: PairedMetric[
         const bar = (v: number | null, cls: string, label: string, prov: string) => {
           const bh = v == null ? 0 : Math.max(2, (v / max) * h);
           return (
-            <div className="pb-col" title={`${label}: ${v == null ? "н/д" : `${m.format(v)} ${m.unit}`} · ${prov}`}>
-              <span className="pb-val tnum">{v == null ? "н/д" : m.format(v)}</span>
+            <div className={`pb-col ${v == null ? "is-empty" : ""}`} title={`${label}: ${v == null ? "не учитывалось" : `${m.format(v)} ${m.unit}`}${prov ? ` · ${provLabel(prov)}` : ""}`}>
+              <span className="pb-val tnum">{v == null ? "—" : m.format(v)}</span>
               <div className="pb-track" style={{ height: h }}>
                 {v != null && <div className={`pb-bar ${cls}`} style={{ height: bh }} />}
               </div>
               <span className="pb-cap">{label}</span>
-              <span className={`prov-tag prov-${prov}`}>{PROV_RU[prov] ?? prov}</span>
+              {prov && v != null ? (
+                <span className={`prov-tag prov-t-${provTone(prov)}`} title={provHint(prov)}>
+                  <i className="prov-dot" aria-hidden="true" />
+                  {provLabel(prov)}
+                </span>
+              ) : (
+                <span className="prov-tag">не учитывалось</span>
+              )}
             </div>
           );
         };
@@ -333,7 +366,7 @@ export function PairedBars({ metrics, labelA, labelB }: { metrics: PairedMetric[
               {bar(m.b, "is-b", labelB, m.provenanceB)}
             </div>
             <div className={`pb-delta tnum ${delta == null ? "" : good ? "is-good" : "is-bad"}`}>
-              {delta == null ? "Δ н/д" : `Δ ${delta > 0 ? "+" : delta < 0 ? "−" : ""}${m.format(Math.abs(delta))} ${m.unit}`}
+              {delta == null ? "Сравнение недоступно" : `Δ ${delta > 0 ? "+" : delta < 0 ? "−" : ""}${m.format(Math.abs(delta))} ${m.unit}`}
             </div>
           </figure>
         );
@@ -342,36 +375,47 @@ export function PairedBars({ metrics, labelA, labelB }: { metrics: PairedMetric[
   );
 }
 
-export const PROV_RU: Record<string, string> = {
-  FACT_2026: "Факт",
-  FACT_SENTINEL2_STAC: "Факт ДЗЗ",
-  MODEL: "Модель",
-  ASSUMPTION: "Допущение",
-};
+export { PROV_RU } from "../../ops/labels";
 
 /* ------------------------------------------------------------ forecast chart */
 
 export interface ForecastChartData {
   fact: XYPoint[];
+  /** Base forecast (median). */
   p50: XYPoint[];
+  /** Cautious risk corridor: lo = cautious estimate (p05), hi = base forecast. */
   band: Array<{ x: number; lo: number; hi: number }>;
   asOfX: number | null;
+  /** Loaded river vessel: required depth, cm. */
   threshold: number;
+  /** Shallow-draft barge (lighter): required depth, cm. */
   lighterThreshold?: number | null;
 }
 
-export function ForecastChart({ data, xFormat, height = 280 }: { data: ForecastChartData; xFormat: (x: number) => string; height?: number }) {
+export type PassVerdict = { label: string; tone: "ok" | "warn" | "high" | "critical" };
+
+/** Passability verdict of one forecast day for the dispatcher. */
+export function passVerdict(p50: number, p05: number, ship: number, barge: number | null | undefined): PassVerdict {
+  if (p05 >= ship) return { label: "Пройдёт судно", tone: "ok" };
+  if (p50 >= ship) return { label: "Пройдёт судно, есть риск", tone: "warn" };
+  if (barge != null && p50 >= barge) return { label: "Только баржа", tone: "high" };
+  return { label: "Стоп", tone: "critical" };
+}
+
+export function ForecastChart({ data, xFormat, height = 320 }: { data: ForecastChartData; xFormat: (x: number) => string; height?: number }) {
   const [hover, setHover] = useState<number | null>(null);
+  const gid = `fc-${useId().replace(/:/g, "")}`;
   const xs = [...data.fact.map((p) => p.x), ...data.p50.map((p) => p.x)];
   if (!xs.length) return <div className="chart-empty">Нет данных прогноза</div>;
   const xMin = Math.min(...xs);
   const xMax = Math.max(...xs);
-  const yTop = niceMax(Math.max(...data.fact.map((p) => p.y), ...data.p50.map((p) => p.y), ...data.band.map((b) => b.hi), data.threshold) * 1.08);
+  const yTop = niceMax(Math.max(...data.fact.map((p) => p.y), ...data.p50.map((p) => p.y), ...data.band.map((b) => b.hi), data.threshold) * 1.1);
   const allX = Array.from(new Set(xs)).sort((a, b) => a - b);
+  const lighter = data.lighterThreshold ?? null;
   return (
-    <Measured className="chart" height={height}>
+    <Measured className="chart fc-chart" height={height}>
       {(w) => {
-        const m = { l: 48, r: 14, t: 14, b: 26 };
+        const m = { l: 52, r: 16, t: 30, b: 28 };
         const iw = w - m.l - m.r;
         const ih = height - m.t - m.b;
         const sx = (x: number) => m.l + ((x - xMin) / Math.max(1, xMax - xMin)) * iw;
@@ -388,9 +432,21 @@ export function ForecastChart({ data, xFormat, height = 280 }: { data: ForecastC
         const xTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => xMin + f * (xMax - xMin));
         const hx = hover != null ? allX[hover] : null;
         const at = (pts: XYPoint[], x: number) => pts.find((p) => p.x === x);
+        const fcStart = data.asOfX != null ? sx(data.asOfX) : null;
+        const tipFact = hx != null ? at(data.fact, hx) : undefined;
+        const tipP50 = hx != null ? at(data.p50, hx) : undefined;
+        const tipBand = hx != null ? data.band.find((b) => b.x === hx) : undefined;
+        const verdict = tipP50 && tipBand ? passVerdict(tipP50.y, tipBand.lo, data.threshold, lighter) : null;
         return (
           <>
-            <svg width={w} height={height} role="img" aria-label="Прогноз глубины на перекате: факт, прогноз p50 и интервал p05–p50" data-testid="forecast-chart">
+            <svg width={w} height={height} role="img" aria-label="Глубина на перекате: факт замеров, базовый прогноз на 14 суток и осторожный коридор риска" data-testid="forecast-chart">
+              <defs>
+                <linearGradient id={`${gid}-band`} x1="0" x2="0" y1="0" y2="1">
+                  <stop offset="0%" stopColor="var(--viz-plan)" stopOpacity="0.26" />
+                  <stop offset="100%" stopColor="var(--viz-plan)" stopOpacity="0.1" />
+                </linearGradient>
+              </defs>
+              {fcStart != null && <rect x={fcStart} y={m.t} width={Math.max(0, w - m.r - fcStart)} height={ih} className="fc-zone" />}
               {ticks.map((t) => (
                 <g key={t}>
                   <line x1={m.l} x2={w - m.r} y1={sy(t)} y2={sy(t)} className="grid" />
@@ -399,38 +455,44 @@ export function ForecastChart({ data, xFormat, height = 280 }: { data: ForecastC
                   </text>
                 </g>
               ))}
+              <text x={m.l - 8} y={m.t - 12} className="tick" textAnchor="end">
+                см
+              </text>
               {xTicks.map((x, i) => (
                 <text key={i} x={sx(x)} y={height - 8} className="tick" textAnchor={i === 0 ? "start" : i === 4 ? "end" : "middle"}>
                   {xFormat(x)}
                 </text>
               ))}
-              {band && <path d={band} className="fc-band" />}
-              <line x1={m.l} x2={w - m.r} y1={sy(data.threshold)} y2={sy(data.threshold)} className="ref-line is-critical" />
-              <text x={m.l + 4} y={sy(data.threshold) - 5} className="ref-label is-critical">
-                Порог проходимости {data.threshold} см (осадка в грузу)
+              {band && <path d={band} fill={`url(#${gid}-band)`} className="fc-band-fill" />}
+              <line x1={m.l} x2={w - m.r} y1={sy(data.threshold)} y2={sy(data.threshold)} className="ref-line is-critical fc-ship" />
+              <text x={m.l + 6} y={sy(data.threshold) - 6} className="ref-label fc-ship-label">
+                Судно с грузом · {data.threshold} см
               </text>
-              {data.lighterThreshold != null && (
+              {lighter != null && (
                 <>
-                  <line x1={m.l} x2={w - m.r} y1={sy(data.lighterThreshold)} y2={sy(data.lighterThreshold)} className="ref-line" />
-                  <text x={m.l + 4} y={sy(data.lighterThreshold) - 5} className="ref-label">
-                    Лихтер {data.lighterThreshold} см
+                  <line x1={m.l} x2={w - m.r} y1={sy(lighter)} y2={sy(lighter)} className="ref-line fc-barge" />
+                  <text x={m.l + 6} y={sy(lighter) - 6} className="ref-label fc-barge-label">
+                    Мелкосидящая баржа · {lighter} см
                   </text>
                 </>
               )}
               {data.asOfX != null && (
                 <g>
-                  <line x1={sx(data.asOfX)} x2={sx(data.asOfX)} y1={m.t} y2={m.t + ih} className="asof-line" />
-                  <text x={sx(data.asOfX) + 4} y={m.t + 10} className="ref-label">
-                    Дата расчёта
+                  <line x1={sx(data.asOfX)} x2={sx(data.asOfX)} y1={m.t - 8} y2={m.t + ih} className="asof-line" />
+                  <text x={sx(data.asOfX)} y={m.t - 14} className="fc-asof-label" textAnchor={sx(data.asOfX) > w - 150 ? "end" : "middle"}>
+                    Сегодня · дата расчёта
                   </text>
                 </g>
               )}
-              <path d={path(data.fact)} fill="none" stroke="var(--ui-accent)" strokeWidth="2" strokeLinejoin="round" />
+              <path d={path(data.fact)} fill="none" className="fc-fact-line" />
               {data.fact.map((p) => (
-                <circle key={p.x} cx={sx(p.x)} cy={sy(p.y)} r="3" fill="var(--ui-accent)" />
+                <circle key={p.x} cx={sx(p.x)} cy={sy(p.y)} r="3.5" className="fc-fact-dot" />
               ))}
-              <path d={path(data.p50)} fill="none" stroke="var(--ui-accent)" strokeWidth="2" strokeDasharray="5 4" />
+              <path d={path(data.p50)} fill="none" className="fc-p50-line" />
               {hx != null && <line x1={sx(hx)} x2={sx(hx)} y1={m.t} y2={m.t + ih} className="crosshair" />}
+              {tipP50 && <circle cx={sx(tipP50.x)} cy={sy(tipP50.y)} r="4.5" className="fc-hover-dot" />}
+              {tipBand && <circle cx={sx(tipBand.x)} cy={sy(tipBand.lo)} r="3.5" className="fc-hover-dot is-lo" />}
+              {tipFact && <circle cx={sx(tipFact.x)} cy={sy(tipFact.y)} r="5" className="fc-hover-dot is-fact" />}
               <rect
                 x={m.l}
                 y={m.t}
@@ -450,23 +512,31 @@ export function ForecastChart({ data, xFormat, height = 280 }: { data: ForecastC
               />
             </svg>
             {hx != null && (
-              <div className="chart-tip" style={{ left: Math.min(w - 180, Math.max(0, sx(hx) + 10)), top: 8 }} role="status">
+              <div
+                className="chart-tip fc-tip"
+                style={sx(hx) > w - 230 ? { right: Math.max(0, w - sx(hx) + 12), top: m.t } : { left: Math.max(0, sx(hx) + 12), top: m.t }}
+                role="status"
+              >
                 <strong>{xFormat(hx)}</strong>
-                {at(data.fact, hx) && (
-                  <span>
-                    Факт (медиана периода): <b className="tnum">{Math.round(at(data.fact, hx)!.y)} см</b>
+                {tipFact && (
+                  <span className="tip-row">
+                    <i className="tip-swatch" style={{ background: "var(--ui-text)" }} aria-hidden="true" />
+                    Факт замера: <b className="tnum">{Math.round(tipFact.y)} см</b>
                   </span>
                 )}
-                {at(data.p50, hx) && (
-                  <span>
-                    Прогноз p50: <b className="tnum">{Math.round(at(data.p50, hx)!.y)} см</b>
+                {tipP50 && (
+                  <span className="tip-row">
+                    <i className="tip-swatch" style={{ background: "var(--viz-plan)" }} aria-hidden="true" />
+                    Базовый прогноз: <b className="tnum">{Math.round(tipP50.y)} см</b>
                   </span>
                 )}
-                {data.band.find((b) => b.x === hx) && (
-                  <span>
-                    p05: <b className="tnum">{Math.round(data.band.find((b) => b.x === hx)!.lo)} см</b>
+                {tipBand && (
+                  <span className="tip-row">
+                    <i className="tip-swatch is-soft" style={{ background: "var(--viz-plan)" }} aria-hidden="true" />
+                    С безопасным запасом: <b className="tnum">{Math.round(tipBand.lo)} см</b>
                   </span>
                 )}
+                {verdict && <span className={`tip-verdict is-${verdict.tone}`}>{verdict.label}</span>}
               </div>
             )}
           </>

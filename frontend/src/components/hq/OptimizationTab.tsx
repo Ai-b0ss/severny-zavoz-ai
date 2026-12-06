@@ -18,6 +18,9 @@ import { Card, ErrorNote, HqHeader, ProvTag } from "./ui";
 
 type Goal = "volume" | "cost" | "risk" | "balanced";
 
+/** Status of the 411-FZ service-level check in plain words. */
+const SLO_RU: Record<string, string> = { PASS: "в норме", OK: "в норме", WARN: "под риском", FAIL: "нарушение", BREACH: "нарушение" };
+
 /** Each goal selects a strategy of the HiGHS ε-constraint Pareto portfolio (fixed 14-day horizon). */
 const GOALS: Array<{ id: Goal; label: string; strategy: string; hint: string }> = [
   { id: "volume", label: "Максимизация объёма доставки", strategy: "max_cat1_pre_freeze", hint: "Максимум своевременного завоза до ледостава" },
@@ -102,7 +105,7 @@ export function OptimizationTab() {
       ops.addJournal({
         kind: "run",
         regionId: r.regionId,
-        title: "Запуск оптимизации (Pareto HiGHS MILP)",
+        title: "Запуск оптимизации плана",
         detail: `Цель: ${GOALS.find((g) => g.id === r.goal)?.label}; исключено мер: ${r.excluded.length}; баржи ${r.allowLighterage ? "да" : "нет"}, зимники ${r.allowWinter ? "да" : "нет"}; ${Math.round(r.wallMs)} мс`,
       });
     },
@@ -147,18 +150,18 @@ export function OptimizationTab() {
         idempotency_key: newId(),
         approved_by: "Диспетчер штаба",
         reason_code: red ? `GOAL_${goalSpec.id.toUpperCase()}` : undefined,
-        reason_text: `Цель: ${goalSpec.label}; стратегия ${chosen.strategy_id} (${chosen.label_ru}), SHA ${chosen.plan_sha256.slice(0, 12)}${reason.trim() ? `; ${reason.trim()}` : ""}`.slice(0, 500),
+        reason_text: `Цель: ${goalSpec.label}; стратегия «${chosen.label_ru}»${reason.trim() ? `; ${reason.trim()}` : ""}`.slice(0, 500),
         confirm_red_override: red ? confirmRed : false,
       });
     },
     onSuccess: (res) => {
       void b.refetchJournal();
-      setDecision(`Решение записано в журнал LATCH (${res.commit_id}), Shadow Mode — без записи во ФГИС.`);
+      setDecision(`Решение записано в журнал решений (№ ${res.commit_id}). Режим советчика: в государственные системы ничего не отправляется.`);
       ops.addJournal({
         kind: "decision",
         regionId,
         title: `Рекомендация принята: ${goalSpec.label}`,
-        detail: `Стратегия ${chosen?.label_ru}; коммит ${res.commit_id}; SLO 411-ФЗ ${res.slo_411fz_status}`,
+        detail: `Стратегия ${chosen?.label_ru}; запись № ${res.commit_id}; требования 411-ФЗ — ${SLO_RU[res.slo_411fz_status] ?? res.slo_411fz_status}`,
       });
       if (optimizationTarget?.alertId) {
         const a = ops.alerts.find((x) => x.id === optimizationTarget.alertId);
@@ -240,9 +243,9 @@ export function OptimizationTab() {
             </button>
             <span className="muted small tnum" role="status">
               {run.isPending
-                ? "HiGHS MILP решает портфель стратегий…"
+                ? "Оптимизатор сравнивает стратегии…"
                 : result
-                  ? `Готово: ${Math.round(result.wallMs)} мс (солвер ${fmtNum(result.portfolio.compute_ms, 1)} мс)`
+                  ? `Готово за ${Math.round(result.wallMs)} мс (расчёт плана ${fmtNum(result.portfolio.compute_ms, 1)} мс)`
                   : "Расчёт ещё не запускался"}
             </span>
           </div>
@@ -252,17 +255,17 @@ export function OptimizationTab() {
         <div className="stack">
           {!result ? (
             <Card title="Рекомендация" testId="opt-empty">
-              <p className="muted">Выберите цель и меры, затем запустите расчёт. Сценарий рассчитывается HiGHS MILP на 14-суточном прогнозе.</p>
+              <p className="muted">Выберите цель и меры, затем запустите расчёт. Оптимальный план рассчитывается на 14 суток по прогнозу глубины.</p>
             </Card>
           ) : !chosen ? (
-            <ErrorNote text="Солвер не вернул стратегию для выбранной цели." />
+            <ErrorNote text="Оптимизатор не вернул стратегию для выбранной цели." />
           ) : (
             <>
               <Card
                 title={`Рекомендация: ${goalSpec.label}`}
                 sub={`Стратегия портфеля: ${chosen.label_ru}`}
                 testId="opt-result"
-                action={<span className={`slo slo-${chosen.slo_411fz_status}`}>SLO 411-ФЗ: {chosen.slo_411fz_status}</span>}
+                action={<span className={`slo slo-${chosen.slo_411fz_status}`} title={`Статус проверки 411-ФЗ: ${chosen.slo_411fz_status}`}>411-ФЗ: {SLO_RU[chosen.slo_411fz_status] ?? chosen.slo_411fz_status}</span>}
               >
                 <p>{chosen.hypothesis_ru}</p>
                 <p className="muted">{chosen.tradeoff_ru}</p>
@@ -302,7 +305,7 @@ export function OptimizationTab() {
                 {!quote ? (
                   <div className="btn-row">
                     <button type="button" className="ui-btn ui-btn-primary" onClick={() => quoteMut.mutate()} disabled={quoteMut.isPending} data-testid="opt-accept">
-                      <Check size={14} aria-hidden="true" /> {quoteMut.isPending ? "Котировка…" : "Принять"}
+                      <Check size={14} aria-hidden="true" /> {quoteMut.isPending ? "Оценка…" : "Принять"}
                     </button>
                     <button type="button" className="ui-btn" onClick={() => setRejectOpen((v) => !v)} aria-expanded={rejectOpen} data-testid="opt-reject">
                       <X size={14} aria-hidden="true" /> Отклонить
@@ -311,8 +314,8 @@ export function OptimizationTab() {
                 ) : (
                   <div className="quote" data-testid="opt-quote">
                     <p>
-                      Котировка LATCH: Δ {fmtNum(quote.delta_cost_mln_rub, 1)} млн ₽, авиарейсы {fmtNum(quote.delta_aviation_flights)}, SLO 411-ФЗ{" "}
-                      <b>{quote.slo_411fz_status}</b>, уровень <b>{quote.risk_tier === "red" ? "красный" : "зелёный"}</b>.
+                      Оценка решения: Δ {fmtNum(quote.delta_cost_mln_rub, 1)} млн ₽, авиарейсы {fmtNum(quote.delta_aviation_flights)}, требования 411-ФЗ —{" "}
+                      <b>{SLO_RU[quote.slo_411fz_status] ?? quote.slo_411fz_status}</b>, уровень <b>{quote.risk_tier === "red" ? "красный" : "зелёный"}</b>.
                     </p>
                     {quote.price_of_override_ru && <p className="muted small">{quote.price_of_override_ru}</p>}
                     {redQuote && (
@@ -354,7 +357,7 @@ export function OptimizationTab() {
                   </div>
                 )}
                 {(quoteMut.isError || commitMut.isError) && (
-                  <ErrorNote text={((quoteMut.error ?? commitMut.error) as Error | null)?.message ?? "Ошибка LATCH"} />
+                  <ErrorNote text={((quoteMut.error ?? commitMut.error) as Error | null)?.message ?? "Не удалось записать решение"} />
                 )}
               </Card>
             </>

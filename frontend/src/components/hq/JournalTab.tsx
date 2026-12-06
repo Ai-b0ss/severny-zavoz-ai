@@ -13,7 +13,7 @@ interface Row {
   region: string;
   title: string;
   detail: string;
-  source: "LATCH API" | "Локально";
+  source: "Сервер штаба" | "Локально";
 }
 
 export function JournalTab() {
@@ -30,9 +30,9 @@ export function JournalTab() {
         kind: "decision" as const,
         regionId: e.region_id,
         region: regionName(e.region_id),
-        title: `Коммит LATCH: ${e.risk_tier === "red" ? "красный" : "зелёный"} уровень, SLO 411-ФЗ ${e.slo_411fz_status}`,
+        title: `Решение диспетчера: ${e.risk_tier === "red" ? "красный" : "зелёный"} уровень риска, требования 411-ФЗ — ${({ PASS: "в норме", OK: "в норме", WARN: "под риском", FAIL: "нарушение", BREACH: "нарушение" } as Record<string, string>)[e.slo_411fz_status] ?? e.slo_411fz_status}`,
         detail: `${e.reason_text ?? "Без комментария"} · Δ ${fmtNum(e.delta_cost_mln_rub, 1)} млн ₽, авиарейсы ${fmtNum(e.delta_aviation_flights)} · ${e.approved_by ?? "—"}`,
-        source: "LATCH API" as const,
+        source: "Сервер штаба" as const,
       }))
     );
     const local: Row[] = journal.map((j) => ({ ...j, region: regionName(j.regionId), source: "Локально" as const }));
@@ -55,7 +55,7 @@ export function JournalTab() {
   return (
     <div className="hq-page" data-testid="tab-journal">
       <HqHeader title="Журнал действий" />
-      <Card sub="Журнал LATCH сервера (/hitl/journal) и локальные действия штаба (сохраняются в браузере между перезагрузками)">
+      <Card title="Журнал решений диспетчера" sub="Решения, записанные на сервере штаба, и локальные действия (сохраняются в браузере между перезагрузками)">
         <DataTable
           testId="journal-table"
           data={rows}

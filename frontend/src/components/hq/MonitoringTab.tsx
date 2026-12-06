@@ -156,7 +156,7 @@ export function MonitoringTab() {
       { id: "voy", header: "Рейсы", accessorFn: (r) => r.voyages_count ?? null, cell: ({ getValue }) => <span className="tnum">{fmtNum(getValue() as number | null)}</span> },
       { id: "cost", header: "Млн ₽", accessorFn: (r) => r.cost_mln_rub, cell: ({ getValue }) => <span className="tnum">{fmtNum(getValue() as number, 1)}</span> },
       { id: "due", header: "Срок (план)", accessorFn: (r) => r.dueDate ?? "", cell: ({ row }) => <span className="tnum">{fmtDate(row.original.dueDate)}</span> },
-      { id: "gps", header: "GPS факт", enableSorting: false, cell: () => <span className="muted">н/д (модельный план)</span> },
+      { id: "gps", header: "GPS факт", enableSorting: false, cell: () => <span className="muted" title="GPS-трекинг судов в данных нет: позиции по модельному плану">нет данных · модельный план</span> },
     ],
     []
   );
@@ -193,7 +193,7 @@ export function MonitoringTab() {
             <span className="load-track">
               <span className="load-fill" style={{ width: `${Math.min(100, row.original.loadPct ?? 0)}%` }} />
             </span>
-            <span className="tnum">{row.original.loadPct == null ? "н/д" : `${Math.round(row.original.loadPct)}%`}</span>
+            <span className="tnum">{row.original.loadPct == null ? "нет данных" : `${Math.round(row.original.loadPct)}%`}</span>
           </span>
         ),
       },
@@ -207,7 +207,7 @@ export function MonitoringTab() {
           </span>
         ),
       },
-      { id: "gps", header: "Позиция", enableSorting: false, cell: () => <span className="muted">н/д (модельный план)</span> },
+      { id: "gps", header: "Позиция", enableSorting: false, cell: () => <span className="muted" title="GPS-трекинг судов в данных нет: позиции по модельному плану">нет данных · модельный план</span> },
     ],
     []
   );
@@ -219,8 +219,8 @@ export function MonitoringTab() {
       { id: "pop", header: "Население", accessorFn: (r) => r.population, cell: ({ getValue }) => <span className="tnum">{fmtNum(getValue() as number | null)}</span> },
       { id: "demand", header: "Спрос, т", accessorFn: (r) => r.demand, cell: ({ getValue }) => <span className="tnum">{fmtNum(getValue() as number | null)}</span> },
       { id: "fact", header: "Завезено 2026", accessorFn: (r) => r.factPct, cell: ({ row }) => <span className="tnum">{fmtNum(row.original.delivered)} т · {fmtPct(row.original.factPct)}</span> },
-      { id: "depth", header: "Глубина на дату", accessorFn: (r) => r.depth, cell: ({ getValue }) => <span className="tnum">{getValue() == null ? "н/д" : `${getValue()} см`}</span> },
-      { id: "stock", header: "Остаток склада", enableSorting: false, cell: () => <span className="muted">н/д (нет данных складов)</span> },
+      { id: "depth", header: "Глубина на дату", accessorFn: (r) => r.depth, cell: ({ getValue }) => <span className="tnum">{getValue() == null ? "нет данных" : `${getValue()} см`}</span> },
+      { id: "stock", header: "Остаток склада", enableSorting: false, cell: () => <span className="muted">нет данных складов</span> },
       { id: "prov", header: "Источник", accessorFn: (r) => r.provenance, cell: ({ getValue }) => <ProvTag p={getValue() as string} /> },
     ],
     []

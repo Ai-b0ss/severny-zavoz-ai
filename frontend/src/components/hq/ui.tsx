@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { AlertTriangle, RefreshCw } from "lucide-react";
-import { PROV_RU } from "./Charts";
+import { provHint, provLabel, provTone } from "../../ops/labels";
 import { RIVERS, fmtDateLong, type RiverFilter } from "../../ops/model";
 import { useOps } from "../../ops/context";
 
@@ -35,11 +35,13 @@ export function Card({
   );
 }
 
+/** Quiet provenance mark: a coloured dot and a short Russian word; the meaning is in the tooltip. */
 export function ProvTag({ p }: { p: string | null | undefined }) {
   if (!p) return null;
   return (
-    <span className={`prov-tag prov-${p}`} title={`Источник: ${p}`}>
-      {PROV_RU[p] ?? p}
+    <span className={`prov-tag prov-t-${provTone(p)}`} title={provHint(p)}>
+      <i className="prov-dot" aria-hidden="true" />
+      {provLabel(p)}
     </span>
   );
 }
@@ -97,18 +99,42 @@ export function Skeleton({ h = 120 }: { h?: number }) {
   return <div className="skel" style={{ height: h }} aria-busy="true" aria-label="Загрузка" />;
 }
 
-export function Kpi({ label, value, unit, sub, prov, tone }: { label: string; value: string; unit?: string; sub?: ReactNode; prov?: string | null; tone?: string }) {
+export function Kpi({
+  label,
+  value,
+  unit,
+  sub,
+  prov,
+  tone,
+  extra,
+  hint,
+}: {
+  label: string;
+  value: string;
+  unit?: string;
+  sub?: ReactNode;
+  prov?: string | null;
+  tone?: string;
+  /** Second line under the number (e.g. the effect of the system plan). */
+  extra?: ReactNode;
+  hint?: string;
+}) {
   return (
-    <div className={`kpi ${tone ? `kpi-${tone}` : ""}`}>
+    <div className={`kpi ${tone ? `kpi-${tone}` : ""}`} title={hint}>
       <div className="kpi-label">
         <span>{label}</span>
-        <ProvTag p={prov} />
       </div>
       <div className="kpi-value tnum">
         {value}
         {unit && value !== "н/д" && <span className="kpi-unit">{unit}</span>}
       </div>
-      {sub && <div className="kpi-sub">{sub}</div>}
+      {extra && <div className="kpi-extra">{extra}</div>}
+      {(sub || prov) && (
+        <div className="kpi-foot">
+          {sub && <span className="kpi-sub">{sub}</span>}
+          <ProvTag p={prov} />
+        </div>
+      )}
     </div>
   );
 }

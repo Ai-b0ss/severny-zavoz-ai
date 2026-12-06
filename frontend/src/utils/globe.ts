@@ -18,12 +18,14 @@ export const GLOBE_CAMERA = {
 
 /**
  * Globe ↔ basin threshold ("press-down" model):
- * the sphere flattens into the tactical 2D map once zoom reaches 2.35 and rolls back
- * into the globe when zooming out below 2.3 — a small hysteresis band so the dock and
- * HUD never flicker while the wheel hovers around the threshold.
+ * the sphere stays a clean sphere up to z3.8 and only then flattens into the tactical 2D map;
+ * it rolls back into the globe when zooming out below z3.8 — a small hysteresis band so the
+ * dock and HUD never flicker while the wheel hovers around the threshold.
  */
-export const GLOBE_ENTER_ZOOM = 2.3;
-export const GLOBE_EXIT_ZOOM = 2.35;
+export const GLOBE_ENTER_ZOOM = 3.8;
+export const GLOBE_EXIT_ZOOM = 3.85;
+/** Map zoom where the unrolled projection is plain mercator (short band = no "stretched" phase). */
+export const GLOBE_FLAT_ZOOM = 4.1;
 
 export function nextProjectionMode(prev: "globe" | "mercator", zoom: number): "globe" | "mercator" {
   if (prev === "globe") return zoom >= GLOBE_EXIT_ZOOM ? "mercator" : "globe";
@@ -31,12 +33,13 @@ export function nextProjectionMode(prev: "globe" | "mercator", zoom: number): "g
 }
 
 /**
- * Pure sphere below z2.3, unrolled to plain mercator by z3: scroll-zoom itself flattens the
- * globe into the tactical 2D map and rolls it back up on zoom-out. Region cameras (z ≥ 4.15)
- * stay pure mercator, so every existing fitBounds/flyTo frame is unchanged.
+ * Pure sphere below z3.8, unrolled to plain mercator by z4.1: the transition band is only
+ * 0.3 zoom wide, so a wheel tick or a camera flight crosses it in one go instead of lingering
+ * in a half-unrolled trapezoid. Region cameras (z ≥ 4.15) stay pure mercator, so every
+ * existing fitBounds/flyTo frame is unchanged.
  */
 export const GLOBE_PROJECTION = {
-  type: ["interpolate", ["linear"], ["zoom"], GLOBE_ENTER_ZOOM, "vertical-perspective", 3, "mercator"],
+  type: ["interpolate", ["linear"], ["zoom"], GLOBE_ENTER_ZOOM, "vertical-perspective", GLOBE_FLAT_ZOOM, "mercator"],
 } as const;
 
 /** Calm idle rotation over the globe. */

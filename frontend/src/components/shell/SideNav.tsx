@@ -12,6 +12,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { HqTab, View } from "../../ops/model";
+import { BrandMark } from "./BrandMark";
 
 export const HQ_TAB_META: Record<HqTab, { label: string; icon: LucideIcon }> = {
   overview: { label: "Обзор", icon: LayoutDashboard },
@@ -46,7 +47,7 @@ export function SideNav({
     <nav className={`sidenav ${collapsed ? "is-collapsed" : ""}`} aria-label="Навигация" data-testid="sidenav" data-collapsed={collapsed}>
       <div className="sidenav-head">
         <span className="sidenav-logo" aria-hidden="true">
-          СЗ
+          <BrandMark />
         </span>
         {!collapsed && (
           <span className="sidenav-brand">

@@ -34,11 +34,12 @@ export function placeLayers(): maplibregl.LayerSpecification[] {
   const text = {
     "text-font": LABEL_FONT,
     "text-max-width": 14,
-    "text-padding": 4,
+    "text-padding": 6,
     "text-allow-overlap": false,
     "text-ignore-placement": false,
   };
-  const halo = { "text-halo-width": 1.5, "text-halo-blur": 0.3 };
+  // Thick, slightly soft halo: the labels sit on busy satellite imagery
+  const halo = { "text-halo-width": 2, "text-halo-blur": 0.4 };
   return [
     {
       id: "place-river-labels",
@@ -50,8 +51,8 @@ export function placeLayers(): maplibregl.LayerSpecification[] {
         "symbol-placement": "line",
         "symbol-spacing": 420,
         "text-field": ["get", "river_ru"],
-        "text-size": ["interpolate", ["linear"], ["zoom"], 4.6, 11, 10, 13],
-        "text-letter-spacing": 0.06,
+        "text-size": ["interpolate", ["linear"], ["zoom"], 4.6, 12, 10, 14],
+        "text-letter-spacing": 0.05,
         "text-max-angle": 30,
         "text-keep-upright": true,
       },
@@ -74,9 +75,9 @@ export function placeLayers(): maplibregl.LayerSpecification[] {
       layout: {
         ...text,
         "text-field": ["get", "label"],
-        "text-size": ["interpolate", ["linear"], ["zoom"], 3.9, 11, 9, 13],
-        "text-variable-anchor": ["top", "bottom", "right", "left"],
-        "text-radial-offset": 0.7,
+        "text-size": ["interpolate", ["linear"], ["zoom"], 3.9, 13, 9, 14],
+        "text-variable-anchor": ["top", "bottom", "left", "right"],
+        "text-radial-offset": 1.05,
         "symbol-sort-key": ["get", "rank"],
       },
       paint: halo,
@@ -90,7 +91,7 @@ export function placeLayers(): maplibregl.LayerSpecification[] {
       layout: {
         ...text,
         "text-field": ["get", "label"],
-        "text-size": 11,
+        "text-size": 12,
         "text-variable-anchor": ["top", "bottom"],
         "text-radial-offset": 1.9,
       },
@@ -101,7 +102,8 @@ export function placeLayers(): maplibregl.LayerSpecification[] {
       type: "symbol",
       source: PLACE_SOURCE,
       filter: ["==", ["get", "role"], "mask"],
-      layout: { "icon-image": MASK_IMAGE, "icon-anchor": "left", "icon-offset": [-8, 0], "icon-allow-overlap": true, "icon-padding": 0 },
+      // Covers the dot, the label pill and the «!» pin above it, with a little air around
+      layout: { "icon-image": MASK_IMAGE, "icon-anchor": "left", "icon-offset": [-16, -15], "icon-allow-overlap": true, "icon-padding": 2 },
     },
   ];
 }
@@ -109,8 +111,9 @@ export function placeLayers(): maplibregl.LayerSpecification[] {
 /** Registers the mask image and waits for the label font before the first glyph is rasterised. */
 export async function preparePlaceLabels(map: maplibregl.Map): Promise<void> {
   if (!map.hasImage(MASK_IMAGE)) {
-    // Roughly the footprint of a node marker pill
-    map.addImage(MASK_IMAGE, { width: 170, height: 28, data: new Uint8Array(170 * 28 * 4) });
+    // Footprint of a node marker at 13.5 px: dot + name + depth, plus the alert pin above
+    // (from 40 px above the point to 10 px below it, so a port label can still sit right under the dot)
+    map.addImage(MASK_IMAGE, { width: 216, height: 50, data: new Uint8Array(216 * 50 * 4) });
   }
   try {
     await document.fonts?.load('600 24px "Inter Variable"', "Нижняя Тунгуска");
@@ -127,8 +130,9 @@ export function placeFeatures(nodes: ForecastNode[]): GeoJSON.FeatureCollection 
   });
   const features: GeoJSON.Feature[] = [];
   for (const port of PORTS) {
-    // A node marker that already carries the port's name must not be repeated
-    const named = nodes.some((n) => n.node_name.split("(")[0].split("/")[0].includes(port.name));
+    // A node that stands at the port (its full name carries the port, e.g. «Бар р. Яна / Нижнеянск»)
+    // already labels the place: a second label right next to it would only collide
+    const named = nodes.some((n) => n.node_name.includes(port.name));
     if (!named) features.push(point(port.lon, port.lat, { role: "port", label: port.name, rank: port.rank }));
   }
   const seen = new Set<string>();

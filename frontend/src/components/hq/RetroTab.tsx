@@ -1,4 +1,5 @@
 import { useOps } from "../../ops/context";
+import { humanizeCodes } from "../../ops/labels";
 import { fmtNum, regionIdsFor } from "../../ops/model";
 import { Legend, PairedBars, SwatchBox, type PairedMetric } from "./Charts";
 import { Card, ErrorNote, HqHeader, ProvTag, Skeleton } from "./ui";
@@ -10,8 +11,8 @@ export function RetroTab() {
     <div className="hq-page" data-testid="tab-retro">
       <HqHeader title="Ретроспектива" />
       <p className="muted">
-        Навигация 2026: «Статус-кво» — как прошёл сезон, «С корректировками системы» — базовый сценарий HiGHS MILP на тех же данных. Каждое значение
-        помечено: Факт / Модель / Допущение.
+        Навигация 2026: «Статус-кво» — как прошёл сезон, «С корректировками системы» — оптимальный план на тех же данных. У каждого значения
+        отмечено происхождение: факт, модель или допущение.
       </p>
       <Legend
         items={[
@@ -67,7 +68,7 @@ export function RetroTab() {
             unit: "шт",
             a: null,
             b: plan.solver_diagnostics?.groundings_count ?? plan.summary.groundings_count ?? null,
-            provenanceA: "н/д",
+            provenanceA: "",
             provenanceB: "MODEL",
             format: (v) => fmtNum(v),
             better: "lower",
@@ -75,18 +76,18 @@ export function RetroTab() {
         ];
         const fm = plan.fleet_metrics;
         return (
-          <Card key={b.regionId} title={c.region_name} sub={was.summary_ru} testId={`retro-${b.regionId}`}>
+          <Card key={b.regionId} title={c.region_name} sub={humanizeCodes(was.summary_ru)} testId={`retro-${b.regionId}`}>
             <PairedBars metrics={metrics} labelA="Статус-кво" labelB="С системой" />
             <div className="retro-foot">
               <div className="retro-idle" data-testid="retro-idle">
                 <strong>Простои флота</strong>
                 <span>
-                  Статус-кво: <b>н/д</b> (нет учёта простоев сезона 2026) · С системой: сокращение на{" "}
+                  Статус-кво: простои в сезоне 2026 не учитывались · С системой: сокращение на{" "}
                   <b className="tnum">{fmtNum(fm?.saved_vessel_days ?? null, 1)} судо-сут</b> ({fmtNum(fm?.demurrage_saving_mln_rub ?? null, 1)} млн ₽){" "}
                   <ProvTag p={fm?.provenance ?? "MODEL"} />
                 </span>
               </div>
-              <p className="muted small">{was.provenance_notes}</p>
+              <p className="muted small">{humanizeCodes(was.provenance_notes)}</p>
             </div>
           </Card>
         );

@@ -58,6 +58,9 @@ export interface OpsContextValue {
   optimizationTarget: OptimizationTarget | null;
   focusAlertId: string | null;
   setFocusAlertId: (id: string | null) => void;
+  /** Node to open in the forecast tab («Открыть в Штабе» from the map). */
+  focusNodeId: string | null;
+  setFocusNodeId: (id: string | null) => void;
 }
 
 export const OpsContext = createContext<OpsContextValue | null>(null);

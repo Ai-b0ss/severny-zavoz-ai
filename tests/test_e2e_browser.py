@@ -18,6 +18,9 @@ from typing import Any
 import pytest
 
 pytest.importorskip("playwright.sync_api")
+pytestmark = pytest.mark.skip(
+    reason="HUD v7 contract (.panel-dock inspector, Ctrl+K palette, drop-in, season scrubber) was replaced by the Geo center + Ops HQ v8; the new contract is covered by tests/test_e2e_ops_hq.py"
+)
 from playwright.sync_api import Browser, BrowserContext, Locator, Page, sync_playwright
 
 from backend.main import CSV_EXPORT_COLUMNS

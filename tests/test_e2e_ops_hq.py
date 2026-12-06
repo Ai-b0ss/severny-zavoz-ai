@@ -1,0 +1,352 @@
+"""Unified product contract: Geo center (3D→2D) + Ops HQ (7 tabs), Monochrome / Carvex.
+
+Runs the built static_app against a local uvicorn with every non-local request aborted, at a desktop
+(1440×900) and a phone (390×844) viewport. Each scenario asserts zero external requests, zero console
+errors and zero page errors. Set SZ_E2E_SHOTS=<dir> to keep screenshots of every screen.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any, Iterator
+
+import pytest
+
+pytest.importorskip("playwright.sync_api")
+from playwright.sync_api import Browser, Page, sync_playwright
+
+ROOT = Path(__file__).resolve().parent.parent
+SHOTS = os.environ.get("SZ_E2E_SHOTS")
+TABS = ["overview", "alerts", "forecast", "optimization", "monitoring", "retro", "journal"]
+
+
+def _pick_free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def _healthy(url: str) -> bool:
+    try:
+        with urllib.request.urlopen(f"{url}/api/health", timeout=1.5) as resp:
+            return resp.status == 200
+    except Exception:
+        return False
+
+
+@pytest.fixture(scope="module")
+def server_url() -> Iterator[str]:
+    if not (ROOT / "frontend" / "static_app" / "index.html").is_file():
+        pytest.skip("frontend/static_app is not built")
+    port = _pick_free_port()
+    url = f"http://127.0.0.1:{port}"
+    env = {**os.environ, "OFFLINE_MODE": "1"}
+    proc = subprocess.Popen(
+        [sys.executable, "-B", "-m", "uvicorn", "backend.main:app", "--host", "127.0.0.1", "--port", str(port), "--log-level", "warning"],
+        cwd=str(ROOT),
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        deadline = time.monotonic() + 25.0
+        while not _healthy(url):
+            if proc.poll() is not None or time.monotonic() > deadline:
+                raise RuntimeError(f"uvicorn did not answer at {url}")
+            time.sleep(0.15)
+        yield url
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except Exception:
+            proc.kill()
+
+
+@pytest.fixture(scope="module")
+def browser() -> Iterator[Browser]:
+    args = ["--use-gl=angle", "--use-angle=swiftshader", "--enable-webgl", "--ignore-gpu-blocklist", "--no-sandbox", "--disable-dev-shm-usage"]
+    with sync_playwright() as p:
+        try:
+            b = p.chromium.launch(headless=True, args=args)
+        except Exception:
+            chrome = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
+            if not chrome:
+                raise
+            b = p.chromium.launch(headless=True, args=args, executable_path=chrome)
+        try:
+            yield b
+        finally:
+            b.close()
+
+
+class _Watch:
+    def __init__(self) -> None:
+        self.external: list[str] = []
+        self.console_errors: list[str] = []
+        self.page_errors: list[str] = []
+
+    def assert_clean(self) -> None:
+        assert self.external == [], f"external requests: {self.external}"
+        assert self.console_errors == [], f"console errors: {self.console_errors}"
+        assert self.page_errors == [], f"page errors: {self.page_errors}"
+
+
+def _open(browser: Browser, url: str, width: int, height: int, query: str = "") -> tuple[Page, _Watch]:
+    ctx = browser.new_context(viewport={"width": width, "height": height})
+    watch = _Watch()
+    base = urllib.parse.urlparse(url)
+
+    def guard(route: Any) -> None:
+        req = urllib.parse.urlparse(route.request.url)
+        if req.scheme in {"data", "blob", "about"} or req.netloc == base.netloc:
+            route.continue_()
+            return
+        watch.external.append(route.request.url)
+        route.abort("blockedbyclient")
+
+    ctx.route("**/*", guard)
+    page = ctx.new_page()
+    page.on("console", lambda m: watch.console_errors.append(m.text) if m.type == "error" else None)
+    page.on("pageerror", lambda e: watch.page_errors.append(str(e)))
+    page.goto(f"{url}/{query}", wait_until="domcontentloaded", timeout=25000)
+    page.wait_for_selector('[data-testid="sidenav"]', timeout=15000)
+    return page, watch
+
+
+def _shot(page: Page, name: str) -> None:
+    if SHOTS:
+        Path(SHOTS).mkdir(parents=True, exist_ok=True)
+        page.screenshot(path=str(Path(SHOTS) / f"{name}.png"))
+
+
+def _query(page: Page) -> dict[str, str]:
+    return dict(urllib.parse.parse_qsl(urllib.parse.urlparse(page.url).query))
+
+
+def _wait_map(page: Page) -> None:
+    page.wait_for_selector('[data-map-surface="true"]', timeout=25000)
+    page.wait_for_selector('[data-testid="timeline-date"]', timeout=25000)
+
+
+@pytest.mark.parametrize("viewport", [(1440, 900), (390, 844)], ids=["desktop", "mobile"])
+def test_geo_center_chrome_timeline_and_rivers(browser: Browser, server_url: str, viewport: tuple[int, int]) -> None:
+    vw, vh = viewport
+    page, watch = _open(browser, server_url, vw, vh)
+    _wait_map(page)
+    tag = "desktop" if vw > 640 else "mobile"
+
+    # The old right inspector and top layer block are gone; the new chrome is present
+    assert page.locator(".panel-dock").count() == 0
+    assert page.locator(".hud-dock").count() == 0
+    for sel in ('[data-testid="open-hq-btn"]', '[data-testid="projection-3D"]', '[data-testid="projection-2D"]',
+                '[data-testid="map-zoom-in"]', '[data-testid="map-zoom-out"]', '[data-testid="map-theme-toggle"]',
+                '[data-testid="geo-legend"]', '[data-testid="geo-timeline"]'):
+        box = page.locator(sel).bounding_box()
+        assert box, sel
+        assert box["x"] >= -0.5 and box["x"] + box["width"] <= vw + 0.5, f"{sel} overflows: {box}"
+        assert box["y"] >= -0.5 and box["y"] + box["height"] <= vh + 0.5, f"{sel} overflows: {box}"
+
+    # Legend never covers the timeline slider
+    legend = page.locator('[data-testid="geo-legend"]').bounding_box()
+    slider = page.locator('[data-testid="timeline-slider"]').bounding_box()
+    assert legend and slider
+    overlap = not (
+        legend["x"] >= slider["x"] + slider["width"]
+        or legend["x"] + legend["width"] <= slider["x"]
+        or legend["y"] >= slider["y"] + slider["height"]
+        or legend["y"] + legend["height"] <= slider["y"]
+    )
+    assert not overlap, f"legend covers the slider: {legend} vs {slider}"
+
+    # Three quick-fly rivers move the camera and land in the URL
+    for key, region in (("yana", "yakutia_2026"), ("lower-tunguska", "evenkia_2026"), ("indigirka", "yakutia_2026")):
+        btn = page.locator(f'[data-testid="river-btn-{key}"]')
+        assert btn.get_attribute("data-region") == region
+        btn.click()
+        page.wait_for_function(f"() => new URLSearchParams(location.search).get('region') === '{key}'", timeout=5000)
+    page.wait_for_timeout(1200)
+    _shot(page, f"geo-{tag}")
+
+    # 3D globe ↔ 2D map
+    page.locator('[data-testid="projection-3D"]').click()
+    page.wait_for_function("() => document.querySelector('[data-map-surface]')?.dataset.projection === 'globe'", timeout=15000)
+    page.locator('[data-testid="projection-2D"]').click()
+    page.wait_for_function("() => document.querySelector('[data-map-surface]')?.dataset.projection === 'mercator'", timeout=15000)
+
+    # Timeline: within the data window there is no badge; 1 January is outside → honest «Нет данных»
+    page.locator('[data-testid="tl-asof"]').click()
+    assert page.locator('[data-testid="no-data-badge"]').count() == 0
+    asof = _query(page)["date"]
+    page.locator('[data-testid="timeline-slider"]').fill("0")
+    page.wait_for_function("() => new URLSearchParams(location.search).get('date') === '2026-01-01'", timeout=5000)
+    badge = page.locator('[data-testid="no-data-badge"]')
+    badge.wait_for(state="visible", timeout=5000)
+    assert "Нет данных" in badge.inner_text()
+    assert "1 января" in page.locator('[data-testid="timeline-date"]').inner_text()
+    _shot(page, f"geo-nodata-{tag}")
+    page.locator('[data-testid="tl-asof"]').click()
+    page.wait_for_function(f"() => new URLSearchParams(location.search).get('date') === '{asof}'", timeout=5000)
+    page.locator('[data-testid="tl-next"]').click()
+    page.locator('[data-testid="tl-prev"]').click()
+    assert _query(page)["date"] == asof
+
+    watch.assert_clean()
+    page.context.close()
+
+
+@pytest.mark.parametrize("viewport", [(1440, 900), (390, 844)], ids=["desktop", "mobile"])
+def test_hq_seven_tabs_nav_and_url_state(browser: Browser, server_url: str, viewport: tuple[int, int]) -> None:
+    vw, vh = viewport
+    page, watch = _open(browser, server_url, vw, vh)
+    _wait_map(page)
+    tag = "desktop" if vw > 640 else "mobile"
+    nav = page.locator('[data-testid="sidenav"]')
+
+    # Expanded by default on desktop, collapsed on a phone; toggle works both ways
+    expanded = nav.get_attribute("data-collapsed") == "false"
+    assert expanded == (vw > 900)
+    page.locator('[data-testid="sidenav-toggle"]').click()
+    assert (nav.get_attribute("data-collapsed") == "false") != expanded
+    page.locator('[data-testid="sidenav-toggle"]').click()
+    assert (nav.get_attribute("data-collapsed") == "false") == expanded
+
+    # Geo → HQ from the map top bar
+    page.locator('[data-testid="open-hq-btn"]').click()
+    page.wait_for_selector('[data-testid="tab-overview"]', timeout=15000)
+    assert _query(page)["view"] == "hq"
+
+    if vw <= 900:
+        page.locator('[data-testid="sidenav-toggle"]').click()
+    assert page.locator('[data-testid^="nav-tab-"]').count() == 7
+    if vw <= 900:
+        page.locator('[data-testid="sidenav-toggle"]').click()
+
+    for tab in TABS:
+        if vw <= 900:
+            page.locator('[data-testid="sidenav-toggle"]').click()
+        page.locator(f'[data-testid="nav-tab-{tab}"]').click()
+        if vw <= 640 and nav.get_attribute("data-collapsed") == "false":
+            page.locator('[data-testid="sidenav-toggle"]').click()
+        page.wait_for_selector(f'[data-testid="tab-{tab}"]', timeout=15000)
+        assert _query(page)["tab"] == tab
+        assert page.locator('[data-testid="nav-tab-' + tab + '"]').get_attribute("data-tab") == tab
+        page.wait_for_timeout(350)
+        _shot(page, f"hq-{tab}-{tag}")
+        # Nothing on a tab spills outside the viewport horizontally
+        overflow = page.evaluate("() => document.querySelector('.hq-view').scrollWidth - document.querySelector('.hq-view').clientWidth")
+        assert overflow <= 1, f"{tab} overflows horizontally by {overflow}px"
+
+    # URL state survives a reload
+    page.reload(wait_until="domcontentloaded")
+    page.wait_for_selector('[data-testid="tab-journal"]', timeout=15000)
+
+    # Back to the Geo center: the map is still mounted, no reload of the scene
+    if vw <= 900:
+        page.locator('[data-testid="sidenav-toggle"]').click()
+    page.locator('[data-testid="nav-geo"]').click()
+    page.wait_for_selector('[data-testid="timeline-date"]', state="visible", timeout=15000)
+    assert _query(page)["view"] == "geo"
+
+    watch.assert_clean()
+    page.context.close()
+
+
+def test_overview_kpis_alerts_and_map_fly(browser: Browser, server_url: str) -> None:
+    page, watch = _open(browser, server_url, 1440, 900, "?view=hq&tab=overview&region=yana")
+    page.wait_for_selector('[data-testid="kpi-plan-fact"]', timeout=20000)
+    kpis = page.locator('[data-testid^="kpi-"]')
+    assert kpis.count() == 8
+    assert page.locator(".kpi-grid .glow-ring").count() == 8
+    assert page.locator(".glow-ring").count() == 8, "GlowingEffect is reserved for the Overview KPI cards"
+    assert page.locator('[data-testid="transport-load-icon"]').count() >= 2
+
+    # Alert center: lifecycle + show on map moves the camera and marks the alert as reviewed
+    page.locator('[data-testid="nav-tab-alerts"]').click()
+    page.wait_for_selector('[data-testid="alerts-table"] tbody tr', timeout=15000)
+    first = page.locator('[data-testid="alert-show-on-map"]').first
+    first.click()
+    page.wait_for_function("() => new URLSearchParams(location.search).get('view') === 'geo'", timeout=5000)
+    page.wait_for_timeout(600)
+    pins = page.locator('[data-testid="map-alert-pin"]')
+    assert pins.count() >= 1
+    pins.first.click()
+    pop = page.locator('[data-testid="alert-open-hq"]').first
+    pop.wait_for(state="visible", timeout=5000)
+    pop.click()
+    page.wait_for_function("() => new URLSearchParams(location.search).get('tab') === 'alerts'", timeout=5000)
+    watch.assert_clean()
+    page.context.close()
+
+
+def test_optimization_before_after_and_reject_journal(browser: Browser, server_url: str) -> None:
+    page, watch = _open(browser, server_url, 1440, 900, "?view=hq&tab=optimization&region=yana")
+    page.wait_for_selector('[data-testid="opt-run"]', timeout=20000)
+    assert page.locator('[data-testid="border-beam"]').count() == 0, "BorderBeam only while computing"
+    assert page.locator('input[type="range"][data-testid="opt-horizon"]').count() == 0
+    for g in ("volume", "cost", "risk", "balanced"):
+        assert page.locator(f'[data-testid="goal-{g}"]').count() == 1
+    for m in ("reallocate", "load", "aviation", "lighterage", "winter"):
+        assert page.locator(f'[data-testid="measure-{m}"]').count() == 1
+
+    page.locator('[data-testid="goal-balanced"]').click()
+    page.locator('[data-testid="opt-run"]').click()
+    page.wait_for_selector('[data-testid="opt-result"]', timeout=60000)
+    card = page.locator('[data-testid="opt-run-card"]').inner_text()
+    assert "мс" in card or "с" in card
+
+    ba = page.locator('[data-testid="before-after"]')
+    ba.wait_for(state="visible", timeout=10000)
+    icons = ba.locator('[data-testid="transport-load-icon"]')
+    assert icons.count() >= 2
+    kinds = set(icons.evaluate_all("els => els.map(e => e.dataset.kind)"))
+    assert kinds <= {"tanker", "dryCargo", "pusherBarge", "barge", "truck", "an26"}
+    pcts = icons.evaluate_all("els => els.map(e => e.dataset.loadPct)")
+    for p in pcts:
+        assert p == "" or p is None or 0 <= float(p) <= 100 or float(p) > 100, p
+    page.wait_for_selector('[data-testid="opt-passport"]', timeout=10000)
+    _shot(page, "hq-optimization-result")
+
+    page.locator('[data-testid="opt-reject"]').click()
+    page.locator('[data-testid="opt-reject-reason"]').fill("Проверка e2e: отклонено диспетчером")
+    page.locator('[data-testid="opt-reject-confirm"]').click()
+    page.locator('[data-testid="nav-tab-journal"]').click()
+    page.wait_for_selector('[data-testid="journal-table"]', timeout=10000)
+    assert "Проверка e2e" in page.locator('[data-testid="journal-table"]').inner_text()
+    watch.assert_clean()
+    page.context.close()
+
+
+def test_forecast_monitoring_retro_honesty(browser: Browser, server_url: str) -> None:
+    page, watch = _open(browser, server_url, 1440, 900, "?view=hq&tab=forecast&region=yana")
+    page.wait_for_selector('[data-testid="forecast-chart"]', timeout=20000)
+    assert page.locator('[data-testid="forecast-chart"] .ref-line.is-critical').count() >= 1
+    assert page.locator('[data-testid="forecast-chart"] .asof-line').count() == 1
+    page.locator('[data-testid="forecast-retrain"]').click()
+    status = page.locator('[data-testid="retrain-status"]')
+    status.wait_for(state="visible", timeout=5000)
+    assert "ml.train" in status.inner_text()
+
+    page.locator('[data-testid="nav-tab-monitoring"]').click()
+    page.wait_for_selector('[data-testid="table-deliveries"]', timeout=15000)
+    page.locator('[data-testid="mon-sub-fleet"]').click()
+    fleet = page.locator('[data-testid="table-fleet"]')
+    fleet.wait_for(state="visible", timeout=10000)
+    assert "н/д" in fleet.inner_text(), "fleet GPS is not in the data: must read н/д"
+    page.locator('[data-testid="mon-sub-settlements"]').click()
+    page.wait_for_selector('[data-testid="table-settlements"]', timeout=10000)
+
+    page.locator('[data-testid="nav-tab-retro"]').click()
+    page.wait_for_selector('[data-testid^="retro-metric-"]', timeout=15000)
+    text = page.locator('[data-testid="tab-retro"]').inner_text()
+    assert "Факт" in text and "Модель" in text
+    watch.assert_clean()
+    page.context.close()

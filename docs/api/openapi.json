@@ -4209,7 +4209,6 @@
           "test_2026_bulletin": {
             "anyOf": [
               {
-                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -4221,7 +4220,6 @@
           "test_2026_glofas": {
             "anyOf": [
               {
-                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -4233,7 +4231,6 @@
           "cv_2012_2025": {
             "anyOf": [
               {
-                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -4244,7 +4241,6 @@
           },
           "skill_by_h": {
             "items": {
-              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
@@ -4253,7 +4249,6 @@
           "coverage_by_quantile": {
             "anyOf": [
               {
-                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -6998,6 +6993,62 @@
         ],
         "title": "RegionCenter"
       },
+      "RegionFleetItem": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "capacity_tons": {
+            "type": "number",
+            "title": "Capacity Tons"
+          },
+          "max_seasonal_capacity_tons": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Seasonal Capacity Tons"
+          },
+          "draft_loaded_cm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Loaded Cm"
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "name",
+          "capacity_tons",
+          "provenance"
+        ],
+        "title": "RegionFleetItem",
+        "description": "Read-only fleet type catalog of a region (capacity straight from regions_2026.json)."
+      },
       "RegionListItem": {
         "properties": {
           "region_id": {
@@ -7100,6 +7151,20 @@
             "type": "boolean",
             "title": "Is Dynamic",
             "default": false
+          },
+          "fleet": {
+            "items": {
+              "$ref": "#/components/schemas/RegionFleetItem"
+            },
+            "type": "array",
+            "title": "Fleet"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/RegionNodeCatalogItem"
+            },
+            "type": "array",
+            "title": "Nodes"
           }
         },
         "type": "object",
@@ -7117,6 +7182,84 @@
           "season_filter"
         ],
         "title": "RegionListItem"
+      },
+      "RegionNodeCatalogItem": {
+        "properties": {
+          "node_id": {
+            "type": "string",
+            "title": "Node Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "river": {
+            "type": "string",
+            "title": "River"
+          },
+          "population": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Population"
+          },
+          "demand_cat1_tons": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Demand Cat1 Tons"
+          },
+          "demand_cat2_tons": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Demand Cat2 Tons"
+          },
+          "delivered_fact_tons": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivered Fact Tons"
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance"
+          }
+        },
+        "type": "object",
+        "required": [
+          "node_id",
+          "name",
+          "river",
+          "provenance"
+        ],
+        "title": "RegionNodeCatalogItem",
+        "description": "Read-only settlement / delivery node catalog of a region (regions_2026.json)."
       },
       "RegionSensitivityResponse": {
         "properties": {

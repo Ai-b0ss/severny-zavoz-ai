@@ -338,6 +338,30 @@ class RegionCenter(BaseModel):
     zoom: float = Field(allow_inf_nan=False)
 
 
+class RegionFleetItem(BaseModel):
+    """Read-only fleet type catalog of a region (capacity straight from regions_2026.json)."""
+
+    type: str
+    name: str
+    capacity_tons: float = Field(allow_inf_nan=False)
+    max_seasonal_capacity_tons: float | None = Field(default=None, allow_inf_nan=False)
+    draft_loaded_cm: float | None = Field(default=None, allow_inf_nan=False)
+    provenance: Provenance
+
+
+class RegionNodeCatalogItem(BaseModel):
+    """Read-only settlement / delivery node catalog of a region (regions_2026.json)."""
+
+    node_id: str
+    name: str
+    river: str
+    population: int | None = None
+    demand_cat1_tons: float | None = Field(default=None, allow_inf_nan=False)
+    demand_cat2_tons: float | None = Field(default=None, allow_inf_nan=False)
+    delivered_fact_tons: float | None = Field(default=None, allow_inf_nan=False)
+    provenance: Provenance
+
+
 class RegionListItem(BaseModel):
     region_id: str
     name: str
@@ -355,6 +379,8 @@ class RegionListItem(BaseModel):
     season_filter: SeasonFilter
     season_meta: dict[str, Any] | None = None
     is_dynamic: bool = False
+    fleet: list[RegionFleetItem] = Field(default_factory=list)
+    nodes: list[RegionNodeCatalogItem] = Field(default_factory=list)
 
 
 class GeoGeometry(BaseModel):
@@ -1458,6 +1484,32 @@ def _region_list_item(r: dict[str, Any], season: SeasonFilter = "all") -> dict[s
     row["season_filter"] = season
     row["season_meta"] = _season_meta(r, season)
     row["is_dynamic"] = bool(r.get("is_dynamic", False))
+    row["fleet"] = [
+        {
+            "type": str(f.get("type", "")),
+            "name": str(f.get("name", f.get("type", ""))),
+            "capacity_tons": f["capacity_tons"],
+            "max_seasonal_capacity_tons": f.get("max_seasonal_capacity_tons"),
+            "draft_loaded_cm": f.get("draft_loaded_cm"),
+            "provenance": f.get("provenance", "ASSUMPTION"),
+        }
+        for f in r.get("fleet", [])
+        if isinstance(f, dict) and isinstance(f.get("capacity_tons"), (int, float))
+    ]
+    row["nodes"] = [
+        {
+            "node_id": str(n.get("id", "")),
+            "name": str(n.get("name", n.get("id", ""))),
+            "river": str(n.get("river", "")),
+            "population": n.get("population"),
+            "demand_cat1_tons": n.get("demand_cat1_tons"),
+            "demand_cat2_tons": n.get("demand_cat2_tons"),
+            "delivered_fact_tons": n.get("delivered_fact_tons"),
+            "provenance": n.get("provenance", "ASSUMPTION"),
+        }
+        for n in r.get("nodes", [])
+        if isinstance(n, dict) and n.get("id")
+    ]
     return row
 
 

@@ -248,6 +248,15 @@ def _configure(conn: psycopg.Connection) -> None:
     conn.commit()
 
 
+def _pool_max_size() -> int:
+    raw = os.environ.get("OPS_DB_POOL_MAX", "8").strip()
+    try:
+        val = int(raw)
+    except ValueError:
+        return 8
+    return max(1, min(64, val))
+
+
 def get_pool() -> ConnectionPool:
     if psycopg is None or ConnectionPool is None:
         raise StorageUnavailable("Драйвер psycopg/psycopg_pool не установлен: PostgreSQL-хранилище штаба недоступно")
@@ -260,10 +269,11 @@ def get_pool() -> ConnectionPool:
             return _POOL
         if _POOL is not None:
             _POOL.close()
+            _POOL, _POOL_URL = None, None
         pool = ConnectionPool(
             url,
             min_size=1,
-            max_size=int(os.environ.get("OPS_DB_POOL_MAX", "8")),
+            max_size=_pool_max_size(),
             kwargs={"row_factory": dict_row, "connect_timeout": 3},
             configure=_configure,
             open=False,
@@ -273,8 +283,12 @@ def get_pool() -> ConnectionPool:
         except Exception as exc:  # noqa: BLE001 — любой отказ подключения = хранилище недоступно
             pool.close()
             raise StorageUnavailable("PostgreSQL недоступен по OPS_DATABASE_URL") from exc
+        try:
+            _migrate(pool)
+        except Exception:
+            pool.close()
+            raise
         _POOL, _POOL_URL = pool, url
-        _migrate(pool)
         return pool
 
 

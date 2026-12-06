@@ -305,7 +305,14 @@ def _forecast_region_key(region: dict[str, Any]) -> str:
         "nodes": [
             {
                 "id": str(n["id"]),
+                "name": str(n.get("name", "")),
                 "river": str(n.get("river", "")),
+                "lat": n.get("lat"),
+                "lon": n.get("lon"),
+                "shoal": str(n.get("limiting_shoal", "")),
+                "status": str(n.get("hydropost_status", "")),
+                "fact_min": n.get("fact_min_depth_cm"),
+                "storm": n.get("storm_surge_cm"),
                 "normal": float(n.get("normal_depth_cm", 240)),
                 "route": [
                     {
@@ -341,6 +348,8 @@ def _forecast_input_signatures(region: dict[str, Any] | None = None) -> tuple[tu
     if _ml_forecast_model.BULLETIN_DIR != BULLETIN_DIR:
         paths.append(_ml_forecast_model.BULLETIN_DIR / "depths_2026.csv")
     paths.append(BUNDLE_PATH)
+    if _ml_forecast_model.BUNDLE_PATH != BUNDLE_PATH:
+        paths.append(_ml_forecast_model.BUNDLE_PATH)
     if region is not None:
         point_ids = sorted(
             {
@@ -368,7 +377,7 @@ def cached_region_forecast(region: dict[str, Any], as_of_iso: str) -> dict[str, 
         cached = _ROLLING_FORECAST_CACHE.get(key)
     if cached is not None:
         return cached
-    fc = build_region_forecast(region, water_drop_cm=0, as_of_date=as_of_iso)
+    fc = _ml_forecast_model.build_region_forecast(region, water_drop_cm=0, as_of_date=as_of_iso)
     with _ROLLING_LOCK:
         if len(_ROLLING_FORECAST_CACHE) >= _MAX_FORECAST_CACHE_ENTRIES:
             _ROLLING_FORECAST_CACHE.clear()

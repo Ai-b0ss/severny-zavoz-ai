@@ -138,6 +138,45 @@ def predict_daily_quantiles_batch(
     return calibrated_quantiles(raw, corrections[None, :, :])
 
 
+def predict_daily_quantiles_multi_point(
+    bundle: dict[str, Any],
+    items: list[tuple[str, PointSeries, np.ndarray]],
+) -> list[np.ndarray]:
+    """Векторизованный расчёт daily-квантилей по группе точек одной или нескольких рек (1 проход модели на реку)."""
+    if not items:
+        return []
+    results: list[np.ndarray] = [
+        np.empty((0, H_DAYS, len(ALL_QUANTILES)), dtype=float) for _ in items
+    ]
+    by_river: dict[str, list[tuple[int, np.ndarray, int]]] = {}
+    horizons = np.arange(1, H_DAYS + 1, dtype=float)
+    for out_idx, (point_id, series, as_of_indices) in enumerate(items):
+        if series.point_id != point_id:
+            raise ValueError(f"Ряд {series.point_id} не соответствует точке {point_id}")
+        idx_arr = np.asarray(as_of_indices, dtype=int)
+        n_dates = len(idx_arr)
+        if n_dates == 0:
+            continue
+        context = bundle["contexts"][point_id]
+        features = build_feature_matrix(series, idx_arr, context)
+        X = np.repeat(features, H_DAYS, axis=0)
+        X[:, -1] = np.tile(horizons, n_dates)
+        by_river.setdefault(series.river, []).append((out_idx, X, n_dates))
+
+    for river, chunks in by_river.items():
+        X_all = chunks[0][1] if len(chunks) == 1 else np.vstack([c[1] for c in chunks])
+        model = bundle["models"]["daily"][river]
+        raw_all = _predict_single_thread(model, X_all)
+        corrections = np.array([bundle["conformal"]["daily"][river][str(h)] for h in range(1, H_DAYS + 1)])
+        offset = 0
+        for out_idx, _X, n_dates in chunks:
+            rows = n_dates * H_DAYS
+            raw_slice = raw_all[offset : offset + rows].reshape(n_dates, H_DAYS, len(ALL_QUANTILES))
+            results[out_idx] = calibrated_quantiles(raw_slice, corrections[None, :, :])
+            offset += rows
+    return results
+
+
 def predict_decade_quantiles(bundle: dict[str, Any], point_id: str, as_of_idx: int,
                              ps: PointSeries | None = None) -> np.ndarray:
     """Возвращает квантиль минимума log(Q) по пяти декадным окнам."""

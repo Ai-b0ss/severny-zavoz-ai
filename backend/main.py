@@ -1359,6 +1359,22 @@ def _ops_list_regions() -> list[dict[str, Any]]:
 def _ops_on_model_published() -> None:
     with _COMPUTE_CACHE_LOCK:
         _COMPUTE_CACHE.clear()
+    try:
+        from ml.forecast_model import clear_forecast_caches
+
+        clear_forecast_caches()
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        from solver.rolling import clear_rolling_cache
+
+        clear_rolling_cache()
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        invalidate_stress_caches()
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _include_ops_router() -> None:
@@ -1706,25 +1722,29 @@ def _find_non_finite_paths(obj: Any, path: str = "$", depth: int = 0, out: list[
     return out
 
 
-_SCRUBBER_CACHE_KEY: tuple[int, int] | None = None
-_SCRUBBER_CACHE: dict[str, Any] | None = None
+_SCRUBBER_CACHE_LOCK = threading.Lock()
+_SCRUBBER_CACHE_STATE: tuple[tuple[str, int, int], dict[str, Any]] | None = None
 
 
 def _load_scrubber_payload() -> dict[str, Any] | None:
-    global _SCRUBBER_CACHE_KEY, _SCRUBBER_CACHE
+    global _SCRUBBER_CACHE_STATE
     if not SCRUBBER_PATH.is_file():
         return None
     try:
         st = SCRUBBER_PATH.stat()
-        key = (st.st_mtime_ns, st.st_size)
-        if _SCRUBBER_CACHE is not None and _SCRUBBER_CACHE_KEY == key:
-            return _SCRUBBER_CACHE
-        parsed = json.loads(SCRUBBER_PATH.read_text(encoding="utf-8"))
-        if not isinstance(parsed, dict) or not isinstance(parsed.get("regions"), dict):
-            return None
-        _SCRUBBER_CACHE_KEY = key
-        _SCRUBBER_CACHE = parsed
-        return parsed
+        key = (str(SCRUBBER_PATH), st.st_mtime_ns, st.st_size)
+        state = _SCRUBBER_CACHE_STATE
+        if state is not None and state[0] == key:
+            return state[1]
+        with _SCRUBBER_CACHE_LOCK:
+            state = _SCRUBBER_CACHE_STATE
+            if state is not None and state[0] == key:
+                return state[1]
+            parsed = json.loads(SCRUBBER_PATH.read_text(encoding="utf-8"))
+            if not isinstance(parsed, dict) or not isinstance(parsed.get("regions"), dict):
+                return None
+            _SCRUBBER_CACHE_STATE = (key, parsed)
+            return parsed
     except (OSError, json.JSONDecodeError):
         return None
 
@@ -3146,7 +3166,11 @@ def post_simulate_region(payload: SimulateRegionRequest) -> SimulateRegionRespon
         raise HTTPException(status_code=422, detail="Поле region должно быть JSON-объектом")
     _validate_simulate_region_payload(region)
     try:
-        fc = build_region_forecast(region, water_drop_cm=payload.request.water_drop_cm)
+        fc = build_region_forecast(
+            region,
+            water_drop_cm=payload.request.water_drop_cm,
+            as_of_date=payload.request.as_of_date,
+        )
         plan = solve_reroute(
             region,
             payload.request,

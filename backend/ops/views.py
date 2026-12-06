@@ -175,8 +175,8 @@ def build_snapshot(regions: list[dict[str, Any]], as_of_date: str | None, *, reg
     season_cov = _worst_coverage([p["season_cov"] for p in parts])
     fc_cov = _worst_coverage([p["fc_cov"] for p in parts])
 
-    completion = round(100.0 * delivered_total / sum(sum(p["demand"].values()) for p in has_season), 3) \
-        if has_season and demand_total > 0 else None
+    has_season_demand = sum(sum(p["demand"].values()) for p in has_season)
+    completion = round(100.0 * delivered_total / has_season_demand, 3) if has_season and has_season_demand > 0 else None
     cargo_risk = None
     if any(p["sc_row"] for p in parts) and any(p["season_cov"] != "no_data" for p in parts):
         cargo_risk = round(sum(p["remaining"].get((nid, c), 0.0) for p in parts for nid in p["at_risk_nodes"] for c in (1, 2)), 3)
@@ -406,6 +406,8 @@ def build_timeline(regions: list[dict[str, Any]], *, date_from: str | None, date
     d1 = parse_2026_date(date_to, "date_to") or YEAR_END
     if d1 < d0:
         raise OpsError(422, "invalid_date_range", "date_to раньше date_from")
+    if region_id is None and river:
+        raise OpsError(422, "invalid_scope", "river требует region_id")
     for r in regions:
         validate_scope(r, river, None)
     rids = [r["region_id"] for r in regions]

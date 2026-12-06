@@ -22,7 +22,7 @@ except ImportError:  # pragma: no cover
 from backend.ops.common import (
     OpsError,
     clamp_limit,
-    decode_cursor,
+    decode_cursor_fields,
     encode_cursor,
     iso_date,
     iso_utc,
@@ -366,7 +366,12 @@ def list_alerts(
     as_of = parse_2026_date(as_of_date, "as_of_date")
     if river is not None and region is not None:
         validate_scope(region, river=river)
-    cur = decode_cursor(cursor)
+    cur = decode_cursor_fields(cursor, ("o", "id"))
+    if cur is not None and cur["o"] != "0000":
+        try:
+            date.fromisoformat(cur["o"])
+        except ValueError as exc:
+            raise OpsError(422, "invalid_cursor", "Некорректная дата в cursor ('o')") from exc
     where = ["TRUE"]
     params: list[Any] = []
     if region_id:
@@ -383,7 +388,7 @@ def list_alerts(
         params.append(as_of)
     if cur:
         where.append("(COALESCE(first_as_of_date::text, '0000'), alert_id) > (%s, %s)")
-        params.extend([str(cur.get("o")), str(cur.get("id"))])
+        params.extend([cur["o"], cur["id"]])
     sql = (f"SELECT *, COALESCE(first_as_of_date::text, '0000') AS sort_key FROM alerts WHERE {' AND '.join(where)} "
            "ORDER BY sort_key, alert_id LIMIT %s")
     items: list[dict[str, Any]] = []

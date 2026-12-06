@@ -11,7 +11,7 @@ import hmac
 import uuid
 from typing import Any
 
-from backend.ops.common import OpsError, iso_utc, now_utc, short_hash
+from backend.ops.common import OpsError, iso_utc, now_utc, require_non_empty_key, short_hash
 from backend.ops.db import jsonb, transaction
 from backend.ops.store import DEMO_ACTOR, add_audit, get_commit_by_key, insert_commit, save_quote
 
@@ -111,7 +111,7 @@ def _commit(conn: Any, region_id: str, quote_id: str, expected_plan_sha256: str,
             approved_by: str | None, reason_code: str | None, reason_text: str | None,
             confirm_red_override: bool, decision_key: str | None = None,
             decision_payload_hash: str | None = None) -> dict[str, Any]:
-    idem_key = idempotency_key.strip()
+    idem_key = require_non_empty_key(idempotency_key)
     expected_hash = expected_plan_sha256.strip().lower()
     # Сериализация конкурентных коммитов с одним ключом (без гонки «оба не нашли — оба вставили»).
     conn.execute("SELECT pg_advisory_xact_lock(%s)", (_advisory_key(region_id, idem_key),))

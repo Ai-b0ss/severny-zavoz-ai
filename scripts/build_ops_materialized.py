@@ -30,14 +30,15 @@ def main(argv: list[str] | None = None) -> int:
     payload = build_materialized(regions, scrubber)
     text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), sort_keys=True, allow_nan=False) + "\n"
     if args.check:
-        current = MATERIALIZED_PATH.read_text("utf-8") if MATERIALIZED_PATH.exists() else ""
+        current = MATERIALIZED_PATH.read_text("utf-8").replace("\r\n", "\n") if MATERIALIZED_PATH.exists() else ""
         if current != text:
             print("[FAIL] data/ops_materialized_2026.json устарел: запустите scripts/build_ops_materialized.py", file=sys.stderr)
             return 1
         print("[OK] data/ops_materialized_2026.json актуален")
         return 0
     tmp = MATERIALIZED_PATH.with_suffix(".json.tmp")
-    tmp.write_text(text, encoding="utf-8")
+    with tmp.open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write(text)
     os.replace(tmp, MATERIALIZED_PATH)
     print(f"[OK] {MATERIALIZED_PATH.relative_to(ROOT)} ({len(text.encode()) / 1e6:.2f} МБ) за {time.perf_counter() - t0:.1f} с")
     return 0

@@ -108,6 +108,44 @@ def decode_cursor(cursor: str | None) -> dict[str, Any] | None:
         raise OpsError(422, "invalid_cursor", "Некорректный cursor пагинации") from exc
 
 
+def decode_cursor_fields(
+    cursor: str | None,
+    required_keys: tuple[str, ...],
+    *,
+    date_keys: tuple[str, ...] = (),
+    datetime_keys: tuple[str, ...] = (),
+) -> dict[str, str] | None:
+    """Декодирует курсор и валидирует обязательные строковые поля и ISO-даты/timestamps (422 вместо 500)."""
+    data = decode_cursor(cursor)
+    if data is None:
+        return None
+    out: dict[str, str] = {}
+    for key in required_keys:
+        raw = data.get(key)
+        if not isinstance(raw, str) or not raw.strip():
+            raise OpsError(422, "invalid_cursor", f"Некорректный cursor пагинации: отсутствует поле '{key}'")
+        val = raw.strip()
+        if key in date_keys:
+            try:
+                date.fromisoformat(val)
+            except ValueError as exc:
+                raise OpsError(422, "invalid_cursor", f"Некорректная дата в cursor ('{key}')") from exc
+        if key in datetime_keys:
+            try:
+                datetime.fromisoformat(val.replace("Z", "+00:00"))
+            except ValueError as exc:
+                raise OpsError(422, "invalid_cursor", f"Некорректная метка времени в cursor ('{key}')") from exc
+        out[key] = val
+    return out
+
+
+def require_non_empty_key(value: str, field: str = "idempotency_key") -> str:
+    cleaned = str(value).strip()
+    if not cleaned:
+        raise OpsError(422, "invalid_idempotency_key", f"Поле {field} не может состоять только из пробелов")
+    return cleaned
+
+
 def clamp_limit(limit: int | None) -> int:
     if limit is None:
         return DEFAULT_PAGE_LIMIT

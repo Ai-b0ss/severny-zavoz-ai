@@ -518,6 +518,8 @@ export function App() {
           onView={setView}
           onTab={setTab}
           openAlerts={openAlertCount}
+          theme={theme}
+          onToggleTheme={toggleTheme}
         />
         <main className="app-main">
           <section className="geo-view shell hud-shell" aria-label="Геоинформационный центр" aria-hidden={view !== "geo"} inert={view !== "geo" ? true : undefined}>
@@ -539,7 +541,6 @@ export function App() {
                 seasonFilter="all"
                 seasonIndex={mapParams.seasonIndex}
                 theme={theme}
-                onToggleTheme={toggleTheme}
                 onProjectionChange={setProjection}
                 allowLighterage
                 allowWinterRoad

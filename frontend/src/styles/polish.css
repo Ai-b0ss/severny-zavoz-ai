@@ -1188,7 +1188,7 @@
 
 /* 3D/2D: a vertical switch right under the zoom / theme stack (same width, same corner radius) */
 .app-shell .geo-view .geo-topbar {
-  top: calc(14px + 116px + 8px);
+  top: calc(14px + 78px + 8px);
   right: 14px;
   left: auto;
   flex-direction: column;
@@ -1208,7 +1208,7 @@
 }
 @media (max-width: 640px) {
   .app-shell .geo-view .geo-topbar {
-    top: calc(10px + 116px + 8px);
+    top: calc(10px + 78px + 8px);
     right: 10px;
   }
 }
@@ -1323,4 +1323,24 @@
 }
 .donut-label {
   font-size: 14px;
+}
+
+/* Theme switch in the side menu head: left of «Свернуть меню», below it when the menu is collapsed */
+.sidenav-head .sidenav-theme,
+.sidenav-head .sidenav-toggle {
+  flex: none;
+}
+.sidenav:not(.is-collapsed) .sidenav-head .sidenav-theme + .sidenav-toggle {
+  margin-left: -6px;
+}
+.sidenav.is-collapsed .sidenav-head .sidenav-toggle {
+  order: 1;
+}
+.sidenav.is-collapsed .sidenav-head .sidenav-theme {
+  order: 2;
+}
+
+/* Optimization: a goal that keeps the system plan shows it once, full width */
+.ba-grid.is-single {
+  grid-template-columns: 1fr;
 }

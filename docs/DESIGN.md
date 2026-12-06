@@ -147,7 +147,7 @@
 | Класс | Смысл | Визуальное кодирование (форма + цвет) |
 | :--- | :--- | :--- |
 | `.badge-FACT_2026`, `.badge-FACT_SENTINEL2_STAC`, `.prov-fact` | Подтверждённые замеры 2026: гидропосты, архивные данные завоза, снимки ESA Copernicus Sentinel-2 L2A / Sentinel-1 SAR | Изумрудный tint (`--status-success-soft`), текст `--status-success`, **сплошная (`solid`)** рамка `1px`, сплошная точка-маркер |
-| `.badge-MODEL`, `.prov-model` | Прогноз ML v3 (глубины `p01–p10, p50`) или оптимальный план солвера **HiGHS LP** | Кобальтовый tint (`--accent-soft`), текст `--accent-primary`, **штриховая (`dashed`)** рамка `1px`, полый кольцевой маркер |
+| `.badge-MODEL`, `.prov-model` | Прогноз ML v3 (глубины `p01–p25, p50`) или оптимальный план решателя HiGHS LP | Кобальтовый tint (`--accent-soft`), текст `--accent-primary`, **штриховая (`dashed`)** рамка `1px`, полый кольцевой маркер |
 | `.badge-ASSUMPTION`, `.prov-assumption` | Нормативные и тарифные допущения (ставки простоя, УКЦ +15 см, тарифные шоки) | Янтарный tint (`--status-warning-soft`), текст `--status-warning`, **точечная (`dotted`)** рамка `1px` |
 | `.badge-dzz`, `.badge-sar`, `.prov-sar` | Спутниковый контур ДЗЗ (`Sentinel-2 MNDWI` / всепогодный радар `Sentinel-1 SAR RTC C-band`) | Радарный оранжевый tint (`--status-sar-soft`), текст `--status-sar`, сплошная рамка `1px` — тот же цвет, что у SAR-полигонов на карте |
 | `.badge-CRITICAL` / `.badge-danger` | Критический риск, нарушение контракта, блокировка осадки | Малиновый tint (`--status-danger-soft`), текст `--status-danger`, сплошная рамка `1px` |

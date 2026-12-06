@@ -1,6 +1,6 @@
 # OPS HQ v8 — Backend handoff (Sprint 4B: Оперативный штаб + Геоинформационный центр)
 
-Ветка: `artem-backend` (от `origin/main` `cd27db2`). Источник истины для frontend Sprint 4 — этот документ,
+Статус: слито в `main`. Источник истины для frontend Sprint 4 — этот документ,
 [`CONTRACT.md`](../../CONTRACT.md) (§6), [`openapi.json`](openapi.json) и сгенерированные типы
 [`ops_hq_v8.types.ts`](ops_hq_v8.types.ts).
 

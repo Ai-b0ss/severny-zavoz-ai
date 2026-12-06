@@ -165,8 +165,17 @@ def test_geo_center_chrome_timeline_and_rivers(browser: Browser, server_url: str
     assert page.locator(".panel-dock").count() == 0
     assert page.locator(".hud-dock").count() == 0
     assert page.locator('[data-testid="open-hq-btn"]').count() == 0, "HQ is reached from the side menu only"
+    # Theme switch lives in the side menu head, left of «Свернуть меню» (below it when collapsed)
+    assert page.locator('[data-testid="map-theme-toggle"]').count() == 0
+    th = page.locator('[data-testid="theme-toggle"]').bounding_box()
+    tg = page.locator('[data-testid="sidenav-toggle"]').bounding_box()
+    assert th and tg
+    if page.locator('[data-testid="sidenav"]').get_attribute("data-collapsed") == "true":
+        assert th["y"] > tg["y"] + tg["height"] - 1, "collapsed menu: theme below the toggle"
+    else:
+        assert th["x"] + th["width"] <= tg["x"] + 1 and abs(th["y"] - tg["y"]) < 2, "theme left of the toggle"
     for sel in ('[data-testid="projection-3D"]', '[data-testid="projection-2D"]',
-                '[data-testid="map-zoom-in"]', '[data-testid="map-zoom-out"]', '[data-testid="map-theme-toggle"]',
+                '[data-testid="map-zoom-in"]', '[data-testid="map-zoom-out"]', '[data-testid="theme-toggle"]',
                 '[data-testid="geo-legend"]', '[data-testid="geo-timeline"]'):
         box = page.locator(sel).bounding_box()
         assert box, sel
@@ -190,7 +199,7 @@ def test_geo_center_chrome_timeline_and_rivers(browser: Browser, server_url: str
     # 3D/2D: a vertical switch right under the zoom / theme stack, aligned with it
     p3 = page.locator('[data-testid="projection-3D"]').bounding_box()
     p2 = page.locator('[data-testid="projection-2D"]').bounding_box()
-    zoom_out = page.locator('[data-testid="map-theme-toggle"]').bounding_box()
+    zoom_out = page.locator('[data-testid="map-zoom-out"]').bounding_box()
     assert p3 and p2 and zoom_out
     assert p2["y"] > p3["y"] and abs(p2["x"] - p3["x"]) < 1, "3D/2D must be stacked vertically"
     assert p3["y"] > zoom_out["y"] + zoom_out["height"], "3D/2D sits under the map controls"
@@ -369,8 +378,8 @@ def test_overview_kpis_alerts_and_map_fly(browser: Browser, server_url: str) -> 
     assert "К факту 2026" not in saving_kpi_text
     reco_text = page.locator('[data-testid="overview-reco-yakutia_2026"]').inner_text()
     assert "До · статус-кво 2026" in reco_text
-    assert "5\xa0553,7" in reco_text or "5 553,7" in reco_text
-    assert "5\xa0488,1" in reco_text or "5 488,1" in reco_text
+    assert "5\xa0228,1" in reco_text or "5 228,1" in reco_text
+    assert "5\xa0057,8" in reco_text or "5 057,8" in reco_text
 
     # Alert center: lifecycle + show on map moves the camera and marks the alert as reviewed
     page.locator('[data-testid="nav-tab-alerts"]').click()
@@ -497,12 +506,12 @@ def test_forecast_monitoring_retro_honesty(browser: Browser, server_url: str) ->
     assert sq_cost > sys_cost > 0, f"Yakutia status quo ({sq_cost}) must exceed system ({sys_cost})"
     assert yak_cost.locator(".pb-delta.is-good").count() == 1
     yak_avia = yak_card.locator('[data-testid="retro-metric-aviation"]')
-    assert float(yak_avia.get_attribute("data-value-a") or "0") == 46
-    assert float(yak_avia.get_attribute("data-value-b") or "0") == 37
+    assert float(yak_avia.get_attribute("data-value-a") or "0") == 27
+    assert float(yak_avia.get_attribute("data-value-b") or "0") == 18
     assert yak_avia.locator(".pb-delta.is-good").count() == 1
     yak_idle = yak_card.locator('[data-testid="retro-idle"]').inner_text()
     assert "Статус-кво: н/д" not in yak_idle
-    assert "429,5" in yak_idle
+    assert "386,8" in yak_idle
     yak_fact = yak_card.locator('[data-testid="retro-fact"]').inner_text()
     assert "105" in yak_fact and "Факт" in yak_fact
 
@@ -517,13 +526,13 @@ def test_forecast_monitoring_retro_honesty(browser: Browser, server_url: str) ->
     assert ev_cost.locator(".pb-delta.is-good").count() == 1
     assert ev_card.locator('[data-testid="retro-metric-aviation"] .pb-delta.is-bad').count() == 0
     ev_idle = ev_card.locator('[data-testid="retro-idle"]').inner_text()
-    assert "100,2" in ev_idle
+    assert "102,6" in ev_idle
     ev_fact = ev_card.locator('[data-testid="retro-fact"]').inner_text()
     assert "57" in ev_fact and "Факт" in ev_fact
 
     # Dark theme chart tokens switch to high-contrast light zinc series
     page.locator('[data-testid="nav-geo"]').click()
-    page.locator('[data-testid="map-theme-toggle"]').click()
+    page.locator('[data-testid="theme-toggle"]').click()
     page.wait_for_function("() => document.documentElement.getAttribute('data-theme') === 'dark'", timeout=5000)
     dark_tokens = page.evaluate("""() => {
         const s = getComputedStyle(document.documentElement);

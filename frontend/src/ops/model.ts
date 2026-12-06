@@ -536,8 +536,8 @@ export const newId = () =>
 /* ------------------------------------------------------------------ URL state */
 
 export type View = "geo" | "hq";
-export type HqTab = "overview" | "alerts" | "forecast" | "optimization" | "monitoring" | "retro" | "journal";
-export const HQ_TABS: HqTab[] = ["overview", "alerts", "forecast", "optimization", "monitoring", "retro", "journal"];
+export type HqTab = "overview" | "alerts" | "forecast" | "optimization" | "advisor" | "monitoring" | "retro" | "journal";
+export const HQ_TABS: HqTab[] = ["overview", "alerts", "forecast", "optimization", "advisor", "monitoring", "retro", "journal"];
 
 export interface UrlState {
   view: View;

@@ -10,6 +10,7 @@ import { OverviewTab } from "./components/hq/OverviewTab";
 import { AlertsTab } from "./components/hq/AlertsTab";
 import { ForecastTab } from "./components/hq/ForecastTab";
 import { OptimizationTab } from "./components/hq/OptimizationTab";
+import { AdvisorTab } from "./components/hq/AdvisorTab";
 import { MonitoringTab } from "./components/hq/MonitoringTab";
 import { RetroTab } from "./components/hq/RetroTab";
 import { JournalTab } from "./components/hq/JournalTab";
@@ -60,6 +61,7 @@ const TABS: Record<HqTab, () => React.JSX.Element> = {
   alerts: AlertsTab,
   forecast: ForecastTab,
   optimization: OptimizationTab,
+  advisor: AdvisorTab,
   monitoring: MonitoringTab,
   retro: RetroTab,
   journal: JournalTab,

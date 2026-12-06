@@ -1,5 +1,6 @@
 import {
   Bell,
+  Bot,
   ClipboardList,
   Globe,
   History,
@@ -21,12 +22,13 @@ export const HQ_TAB_META: Record<HqTab, { label: string; icon: LucideIcon }> = {
   alerts: { label: "Центр угроз", icon: Bell },
   forecast: { label: "ML-прогнозы", icon: TrendingUp },
   optimization: { label: "Оптимизация", icon: SlidersHorizontal },
+  advisor: { label: "ИИ-советчик", icon: Bot },
   monitoring: { label: "Мониторинг логистики", icon: Ship },
   retro: { label: "Ретроспектива", icon: History },
   journal: { label: "Журнал действий", icon: ClipboardList },
 };
 
-const TAB_ORDER: HqTab[] = ["overview", "alerts", "forecast", "optimization", "monitoring", "retro", "journal"];
+const TAB_ORDER: HqTab[] = ["overview", "alerts", "forecast", "optimization", "advisor", "monitoring", "retro", "journal"];
 
 export function SideNav({
   view,

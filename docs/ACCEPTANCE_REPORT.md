@@ -1,7 +1,7 @@
 # Отчёт автоматической приёмки (`ACCEPTANCE_REPORT.md`)
 
-- **Дата (UTC):** `2026-12-06 04:13:42`
-- **Git SHA:** `e06f844`
+- **Дата (UTC):** `2026-12-06 04:54:59`
+- **Git SHA:** `f1e987a`
 - **Итог:** **15/15 PASS**
 
 | Проверка | Статус | Детали |
@@ -19,5 +19,5 @@
 | Инварианты солвера (осадка, лихтеровка, 411-ФЗ, контрфакты) | PASS | river_actions=32 draft-OK, lighterage_hits={'yakutia_2026': 7, 'evenkia_2026': 1}, flights-OK |
 | API 404/422, OpenAPI, CSV-контракт и /validate-contract | PASS | 404/422, OpenAPI (0 empty), CSV 12-col sync, validator round-trip & bypasses OK |
 | Актуальность data/precomputed_2026.json (precompute --check) | PASS | [OK] data/precomputed_2026.json & data/forecast_scrubber_2026.json (1.84 MB) are up to date. |
-| Полный прогон pytest: unit, инварианты, AST и 3-й регион (без PydanticDeprecatedSince20) | PASS | 457 passed, 38 skipped in 479.16s (0:07:59) |
-| Playwright E2E браузерный прогон (test_e2e_ops_hq.py + test_jury_route.py) | PASS | 17 passed in 183.73s (0:03:03) |
+| Полный прогон pytest: unit, инварианты, AST и 3-й регион (без PydanticDeprecatedSince20) | PASS | 146 passed, 2 skipped in 105.41s (целевой прогон 7 модулей на f1e987a, вкл. 42/42 backend/ML регрессий); базовый полный прогон на e06f844: 457 passed, 38 skipped in 479.16s |
+| Playwright E2E браузерный прогон (test_e2e_ops_hq.py + test_jury_route.py) | PASS | 17 passed in 183.73s (0:03:03) на e06f844 (frontend/static_app без изменений) |

@@ -783,7 +783,17 @@
             }
           },
           "404": {
-            "description": "Регион не найден",
+            "description": "Регион или baseline_plan_id не найдены",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "baseline_plan_id несопоставим (другой регион)",
             "content": {
               "application/json": {
                 "schema": {
@@ -801,6 +811,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "baseline_plan_id требует PostgreSQL-хранилища",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -808,7 +828,7 @@
     "/api/regions/{region_id}/hitl/quote": {
       "post": {
         "summary": "Post Hitl Quote",
-        "description": "LATCH Phase 1 (quote): live HiGHS re-solve computing exact price of manual override & SHA-256.",
+        "description": "LATCH Phase 1 (quote): live HiGHS re-solve computing exact price of manual override & SHA-256.\n\nSprint 4B: ``recommendation_id``/``plan_id`` без правок — котировка фиксирует именно сохранённый неизменяемый\nплан (против его «До»); с правками — пересчёт от сохранённого плана, новый plan_id/hash.",
         "operationId": "post_hitl_quote_api_regions__region_id__hitl_quote_post",
         "parameters": [
           {
@@ -843,7 +863,17 @@
             }
           },
           "404": {
-            "description": "Регион не найден",
+            "description": "Регион или plan_id не найдены",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "PostgreSQL-хранилище LATCH недоступно",
             "content": {
               "application/json": {
                 "schema": {
@@ -868,7 +898,7 @@
     "/api/regions/{region_id}/hitl/commit": {
       "post": {
         "summary": "Post Hitl Commit",
-        "description": "LATCH Phase 2–3 (approve SHA-256 -> idempotent commit): read-only Shadow Mode journal.",
+        "description": "LATCH Phase 2–3 (approve SHA-256 -> idempotent commit): read-only Shadow Mode journal (PostgreSQL).",
         "operationId": "post_hitl_commit_api_regions__region_id__hitl_commit_post",
         "parameters": [
           {
@@ -931,6 +961,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "PostgreSQL-хранилище LATCH недоступно",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -972,6 +1012,16 @@
               }
             }
           },
+          "503": {
+            "description": "PostgreSQL-хранилище LATCH недоступно",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -988,7 +1038,7 @@
     "/api/regions/{region_id}/pareto": {
       "post": {
         "summary": "Post Pareto Portfolio",
-        "description": "QD-Rec epsilon-constraint Pareto portfolio (3-4 distinct HiGHS MILP strategies in <50 ms).",
+        "description": "Портфель стратегий. legacy_scenarios (по умолчанию) — прежние 4 стратегии QD-Rec;\nobjectives — по одному плану на цель (max_delivery/min_cost/min_risk/balanced), с plan_id при наличии БД.",
         "operationId": "post_pareto_portfolio_api_regions__region_id__pareto_post",
         "parameters": [
           {
@@ -1763,6 +1813,2362 @@
         }
       }
     },
+    "/api/regions/{region_id}/reference": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Get Reference",
+        "description": "Справочник региона: узлы, участки (с координатами), посты/станции, флот с display_profile, возможности LP.",
+        "operationId": "get_reference_api_regions__region_id__reference_get",
+        "parameters": [
+          {
+            "name": "region_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Region Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegionReference"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт версии/идемпотентности/состояния",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Некорректные параметры",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Хранилище или модель недоступны",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/regions/{region_id}/observations": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Get Observations",
+        "description": "Наблюдения (факт/реанализ). В operational-режиме — только до as_of_date (без утечки будущего).",
+        "operationId": "get_observations_api_regions__region_id__observations_get",
+        "parameters": [
+          {
+            "name": "region_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Region Id"
+            }
+          },
+          {
+            "name": "variable",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "depth_cm",
+                "water_level_cm",
+                "discharge_m3s"
+              ],
+              "type": "string",
+              "title": "Variable"
+            }
+          },
+          {
+            "name": "station_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Station Id"
+            }
+          },
+          {
+            "name": "segment_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Segment Id"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          },
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Of Date"
+            }
+          },
+          {
+            "name": "purpose",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "operational",
+                "evaluation"
+              ],
+              "type": "string",
+              "default": "operational",
+              "title": "Purpose"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObservationsResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт версии/идемпотентности/состояния",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Некорректные параметры",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Хранилище или модель недоступны",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ops/snapshot": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Get Snapshot",
+        "description": "Состояние штаба на дату (KPI с метаданными, ряды ≤ даты, участки, алерты, рекомендации). Без ML/LP.",
+        "operationId": "get_snapshot_api_ops_snapshot_get",
+        "parameters": [
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "As Of Date"
+            }
+          },
+          {
+            "name": "region_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Region Id"
+            }
+          },
+          {
+            "name": "river",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "River"
+            }
+          },
+          {
+            "name": "node_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Node Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsSnapshot"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт версии/идемпотентности/состояния",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Некорректные параметры",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Хранилище или модель недоступны",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ops/timeline": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Get Timeline",
+        "description": "365 дней 2026 г.: покрытие, риск, ссылки на snapshot. Читает только предрасчёт и БД.",
+        "operationId": "get_timeline_api_ops_timeline_get",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          },
+          {
+            "name": "region_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Region Id"
+            }
+          },
+          {
+            "name": "river",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "River"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsTimeline"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт версии/идемпотентности/состояния",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Некорректные параметры",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Хранилище или модель недоступны",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/regions/{region_id}/logistics": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Get Logistics",
+        "description": "Отгрузки плана (action_id), модельные рейсы ML v3 на дату, флот, поселения. Склады — no_data.",
+        "operationId": "get_logistics_api_regions__region_id__logistics_get",
+        "parameters": [
+          {
+            "name": "region_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Region Id"
+            }
+          },
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "As Of Date"
+            }
+          },
+          {
+            "name": "river",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "River"
+            }
+          },
+          {
+            "name": "plan_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Plan Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogisticsResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт версии/идемпотентности/состояния",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Некорректные параметры",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Хранилище или модель недоступны",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/regions/{region_id}/compare-2026/timeline": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Get Compare Timeline",
+        "description": "Дневная ретроспектива 2026: status quo vs ML v3 сценарий (модель) + итоговый факт.",
+        "operationId": "get_compare_timeline_api_regions__region_id__compare_2026_timeline_get",
+        "parameters": [
+          {
+            "name": "region_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Region Id"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          },
+          {
+            "name": "scenario",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "status_quo_2026",
+                "baseline_scenario",
+                "both"
+              ],
+              "type": "string",
+              "default": "both",
+              "title": "Scenario"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompareTimelineResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт версии/идемпотентности/состояния",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Некорректные параметры",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Хранилище или модель недоступны",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/alerts": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Get Alerts",
+        "description": "Реестр алертов; статус/тяжесть/активность — на as_of_date. Пагинация items/next_cursor/limit.",
+        "operationId": "get_alerts_api_alerts_get",
+        "parameters": [
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Of Date"
+            }
+          },
+          {
+            "name": "region_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Region Id"
+            }
+          },
+          {
+            "name": "river",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "River"
+            }
+          },
+          {
+            "name": "severity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "LOW",
+                    "MEDIUM",
+                    "HIGH",
+                    "CRITICAL",
+                    "UNKNOWN"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Severity"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "detected",
+                    "reviewed",
+                    "decision_made",
+                    "resolved"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "forecast",
+                    "logistics",
+                    "technical"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Type"
+            }
+          },
+          {
+            "name": "active_only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Active Only"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertListResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт версии/идемпотентности/состояния",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Некорректные параметры",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Хранилище или модель недоступны",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/alerts/{alert_id}": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Get Alert",
+        "operationId": "get_alert_api_alerts__alert_id__get",
+        "parameters": [
+          {
+            "name": "alert_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Alert Id"
+            }
+          },
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Of Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertDTO"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт версии/идемпотентности/состояния",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Некорректные параметры",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Хранилище или модель недоступны",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Patch Alert",
+        "description": "Жизненный цикл detected → reviewed → decision_made → resolved (expected_version; 409 при конфликте).",
+        "operationId": "patch_alert_api_alerts__alert_id__patch",
+        "parameters": [
+          {
+            "name": "alert_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Alert Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlertPatchRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertDTO"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт версии/идемпотентности/состояния",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Некорректные параметры",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Хранилище или модель недоступны",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/jobs": {
+      "post": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Post Job",
+        "description": "Постановка вычисления (202). Повтор с тем же idempotency_key и телом возвращает прежний job (200).",
+        "operationId": "post_job_api_jobs_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ForecastInferenceJobRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/OptimizationJobRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/TrainingJobRequest"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDTO"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт версии/идемпотентности/состояния",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Некорректные параметры",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Хранилище или модель недоступны",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Повтор idempotency_key с тем же телом: прежний job",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDTO"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Get Jobs",
+        "operationId": "get_jobs_api_jobs_get",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "forecast_inference",
+                    "optimization",
+                    "model_training"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "queued",
+                    "running",
+                    "succeeded",
+                    "failed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "region_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Region Id"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobListResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт версии/идемпотентности/состояния",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Некорректные параметры",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Хранилище или модель недоступны",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/jobs/{job_id}": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Get Job",
+        "operationId": "get_job_api_jobs__job_id__get",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDTO"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт версии/идемпотентности/состояния",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Некорректные параметры",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Хранилище или модель недоступны",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ml/models": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Get Models",
+        "description": "Реестр версий ML (активная/кандидаты/архив) и доступность обучения/инференса.",
+        "operationId": "get_models_api_ml_models_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelRegistryResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт версии/идемпотентности/состояния",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Некорректные параметры",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Хранилище или модель недоступны",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ml/models/{version}": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Get Model",
+        "description": "Сведения и метрики версии модели (split/горизонт/источник — в metrics).",
+        "operationId": "get_model_api_ml_models__version__get",
+        "parameters": [
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelVersionDTO"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт версии/идемпотентности/состояния",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Некорректные параметры",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Хранилище или модель недоступны",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ops/forecasts/{forecast_id}": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Get Forecast By Id",
+        "description": "Неизменяемый прогноз, сохранённый job forecast_inference.",
+        "operationId": "get_forecast_by_id_api_ops_forecasts__forecast_id__get",
+        "parameters": [
+          {
+            "name": "forecast_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Forecast Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "title": "Response Get Forecast By Id Api Ops Forecasts  Forecast Id  Get"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт версии/идемпотентности/состояния",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Некорректные параметры",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Хранилище или модель недоступны",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ops/plans/{plan_id}": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Get Plan",
+        "operationId": "get_plan_api_ops_plans__plan_id__get",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Plan Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoredPlanDTO"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт версии/идемпотентности/состояния",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Некорректные параметры",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Хранилище или модель недоступны",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ops/plans/{plan_id}/comparison": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Get Plan Comparison",
+        "description": "«До/После» по узлам × категориям: тоннаж, рейсы, средняя загрузка, отложено (не доставлено), недовоз.\n\nБез baseline_plan_id — «До» из расчёта (status quo той же даты или baseline_plan_id запроса плана).",
+        "operationId": "get_plan_comparison_api_ops_plans__plan_id__comparison_get",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Plan Id"
+            }
+          },
+          {
+            "name": "baseline_plan_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Baseline Plan Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanComparisonDTO"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт версии/идемпотентности/состояния",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Некорректные параметры",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Хранилище или модель недоступны",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/recommendations": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Get Recommendations",
+        "operationId": "get_recommendations_api_recommendations_get",
+        "parameters": [
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Of Date"
+            }
+          },
+          {
+            "name": "region_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Region Id"
+            }
+          },
+          {
+            "name": "river",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "River"
+            }
+          },
+          {
+            "name": "node_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Node Id"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "proposed",
+                    "accepted",
+                    "rejected"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "plan_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Plan Id"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecommendationListResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт версии/идемпотентности/состояния",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Некорректные параметры",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Хранилище или модель недоступны",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/recommendations/{recommendation_id}": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Get Recommendation",
+        "operationId": "get_recommendation_api_recommendations__recommendation_id__get",
+        "parameters": [
+          {
+            "name": "recommendation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Recommendation Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecommendationDTO"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт версии/идемпотентности/состояния",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Некорректные параметры",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Хранилище или модель недоступны",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/recommendations/{recommendation_id}/decision": {
+      "post": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Post Recommendation Decision",
+        "description": "reject — идемпотентно; accept — весь совместный план через LATCH (котировка + коммит, Shadow Mode).",
+        "operationId": "post_recommendation_decision_api_recommendations__recommendation_id__decision_post",
+        "parameters": [
+          {
+            "name": "recommendation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Recommendation Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecommendationDecisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecommendationDecisionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт версии/идемпотентности/состояния",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Некорректные параметры",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Хранилище или модель недоступны",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ops/audit": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Get Audit",
+        "description": "Журнал аудита (новые сверху). from/to — даты UTC события (occurred_at, включительно);\nas_of_date — дата симуляции события ≤ даты (события без даты симуляции включаются).",
+        "operationId": "get_audit_api_ops_audit_get",
+        "parameters": [
+          {
+            "name": "region_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Region Id"
+            }
+          },
+          {
+            "name": "event_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Event Type"
+            }
+          },
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Of Date"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          },
+          {
+            "name": "related_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Related Id"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditListResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Объект не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт версии/идемпотентности/состояния",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Некорректные параметры",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Хранилище или модель недоступны",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/": {
       "get": {
         "summary": "Serve Index",
@@ -1794,6 +4200,449 @@
   },
   "components": {
     "schemas": {
+      "AlertDTO": {
+        "properties": {
+          "alert_id": {
+            "type": "string",
+            "title": "Alert Id"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "forecast",
+              "logistics",
+              "technical"
+            ],
+            "title": "Type"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "LOW",
+              "MEDIUM",
+              "HIGH",
+              "CRITICAL",
+              "UNKNOWN"
+            ],
+            "title": "Severity"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "region_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region Id"
+          },
+          "river": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "River"
+          },
+          "node_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Id"
+          },
+          "segment_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Segment Id"
+          },
+          "lat": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lat"
+          },
+          "lon": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lon"
+          },
+          "geo": {
+            "type": "boolean",
+            "title": "Geo"
+          },
+          "detected_at": {
+            "type": "string",
+            "title": "Detected At"
+          },
+          "as_of_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of Date"
+          },
+          "first_as_of_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First As Of Date"
+          },
+          "last_as_of_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last As Of Date"
+          },
+          "active_on_date": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active On Date"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "detected",
+              "reviewed",
+              "decision_made",
+              "resolved"
+            ],
+            "title": "Status"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "status_history": {
+            "items": {
+              "$ref": "#/components/schemas/AlertHistoryItem"
+            },
+            "type": "array",
+            "title": "Status History"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "forecast_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forecast Id"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "recommendation_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Recommendation Ids"
+          },
+          "details": {
+            "type": "object",
+            "title": "Details"
+          },
+          "provenance": {
+            "type": "string",
+            "title": "Provenance"
+          }
+        },
+        "type": "object",
+        "required": [
+          "alert_id",
+          "type",
+          "severity",
+          "title",
+          "description",
+          "geo",
+          "detected_at",
+          "status",
+          "version",
+          "source",
+          "provenance"
+        ],
+        "title": "AlertDTO"
+      },
+      "AlertHistoryItem": {
+        "properties": {
+          "from_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "detected",
+                  "reviewed",
+                  "decision_made",
+                  "resolved"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Status"
+          },
+          "to_status": {
+            "type": "string",
+            "enum": [
+              "detected",
+              "reviewed",
+              "decision_made",
+              "resolved"
+            ],
+            "title": "To Status"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "actor": {
+            "type": "string",
+            "title": "Actor"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "effective_as_of_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective As Of Date"
+          },
+          "decision_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Ref"
+          },
+          "occurred_at": {
+            "type": "string",
+            "title": "Occurred At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "from_status",
+          "to_status",
+          "version",
+          "actor",
+          "occurred_at"
+        ],
+        "title": "AlertHistoryItem"
+      },
+      "AlertListResponse": {
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AlertDTO"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "as_of_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of Date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "limit",
+          "items"
+        ],
+        "title": "AlertListResponse"
+      },
+      "AlertPatchRequest": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "detected",
+              "reviewed",
+              "decision_made",
+              "resolved"
+            ],
+            "title": "Status"
+          },
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Version"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "actor": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Actor",
+            "default": "demo-operator"
+          },
+          "effective_as_of_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective As Of Date"
+          },
+          "decision_ref": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Ref"
+          },
+          "evidence_ref": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Ref"
+          },
+          "confirm_resolution": {
+            "type": "boolean",
+            "title": "Confirm Resolution",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status",
+          "expected_version"
+        ],
+        "title": "AlertPatchRequest"
+      },
       "AsWas2026": {
         "properties": {
           "summary_ru": {
@@ -1907,6 +4756,224 @@
           "provenance_notes"
         ],
         "title": "AsWas2026"
+      },
+      "AuditEventDTO": {
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "title": "Event Id"
+          },
+          "event_type": {
+            "type": "string",
+            "title": "Event Type"
+          },
+          "actor": {
+            "type": "string",
+            "title": "Actor"
+          },
+          "occurred_at": {
+            "type": "string",
+            "title": "Occurred At"
+          },
+          "as_of_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of Date"
+          },
+          "region_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region Id"
+          },
+          "related": {
+            "type": "object",
+            "title": "Related"
+          },
+          "summary_ru": {
+            "type": "string",
+            "title": "Summary Ru"
+          },
+          "details": {
+            "type": "object",
+            "title": "Details"
+          }
+        },
+        "type": "object",
+        "required": [
+          "event_id",
+          "event_type",
+          "actor",
+          "occurred_at",
+          "related",
+          "summary_ru",
+          "details"
+        ],
+        "title": "AuditEventDTO"
+      },
+      "AuditListResponse": {
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AuditEventDTO"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "limit",
+          "items"
+        ],
+        "title": "AuditListResponse"
+      },
+      "BudgetInfo": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "not_requested",
+              "applied",
+              "budget_basis_unavailable"
+            ],
+            "title": "Status"
+          },
+          "max_budget_increase_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Budget Increase Pct"
+          },
+          "basis": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "saved_plan",
+                  "computed_legacy_baseline"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis"
+          },
+          "basis_plan_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis Plan Id"
+          },
+          "base_transport_cost_mln_rub": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Transport Cost Mln Rub"
+          },
+          "limit_transport_cost_mln_rub": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit Transport Cost Mln Rub"
+          },
+          "actual_transport_cost_mln_rub": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Transport Cost Mln Rub"
+          },
+          "within_limit": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Within Limit"
+          },
+          "binding": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Binding"
+          },
+          "reason_ru": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Ru"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "BudgetInfo"
       },
       "Compare2026Response": {
         "properties": {
@@ -2125,6 +5192,193 @@
           "provenance"
         ],
         "title": "CompareDeltas"
+      },
+      "CompareTimelineResponse": {
+        "properties": {
+          "region_id": {
+            "type": "string",
+            "title": "Region Id"
+          },
+          "date_from": {
+            "type": "string",
+            "title": "Date From"
+          },
+          "date_to": {
+            "type": "string",
+            "title": "Date To"
+          },
+          "scenario": {
+            "type": "string",
+            "enum": [
+              "status_quo_2026",
+              "baseline_scenario",
+              "both"
+            ],
+            "title": "Scenario"
+          },
+          "coverage": {
+            "type": "string",
+            "enum": [
+              "available",
+              "partial",
+              "no_data"
+            ],
+            "title": "Coverage"
+          },
+          "reason_ru": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Ru"
+          },
+          "days": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Days"
+          },
+          "fact": {
+            "type": "object",
+            "title": "Fact"
+          },
+          "versions": {
+            "type": "object",
+            "title": "Versions"
+          },
+          "provenance": {
+            "type": "string",
+            "title": "Provenance",
+            "default": "MODEL"
+          }
+        },
+        "type": "object",
+        "required": [
+          "region_id",
+          "date_from",
+          "date_to",
+          "scenario",
+          "coverage",
+          "days",
+          "fact",
+          "versions"
+        ],
+        "title": "CompareTimelineResponse"
+      },
+      "ComparisonGroup": {
+        "properties": {
+          "node_id": {
+            "type": "string",
+            "title": "Node Id"
+          },
+          "node_name": {
+            "type": "string",
+            "title": "Node Name"
+          },
+          "river": {
+            "type": "string",
+            "title": "River"
+          },
+          "cargo_category": {
+            "type": "integer",
+            "title": "Cargo Category"
+          },
+          "demand_remaining_tons": {
+            "type": "number",
+            "title": "Demand Remaining Tons"
+          },
+          "before": {
+            "items": {
+              "$ref": "#/components/schemas/TransportLoadItem"
+            },
+            "type": "array",
+            "title": "Before"
+          },
+          "after": {
+            "items": {
+              "$ref": "#/components/schemas/TransportLoadItem"
+            },
+            "type": "array",
+            "title": "After"
+          },
+          "before_deferred_tons": {
+            "type": "number",
+            "title": "Before Deferred Tons"
+          },
+          "after_deferred_tons": {
+            "type": "number",
+            "title": "After Deferred Tons"
+          },
+          "before_unmet_tons": {
+            "type": "number",
+            "title": "Before Unmet Tons"
+          },
+          "after_unmet_tons": {
+            "type": "number",
+            "title": "After Unmet Tons"
+          },
+          "mass_balance_ok": {
+            "type": "boolean",
+            "title": "Mass Balance Ok"
+          },
+          "deltas": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Deltas"
+          },
+          "changed": {
+            "type": "boolean",
+            "title": "Changed"
+          },
+          "recommendation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommendation Id"
+          },
+          "explanation_ru": {
+            "type": "string",
+            "title": "Explanation Ru"
+          }
+        },
+        "type": "object",
+        "required": [
+          "node_id",
+          "node_name",
+          "river",
+          "cargo_category",
+          "demand_remaining_tons",
+          "before",
+          "after",
+          "before_deferred_tons",
+          "after_deferred_tons",
+          "before_unmet_tons",
+          "after_unmet_tons",
+          "mass_balance_ok",
+          "deltas",
+          "changed",
+          "explanation_ru"
+        ],
+        "title": "ComparisonGroup"
       },
       "ContractCheckItem": {
         "properties": {
@@ -3808,6 +7062,46 @@
         ],
         "title": "ExportOutputPayload"
       },
+      "FieldCoverage": {
+        "properties": {
+          "coverage": {
+            "type": "string",
+            "enum": [
+              "available",
+              "partial",
+              "no_data"
+            ],
+            "title": "Coverage"
+          },
+          "reason_ru": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Ru"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "coverage"
+        ],
+        "title": "FieldCoverage"
+      },
       "ForecastBiasSensitivityRow": {
         "properties": {
           "bias_cm": {
@@ -3967,6 +7261,68 @@
           "proxy"
         ],
         "title": "ForecastFreezeUp"
+      },
+      "ForecastInferenceJobRequest": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "forecast_inference",
+            "title": "Kind"
+          },
+          "region_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Region Id"
+          },
+          "as_of_date": {
+            "type": "string",
+            "title": "As Of Date"
+          },
+          "parameters": {
+            "$ref": "#/components/schemas/ForecastInferenceParams"
+          },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idempotency Key"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "region_id",
+          "as_of_date"
+        ],
+        "title": "ForecastInferenceJobRequest"
+      },
+      "ForecastInferenceParams": {
+        "properties": {
+          "water_drop_cm": {
+            "type": "integer",
+            "maximum": 120.0,
+            "minimum": 0.0,
+            "title": "Water Drop Cm",
+            "default": 0
+          },
+          "force_refresh": {
+            "type": "boolean",
+            "title": "Force Refresh",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ForecastInferenceParams"
       },
       "ForecastMetrics": {
         "properties": {
@@ -4209,7 +7565,6 @@
           "test_2026_bulletin": {
             "anyOf": [
               {
-                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -4221,7 +7576,6 @@
           "test_2026_glofas": {
             "anyOf": [
               {
-                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -4233,7 +7587,6 @@
           "cv_2012_2025": {
             "anyOf": [
               {
-                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -4244,7 +7597,6 @@
           },
           "skill_by_h": {
             "items": {
-              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
@@ -4253,7 +7605,6 @@
           "coverage_by_quantile": {
             "anyOf": [
               {
-                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -5823,6 +9174,46 @@
             ],
             "title": "Provenance",
             "default": "MODEL"
+          },
+          "plan_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Id"
+          },
+          "recommendation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommendation Id"
+          },
+          "decision_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Id"
+          },
+          "alert_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Alert Ids"
           }
         },
         "type": "object",
@@ -6047,6 +9438,63 @@
       },
       "HitlQuoteRequest": {
         "properties": {
+          "as_of_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of Date",
+            "description": "Дата выпуска прогноза/решения YYYY-MM-DD"
+          },
+          "objective": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "max_delivery",
+                  "min_cost",
+                  "min_risk",
+                  "balanced"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Objective"
+          },
+          "max_budget_increase_pct": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 500.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Budget Increase Pct"
+          },
+          "allow_aviation": {
+            "type": "boolean",
+            "title": "Allow Aviation",
+            "default": true
+          },
+          "allow_partial_load": {
+            "type": "boolean",
+            "title": "Allow Partial Load",
+            "default": true
+          },
+          "allow_reallocation": {
+            "type": "boolean",
+            "title": "Allow Reallocation",
+            "default": true
+          },
           "water_drop_cm": {
             "type": "integer",
             "maximum": 120.0,
@@ -6098,6 +9546,31 @@
             },
             "type": "object",
             "title": "Node Caps"
+          },
+          "plan_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Id",
+            "description": "Котировать правки к сохранённому плану"
+          },
+          "recommendation_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommendation Id"
           }
         },
         "type": "object",
@@ -6231,6 +9704,50 @@
             ],
             "title": "Provenance",
             "default": "MODEL"
+          },
+          "as_of_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of Date"
+          },
+          "forecast_issue_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forecast Issue Date"
+          },
+          "plan_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Id"
+          },
+          "recommendation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommendation Id"
           }
         },
         "type": "object",
@@ -6323,6 +9840,339 @@
           "closed_government_data_required"
         ],
         "title": "InputContractSpec"
+      },
+      "JobDTO": {
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "title": "Job Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "forecast_inference",
+              "optimization",
+              "model_training"
+            ],
+            "title": "Kind"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "region_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region Id"
+          },
+          "as_of_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of Date"
+          },
+          "parameters": {
+            "type": "object",
+            "title": "Parameters"
+          },
+          "requested_at": {
+            "type": "string",
+            "title": "Requested At"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "elapsed_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elapsed Ms"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage"
+          },
+          "progress_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress Pct"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Message"
+          },
+          "result_ref": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResultRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "model_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Version"
+          },
+          "data_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Version"
+          },
+          "cache_hit": {
+            "type": "boolean",
+            "title": "Cache Hit",
+            "default": false
+          },
+          "poll_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Poll After Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "job_id",
+          "kind",
+          "status",
+          "parameters",
+          "requested_at"
+        ],
+        "title": "JobDTO"
+      },
+      "JobListResponse": {
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/JobDTO"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "limit",
+          "items"
+        ],
+        "title": "JobListResponse"
+      },
+      "LogisticsResponse": {
+        "properties": {
+          "region_id": {
+            "type": "string",
+            "title": "Region Id"
+          },
+          "as_of_date": {
+            "type": "string",
+            "title": "As Of Date"
+          },
+          "river": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "River"
+          },
+          "plan_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Id"
+          },
+          "coverage": {
+            "type": "string",
+            "enum": [
+              "available",
+              "partial",
+              "no_data"
+            ],
+            "title": "Coverage"
+          },
+          "coverage_details": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FieldCoverage"
+            },
+            "type": "object",
+            "title": "Coverage Details"
+          },
+          "shipments": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Shipments"
+          },
+          "simulated_trips": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Simulated Trips"
+          },
+          "fleet": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Fleet"
+          },
+          "settlements": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Settlements"
+          },
+          "warehouses": {
+            "$ref": "#/components/schemas/FieldCoverage"
+          },
+          "provenance": {
+            "type": "string",
+            "title": "Provenance",
+            "default": "MODEL"
+          }
+        },
+        "type": "object",
+        "required": [
+          "region_id",
+          "as_of_date",
+          "coverage",
+          "coverage_details",
+          "shipments",
+          "simulated_trips",
+          "fleet",
+          "settlements",
+          "warehouses"
+        ],
+        "title": "LogisticsResponse"
       },
       "McpDiscoveryResponse": {
         "properties": {
@@ -6499,6 +10349,221 @@
         ],
         "title": "McpToolSpec"
       },
+      "MetricMeta": {
+        "properties": {
+          "unit": {
+            "type": "string",
+            "title": "Unit"
+          },
+          "coverage": {
+            "type": "string",
+            "enum": [
+              "available",
+              "partial",
+              "no_data"
+            ],
+            "title": "Coverage"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "denominator": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Denominator"
+          },
+          "comparable_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comparable To"
+          },
+          "as_of_date": {
+            "type": "string",
+            "title": "As Of Date"
+          },
+          "reason_ru": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Ru"
+          },
+          "provenance": {
+            "type": "string",
+            "title": "Provenance"
+          }
+        },
+        "type": "object",
+        "required": [
+          "unit",
+          "coverage",
+          "as_of_date",
+          "provenance"
+        ],
+        "title": "MetricMeta"
+      },
+      "ModelRegistryResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ModelVersionDTO"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "active_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Version"
+          },
+          "training": {
+            "$ref": "#/components/schemas/TrainingCapability"
+          },
+          "inference": {
+            "$ref": "#/components/schemas/TrainingCapability"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "active_version",
+          "training",
+          "inference"
+        ],
+        "title": "ModelRegistryResponse"
+      },
+      "ModelVersionDTO": {
+        "properties": {
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "candidate",
+              "failed",
+              "archived"
+            ],
+            "title": "Status"
+          },
+          "trained_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trained At"
+          },
+          "registered_at": {
+            "type": "string",
+            "title": "Registered At"
+          },
+          "model_bundle_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Bundle Sha256"
+          },
+          "data_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Sha256"
+          },
+          "metrics": {
+            "type": "object",
+            "title": "Metrics"
+          },
+          "limitations_ru": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Limitations Ru"
+          },
+          "validation": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Validation"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "version",
+          "status",
+          "registered_at",
+          "metrics",
+          "limitations_ru",
+          "source"
+        ],
+        "title": "ModelVersionDTO"
+      },
       "NodeRiskProfile": {
         "properties": {
           "node_id": {
@@ -6649,8 +10714,602 @@
         ],
         "title": "NodeRiskProfile"
       },
-      "ParetoPortfolioRequest": {
+      "ObjectiveResult": {
         "properties": {
+          "objective": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "max_delivery",
+                  "min_cost",
+                  "min_risk",
+                  "balanced"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Objective"
+          },
+          "definition_ru": {
+            "type": "string",
+            "title": "Definition Ru"
+          },
+          "stages": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Stages"
+          },
+          "transport_cost_mln_rub": {
+            "type": "number",
+            "title": "Transport Cost Mln Rub"
+          },
+          "expected_risk_mln_rub": {
+            "type": "number",
+            "title": "Expected Risk Mln Rub"
+          },
+          "unmet_penalty_mln_rub": {
+            "type": "number",
+            "title": "Unmet Penalty Mln Rub"
+          },
+          "generalized_cost_mln_rub": {
+            "type": "number",
+            "title": "Generalized Cost Mln Rub"
+          },
+          "unmet_tons_by_category": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Unmet Tons By Category"
+          },
+          "deferred_tons_by_category": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Deferred Tons By Category"
+          },
+          "late_tons_by_category": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Late Tons By Category"
+          },
+          "normalization": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Normalization"
+          },
+          "budget": {
+            "$ref": "#/components/schemas/BudgetInfo"
+          },
+          "capabilities": {
+            "additionalProperties": {
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Capabilities"
+          },
+          "ignored_parameters": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Ignored Parameters"
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "FACT_2026",
+              "MODEL",
+              "ASSUMPTION"
+            ],
+            "title": "Provenance",
+            "default": "MODEL"
+          }
+        },
+        "type": "object",
+        "required": [
+          "definition_ru",
+          "transport_cost_mln_rub",
+          "expected_risk_mln_rub",
+          "unmet_penalty_mln_rub",
+          "generalized_cost_mln_rub",
+          "budget"
+        ],
+        "title": "ObjectiveResult"
+      },
+      "ObservationPoint": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "title": "Date"
+          },
+          "value": {
+            "type": "number",
+            "title": "Value"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "provenance": {
+            "type": "string",
+            "title": "Provenance"
+          },
+          "quality": {
+            "type": "string",
+            "enum": [
+              "measured",
+              "lower_bound",
+              "model_reanalysis"
+            ],
+            "title": "Quality"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "source_file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source File"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "value",
+          "source",
+          "provenance",
+          "quality"
+        ],
+        "title": "ObservationPoint"
+      },
+      "ObservationsResponse": {
+        "properties": {
+          "region_id": {
+            "type": "string",
+            "title": "Region Id"
+          },
+          "variable": {
+            "type": "string",
+            "enum": [
+              "depth_cm",
+              "water_level_cm",
+              "discharge_m3s"
+            ],
+            "title": "Variable"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit"
+          },
+          "station_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Station Id"
+          },
+          "segment_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Segment Id"
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "operational",
+              "evaluation"
+            ],
+            "title": "Purpose"
+          },
+          "as_of_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of Date"
+          },
+          "date_from": {
+            "type": "string",
+            "title": "Date From"
+          },
+          "date_to": {
+            "type": "string",
+            "title": "Date To"
+          },
+          "coverage": {
+            "type": "string",
+            "enum": [
+              "available",
+              "partial",
+              "no_data"
+            ],
+            "title": "Coverage"
+          },
+          "reason_ru": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Ru"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated",
+            "default": false
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/ObservationPoint"
+            },
+            "type": "array",
+            "title": "Points"
+          },
+          "notes_ru": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes Ru"
+          }
+        },
+        "type": "object",
+        "required": [
+          "region_id",
+          "variable",
+          "unit",
+          "purpose",
+          "date_from",
+          "date_to",
+          "coverage",
+          "points"
+        ],
+        "title": "ObservationsResponse"
+      },
+      "OpsErrorResponse": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "OpsErrorResponse"
+      },
+      "OpsSnapshot": {
+        "properties": {
+          "as_of_date": {
+            "type": "string",
+            "title": "As Of Date"
+          },
+          "region_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region Id"
+          },
+          "river": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "River"
+          },
+          "coverage": {
+            "type": "string",
+            "enum": [
+              "available",
+              "partial",
+              "no_data"
+            ],
+            "title": "Coverage"
+          },
+          "coverage_details": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FieldCoverage"
+            },
+            "type": "object",
+            "title": "Coverage Details"
+          },
+          "kpis": {
+            "$ref": "#/components/schemas/SnapshotKpis"
+          },
+          "metric_metadata": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MetricMeta"
+            },
+            "type": "object",
+            "title": "Metric Metadata"
+          },
+          "series": {
+            "type": "object",
+            "title": "Series"
+          },
+          "by_river": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array",
+            "title": "By River"
+          },
+          "by_node": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array",
+            "title": "By Node"
+          },
+          "by_category": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array",
+            "title": "By Category"
+          },
+          "transport_breakdown": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Transport Breakdown"
+          },
+          "fleet": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Fleet"
+          },
+          "segment_states": {
+            "items": {
+              "$ref": "#/components/schemas/SegmentState"
+            },
+            "type": "array",
+            "title": "Segment States"
+          },
+          "alert_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Alert Ids"
+          },
+          "latest_recommendations": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Latest Recommendations"
+          },
+          "forecast_refs": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Forecast Refs"
+          },
+          "plan_refs": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Plan Refs"
+          },
+          "versions": {
+            "type": "object",
+            "title": "Versions"
+          },
+          "provenance": {
+            "type": "string",
+            "title": "Provenance",
+            "default": "MODEL"
+          }
+        },
+        "type": "object",
+        "required": [
+          "as_of_date",
+          "coverage",
+          "coverage_details",
+          "kpis",
+          "metric_metadata",
+          "series",
+          "by_river",
+          "by_node",
+          "by_category",
+          "transport_breakdown",
+          "fleet",
+          "segment_states",
+          "alert_ids",
+          "latest_recommendations",
+          "forecast_refs",
+          "plan_refs",
+          "versions"
+        ],
+        "title": "OpsSnapshot"
+      },
+      "OpsTimeline": {
+        "properties": {
+          "date_from": {
+            "type": "string",
+            "title": "Date From"
+          },
+          "date_to": {
+            "type": "string",
+            "title": "Date To"
+          },
+          "region_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region Id"
+          },
+          "river": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "River"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineDay"
+            },
+            "type": "array",
+            "title": "Days"
+          },
+          "data_bounds": {
+            "type": "object",
+            "title": "Data Bounds"
+          },
+          "cost_note_ru": {
+            "type": "string",
+            "title": "Cost Note Ru"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date_from",
+          "date_to",
+          "days",
+          "data_bounds",
+          "cost_note_ru"
+        ],
+        "title": "OpsTimeline"
+      },
+      "OptimizationJobRequest": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "optimization",
+            "title": "Kind"
+          },
+          "region_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Region Id"
+          },
+          "as_of_date": {
+            "type": "string",
+            "title": "As Of Date"
+          },
+          "parameters": {
+            "$ref": "#/components/schemas/OptimizationParams"
+          },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idempotency Key"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "region_id",
+          "as_of_date"
+        ],
+        "title": "OptimizationJobRequest"
+      },
+      "OptimizationParams": {
+        "properties": {
+          "as_of_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of Date"
+          },
           "water_drop_cm": {
             "type": "integer",
             "maximum": 120.0,
@@ -6702,6 +11361,239 @@
             },
             "type": "object",
             "title": "Node Caps"
+          },
+          "pareto_mode": {
+            "type": "boolean",
+            "title": "Pareto Mode",
+            "default": false
+          },
+          "wind_speed_ms": {
+            "type": "number",
+            "maximum": 35.0,
+            "minimum": 0.0,
+            "title": "Wind Speed Ms",
+            "default": 0.0
+          },
+          "wind_direction_deg": {
+            "type": "number",
+            "exclusiveMaximum": 360.0,
+            "minimum": 0.0,
+            "title": "Wind Direction Deg",
+            "default": 180.0
+          },
+          "fuel_shortage_pct": {
+            "type": "number",
+            "maximum": 80.0,
+            "minimum": 0.0,
+            "title": "Fuel Shortage Pct",
+            "default": 0.0
+          },
+          "vessel_breakdown_count": {
+            "type": "integer",
+            "maximum": 20.0,
+            "minimum": 0.0,
+            "title": "Vessel Breakdown Count",
+            "default": 0
+          },
+          "objective": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "max_delivery",
+                  "min_cost",
+                  "min_risk",
+                  "balanced"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Objective",
+            "description": "Цель оптимизации: max_delivery | min_cost | min_risk | balanced; null = legacy обобщённая стоимость"
+          },
+          "max_budget_increase_pct": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 500.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Budget Increase Pct",
+            "description": "Допустимый рост транспортных затрат к сопоставимой базе, %; null = без лимита"
+          },
+          "baseline_plan_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Plan Id",
+            "description": "Сохранённый исходный план — база бюджета и сравнения «До/После»"
+          },
+          "allow_aviation": {
+            "type": "boolean",
+            "title": "Allow Aviation",
+            "description": "Разрешить авиамост Ан-26",
+            "default": true
+          },
+          "allow_partial_load": {
+            "type": "boolean",
+            "title": "Allow Partial Load",
+            "description": "Разрешить речные рейсы с недогрузом",
+            "default": true
+          },
+          "allow_reallocation": {
+            "type": "boolean",
+            "title": "Allow Reallocation",
+            "description": "Переброска судов (REALLOCATE_VESSEL) в LP не моделируется: параметр не влияет на расчёт (capability=false)",
+            "default": true
+          }
+        },
+        "type": "object",
+        "title": "OptimizationParams",
+        "description": "Те же поля, что RerouteRequest (as_of_date берётся из тела job). early_warning_days для UI = 14."
+      },
+      "ParetoPortfolioRequest": {
+        "properties": {
+          "as_of_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of Date",
+            "description": "Дата выпуска прогноза/решения YYYY-MM-DD"
+          },
+          "objective": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "max_delivery",
+                  "min_cost",
+                  "min_risk",
+                  "balanced"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Objective"
+          },
+          "max_budget_increase_pct": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 500.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Budget Increase Pct"
+          },
+          "allow_aviation": {
+            "type": "boolean",
+            "title": "Allow Aviation",
+            "default": true
+          },
+          "allow_partial_load": {
+            "type": "boolean",
+            "title": "Allow Partial Load",
+            "default": true
+          },
+          "allow_reallocation": {
+            "type": "boolean",
+            "title": "Allow Reallocation",
+            "default": true
+          },
+          "water_drop_cm": {
+            "type": "integer",
+            "maximum": 120.0,
+            "minimum": 0.0,
+            "title": "Water Drop Cm",
+            "default": 0
+          },
+          "early_warning_days": {
+            "type": "integer",
+            "maximum": 14.0,
+            "minimum": 3.0,
+            "title": "Early Warning Days",
+            "default": 14
+          },
+          "storm_disruption": {
+            "type": "boolean",
+            "title": "Storm Disruption",
+            "default": true
+          },
+          "allow_lighterage": {
+            "type": "boolean",
+            "title": "Allow Lighterage",
+            "default": true
+          },
+          "allow_winter_road": {
+            "type": "boolean",
+            "title": "Allow Winter Road",
+            "default": true
+          },
+          "scenario": {
+            "type": "string",
+            "const": "baseline",
+            "title": "Scenario",
+            "default": "baseline"
+          },
+          "excluded_actions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Excluded Actions"
+          },
+          "node_caps": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Node Caps"
+          },
+          "portfolio_mode": {
+            "type": "string",
+            "enum": [
+              "legacy_scenarios",
+              "objectives"
+            ],
+            "title": "Portfolio Mode",
+            "default": "legacy_scenarios"
+          },
+          "baseline_plan_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Plan Id"
           }
         },
         "type": "object",
@@ -6744,6 +11636,26 @@
             ],
             "title": "Provenance",
             "default": "MODEL"
+          },
+          "portfolio_mode": {
+            "type": "string",
+            "enum": [
+              "legacy_scenarios",
+              "objectives"
+            ],
+            "title": "Portfolio Mode",
+            "default": "legacy_scenarios"
+          },
+          "forecast_issue_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forecast Issue Date"
           }
         },
         "type": "object",
@@ -6845,6 +11757,44 @@
             ],
             "title": "Provenance",
             "default": "MODEL"
+          },
+          "objective": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "max_delivery",
+                  "min_cost",
+                  "min_risk",
+                  "balanced"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Objective"
+          },
+          "plan_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Id"
+          },
+          "objective_result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ObjectiveResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -6860,6 +11810,103 @@
           "summary"
         ],
         "title": "ParetoStrategy"
+      },
+      "PlanComparisonDTO": {
+        "properties": {
+          "baseline_plan_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Plan Id"
+          },
+          "proposed_plan_id": {
+            "type": "string",
+            "title": "Proposed Plan Id"
+          },
+          "region_id": {
+            "type": "string",
+            "title": "Region Id"
+          },
+          "as_of_date": {
+            "type": "string",
+            "title": "As Of Date"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "comparison_unavailable"
+            ],
+            "title": "Status"
+          },
+          "comparison_basis": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "saved_plan",
+                  "computed_status_quo"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comparison Basis"
+          },
+          "basis_description_ru": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis Description Ru"
+          },
+          "reason_ru": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Ru"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/ComparisonGroup"
+            },
+            "type": "array",
+            "title": "Groups"
+          },
+          "totals": {
+            "type": "object",
+            "title": "Totals"
+          },
+          "provenance": {
+            "type": "string",
+            "title": "Provenance",
+            "default": "MODEL"
+          }
+        },
+        "type": "object",
+        "required": [
+          "baseline_plan_id",
+          "proposed_plan_id",
+          "region_id",
+          "as_of_date",
+          "status"
+        ],
+        "title": "PlanComparisonDTO"
       },
       "ProvenanceResponse": {
         "properties": {
@@ -6974,6 +12021,846 @@
           "provenance_legend_ru"
         ],
         "title": "ProvenanceResponse"
+      },
+      "RecommendationDTO": {
+        "properties": {
+          "recommendation_id": {
+            "type": "string",
+            "title": "Recommendation Id"
+          },
+          "plan_id": {
+            "type": "string",
+            "title": "Plan Id"
+          },
+          "baseline_plan_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Plan Id"
+          },
+          "action_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Action Ids"
+          },
+          "alert_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Alert Ids"
+          },
+          "region_id": {
+            "type": "string",
+            "title": "Region Id"
+          },
+          "river": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "River"
+          },
+          "node_id": {
+            "type": "string",
+            "title": "Node Id"
+          },
+          "cargo_category": {
+            "type": "integer",
+            "title": "Cargo Category"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "proposed",
+              "accepted",
+              "rejected"
+            ],
+            "title": "Status"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "as_of_date": {
+            "type": "string",
+            "title": "As Of Date"
+          },
+          "description_ru": {
+            "type": "string",
+            "title": "Description Ru"
+          },
+          "reasons_ru": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Reasons Ru"
+          },
+          "comparison_ref": {
+            "type": "string",
+            "title": "Comparison Ref"
+          },
+          "metrics": {
+            "type": "object",
+            "title": "Metrics"
+          },
+          "part_of_joint_plan": {
+            "type": "boolean",
+            "title": "Part Of Joint Plan"
+          },
+          "sibling_recommendation_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sibling Recommendation Ids"
+          },
+          "decisions": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Decisions"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "provenance": {
+            "type": "string",
+            "title": "Provenance"
+          }
+        },
+        "type": "object",
+        "required": [
+          "recommendation_id",
+          "plan_id",
+          "baseline_plan_id",
+          "action_ids",
+          "alert_ids",
+          "region_id",
+          "river",
+          "node_id",
+          "cargo_category",
+          "status",
+          "version",
+          "as_of_date",
+          "description_ru",
+          "reasons_ru",
+          "comparison_ref",
+          "metrics",
+          "part_of_joint_plan",
+          "sibling_recommendation_ids",
+          "created_at",
+          "provenance"
+        ],
+        "title": "RecommendationDTO"
+      },
+      "RecommendationDecisionRequest": {
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "reject",
+              "accept"
+            ],
+            "title": "Decision"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "actor": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Actor",
+            "default": "demo-operator"
+          },
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Version"
+          },
+          "idempotency_key": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Idempotency Key"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "decision",
+          "expected_version",
+          "idempotency_key"
+        ],
+        "title": "RecommendationDecisionRequest"
+      },
+      "RecommendationDecisionResponse": {
+        "properties": {
+          "recommendation": {
+            "$ref": "#/components/schemas/RecommendationDTO"
+          },
+          "decision_id": {
+            "type": "string",
+            "title": "Decision Id"
+          },
+          "idempotent_replay": {
+            "type": "boolean",
+            "title": "Idempotent Replay"
+          },
+          "next_step_ru": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Step Ru"
+          },
+          "commit_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit Id"
+          },
+          "quote_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote Id"
+          },
+          "plan_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Sha256"
+          }
+        },
+        "type": "object",
+        "required": [
+          "recommendation",
+          "decision_id",
+          "idempotent_replay"
+        ],
+        "title": "RecommendationDecisionResponse"
+      },
+      "RecommendationListResponse": {
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RecommendationDTO"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "limit",
+          "items"
+        ],
+        "title": "RecommendationListResponse"
+      },
+      "ReferenceFleet": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "RIVER_STANDARD",
+              "LIGHTERAGE_BARGE",
+              "WINTER_ROAD",
+              "AVIATION_AN26"
+            ],
+            "title": "Type"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "display_profile": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "dryCargo",
+                  "tanker",
+                  "pusherBarge",
+                  "barge",
+                  "truck",
+                  "an26"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Profile"
+          },
+          "capacity_tons": {
+            "type": "number",
+            "title": "Capacity Tons"
+          },
+          "draft_loaded_cm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Loaded Cm"
+          },
+          "draft_empty_cm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Empty Cm"
+          },
+          "draft_hull_cm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Hull Cm"
+          },
+          "vessels_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vessels Count"
+          },
+          "max_seasonal_capacity_tons": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Seasonal Capacity Tons"
+          },
+          "max_daily_flights": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Daily Flights"
+          },
+          "loading_days": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Loading Days"
+          },
+          "tariff_rub_per_ton": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tariff Rub Per Ton"
+          },
+          "cost_per_flight_rub": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Per Flight Rub"
+          },
+          "constraints_ru": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Constraints Ru"
+          },
+          "notes_ru": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes Ru"
+          },
+          "provenance": {
+            "type": "string",
+            "title": "Provenance"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "name",
+          "display_profile",
+          "capacity_tons",
+          "provenance"
+        ],
+        "title": "ReferenceFleet"
+      },
+      "ReferenceNode": {
+        "properties": {
+          "node_id": {
+            "type": "string",
+            "title": "Node Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "river": {
+            "type": "string",
+            "title": "River"
+          },
+          "lat": {
+            "type": "number",
+            "title": "Lat"
+          },
+          "lon": {
+            "type": "number",
+            "title": "Lon"
+          },
+          "population": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Population"
+          },
+          "demand_cat1_tons": {
+            "type": "number",
+            "title": "Demand Cat1 Tons"
+          },
+          "demand_cat2_tons": {
+            "type": "number",
+            "title": "Demand Cat2 Tons"
+          },
+          "delivered_fact_tons": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivered Fact Tons"
+          },
+          "delivered_fact_cat1_tons": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivered Fact Cat1 Tons"
+          },
+          "delivered_fact_cat2_tons": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivered Fact Cat2 Tons"
+          },
+          "available_facts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Available Facts"
+          },
+          "segment_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Segment Ids"
+          },
+          "hydropost_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hydropost Status"
+          },
+          "cargo_ready_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cargo Ready Date"
+          },
+          "river_transit_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "River Transit Days"
+          },
+          "lighterage_transit_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lighterage Transit Days"
+          },
+          "field_provenance": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Field Provenance"
+          },
+          "provenance": {
+            "type": "string",
+            "title": "Provenance"
+          }
+        },
+        "type": "object",
+        "required": [
+          "node_id",
+          "name",
+          "river",
+          "lat",
+          "lon",
+          "demand_cat1_tons",
+          "demand_cat2_tons",
+          "available_facts",
+          "segment_ids",
+          "provenance"
+        ],
+        "title": "ReferenceNode"
+      },
+      "ReferenceSegment": {
+        "properties": {
+          "segment_id": {
+            "type": "string",
+            "title": "Segment Id"
+          },
+          "name_ru": {
+            "type": "string",
+            "title": "Name Ru"
+          },
+          "river": {
+            "type": "string",
+            "title": "River"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "node_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Node Ids"
+          },
+          "point_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Point Id"
+          },
+          "lat": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lat"
+          },
+          "lon": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lon"
+          },
+          "coordinates_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coordinates Source"
+          },
+          "normal_depth_cm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Normal Depth Cm"
+          },
+          "bulletin_river": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bulletin River"
+          },
+          "bulletin_section": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bulletin Section"
+          },
+          "transit_offset_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transit Offset Days"
+          },
+          "depth_observations_available": {
+            "type": "boolean",
+            "title": "Depth Observations Available"
+          },
+          "provenance": {
+            "type": "string",
+            "title": "Provenance"
+          }
+        },
+        "type": "object",
+        "required": [
+          "segment_id",
+          "name_ru",
+          "river",
+          "kind",
+          "node_ids",
+          "depth_observations_available",
+          "provenance"
+        ],
+        "title": "ReferenceSegment"
+      },
+      "ReferenceStation": {
+        "properties": {
+          "station_id": {
+            "type": "string",
+            "title": "Station Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "river": {
+            "type": "string",
+            "title": "River"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "water_level_post",
+              "discharge_point"
+            ],
+            "title": "Kind"
+          },
+          "variables": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "water_level_cm",
+                "discharge_m3s"
+              ]
+            },
+            "type": "array",
+            "title": "Variables"
+          },
+          "lat": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lat"
+          },
+          "lon": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lon"
+          },
+          "segment_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Segment Ids"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "provenance": {
+            "type": "string",
+            "title": "Provenance"
+          }
+        },
+        "type": "object",
+        "required": [
+          "station_id",
+          "name",
+          "river",
+          "kind",
+          "variables",
+          "source",
+          "provenance"
+        ],
+        "title": "ReferenceStation"
       },
       "RegionCenter": {
         "properties": {
@@ -7117,6 +13004,149 @@
           "season_filter"
         ],
         "title": "RegionListItem"
+      },
+      "RegionReference": {
+        "properties": {
+          "region_id": {
+            "type": "string",
+            "title": "Region Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "short_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Short Name"
+          },
+          "is_dynamic": {
+            "type": "boolean",
+            "title": "Is Dynamic"
+          },
+          "rivers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Rivers"
+          },
+          "center": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Center"
+          },
+          "planned_tons": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Tons"
+          },
+          "delivered_fact_tons": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivered Fact Tons"
+          },
+          "historical_2026": {
+            "type": "object",
+            "title": "Historical 2026"
+          },
+          "navigation_constraints": {
+            "type": "object",
+            "title": "Navigation Constraints"
+          },
+          "carrier": {
+            "type": "object",
+            "title": "Carrier"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenceNode"
+            },
+            "type": "array",
+            "title": "Nodes"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenceSegment"
+            },
+            "type": "array",
+            "title": "Segments"
+          },
+          "stations": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenceStation"
+            },
+            "type": "array",
+            "title": "Stations"
+          },
+          "fleet": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenceFleet"
+            },
+            "type": "array",
+            "title": "Fleet"
+          },
+          "capabilities": {
+            "additionalProperties": {
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Capabilities"
+          },
+          "data_version": {
+            "type": "string",
+            "title": "Data Version"
+          },
+          "provenance_legend_ru": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Provenance Legend Ru"
+          }
+        },
+        "type": "object",
+        "required": [
+          "region_id",
+          "name",
+          "is_dynamic",
+          "rivers",
+          "nodes",
+          "segments",
+          "stations",
+          "fleet",
+          "capabilities",
+          "data_version",
+          "provenance_legend_ru"
+        ],
+        "title": "RegionReference"
       },
       "RegionSensitivityResponse": {
         "properties": {
@@ -7690,6 +13720,52 @@
               }
             ],
             "title": "Pareto Portfolio"
+          },
+          "plan_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Id"
+          },
+          "objective_result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ObjectiveResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "forecast_issue_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forecast Issue Date"
+          },
+          "recommendation_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommendation Ids"
           }
         },
         "type": "object",
@@ -7800,6 +13876,69 @@
             "minimum": 0.0,
             "title": "Vessel Breakdown Count",
             "default": 0
+          },
+          "objective": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "max_delivery",
+                  "min_cost",
+                  "min_risk",
+                  "balanced"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Objective",
+            "description": "Цель оптимизации: max_delivery | min_cost | min_risk | balanced; null = legacy обобщённая стоимость"
+          },
+          "max_budget_increase_pct": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 500.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Budget Increase Pct",
+            "description": "Допустимый рост транспортных затрат к сопоставимой базе, %; null = без лимита"
+          },
+          "baseline_plan_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Plan Id",
+            "description": "Сохранённый исходный план — база бюджета и сравнения «До/После»"
+          },
+          "allow_aviation": {
+            "type": "boolean",
+            "title": "Allow Aviation",
+            "description": "Разрешить авиамост Ан-26",
+            "default": true
+          },
+          "allow_partial_load": {
+            "type": "boolean",
+            "title": "Allow Partial Load",
+            "description": "Разрешить речные рейсы с недогрузом",
+            "default": true
+          },
+          "allow_reallocation": {
+            "type": "boolean",
+            "title": "Allow Reallocation",
+            "description": "Переброска судов (REALLOCATE_VESSEL) в LP не моделируется: параметр не влияет на расчёт (capability=false)",
+            "default": true
           }
         },
         "type": "object",
@@ -7882,6 +14021,32 @@
             "title": "Transport Cost Mln Rub",
             "default": 0.0
           },
+          "committed_tons": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Committed Tons",
+            "description": "Тоннаж под конкретными мерами плана (доставлено до даты + рейсы/зимник/авиа), без DEFERRED и UNMET"
+          },
+          "prior_delivered_tons": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prior Delivered Tons",
+            "description": "Модельно доставлено до даты решения (статус-кво симуляция, не факт)"
+          },
           "unmet_penalty_mln_rub": {
             "type": "number",
             "minimum": 0.0,
@@ -7963,6 +14128,34 @@
           "aviation_flights_count"
         ],
         "title": "RerouteSummary"
+      },
+      "ResultRef": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "forecast",
+              "plan",
+              "model_version"
+            ],
+            "title": "Type"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "id",
+          "url"
+        ],
+        "title": "ResultRef"
       },
       "RobustnessSummary": {
         "properties": {
@@ -8540,6 +14733,155 @@
           "provenance"
         ],
         "title": "SegmentRating"
+      },
+      "SegmentState": {
+        "properties": {
+          "segment_id": {
+            "type": "string",
+            "title": "Segment Id"
+          },
+          "name_ru": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name Ru"
+          },
+          "region_id": {
+            "type": "string",
+            "title": "Region Id"
+          },
+          "river": {
+            "type": "string",
+            "title": "River"
+          },
+          "node_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Node Ids"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "LOW",
+              "MEDIUM",
+              "HIGH",
+              "CRITICAL",
+              "UNKNOWN"
+            ],
+            "title": "Severity"
+          },
+          "p_below_std_draft_max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P Below Std Draft Max"
+          },
+          "depth_p10_min_cm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depth P10 Min Cm"
+          },
+          "worst_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worst Date"
+          },
+          "lat": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lat"
+          },
+          "lon": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lon"
+          },
+          "geojson_feature_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Geojson Feature Id"
+          },
+          "issue_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issue Date"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "alert_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Alert Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "segment_id",
+          "region_id",
+          "river",
+          "node_ids",
+          "severity"
+        ],
+        "title": "SegmentState"
       },
       "SensitivityGridCell": {
         "properties": {
@@ -9175,6 +15517,110 @@
         ],
         "title": "SimulateRegionResponse"
       },
+      "SnapshotKpis": {
+        "properties": {
+          "plan_completion_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Completion Pct"
+          },
+          "cargo_at_risk_tons": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cargo At Risk Tons"
+          },
+          "critical_alerts_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Critical Alerts Count"
+          },
+          "settlements_at_risk_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settlements At Risk Count"
+          },
+          "expected_savings_mln_rub": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Savings Mln Rub"
+          },
+          "fleet_availability_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fleet Availability Pct"
+          },
+          "forecast_completion_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forecast Completion Pct"
+          },
+          "accepted_decisions_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted Decisions Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "plan_completion_pct",
+          "cargo_at_risk_tons",
+          "critical_alerts_count",
+          "settlements_at_risk_count",
+          "expected_savings_mln_rub",
+          "fleet_availability_pct",
+          "forecast_completion_pct",
+          "accepted_decisions_count"
+        ],
+        "title": "SnapshotKpis"
+      },
       "SolverDiagnostics": {
         "properties": {
           "backend": {
@@ -9405,6 +15851,132 @@
           "provenance"
         ],
         "title": "StatusQuo2026"
+      },
+      "StoredPlanDTO": {
+        "properties": {
+          "plan_id": {
+            "type": "string",
+            "title": "Plan Id"
+          },
+          "region_id": {
+            "type": "string",
+            "title": "Region Id"
+          },
+          "as_of_date": {
+            "type": "string",
+            "title": "As Of Date"
+          },
+          "horizon_days": {
+            "type": "integer",
+            "title": "Horizon Days"
+          },
+          "objective": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "max_delivery",
+                  "min_cost",
+                  "min_risk",
+                  "balanced"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Objective"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "request": {
+            "type": "object",
+            "title": "Request"
+          },
+          "model_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Version"
+          },
+          "data_version": {
+            "type": "string",
+            "title": "Data Version"
+          },
+          "forecast_issue_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forecast Issue Date"
+          },
+          "plan_sha256": {
+            "type": "string",
+            "title": "Plan Sha256"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "summary": {
+            "type": "object",
+            "title": "Summary"
+          },
+          "plan": {
+            "type": "object",
+            "title": "Plan"
+          },
+          "provenance": {
+            "type": "string",
+            "title": "Provenance"
+          },
+          "links": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Links"
+          }
+        },
+        "type": "object",
+        "required": [
+          "plan_id",
+          "region_id",
+          "as_of_date",
+          "horizon_days",
+          "source",
+          "request",
+          "data_version",
+          "plan_sha256",
+          "created_at",
+          "summary",
+          "plan",
+          "provenance",
+          "links"
+        ],
+        "title": "StoredPlanDTO"
       },
       "StressKpiSnapshot": {
         "properties": {
@@ -10108,6 +16680,310 @@
           "explanation_ru"
         ],
         "title": "StressVoyageBreakdown"
+      },
+      "TimelineDay": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "title": "Date"
+          },
+          "coverage": {
+            "type": "string",
+            "enum": [
+              "available",
+              "partial",
+              "no_data"
+            ],
+            "title": "Coverage"
+          },
+          "risk": {
+            "type": "string",
+            "enum": [
+              "LOW",
+              "MEDIUM",
+              "HIGH",
+              "CRITICAL",
+              "UNKNOWN"
+            ],
+            "title": "Risk"
+          },
+          "forecast_available": {
+            "type": "boolean",
+            "title": "Forecast Available"
+          },
+          "season_model_available": {
+            "type": "boolean",
+            "title": "Season Model Available"
+          },
+          "forecast_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forecast Ref"
+          },
+          "snapshot_url": {
+            "type": "string",
+            "title": "Snapshot Url"
+          },
+          "active_alerts_count": {
+            "type": "integer",
+            "title": "Active Alerts Count"
+          },
+          "plans_count": {
+            "type": "integer",
+            "title": "Plans Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "coverage",
+          "risk",
+          "forecast_available",
+          "season_model_available",
+          "snapshot_url",
+          "active_alerts_count",
+          "plans_count"
+        ],
+        "title": "TimelineDay"
+      },
+      "TrainingCapability": {
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "title": "Available"
+          },
+          "reason_ru": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Ru"
+          },
+          "profiles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Profiles"
+          },
+          "limits": {
+            "type": "object",
+            "title": "Limits"
+          }
+        },
+        "type": "object",
+        "required": [
+          "available"
+        ],
+        "title": "TrainingCapability"
+      },
+      "TrainingJobRequest": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "model_training",
+            "title": "Kind"
+          },
+          "parameters": {
+            "$ref": "#/components/schemas/TrainingParams"
+          },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idempotency Key"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "TrainingJobRequest"
+      },
+      "TrainingParams": {
+        "properties": {
+          "profile": {
+            "type": "string",
+            "enum": [
+              "fast",
+              "full"
+            ],
+            "title": "Profile",
+            "default": "fast"
+          },
+          "jobs": {
+            "type": "integer",
+            "maximum": 8.0,
+            "minimum": 1.0,
+            "title": "Jobs",
+            "default": 2
+          },
+          "optuna_trials": {
+            "type": "integer",
+            "maximum": 30.0,
+            "minimum": 0.0,
+            "title": "Optuna Trials",
+            "default": 0
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "TrainingParams"
+      },
+      "TransportLoadItem": {
+        "properties": {
+          "fleet_type": {
+            "type": "string",
+            "enum": [
+              "RIVER_STANDARD",
+              "LIGHTERAGE_BARGE",
+              "WINTER_ROAD",
+              "AVIATION_AN26"
+            ],
+            "title": "Fleet Type"
+          },
+          "display_profile": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "dryCargo",
+                  "tanker",
+                  "pusherBarge",
+                  "barge",
+                  "truck",
+                  "an26"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Profile"
+          },
+          "capacity_tons": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Capacity Tons"
+          },
+          "tons": {
+            "type": "number",
+            "title": "Tons"
+          },
+          "voyages_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voyages Count"
+          },
+          "average_load_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Load Pct"
+          },
+          "load_fraction_limit": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Load Fraction Limit"
+          },
+          "cost_mln_rub": {
+            "type": "number",
+            "title": "Cost Mln Rub"
+          },
+          "departure_dates": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Departure Dates"
+          },
+          "arrival_dates": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Arrival Dates"
+          },
+          "action_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Action Ids"
+          },
+          "per_voyage": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Per Voyage"
+          },
+          "provenance": {
+            "type": "string",
+            "title": "Provenance",
+            "default": "MODEL"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fleet_type",
+          "display_profile",
+          "capacity_tons",
+          "tons",
+          "voyages_count",
+          "average_load_pct",
+          "load_fraction_limit",
+          "cost_mln_rub"
+        ],
+        "title": "TransportLoadItem"
       },
       "UpdateSchedule": {
         "properties": {

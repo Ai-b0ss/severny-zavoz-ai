@@ -15,7 +15,7 @@ python -m ml.evaluate_serving
 pytest -q -p no:cacheprovider
 python scripts/verify_pitch_numbers.py --strict
 python scripts/acceptance_gate.py
-# с браузерным Playwright E2E (tests/test_e2e_ops_hq.py):
+# с браузерным Playwright E2E и маршрутом жюри (tests/test_e2e_ops_hq.py + tests/test_jury_route.py):
 # python scripts/acceptance_gate.py --with-e2e
 
 # 2. Запустить веб-прототип (FastAPI + React 19 SPA: Геоинформационный центр 3D/2D Sentinel-2 + 7 разделов Оперативного штаба)

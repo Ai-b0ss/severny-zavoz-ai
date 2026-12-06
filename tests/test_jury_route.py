@@ -9,12 +9,15 @@ unseen 3rd region (kolyma_2026), and strict numeric parity (verify_pitch_numbers
 
 from __future__ import annotations
 
+import ast
 import copy
 import csv
 import io
 import json
 import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -24,6 +27,9 @@ from fastapi.testclient import TestClient
 os.environ.setdefault("OFFLINE_MODE", "1")
 
 from backend.main import CSV_EXPORT_COLUMNS, RIVER_MEASURE_TYPES, app
+from backend.ops.common import file_sha256
+from backend.ops.materialized import MATERIALIZED_PATH, load_materialized, region_materialized
+from ml.forecast_model import BUNDLE_PATH
 from scripts.verify_pitch_numbers import verify_all
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -143,10 +149,23 @@ def test_jury_step2_retrospective_2026_and_two_wallets(client: TestClient) -> No
         raw = json.dumps(body, ensure_ascii=False)
         assert "21 сут" not in raw and "21 дн" not in raw
         bs = body["baseline_scenario"]["summary"]
+        sq = body["status_quo_2026"]
+        fm = body["baseline_scenario"]["fleet_metrics"]
         assert body["baseline_scenario"]["explain_basis"] == "decision_point_plan"
         assert bs["groundings_count"] == 0
         assert bs["unmet_tons"] == pytest.approx(0.0, abs=1e-3)
         assert bs["cat1_completion_pct"] == pytest.approx(100.0, abs=1e-2)
+        # RetroTab status-quo invariants: system must beat status_quo_2026 on cost & idle days
+        assert sq["total_cost_mln_rub"] > bs["total_cost_mln_rub"], (
+            f"{rid}: status_quo_2026 total cost ({sq['total_cost_mln_rub']}) must exceed baseline ({bs['total_cost_mln_rub']})"
+        )
+        assert (sq["total_cost_mln_rub"] - bs["total_cost_mln_rub"]) == pytest.approx(
+            body["deltas"]["baseline_cost_saving_mln_rub"], abs=0.05
+        )
+        assert sq["idle_vessel_days"] > 0.0, f"{rid}: status_quo_2026.idle_vessel_days must be populated"
+        assert fm["saved_vessel_days"] > 0.0 and sq["idle_vessel_days"] > fm["saved_vessel_days"]
+        assert sq["aviation_flights"] >= bs["aviation_flights_count"]
+        assert sq["cat1_timely_pre_freeze_pct"] <= bs["cat1_timely_pre_freeze_pct"] + 1e-6
         assert body["deltas"]["carrier_k1_saving_baseline_mln_rub"] > 0.0, f"{rid}: K1 must be > 0"
         assert body["deltas"]["budget_k2_saving_baseline_mln_rub"] > 0.0, f"{rid}: K2 must be > 0"
         assert body["deltas"]["baseline_cost_saving_mln_rub"] > 0.0, f"{rid}: total must be > 0"
@@ -195,6 +214,49 @@ def test_jury_step2_retrospective_2026_and_two_wallets(client: TestClient) -> No
         else:
             assert tl.status_code == 503
             assert tl.json().get("error_code") == "storage_unavailable"
+
+    # Offline Ops HQ materialized index (data/ops_materialized_2026.json) freshness & parity with compare-2026
+    build_mat_script = ROOT / "scripts" / "build_ops_materialized.py"
+    assert build_mat_script.is_file(), "Missing scripts/build_ops_materialized.py"
+    ast.parse(build_mat_script.read_text(encoding="utf-8"), filename="scripts/build_ops_materialized.py")
+    assert MATERIALIZED_PATH.is_file(), "Missing data/ops_materialized_2026.json"
+    mat_payload = load_materialized()
+    assert mat_payload is not None and mat_payload.get("schema_version") == "1.0"
+    assert mat_payload.get("model_bundle_sha256") == file_sha256(BUNDLE_PATH)
+
+    regions_by_id = {
+        r["region_id"]: r
+        for r in json.loads((ROOT / "data" / "regions_2026.json").read_text(encoding="utf-8"))["regions"]
+    }
+    compare_by_id = {"yakutia_2026": yk, "evenkia_2026": ev}
+    for rid, cmp_body in compare_by_id.items():
+        entry, mat_status = region_materialized(regions_by_id[rid])
+        assert entry is not None, f"{rid}: missing from ops_materialized_2026.json"
+        assert mat_status["available"] is True and mat_status["stale"] is False, f"{rid}: stale materialized index: {mat_status}"
+        sq_days = entry["season"]["status_quo"]
+        sc_days = entry["season"]["scenario"]
+        assert len(sq_days) >= 60 and len(sc_days) >= 60
+        assert len(entry["segments"]) >= 30
+        assert len(entry["trips"]["scenario"]) >= 1
+        final_sq = sq_days[max(sq_days)]
+        final_sc = sc_days[max(sc_days)]
+        assert final_sc["idle_vessel_days"] < final_sq["idle_vessel_days"]
+        assert final_sq["idle_vessel_days"] == pytest.approx(cmp_body["status_quo_2026"]["idle_vessel_days"], abs=0.1)
+        assert (final_sq["idle_vessel_days"] - final_sc["idle_vessel_days"]) == pytest.approx(
+            cmp_body["baseline_scenario"]["fleet_metrics"]["saved_vessel_days"], abs=0.1
+        )
+
+    if os.environ.get("STRICT_MATERIALIZED_CHECK") == "1":
+        proc = subprocess.run(
+            [sys.executable, "-B", str(build_mat_script), "--check"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=180,
+        )
+        assert proc.returncode == 0, f"build_ops_materialized.py --check failed:\n{proc.stdout}\n{proc.stderr}"
 
 
 # ---------------------------------------------------------------------------
@@ -586,11 +648,23 @@ def test_jury_step6_unseen_kolyma_and_rubric_docs(client: TestClient) -> None:
     for dead_matrix in ("тактический HUD v7", "32 пути", "32 маршрут", "вкладку «2026»"):
         assert dead_matrix not in matrix_doc, f"Stale reference in docs/REQUIREMENT_MATRIX.md: {dead_matrix}"
 
-    # Verify acceptance_gate.py --with-e2e invokes active Ops HQ Playwright suite (not skipped legacy HUD v7)
+    # Verify acceptance_gate.py --with-e2e invokes active Ops HQ Playwright + jury route suites (not legacy HUD v7)
     gate_src = (ROOT / "scripts" / "acceptance_gate.py").read_text(encoding="utf-8")
     e2e_fn = gate_src.split("def _run_e2e_pytest()", 1)[1].split("def _git_info()", 1)[0]
     assert "test_e2e_ops_hq.py" in e2e_fn
+    assert "test_jury_route.py" in e2e_fn
     assert "test_e2e_browser.py" not in e2e_fn
+
+    # Verify tests/test_defense_hygiene.py has zero shadowed/duplicate top-level test definitions
+    hygiene_tree = ast.parse((ROOT / "tests" / "test_defense_hygiene.py").read_text(encoding="utf-8"))
+    hygiene_test_names = [
+        node.name
+        for node in hygiene_tree.body
+        if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")
+    ]
+    assert len(hygiene_test_names) == len(set(hygiene_test_names)), (
+        f"Duplicate test definitions in tests/test_defense_hygiene.py: {hygiene_test_names}"
+    )
 
 
 # ---------------------------------------------------------------------------

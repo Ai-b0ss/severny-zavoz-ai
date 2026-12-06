@@ -75,12 +75,21 @@ def server_url() -> Iterator[str]:
 def browser() -> Iterator[Browser]:
     args = ["--use-gl=angle", "--use-angle=swiftshader", "--enable-webgl", "--ignore-gpu-blocklist", "--no-sandbox", "--disable-dev-shm-usage"]
     with sync_playwright() as p:
-        try:
-            b = p.chromium.launch(headless=True, args=args)
-        except Exception:
+        b = None
+        for attempt in (
+            lambda: p.chromium.launch(headless=True, args=args),
+            lambda: p.chromium.launch(channel="chrome", headless=True, args=args),
+            lambda: p.chromium.launch(channel="msedge", headless=True, args=args),
+        ):
+            try:
+                b = attempt()
+                break
+            except Exception:
+                continue
+        if b is None:
             chrome = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
             if not chrome:
-                raise
+                raise RuntimeError("No Chromium/Chrome executable found for Playwright")
             b = p.chromium.launch(headless=True, args=args, executable_path=chrome)
         try:
             yield b

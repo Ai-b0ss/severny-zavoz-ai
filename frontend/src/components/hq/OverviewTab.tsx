@@ -10,6 +10,7 @@ import {
   nodeStateAt,
   regionIdsFor,
   riskRank,
+  solverStatusRu,
   worstRisk,
   type RiskStatus,
 } from "../../ops/model";
@@ -350,7 +351,7 @@ export function OverviewTab() {
               <div key={b.regionId} className="reco">
                 <div className="reco-head">
                   <strong>{region?.short_name ?? b.regionId}</strong>
-                  {b.plan?.solver_status && <span className="muted">HiGHS · {b.plan.solver_status}</span>}
+                  {b.plan?.solver_status && <span className="muted">HiGHS · {solverStatusRu(b.plan.solver_status)}</span>}
                 </div>
                 <div className="reco-ba">
                   <div className="reco-col">
@@ -381,7 +382,7 @@ export function OverviewTab() {
                     <TransportLoadIcon key={g.key} compact kind={g.kind} tons={g.tons} capacityTons={g.capacityTons} voyages={g.voyages} />
                   ))}
                 </div>
-                <span className="muted small">Источник: {regionProv ? "API /reroute, /compare-2026" : "н/д"}</span>
+                <span className="muted small">Источник: {regionProv ? "План оптимизатора HiGHS и ретроспектива 2026" : "н/д"}</span>
               </div>
             );
           })}

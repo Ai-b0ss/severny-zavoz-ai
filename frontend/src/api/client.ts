@@ -21,6 +21,7 @@ export interface HealthResponse {
   precomputed_sha256?: string | null;
   precomputed_regions?: string[];
   model_bundle_sha256?: string | null;
+  ops_storage_ready?: boolean;
   applicability_boundaries_ru?: string[];
 }
 
@@ -200,6 +201,9 @@ export interface ForecastMetrics {
   pinball_p50?: number | null;
   pinball_p90?: number | null;
   ece_disruption?: number | null;
+  dangerous_miss_rate?: number | null;
+  false_alarm_rate?: number | null;
+  coverage_by_quantile?: Record<string, Record<string, number>> | null;
   data_sources: string[];
   planned_integrations?: string[];
   val_2025?: ValidationSplitMetrics | null;

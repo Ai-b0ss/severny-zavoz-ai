@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { AlertTriangle, RefreshCw } from "lucide-react";
-import { PROV_RU } from "./Charts";
+import { PROV_RU, PROV_TITLE_RU } from "./Charts";
 import { RIVERS, fmtDateLong, type RiverFilter } from "../../ops/model";
 import { useOps } from "../../ops/context";
 
@@ -37,9 +37,11 @@ export function Card({
 
 export function ProvTag({ p }: { p: string | null | undefined }) {
   if (!p) return null;
+  const label = PROV_RU[p] ?? p;
+  const desc = PROV_TITLE_RU[p] ?? label;
   return (
-    <span className={`prov-tag prov-${p}`} title={`Источник: ${p}`}>
-      {PROV_RU[p] ?? p}
+    <span className={`prov-tag prov-${p}`} title={`Источник: ${desc}`}>
+      {label}
     </span>
   );
 }

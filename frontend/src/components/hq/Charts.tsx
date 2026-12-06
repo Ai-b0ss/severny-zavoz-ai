@@ -258,7 +258,7 @@ export function DonutChart({
                   onMouseEnter={() => setHover(s.id)}
                   onMouseLeave={() => setHover(null)}
                 >
-                  <title>{`${s.label}: ${format(s.value)} (${((s.value / total) * 100).toFixed(1)}%)`}</title>
+                  <title>{`${s.label}: ${format(s.value)} (${((s.value / total) * 100).toLocaleString("ru-RU", { maximumFractionDigits: 1, minimumFractionDigits: 1 })}%)`}</title>
                 </circle>
               );
               acc += len;
@@ -278,7 +278,9 @@ export function DonutChart({
             <SwatchBox color={s.color} />
             <span className="dl-label">{s.label}</span>
             <span className="dl-val tnum">{format(s.value)}</span>
-            <span className="dl-share tnum">{total > 0 ? `${((s.value / total) * 100).toFixed(1)}%` : "н/д"}</span>
+            <span className="dl-share tnum">
+              {total > 0 ? `${((s.value / total) * 100).toLocaleString("ru-RU", { maximumFractionDigits: 1, minimumFractionDigits: 1 })}%` : "н/д"}
+            </span>
           </li>
         ))}
       </ul>
@@ -309,8 +311,9 @@ export function PairedBars({ metrics, labelA, labelB }: { metrics: PairedMetric[
         const h = 150;
         const bar = (v: number | null, cls: string, label: string, prov: string) => {
           const bh = v == null ? 0 : Math.max(2, (v / max) * h);
+          const provText = PROV_TITLE_RU[prov] ?? PROV_RU[prov] ?? prov;
           return (
-            <div className="pb-col" title={`${label}: ${v == null ? "н/д" : `${m.format(v)} ${m.unit}`} · ${prov}`}>
+            <div className="pb-col" title={`${label}: ${v == null ? "н/д" : `${m.format(v)} ${m.unit}`} · ${provText}`}>
               <span className="pb-val tnum">{v == null ? "н/д" : m.format(v)}</span>
               <div className="pb-track" style={{ height: h }}>
                 {v != null && <div className={`pb-bar ${cls}`} style={{ height: bh }} />}
@@ -345,8 +348,19 @@ export function PairedBars({ metrics, labelA, labelB }: { metrics: PairedMetric[
 export const PROV_RU: Record<string, string> = {
   FACT_2026: "Факт",
   FACT_SENTINEL2_STAC: "Факт ДЗЗ",
+  FACT_SENTINEL1_SAR: "Факт ДЗЗ",
   MODEL: "Модель",
   ASSUMPTION: "Допущение",
+  CLIMATOLOGY: "Климатология",
+};
+
+export const PROV_TITLE_RU: Record<string, string> = {
+  FACT_2026: "Фактические данные навигации 2026",
+  FACT_SENTINEL2_STAC: "Спутниковый снимок Sentinel-2 (ДЗЗ)",
+  FACT_SENTINEL1_SAR: "Радарный снимок Sentinel-1 SAR (ДЗЗ)",
+  MODEL: "Расчёт модели ML / HiGHS MILP",
+  ASSUMPTION: "Нормативное или тарифное допущение",
+  CLIMATOLOGY: "Климатологическая оценка",
 };
 
 /* ------------------------------------------------------------ forecast chart */

@@ -74,12 +74,12 @@ export function DataTable<T>({
           <thead>
             {table.getHeaderGroups().map((hg) => (
               <tr key={hg.id}>
-                {renderDetail && <th className="dt-exp-col" aria-label="Детали" />}
+                {renderDetail && <th scope="col" className="dt-exp-col" aria-label="Детали" />}
                 {hg.headers.map((h) => {
                   const sorted = h.column.getIsSorted();
                   const canSort = h.column.getCanSort();
                   return (
-                    <th key={h.id} aria-sort={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : undefined}>
+                    <th scope="col" key={h.id} aria-sort={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : undefined}>
                       {canSort ? (
                         <button type="button" className="dt-sort" onClick={h.column.getToggleSortingHandler()}>
                           {flexRender(h.column.columnDef.header, h.getContext())}

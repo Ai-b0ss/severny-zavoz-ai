@@ -347,7 +347,7 @@ export function deriveAlerts(
       ...at(n),
       validFrom: asOf,
       validTo: horizonEnd,
-      source: "ML-прогноз /forecast",
+      source: "ML-прогноз глубин",
       provenance: n.provenance,
     });
     const sh = n.sensor_health;
@@ -359,14 +359,14 @@ export function deriveAlerts(
         title: `Датчик: ${sh.flatline_detected ? "залипание ряда" : /ARCHIVED/i.test(sh.status) ? "гидропост в архиве" : "низкое качество данных"} — ${short(n.node_name)}`,
         detail:
           sh.summary_ru ??
-          `Статус источника ${sh.status}${sh.data_health_score != null ? `, качество данных ${Math.round(sh.data_health_score * 100)}%` : ""}${
+          `Статус источника: ${hydropostStatusRu(sh.status)}${sh.data_health_score != null ? `, качество данных ${Math.round(sh.data_health_score * 100)}%` : ""}${
             sh.active_source_chain?.length ? `; цепочка: ${sh.active_source_chain.join(" → ")}` : ""
           }.`,
         regionId,
         ...at(n),
         validFrom: asOf,
         validTo: horizonEnd,
-        source: "sensor_health",
+        source: "Контроль датчиков",
         provenance: "MODEL",
       });
     }
@@ -383,7 +383,7 @@ export function deriveAlerts(
       ...at(top),
       validFrom: forecast.first_alert_date,
       validTo: horizonEnd,
-      source: "ML-прогноз /forecast",
+      source: "ML-прогноз глубин",
       provenance: "MODEL",
     });
   }
@@ -417,7 +417,7 @@ export function deriveAlerts(
         ...at(node),
         validFrom: asOf,
         validTo: horizonEnd,
-        source: "HiGHS MILP /reroute",
+        source: "Оптимизатор HiGHS MILP",
         provenance: r.provenance,
       });
     }
@@ -433,7 +433,7 @@ export function deriveAlerts(
         ...at(top),
         validFrom: asOf,
         validTo: horizonEnd,
-        source: "HiGHS MILP /reroute",
+        source: "Оптимизатор HiGHS MILP",
         provenance: "MODEL",
       });
     }
@@ -449,7 +449,7 @@ export function deriveAlerts(
         ...at(top),
         validFrom: asOf,
         validTo: horizonEnd,
-        source: "HiGHS MILP /reroute",
+        source: "Оптимизатор HiGHS MILP",
         provenance: "MODEL",
       });
     }
@@ -464,7 +464,7 @@ export function deriveAlerts(
         ...at(top),
         validFrom: asOf,
         validTo: horizonEnd,
-        source: "HiGHS MILP /reroute",
+        source: "Оптимизатор HiGHS MILP",
         provenance: "MODEL",
       });
     }
@@ -580,3 +580,38 @@ export const fmtNum = (n: number | null | undefined, digits = 0): string =>
     : new Intl.NumberFormat("ru-RU", { maximumFractionDigits: digits, minimumFractionDigits: 0 }).format(n);
 
 export const fmtPct = (n: number | null | undefined, digits = 1) => (n == null || !Number.isFinite(n) ? "н/д" : `${fmtNum(n, digits)}%`);
+
+export function hydropostStatusRu(status: string | null | undefined): string {
+  if (!status) return "Источник не указан";
+  if (/SENTINEL|ARCHIVED/i.test(status)) return "Спутник Sentinel-2 / SAR (пост в архиве)";
+  if (/ALLRIVERS|LIVE/i.test(status)) return "Гидропост AllRivers + GloFAS";
+  if (/FLATLINE/i.test(status)) return "Залипание ряда гидропоста";
+  return status;
+}
+
+export function solverStatusRu(status: string | null | undefined): string {
+  if (!status) return "н/д";
+  if (status === "OPTIMAL") return "оптимально";
+  if (status === "FEASIBLE_FALLBACK" || status === "FEASIBLE") return "допустимо";
+  if (status === "INFEASIBLE_REFUSAL" || status === "INFEASIBLE") return "отказ (нет допустимого плана)";
+  return status;
+}
+
+export function sloStatusRu(status: string | null | undefined): string {
+  if (!status) return "н/д";
+  if (status === "PASS") return "Выполнен";
+  if (status === "WARN") return "Внимание";
+  if (status === "BREACH") return "Нарушен";
+  return status;
+}
+
+export function humanizeProvenanceNotes(notes: string | null | undefined): string {
+  if (!notes) return "";
+  return notes
+    .replace(/\bFACT_2026\b/g, "Факт 2026")
+    .replace(/\bFACT_SENTINEL2_STAC\b/g, "Факт ДЗЗ (Sentinel-2)")
+    .replace(/\bFACT_SENTINEL1_SAR\b/g, "Факт ДЗЗ (Sentinel-1 SAR)")
+    .replace(/\bASSUMPTION\b/g, "Допущение")
+    .replace(/\bMODEL\b/g, "Модель")
+    .replace(/docs\/evidence\.md/g, "реестр подтверждённых источников 2026");
+}

@@ -1266,7 +1266,7 @@ export function normalizeSarProps(raw: Partial<SarShoalProperties> | Record<stri
   const detectorRaw = String(p.detector || p.method || "Sentinel-1 SAR RTC");
   return {
     id: String(p.id ?? ""),
-    name: String(p.shoal_name_ru || p.corridor_name || p.id || "Отмель Sentinel-1 SAR"),
+    name: String(p.shoal_name_ru || p.corridor_name || "Отмель"),
     river: String(p.river ?? ""),
     areaKm2: finiteOrNull(p.area_km2 ?? p.estimated_shoal_area_km2),
     orbitDate: String(p.orbit_date || p.date_utc || "—"),
@@ -1292,7 +1292,7 @@ export function fmtSarSignal(s: NormalizedSarShoal): string {
   if (s.depthRiskCm !== null) return `Риск осадки: ${Math.round(s.depthRiskCm)} см`;
   if (s.contrastDb !== null) {
     const v = s.contrastDb.toLocaleString("ru-RU", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-    return `ΔVV: ${s.contrastDb >= 0 ? "+" : "−"}${v.replace("-", "")} дБ`;
+    return `Контраст: ${s.contrastDb >= 0 ? "+" : "−"}${v.replace("-", "")} дБ`;
   }
   return "Сигнал: —";
 }

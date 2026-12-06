@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import maplibregl, { type StyleSpecification } from "maplibre-gl";
-import { Minus, Moon, Plus, Radio, Sun, X } from "lucide-react";
+import { Minus, Plus, Radio, X } from "lucide-react";
 import {
   api,
   cleanNodeShort,
@@ -457,7 +457,6 @@ interface ArcticMapProps {
   seasonIndex: number;
   onSeasonIndexChange?: (idx: number) => void;
   theme: "light" | "dark";
-  onToggleTheme: (e: React.MouseEvent<HTMLButtonElement>) => void;
   /** A transport model was clicked on the map. */
   onSelectVehicle?: () => void;
   /** Day of the 14-day forecast horizon (0 = last observation). */
@@ -863,7 +862,6 @@ export function ArcticMap({
   seasonFilter,
   seasonIndex,
   theme,
-  onToggleTheme,
   onSelectVehicle,
   horizonDay,
   overlayRight,
@@ -3034,16 +3032,13 @@ export function ArcticMap({
         )}
       </div>
 
-      {/* Top-right control stack: zoom and theme (projection lives in the Geo top bar) */}
+      {/* Top-right control stack: zoom (theme lives in the side menu, projection right below this stack) */}
       <div className="map-controls-tr hud-stack floatingSurface" role="toolbar" aria-label="Управление картой" aria-orientation="vertical">
         <button type="button" className="icon-btn" onClick={handleZoomIn} title="Приблизить" aria-label="Приблизить" data-testid="map-zoom-in">
           <Plus size={16} aria-hidden="true" />
         </button>
         <button type="button" className="icon-btn" onClick={handleZoomOut} title="Отдалить" aria-label="Отдалить" data-testid="map-zoom-out">
           <Minus size={16} aria-hidden="true" />
-        </button>
-        <button type="button" className="icon-btn" onClick={onToggleTheme} title="Сменить тему" aria-label="Сменить тему" data-testid="map-theme-toggle">
-          {theme === "light" ? <Moon size={16} aria-hidden="true" /> : <Sun size={16} aria-hidden="true" />}
         </button>
       </div>
 

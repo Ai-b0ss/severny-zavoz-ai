@@ -4,10 +4,12 @@ import {
   Globe,
   History,
   LayoutDashboard,
+  Moon,
   PanelLeftClose,
   PanelLeftOpen,
   Ship,
   SlidersHorizontal,
+  Sun,
   TrendingUp,
   type LucideIcon,
 } from "lucide-react";
@@ -34,10 +36,14 @@ export function SideNav({
   onView,
   onTab,
   openAlerts,
+  theme,
+  onToggleTheme,
 }: {
   view: View;
   tab: HqTab;
   collapsed: boolean;
+  theme: "light" | "dark";
+  onToggleTheme: () => void;
   onToggle: () => void;
   onView: (v: View) => void;
   onTab: (t: HqTab) => void;
@@ -54,6 +60,17 @@ export function SideNav({
             <strong>Северный завоз</strong>
           </span>
         )}
+        {/* Left of «Свернуть меню»; in the collapsed (vertical) menu it sits below it */}
+        <button
+          type="button"
+          className="ui-icon-btn sidenav-theme"
+          onClick={onToggleTheme}
+          aria-label={theme === "light" ? "Тёмная тема" : "Светлая тема"}
+          title={theme === "light" ? "Тёмная тема" : "Светлая тема"}
+          data-testid="theme-toggle"
+        >
+          {theme === "light" ? <Moon size={16} aria-hidden="true" /> : <Sun size={16} aria-hidden="true" />}
+        </button>
         <button
           type="button"
           className="ui-icon-btn sidenav-toggle"
@@ -112,7 +129,7 @@ export function SideNav({
               <Icon size={17} aria-hidden="true" />
               {!collapsed && <span>{label}</span>}
               {t === "alerts" && openAlerts > 0 && (
-                <span className="sidenav-count tnum" aria-label={`${openAlerts} открытых угроз`}>
+                <span className="sidenav-count tnum" aria-label={`Открытых угроз: ${openAlerts}`}>
                   {openAlerts}
                 </span>
               )}

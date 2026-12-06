@@ -165,8 +165,17 @@ def test_geo_center_chrome_timeline_and_rivers(browser: Browser, server_url: str
     assert page.locator(".panel-dock").count() == 0
     assert page.locator(".hud-dock").count() == 0
     assert page.locator('[data-testid="open-hq-btn"]').count() == 0, "HQ is reached from the side menu only"
+    # Theme switch lives in the side menu head, left of «Свернуть меню» (below it when collapsed)
+    assert page.locator('[data-testid="map-theme-toggle"]').count() == 0
+    th = page.locator('[data-testid="theme-toggle"]').bounding_box()
+    tg = page.locator('[data-testid="sidenav-toggle"]').bounding_box()
+    assert th and tg
+    if page.locator('[data-testid="sidenav"]').get_attribute("data-collapsed") == "true":
+        assert th["y"] > tg["y"] + tg["height"] - 1, "collapsed menu: theme below the toggle"
+    else:
+        assert th["x"] + th["width"] <= tg["x"] + 1 and abs(th["y"] - tg["y"]) < 2, "theme left of the toggle"
     for sel in ('[data-testid="projection-3D"]', '[data-testid="projection-2D"]',
-                '[data-testid="map-zoom-in"]', '[data-testid="map-zoom-out"]', '[data-testid="map-theme-toggle"]',
+                '[data-testid="map-zoom-in"]', '[data-testid="map-zoom-out"]', '[data-testid="theme-toggle"]',
                 '[data-testid="geo-legend"]', '[data-testid="geo-timeline"]'):
         box = page.locator(sel).bounding_box()
         assert box, sel
@@ -190,7 +199,7 @@ def test_geo_center_chrome_timeline_and_rivers(browser: Browser, server_url: str
     # 3D/2D: a vertical switch right under the zoom / theme stack, aligned with it
     p3 = page.locator('[data-testid="projection-3D"]').bounding_box()
     p2 = page.locator('[data-testid="projection-2D"]').bounding_box()
-    zoom_out = page.locator('[data-testid="map-theme-toggle"]').bounding_box()
+    zoom_out = page.locator('[data-testid="map-zoom-out"]').bounding_box()
     assert p3 and p2 and zoom_out
     assert p2["y"] > p3["y"] and abs(p2["x"] - p3["x"]) < 1, "3D/2D must be stacked vertically"
     assert p3["y"] > zoom_out["y"] + zoom_out["height"], "3D/2D sits under the map controls"
@@ -523,7 +532,7 @@ def test_forecast_monitoring_retro_honesty(browser: Browser, server_url: str) ->
 
     # Dark theme chart tokens switch to high-contrast light zinc series
     page.locator('[data-testid="nav-geo"]').click()
-    page.locator('[data-testid="map-theme-toggle"]').click()
+    page.locator('[data-testid="theme-toggle"]').click()
     page.wait_for_function("() => document.documentElement.getAttribute('data-theme') === 'dark'", timeout=5000)
     dark_tokens = page.evaluate("""() => {
         const s = getComputedStyle(document.documentElement);

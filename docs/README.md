@@ -25,12 +25,12 @@
 - [`limitations.md`](limitations.md) — честные ограничения модели и дорожная карта Пилота 2027
 
 ## Архитектура, контракты, UI и ADR
-- [`../CONTRACT.md`](../CONTRACT.md) — полный открытый контракт данных и REST API v3 (`51` путь / `54` операции, таблица Вход/Выход и Оперативный штаб Sprint 4B)
+- [`../CONTRACT.md`](../CONTRACT.md) — полный открытый контракт данных и REST API v3 (`52` пути / `55` операций, таблица Вход/Выход и Оперативный штаб Sprint 4B)
 - [`architecture.md`](architecture.md) — системная архитектура (ML v3 + вероятностный лёд + HiGHS LP + FastAPI / PostgreSQL + офлайн React 19 SPA: Геоинформационный центр + Оперативный штаб)
 - [`data-flow.html`](data-flow.html) — интерактивная схема потоков данных
 - [`integration-contract.md`](integration-contract.md) — контракт интеграции (`fgis_write_back = false`, `0` ПДн по 152-ФЗ)
 - [`api/OPS_HQ_V8_HANDOFF.md`](api/OPS_HQ_V8_HANDOFF.md) · [`api/ops_hq_v8.types.ts`](api/ops_hq_v8.types.ts) — спецификация backend и TypeScript-типы Оперативного штаба (Sprint 4B, PostgreSQL)
-- [`api/openapi.json`](api/openapi.json) — машиночитаемая спецификация REST API (`OpenAPI 3.1`, `51` путь / `54` операции, `0` пустых схем)
+- [`api/openapi.json`](api/openapi.json) — машиночитаемая спецификация REST API (`OpenAPI 3.1`, `52` пути / `55` операций, `0` пустых схем)
 - [`contracts/`](contracts/) — JSON Schema, Frictionless Data Package и эталонные CSV-выгрузки (Якутия / Эвенкия)
 - [`DESIGN.md`](DESIGN.md) — дизайн-система арктического диспетчерского интерфейса (Light/Dark, WCAG 2.1 AA)
 - [`glossary.md`](glossary.md) — словарь отраслевых терминов (411-ФЗ, ТПС, УКЦ, паузка, «мёртвый зазор»)

@@ -195,7 +195,7 @@ export function OverviewTab() {
           />
         </GlowingEffect>
         <GlowingEffect testId="kpi-saving">
-          <Kpi label="Ожидаемая экономия" value={fmtNum(m.saving, 1)} unit="млн ₽" prov="MODEL" sub="К статус-кво 2026, базовый сценарий (по бассейнам)" />
+          <Kpi label="Ожидаемая экономия" value={fmtNum(m.saving, 1)} unit="млн ₽" prov="MODEL" sub="К статус-кво 2026, горизонт ≤14 сут" />
         </GlowingEffect>
         <GlowingEffect testId="kpi-fleet">
           <Kpi

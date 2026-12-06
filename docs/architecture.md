@@ -32,11 +32,11 @@
                               │
                               ▼
 [4. Сервис, офлайн-интерфейс и открытый контракт (backend/main.py, backend/ops/, frontend/static_app/)]
-  • FastAPI (51 OpenAPI-путь / 54 HTTP-операции, OpenAPI 3.1 без пустых схем) + PostgreSQL Sprint 4B Ops HQ (опц. OPS_DATABASE_URL)
+  • FastAPI (52 OpenAPI-пути / 55 HTTP-операций, OpenAPI 3.1 без пустых схем) + PostgreSQL Sprint 4B Ops HQ (опц. OPS_DATABASE_URL)
   • React 19 + TypeScript + Vite + нативные SVG + офлайн MapLibre GL JS v5 (SVG Mercator WebGL-фолбэк, 0 CDN):
     Геоинформационный центр (3D-глобус ↔ 2D спутник Sentinel-2, слои Потоки/Риск/Отмели ДЗЗ, анимированный флот, таймлайн 2026) +
-    Оперативный штаб (7 вкладок: Обзор · Центр алертов · ML-прогнозы · Оптимизация [HiGHS LP + DEFERRED + Стресс-тест + What-If + LATCH HITL + Паспорт 411-ФЗ] ·
-    Мониторинг логистики · Ретроспектива · Журнал действий)
+    Оперативный штаб (7 вкладок: Обзор · Центр алертов · ML-прогнозы · Оптимизация [Парето HiGHS LP + LATCH HITL + Паспорт 411-ФЗ] ·
+    Мониторинг логистики · Ретроспектива · Журнал действий) + REST API (/stress-test, /whatif-agent, /mcp, /sensitivity)
 ```
 
 ---

@@ -301,7 +301,7 @@
     "/api/stress-test": {
       "post": {
         "summary": "Post Stress Test",
-        "description": "Live interactive HiGHS MILP stress-test («Сломай наш план») across built-in & dynamic basins.",
+        "description": "Live interactive HiGHS LP stress-test («Сломай наш план») across built-in & dynamic basins.",
         "operationId": "post_stress_test_api_stress_test_post",
         "requestBody": {
           "content": {
@@ -340,6 +340,65 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/regions/{region_id}/stress-test": {
+      "post": {
+        "summary": "Post Region Stress Test",
+        "description": "Совместимый алиас POST /api/stress-test с region_id в пути URL.",
+        "operationId": "post_region_stress_test_api_regions__region_id__stress_test_post",
+        "parameters": [
+          {
+            "name": "region_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Region Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegionStressTestRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StressTestResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Регион не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Несоответствие region_id в теле и пути",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -1547,6 +1606,7 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": true,
                 "type": "object",
                 "title": "Payload"
               }
@@ -3417,6 +3477,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Get Forecast By Id Api Ops Forecasts  Forecast Id  Get"
                 }
               }
@@ -4407,6 +4468,7 @@
             "title": "Recommendation Ids"
           },
           "details": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Details"
           },
@@ -4798,6 +4860,7 @@
             "title": "Region Id"
           },
           "related": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Related"
           },
@@ -4806,6 +4869,7 @@
             "title": "Summary Ru"
           },
           "details": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Details"
           }
@@ -5238,16 +5302,19 @@
           },
           "days": {
             "items": {
+              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
             "title": "Days"
           },
           "fact": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Fact"
           },
           "versions": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Versions"
           },
@@ -7518,6 +7585,7 @@
           "conformal_calibration": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -7540,6 +7608,7 @@
           "per_region_test_2026": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -7565,6 +7634,7 @@
           "test_2026_bulletin": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -7576,6 +7646,7 @@
           "test_2026_glofas": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -7587,6 +7658,7 @@
           "cv_2012_2025": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -7597,6 +7669,7 @@
           },
           "skill_by_h": {
             "items": {
+              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
@@ -7605,6 +7678,7 @@
           "coverage_by_quantile": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -7671,6 +7745,7 @@
           "val_2025": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -7682,6 +7757,7 @@
           "test_2026": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -7693,6 +7769,7 @@
           "overall_val_2025": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -7704,6 +7781,7 @@
           "overall_test_2026": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -7715,6 +7793,7 @@
           "walk_forward_cv_2021_2025": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -8891,6 +8970,7 @@
           "season_meta": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -9026,6 +9106,11 @@
               }
             ],
             "title": "Model Bundle Sha256"
+          },
+          "ops_storage_ready": {
+            "type": "boolean",
+            "title": "Ops Storage Ready",
+            "default": false
           },
           "applicability_boundaries_ru": {
             "items": {
@@ -9889,6 +9974,7 @@
             "title": "As Of Date"
           },
           "parameters": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Parameters"
           },
@@ -9986,6 +10072,7 @@
           "result": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -10125,6 +10212,7 @@
           },
           "shipments": {
             "items": {
+              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
@@ -10132,6 +10220,7 @@
           },
           "simulated_trips": {
             "items": {
+              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
@@ -10139,6 +10228,7 @@
           },
           "fleet": {
             "items": {
+              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
@@ -10146,6 +10236,7 @@
           },
           "settlements": {
             "items": {
+              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
@@ -10197,6 +10288,7 @@
             "default": false
           },
           "server_info": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Server Info"
           },
@@ -10250,6 +10342,7 @@
           "params": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -10290,6 +10383,7 @@
           "result": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -10301,6 +10395,7 @@
           "error": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -10325,12 +10420,14 @@
             "title": "Description"
           },
           "inputSchema": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Inputschema"
           },
           "annotations": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -10516,6 +10613,7 @@
             "title": "Data Sha256"
           },
           "metrics": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Metrics"
           },
@@ -10529,6 +10627,7 @@
           "validation": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -10739,6 +10838,7 @@
           },
           "stages": {
             "items": {
+              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
@@ -10784,6 +10884,7 @@
           "normalization": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -10797,6 +10898,7 @@
           },
           "capabilities": {
             "additionalProperties": {
+              "additionalProperties": true,
               "type": "object"
             },
             "type": "object",
@@ -11091,11 +11193,13 @@
             "title": "Metric Metadata"
           },
           "series": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Series"
           },
           "by_river": {
             "items": {
+              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
@@ -11103,6 +11207,7 @@
           },
           "by_node": {
             "items": {
+              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
@@ -11110,6 +11215,7 @@
           },
           "by_category": {
             "items": {
+              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
@@ -11117,6 +11223,7 @@
           },
           "transport_breakdown": {
             "items": {
+              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
@@ -11124,6 +11231,7 @@
           },
           "fleet": {
             "items": {
+              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
@@ -11145,6 +11253,7 @@
           },
           "latest_recommendations": {
             "items": {
+              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
@@ -11152,6 +11261,7 @@
           },
           "forecast_refs": {
             "items": {
+              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
@@ -11159,12 +11269,14 @@
           },
           "plan_refs": {
             "items": {
+              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
             "title": "Plan Refs"
           },
           "versions": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Versions"
           },
@@ -11236,6 +11348,7 @@
             "title": "Days"
           },
           "data_bounds": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Data Bounds"
           },
@@ -11889,6 +12002,7 @@
             "title": "Groups"
           },
           "totals": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Totals"
           },
@@ -12113,6 +12227,7 @@
             "title": "Comparison Ref"
           },
           "metrics": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Metrics"
           },
@@ -12129,6 +12244,7 @@
           },
           "decisions": {
             "items": {
+              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
@@ -13031,6 +13147,7 @@
           "season_meta": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -13222,14 +13339,17 @@
             "title": "Delivered Fact Tons"
           },
           "historical_2026": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Historical 2026"
           },
           "navigation_constraints": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Navigation Constraints"
           },
           "carrier": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Carrier"
           },
@@ -13263,6 +13383,7 @@
           },
           "capabilities": {
             "additionalProperties": {
+              "additionalProperties": true,
               "type": "object"
             },
             "type": "object",
@@ -13410,6 +13531,87 @@
           "latency_p95_ms"
         ],
         "title": "RegionSensitivityResponse"
+      },
+      "RegionStressTestRequest": {
+        "properties": {
+          "depth_shift_cm": {
+            "type": "number",
+            "maximum": 30.0,
+            "minimum": -50.0,
+            "title": "Depth Shift Cm",
+            "description": "Сдвиг глубины на лимитирующем перекате, см (−50..+30)",
+            "default": 0.0
+          },
+          "freeze_shift_days": {
+            "type": "integer",
+            "maximum": 14.0,
+            "minimum": -14.0,
+            "title": "Freeze Shift Days",
+            "description": "Сдвиг даты ледостава, сут (−14 раньше .. +14 позже)",
+            "default": 0
+          },
+          "aviation_tariff_pct": {
+            "type": "number",
+            "maximum": 40.0,
+            "minimum": -20.0,
+            "title": "Aviation Tariff Pct",
+            "description": "Изменение тарифа авиации, % (−20..+40)",
+            "default": 0.0
+          },
+          "wind_speed_ms": {
+            "type": "number",
+            "maximum": 35.0,
+            "minimum": 0.0,
+            "title": "Wind Speed Ms",
+            "description": "Скорость ветра на устьевом баре, м/с (0..35; сгонный эффект на Яне/Индигирке)",
+            "default": 0.0
+          },
+          "wind_direction_deg": {
+            "type": "number",
+            "exclusiveMaximum": 360.0,
+            "minimum": 0.0,
+            "title": "Wind Direction Deg",
+            "description": "Метеонаправление ветра, град (180° = южный сгонный ветер на арктических устьях)",
+            "default": 180.0
+          },
+          "fuel_shortage_pct": {
+            "type": "number",
+            "maximum": 80.0,
+            "minimum": 0.0,
+            "title": "Fuel Shortage Pct",
+            "description": "Дефицит бункера / нормирование ГСМ, % (0..80)",
+            "default": 0.0
+          },
+          "vessel_breakdown_count": {
+            "type": "integer",
+            "maximum": 20.0,
+            "minimum": 0.0,
+            "title": "Vessel Breakdown Count",
+            "description": "Выход из строя судов активного речного/лихтерного флота, ед. (0..20)",
+            "default": 0
+          },
+          "scenario": {
+            "type": "string",
+            "const": "baseline",
+            "title": "Scenario",
+            "default": "baseline"
+          },
+          "region_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region Id"
+          }
+        },
+        "type": "object",
+        "title": "RegionStressTestRequest"
       },
       "RejectedMeasure": {
         "properties": {
@@ -14462,6 +14664,7 @@
             "title": "Name"
           },
           "metadata": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Metadata"
           },
@@ -15443,6 +15646,7 @@
             "title": "Type"
           },
           "properties": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Properties"
           },
@@ -15610,6 +15814,7 @@
       "SimulateRegionRequest": {
         "properties": {
           "region": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Region",
             "description": "Полная конфигурация произвольного арктического региона (формат элемента data/regions_2026.json)"
@@ -16051,6 +16256,7 @@
             "title": "Job Id"
           },
           "request": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Request"
           },
@@ -16089,10 +16295,12 @@
             "title": "Created At"
           },
           "summary": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Summary"
           },
           "plan": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Plan"
           },
@@ -16391,12 +16599,6 @@
       },
       "StressTestRequest": {
         "properties": {
-          "region_id": {
-            "type": "string",
-            "maxLength": 64,
-            "minLength": 1,
-            "title": "Region Id"
-          },
           "depth_shift_cm": {
             "type": "number",
             "maximum": 30.0,
@@ -16458,6 +16660,12 @@
             "const": "baseline",
             "title": "Scenario",
             "default": "baseline"
+          },
+          "region_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Region Id"
           }
         },
         "type": "object",
@@ -16925,6 +17133,7 @@
             "title": "Profiles"
           },
           "limits": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Limits"
           }
@@ -17104,6 +17313,7 @@
             "anyOf": [
               {
                 "items": {
+                  "additionalProperties": true,
                   "type": "object"
                 },
                 "type": "array"
@@ -17179,6 +17389,13 @@
           "type": {
             "type": "string",
             "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
           }
         },
         "type": "object",
@@ -17322,6 +17539,7 @@
           },
           "tool_calls": {
             "items": {
+              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
@@ -17329,6 +17547,7 @@
           },
           "provenance_claims": {
             "items": {
+              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
@@ -17341,6 +17560,7 @@
           },
           "a2ui_widgets": {
             "items": {
+              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
@@ -17349,6 +17569,7 @@
           "breaking_point": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -17360,6 +17581,7 @@
           "counterfactual_comparison": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -17371,6 +17593,7 @@
           "decision_explanation": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -17382,6 +17605,7 @@
           "data_gap": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -17470,6 +17694,7 @@
             "default": "run_stress_test"
           },
           "arguments": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Arguments"
           }

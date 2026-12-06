@@ -975,6 +975,7 @@ def _run_pytest(*, ignore_e2e: bool = True) -> tuple[bool, str]:
 def _run_e2e_pytest() -> tuple[bool, str]:
     e2e_files = [
         ROOT / "tests" / "test_e2e_ops_hq.py",
+        ROOT / "tests" / "test_jury_route.py",
     ]
     missing = [p.relative_to(ROOT).as_posix() for p in e2e_files if not p.is_file()]
     if missing:
@@ -1134,7 +1135,7 @@ def main(argv: list[str] | None = None) -> int:
             ok, detail = _run_e2e_pytest()
             checks.append(
                 (
-                    "Playwright E2E браузерный прогон (test_e2e_ops_hq.py)",
+                    "Playwright E2E браузерный прогон (test_e2e_ops_hq.py + test_jury_route.py)",
                     ok,
                     detail,
                 )

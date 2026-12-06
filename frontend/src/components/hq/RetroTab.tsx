@@ -55,9 +55,9 @@ export function RetroTab() {
             id: "aviation",
             label: "Авиарейсы",
             unit: "рейс.",
-            a: was.emergency_aviation_flights,
+            a: sq?.aviation_flights ?? was.emergency_aviation_flights,
             b: plan.summary.aviation_flights_count,
-            provenanceA: fp.emergency_aviation_flights ?? was.provenance,
+            provenanceA: sq ? (sq.provenance ?? "MODEL") : (fp.emergency_aviation_flights ?? was.provenance),
             provenanceB: plan.summary.provenance,
             format: (v) => fmtNum(v),
             better: "lower",
@@ -95,7 +95,13 @@ export function RetroTab() {
                   <ProvTag p={fm?.provenance ?? "MODEL"} />
                 </span>
               </div>
-              <p className="muted small">{humanizeProvenanceNotes(was.provenance_notes)}</p>
+              <p className="muted small">
+                Факт сезона 2026 (справочно): авиарейсы{" "}
+                <b className="tnum">{fmtNum(was.emergency_aviation_flights)}</b>, недовоз рекой{" "}
+                <b className="tnum">{fmtNum(was.shortfall_tons)} т</b>{" "}
+                <ProvTag p={fp.emergency_aviation_flights ?? was.provenance} />.{" "}
+                {humanizeProvenanceNotes(was.provenance_notes)}
+              </p>
             </div>
           </Card>
         );

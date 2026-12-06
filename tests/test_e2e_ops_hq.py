@@ -357,5 +357,9 @@ def test_forecast_monitoring_retro_honesty(browser: Browser, server_url: str) ->
     page.wait_for_selector('[data-testid^="retro-metric-"]', timeout=15000)
     text = page.locator('[data-testid="tab-retro"]').inner_text()
     assert "Факт" in text and "Модель" in text
+    yak_retro = page.locator('[data-testid="retro-yakutia_2026"]').inner_text()
+    assert "5 553,7" in yak_retro or "5\u00a0553,7" in yak_retro, f"Expected Yakutia status-quo cost 5 553,7 in RetroTab: {yak_retro}"
+    assert "5 488,1" in yak_retro or "5\u00a0488,1" in yak_retro, f"Expected Yakutia system cost 5 488,1 in RetroTab: {yak_retro}"
+    assert "429,5" in yak_retro, f"Expected Yakutia status-quo idle days 429,5 in RetroTab: {yak_retro}"
     watch.assert_clean()
     page.context.close()

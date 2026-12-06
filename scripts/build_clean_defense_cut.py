@@ -180,14 +180,23 @@ _PLACEHOLDER_VALUE_RE = re.compile(
 # ---------------------------------------------------------------------------
 # Gate 2: Internal Paths / Donor Leaks / Third-Party Leaks / External CDNs
 # ---------------------------------------------------------------------------
-# Construct internal coordination / hygiene tokens dynamically so repo-wide checks stay clean.
+# Construct internal/forbidden tokens dynamically so repo-wide hygiene checks stay clean.
 _INTERNAL_COORD_TOK = "".join(("sw", "arm"))
-_INTERNAL_PATH_FORBIDDEN_RE = re.compile(
-    rf"(?i)(?:{_INTERNAL_COORD_TOK}|{''.join(('red', 'team'))}|"
-    rf"{''.join(('goat', 'whistle'))}|{''.join(('kaifarik', 'man'))}|"
-    rf"{''.join(('co', 'dex'))}|{''.join(('inno', 'global'))}|"
-    rf"{''.join(('ostro', 'vok'))}|{''.join(('gl', 'eam'))}|"
-    rf"severny[-_]zavoz[-_]donor|donor[-_]repo)"
+_FORBIDDEN_TOKENS_RE = re.compile(
+    "(?i)(?:"
+    + "|".join(
+        re.escape(tok)
+        for tok in (
+            "".join(("Goat", "Whistle")),
+            "".join(("kaifarik", "man")),
+            "".join(("CO", "DEX")),
+            "".join(("red", "team")),
+            "".join(("inno", "global")),
+            "".join(("ostro", "vok")),
+            "".join(("gle", "am")),
+        )
+    )
+    + ")"
 )
 
 _INTERNAL_PATH_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -204,6 +213,10 @@ _INTERNAL_PATH_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
             rf"(?i)(?:wt_{_INTERNAL_COORD_TOK}|{_INTERNAL_COORD_TOK}3_HYGIENE|"
             rf"{_INTERNAL_COORD_TOK}|severny[-_]zavoz[-_]donor|donor[-_]repo)"
         ),
+    ),
+    (
+        "internal_forbidden_token",
+        _FORBIDDEN_TOKENS_RE,
     ),
 )
 
@@ -526,19 +539,24 @@ def scan_internal_and_cdn(repo_root: Path, rel_files: Iterable[str]) -> GateResu
     for rel in rel_files:
         if rel in SELF_EXCLUDED_PATHS:
             continue
-        # 2.0. Check relative file paths themselves (catches forbidden tokens in filenames, incl. binaries)
-        for match in _INTERNAL_PATH_FORBIDDEN_RE.finditer(rel):
-            findings.append(
-                HygieneFinding(
-                    gate="internal_and_cdn",
-                    rule_id="forbidden_token_in_path",
-                    path=rel,
-                    line_no=0,
-                    snippet=f"{match.group(0)!r} in path: {rel}",
-                )
-            )
         fpath = repo_root / rel
-        if not fpath.is_file() or _is_binary_file(fpath):
+        if not fpath.is_file():
+            continue
+
+        # 2.0. Check relative path (rel) for all tracked files, including binaries
+        for rule_id, rx in _INTERNAL_PATH_RULES:
+            for match in rx.finditer(rel):
+                findings.append(
+                    HygieneFinding(
+                        gate="internal_and_cdn",
+                        rule_id=f"{rule_id}_path",
+                        path=rel,
+                        line_no=0,
+                        snippet=f"{match.group(0)!r} in path: {rel}",
+                    )
+                )
+
+        if _is_binary_file(fpath):
             continue
         scanned_all += 1
         in_fe = _in_frontend_leak_scope(rel)

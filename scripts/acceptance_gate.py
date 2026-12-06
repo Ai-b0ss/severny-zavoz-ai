@@ -999,10 +999,10 @@ def _run_e2e_pytest() -> tuple[bool, str]:
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=240,
+            timeout=300,
         )
     except subprocess.TimeoutExpired:
-        return False, "Playwright E2E pytest timed out after 240s"
+        return False, "Playwright E2E pytest timed out after 300s"
     except OSError as exc:
         return False, f"Failed to execute Playwright E2E pytest: {exc}"
 
@@ -1047,7 +1047,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--with-e2e",
         action="store_true",
-        help="Also run real-browser Playwright E2E suites (tests/test_e2e_browser.py & tests/test_e2e_extreme.py).",
+        help="Also run real-browser Playwright E2E and jury route suites (tests/test_e2e_ops_hq.py + tests/test_jury_route.py).",
     )
     parser.add_argument(
         "--write-report",

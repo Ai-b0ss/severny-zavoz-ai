@@ -58,6 +58,30 @@ def test_jury_step1_offline_stand_health_spa_and_geo(client: TestClient) -> None
     assert h_body["precomputed_loaded"] is True
     assert re.fullmatch(r"[0-9a-f]{64}", str(h_body["precomputed_sha256"]))
     assert re.fullmatch(r"[0-9a-f]{64}", str(h_body["model_bundle_sha256"]))
+    if "ops_storage_ready" in h_body:
+        assert isinstance(h_body["ops_storage_ready"], bool)
+
+    # Live OpenAPI spec: >=51 paths, >=54 operations, 0 empty object schemas
+    spec = app.openapi()
+    paths = spec.get("paths") or {}
+    ops_count = sum(
+        len([m for m in methods if m in ("get", "post", "put", "patch", "delete")])
+        for methods in paths.values()
+        if isinstance(methods, dict)
+    )
+    assert len(paths) >= 51, f"Expected >=51 OpenAPI paths, got {len(paths)}"
+    assert ops_count >= 54, f"Expected >=54 OpenAPI operations, got {ops_count}"
+    schemas = (spec.get("components") or {}).get("schemas") or {}
+    empty_schemas = [
+        name
+        for name, sch in schemas.items()
+        if isinstance(sch, dict)
+        and sch.get("type") == "object"
+        and not sch.get("properties")
+        and not sch.get("additionalProperties")
+        and not any(k in sch for k in ("anyOf", "oneOf", "allOf", "$ref", "enum"))
+    ]
+    assert empty_schemas == [], f"Empty OpenAPI schemas detected: {empty_schemas}"
 
     prov = client.get("/api/provenance")
     assert prov.status_code == 200
@@ -420,6 +444,22 @@ def test_jury_step5_optimizer_pareto_stress_whatif_and_contracts(client: TestCli
     assert st_yak.json()["stressed"]["cat1_completion_pct"] >= 99.9
     assert st_evk.json()["stressed"]["cat1_completion_pct"] >= 99.9
 
+    # If the regional stress-test alias is mounted, verify parity with /api/stress-test
+    if "/api/regions/{region_id}/stress-test" in (app.openapi().get("paths") or {}):
+        st_alias = client.post(
+            "/api/regions/yakutia_2026/stress-test",
+            json={
+                "wind_speed_ms": 15.0,
+                "wind_direction_deg": 180.0,
+                "fuel_shortage_pct": 30.0,
+                "vessel_breakdown_count": 5,
+            },
+        )
+        assert st_alias.status_code == 200
+        assert st_alias.json()["max_wind_setdown_cm"] > 0
+        assert st_alias.json()["stressed"]["groundings_count"] == 0
+        assert st_alias.json()["stressed"]["cat1_completion_pct"] >= 99.9
+
     # 5G. Neuro-Symbolic What-If Advisor (offline deterministic NLU + fail-closed FGIS refusal)
     wi_ok = client.post(
         "/api/whatif-agent",
@@ -510,16 +550,47 @@ def test_jury_step6_unseen_kolyma_and_rubric_docs(client: TestClient) -> None:
     ):
         assert anchor in econ, f"Missing normative anchor or No-Go section in ECONOMICS_2_SCENARIOS.md: {anchor}"
 
-    # Guard docs/for-jury.md against dead routes and obsolete UI tab labels
+    # Guard docs/for-jury.md & docs/REQUIREMENT_MATRIX.md against stale HUD v7 / 32-route references
     jury_doc = (ROOT / "docs" / "for-jury.md").read_text(encoding="utf-8")
+    for required_ui in (
+        "Геоинформационный центр",
+        "Оперативный штаб",
+        "Обзор",
+        "Центр алертов",
+        "ML-прогнозы",
+        "Оптимизация",
+        "Мониторинг логистики",
+        "Ретроспектива",
+        "Журнал действий",
+        "tests/test_jury_route.py",
+    ):
+        assert required_ui in jury_doc, f"Missing Sprint 4 UI/test reference in docs/for-jury.md: {required_ui}"
+
     for dead_ref in (
-        "/api/regions/{region_id}/stress-test",
-        "/api/regions/{id}/stress-test",
         "/api/regions/{id}/what-if",
         "вкладку **«2026»**",
         "тактический HUD v7",
+        "32 пути",
+        "32 маршрут",
     ):
         assert dead_ref not in jury_doc, f"Stale/broken reference in docs/for-jury.md: {dead_ref}"
+
+    matrix_doc = (ROOT / "docs" / "REQUIREMENT_MATRIX.md").read_text(encoding="utf-8")
+    for required_matrix in (
+        "Геоинформационный центр",
+        "Оперативный штаб",
+        "test_jury_route.py",
+        "test_e2e_ops_hq.py",
+    ):
+        assert required_matrix in matrix_doc, f"Missing Sprint 4 reference in docs/REQUIREMENT_MATRIX.md: {required_matrix}"
+    for dead_matrix in ("тактический HUD v7", "32 пути", "32 маршрут", "вкладку «2026»"):
+        assert dead_matrix not in matrix_doc, f"Stale reference in docs/REQUIREMENT_MATRIX.md: {dead_matrix}"
+
+    # Verify acceptance_gate.py --with-e2e invokes active Ops HQ Playwright suite (not skipped legacy HUD v7)
+    gate_src = (ROOT / "scripts" / "acceptance_gate.py").read_text(encoding="utf-8")
+    e2e_fn = gate_src.split("def _run_e2e_pytest()", 1)[1].split("def _git_info()", 1)[0]
+    assert "test_e2e_ops_hq.py" in e2e_fn
+    assert "test_e2e_browser.py" not in e2e_fn
 
 
 # ---------------------------------------------------------------------------

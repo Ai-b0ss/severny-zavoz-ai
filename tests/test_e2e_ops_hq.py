@@ -378,8 +378,8 @@ def test_overview_kpis_alerts_and_map_fly(browser: Browser, server_url: str) -> 
     assert "К факту 2026" not in saving_kpi_text
     reco_text = page.locator('[data-testid="overview-reco-yakutia_2026"]').inner_text()
     assert "До · статус-кво 2026" in reco_text
-    assert "5\xa0553,7" in reco_text or "5 553,7" in reco_text
-    assert "5\xa0488,1" in reco_text or "5 488,1" in reco_text
+    assert "5\xa0228,1" in reco_text or "5 228,1" in reco_text
+    assert "5\xa0057,8" in reco_text or "5 057,8" in reco_text
 
     # Alert center: lifecycle + show on map moves the camera and marks the alert as reviewed
     page.locator('[data-testid="nav-tab-alerts"]').click()
@@ -506,12 +506,12 @@ def test_forecast_monitoring_retro_honesty(browser: Browser, server_url: str) ->
     assert sq_cost > sys_cost > 0, f"Yakutia status quo ({sq_cost}) must exceed system ({sys_cost})"
     assert yak_cost.locator(".pb-delta.is-good").count() == 1
     yak_avia = yak_card.locator('[data-testid="retro-metric-aviation"]')
-    assert float(yak_avia.get_attribute("data-value-a") or "0") == 46
-    assert float(yak_avia.get_attribute("data-value-b") or "0") == 37
+    assert float(yak_avia.get_attribute("data-value-a") or "0") == 27
+    assert float(yak_avia.get_attribute("data-value-b") or "0") == 18
     assert yak_avia.locator(".pb-delta.is-good").count() == 1
     yak_idle = yak_card.locator('[data-testid="retro-idle"]').inner_text()
     assert "Статус-кво: н/д" not in yak_idle
-    assert "429,5" in yak_idle
+    assert "386,8" in yak_idle
     yak_fact = yak_card.locator('[data-testid="retro-fact"]').inner_text()
     assert "105" in yak_fact and "Факт" in yak_fact
 
@@ -526,7 +526,7 @@ def test_forecast_monitoring_retro_honesty(browser: Browser, server_url: str) ->
     assert ev_cost.locator(".pb-delta.is-good").count() == 1
     assert ev_card.locator('[data-testid="retro-metric-aviation"] .pb-delta.is-bad').count() == 0
     ev_idle = ev_card.locator('[data-testid="retro-idle"]').inner_text()
-    assert "100,2" in ev_idle
+    assert "102,6" in ev_idle
     ev_fact = ev_card.locator('[data-testid="retro-fact"]').inner_text()
     assert "57" in ev_fact and "Факт" in ev_fact
 

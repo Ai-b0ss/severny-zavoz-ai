@@ -7,6 +7,8 @@
  * its offline behaviour (alerts derived from the forecast, a local journal).
  */
 
+import type { RerouteAction } from "./client";
+
 export class OpsApiError extends Error {
   status: number;
   code: string | null;
@@ -180,10 +182,19 @@ export interface ComparisonTotals {
 }
 
 export interface PlanComparison {
+  baseline_plan_id?: string | null;
   status: "available" | "comparison_unavailable";
   reason_ru: string | null;
+  comparison_basis?: "saved_plan" | "computed_status_quo" | null;
   basis_description_ru: string | null;
   totals: { before: ComparisonTotals; after: ComparisonTotals; delta: Partial<ComparisonTotals> } | null;
+}
+
+/** A plan the HQ server stored: its actions are the same shape as the solver's. */
+export interface StoredPlan {
+  plan_id: string;
+  objective: string | null;
+  plan: { actions: RerouteAction[] };
 }
 
 /* ------------------------------------------------------------------ calls */
@@ -207,6 +218,7 @@ export const opsApi = {
       `/api/recommendations/${encodeURIComponent(id)}/decision`,
       json("POST", body)
     ),
+  plan: (planId: string) => call<StoredPlan>(`/api/ops/plans/${encodeURIComponent(planId)}`),
   comparison: (planId: string) => call<PlanComparison>(`/api/ops/plans/${encodeURIComponent(planId)}/comparison`),
 };
 

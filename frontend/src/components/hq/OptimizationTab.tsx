@@ -9,7 +9,7 @@ import {
   type ParetoStrategy,
   type RerouteAction,
 } from "../../api/client";
-import { idempotencyKey, OpsApiError, opsApi, runJob, type Objective, type PlanComparison, type Recommendation } from "../../api/ops";
+import { idempotencyKey, OpsApiError, opsApi, runJob, type ComparisonTotals, type Objective, type PlanComparison, type Recommendation } from "../../api/ops";
 import { useOps } from "../../ops/context";
 import { humanizePlanText } from "../../ops/labels";
 import { RIVERS, fmtNum, newId, nodeMatchesFilter } from "../../ops/model";
@@ -43,6 +43,14 @@ const MEASURES: Array<{ id: MeasureKey; label: string; hint: string }> = [
 
 /** Goal of the form → objective of the HQ server optimiser. */
 const OBJECTIVE: Record<Goal, Objective> = { volume: "max_delivery", cost: "min_cost", risk: "min_risk", balanced: "balanced" };
+
+/** Order-free fingerprint of a plan: where, how, which category and how many tonnes. */
+function planSignature(actions: RerouteAction[]): string {
+  return actions
+    .map((a) => `${a.node_id}|${a.measure_type}|${a.cargo_category}|${Math.round(a.tons)}`)
+    .sort()
+    .join(";");
+}
 
 interface RunResult {
   /** Immutable plan saved by the HQ server (null when the server storage is off). */
@@ -165,8 +173,42 @@ export function OptimizationTab() {
     [...(b?.forecast?.nodes ?? [])].sort((x, y) => y.disruption_probability - x.disruption_probability)[0] ??
     null;
 
-  const before = useMemo(() => groupByTransport(b?.plan?.actions ?? [], b?.region), [b?.plan, b?.region]);
-  const after = useMemo(() => (chosen?.actions ? groupByTransport(chosen.actions, b?.region) : null), [chosen, b?.region]);
+  // With the HQ server on, the page shows the plan it solved and stored for the date against its own
+  // baseline; the strategy portfolio is the offline fallback
+  const srvId = result?.serverPlanId ?? null;
+  const srvCmp = useQuery({ queryKey: ["ops-cmp", srvId], queryFn: () => opsApi.comparison(srvId!), enabled: Boolean(srvId), retry: false });
+  const srvPlan = useQuery({ queryKey: ["ops-plan", srvId], queryFn: () => opsApi.plan(srvId!), enabled: Boolean(srvId) });
+  const srvBaseId = srvCmp.data?.baseline_plan_id ?? null;
+  const srvBase = useQuery({ queryKey: ["ops-plan", srvBaseId], queryFn: () => opsApi.plan(srvBaseId!), enabled: Boolean(srvBaseId) });
+  const srvTotals = srvCmp.data?.status === "available" ? srvCmp.data.totals : null;
+  const server = srvTotals && srvPlan.data && srvBase.data ? { totals: srvTotals, before: srvBase.data.plan.actions, after: srvPlan.data.plan.actions } : null;
+  const serverLoading = Boolean(srvId) && !server && !srvCmp.isError && srvCmp.data?.status !== "comparison_unavailable" && !srvPlan.isError && !srvBase.isError;
+
+  const beforeActions = server ? server.before : b?.plan?.actions ?? [];
+  const afterActions = server ? server.after : chosen?.actions ?? null;
+  const tot = server?.totals;
+  const diff = (k: keyof ComparisonTotals) => (tot && tot.after[k] != null && tot.before[k] != null ? tot.after[k]! - tot.before[k]! : null);
+  const delta = tot
+    ? {
+        cost: diff("transport_cost_mln_rub"),
+        costPct: tot.before.transport_cost_mln_rub ? (100 * (diff("transport_cost_mln_rub") ?? 0)) / tot.before.transport_cost_mln_rub : null,
+        flights: diff("aviation_flights_count"),
+        cat1: diff("cat1_timely_pre_freeze_pct"),
+      }
+    : chosen
+      ? { cost: chosen.delta_cost_mln_rub, costPct: chosen.delta_cost_pct ?? null, flights: chosen.delta_aviation_flights ?? null, cat1: chosen.delta_cat1_timely_pre_freeze_pct ?? null }
+      : null;
+  const beforeTitle = server
+    ? srvCmp.data?.comparison_basis === "saved_plan"
+      ? "До · ранее сохранённый план"
+      : "До · завоз без прогноза глубин"
+    : "До · действующий план системы";
+  const afterTitle = server ? "После · план системы по прогнозу" : `После · ${chosen?.label_ru ?? ""}`;
+
+  const before = useMemo(() => groupByTransport(beforeActions, b?.region), [beforeActions, b?.region]);
+  const after = useMemo(() => (afterActions ? groupByTransport(afterActions, b?.region) : null), [afterActions, b?.region]);
+  // A goal can land on the very plan it is compared with: then there is nothing to change
+  const unchanged = Boolean(afterActions && Math.abs(delta?.cost ?? 0) < 0.05 && planSignature(afterActions) === planSignature(beforeActions));
 
   const quoteMut = useMutation({
     mutationFn: () =>
@@ -336,17 +378,31 @@ export function OptimizationTab() {
             <>
               <Card
                 title={`Рекомендация: ${goalSpec.label}`}
-                sub={`Стратегия портфеля: ${chosen.label_ru}`}
+                sub={server ? `${beforeTitle.replace("До · ", "Сравнение: ")} и план системы` : `Стратегия: ${chosen.label_ru}`}
                 testId="opt-result"
-                action={<span className={`slo slo-${chosen.slo_411fz_status}`}>411-ФЗ: {SLO_RU[chosen.slo_411fz_status] ?? chosen.slo_411fz_status}</span>}
+                action={
+                  server ? undefined : (
+                    <span className={`slo slo-${chosen.slo_411fz_status}`}>411-ФЗ: {SLO_RU[chosen.slo_411fz_status] ?? chosen.slo_411fz_status}</span>
+                  )
+                }
               >
-                <p>{humanizePlanText(chosen.hypothesis_ru)}</p>
-                <div className="kv-row tnum">
-                  <span>Изменение бюджета: <b>{fmtNum(chosen.delta_cost_mln_rub, 1)} млн ₽ ({fmtNum(chosen.delta_cost_pct ?? null, 1)}%)</b></span>
-                  <span>Изменение авиарейсов: <b>{fmtNum(chosen.delta_aviation_flights ?? null)}</b></span>
-                  <span>Груз 1-й категории до ледостава: <b>{fmtNum(chosen.delta_cat1_timely_pre_freeze_pct ?? null, 1)} п.п.</b></span>
-                </div>
-                {overBudget && (
+                {serverLoading ? (
+                  <p className="muted">Загрузка плана сервера…</p>
+                ) : unchanged ? (
+                  <p className="ok-note" role="status" data-testid="opt-unchanged">
+                    <Check size={14} aria-hidden="true" /> Действующий план уже соответствует этой цели, менять его не нужно.
+                  </p>
+                ) : (
+                  <>
+                    {!server && <p>{humanizePlanText(chosen.hypothesis_ru)}</p>}
+                    <div className="kv-row tnum" data-testid="opt-deltas">
+                      <span>Изменение бюджета: <b>{fmtSigned(delta?.cost, 1)} млн ₽ ({fmtSigned(delta?.costPct, 1)}%)</b></span>
+                      <span>Изменение авиарейсов: <b>{fmtSigned(delta?.flights, 0)}</b></span>
+                      <span>Груз 1-й категории вовремя до ледостава: <b>{fmtSigned(delta?.cat1, 1)} п.п.</b></span>
+                    </div>
+                  </>
+                )}
+                {!server && overBudget && (
                   <div className="warn-note" role="status" data-testid="opt-over-budget">
                     <ShieldAlert size={15} aria-hidden="true" /> Стратегия превышает допустимое увеличение бюджета ({budgetPct}%).
                     {inBudgetAlt ? ` В бюджете: «${inBudgetAlt.label_ru}» (+${fmtNum(inBudgetAlt.delta_cost_pct ?? 0, 1)}%).` : " Стратегий в бюджете нет."}
@@ -354,18 +410,27 @@ export function OptimizationTab() {
                 )}
               </Card>
 
-              <Card title="До / После" sub="Средняя загрузка рейса = 100 · т / (вместимость · рейсы); вместимость — из данных региона" testId="before-after">
-                <div className="ba-grid">
-                  <BAColumn title="До · действующий план системы" groups={before.groups} cargo={before.cargo} />
-                  <BAColumn title={`После · ${chosen.label_ru}`} groups={after?.groups ?? []} cargo={after?.cargo ?? []} />
-                </div>
-              </Card>
+              {!serverLoading &&
+                (unchanged ? (
+                  <Card title="Действующий план" sub="Средняя загрузка рейса по видам транспорта" testId="before-after">
+                    <div className="ba-grid is-single">
+                      <BAColumn title="Без изменений" groups={before.groups} cargo={before.cargo} />
+                    </div>
+                  </Card>
+                ) : (
+                  <Card title="До / После" sub="Средняя загрузка рейса по видам транспорта" testId="before-after">
+                    <div className="ba-grid">
+                      <BAColumn title={beforeTitle} groups={before.groups} cargo={before.cargo} />
+                      <BAColumn title={afterTitle} groups={after?.groups ?? []} cargo={after?.cargo ?? []} />
+                    </div>
+                  </Card>
+                ))}
 
               {result.serverPlanId && <ServerPlanCard planId={result.serverPlanId} />}
 
               {targetNode && b.plan && b.forecast && (
                 <Card title="Почему так: паспорт решения" sub={targetNode.node_name} testId="opt-passport">
-                  <DecisionPassport411 node={targetNode} plan={{ ...b.plan, actions: chosen.actions ?? b.plan.actions }} forecast={b.forecast} />
+                  <DecisionPassport411 node={targetNode} plan={{ ...b.plan, actions: afterActions ?? b.plan.actions }} forecast={b.forecast} />
                 </Card>
               )}
 
@@ -552,7 +617,15 @@ function ServerPlanCard({ planId }: { planId: string }) {
   ];
   const items = recs.data?.items ?? [];
   return (
-    <Card title="План сервера штаба" sub="Сохранённый план на выбранную дату и его рекомендации" testId="opt-server-plan">
+    <Card
+      title="Эффект плана"
+      sub={
+        cmp.data?.comparison_basis === "saved_plan"
+          ? "«До» — ранее сохранённый план на ту же дату, «После» — новый план системы"
+          : "«До» — завоз на ту же дату без прогноза глубин, «После» — план системы по прогнозу"
+      }
+      testId="opt-server-plan"
+    >
       {cmp.data?.status === "comparison_unavailable" && <p className="muted">{cmp.data.reason_ru ?? "Сравнение недоступно"}</p>}
       {totals && (
         <table className="reco-table" data-testid="opt-server-totals">

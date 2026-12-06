@@ -1339,3 +1339,8 @@
 .sidenav.is-collapsed .sidenav-head .sidenav-theme {
   order: 2;
 }
+
+/* Optimization: a goal that keeps the system plan shows it once, full width */
+.ba-grid.is-single {
+  grid-template-columns: 1fr;
+}

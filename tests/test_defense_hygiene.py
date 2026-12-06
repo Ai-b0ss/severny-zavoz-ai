@@ -180,7 +180,8 @@ def test_live_zero_secrets_and_internal_host_path_leaks() -> None:
     )
 
 
-def _jpeg_has_app11_segment(data: bytes) -> bool:
+def _jpeg_has_extra_metadata_segment(data: bytes) -> bool:
+    """Return True if a JPEG contains any APP1..APP15 (incl. APP11/C2PA) or COM metadata segment."""
     if not data.startswith(b"\xff\xd8"):
         return False
     pos = 2
@@ -195,7 +196,7 @@ def _jpeg_has_app11_segment(data: bytes) -> bool:
         pos += 1
         if marker in (0xD9, 0xDA):
             break
-        if marker == 0xEB:
+        if (0xE1 <= marker <= 0xEF) or marker == 0xFE:
             return True
         if pos + 2 > len(data):
             break
@@ -221,7 +222,7 @@ def test_live_zero_forbidden_tokens_in_paths_and_pitch_assets() -> None:
     pitch_dir = REPO_ROOT / "pitch"
     for jpg in sorted((pitch_dir / "assets").glob("*.jpg")):
         raw = jpg.read_bytes()
-        assert not _jpeg_has_app11_segment(raw), f"C2PA/APP11 metadata segment present in {jpg.name}"
+        assert not _jpeg_has_extra_metadata_segment(raw), f"Extra APP1..APP15/COM metadata segment present in {jpg.name}"
         raw_lower = raw.lower()
         for tok in _FORBIDDEN_TEST_TOKENS:
             assert tok.encode("ascii") not in raw_lower, f"Forbidden byte sequence in {jpg.name}"
@@ -231,7 +232,9 @@ def test_live_zero_forbidden_tokens_in_paths_and_pitch_assets() -> None:
         html_txt = sc_html.read_text(encoding="utf-8", errors="ignore")
         for m in re.finditer(r"data:image/jpeg;base64,([A-Za-z0-9+/=]+)", html_txt):
             raw = base64.b64decode(m.group(1))
-            assert not _jpeg_has_app11_segment(raw), "C2PA/APP11 metadata in embedded JPEG in deck_v2_selfcontained.html"
+            assert not _jpeg_has_extra_metadata_segment(raw), (
+                "Extra APP1..APP15/COM metadata in embedded JPEG in deck_v2_selfcontained.html"
+            )
             raw_lower = raw.lower()
             for tok in _FORBIDDEN_TEST_TOKENS:
                 assert tok.encode("ascii") not in raw_lower, "Forbidden bytes in embedded JPEG in deck_v2_selfcontained.html"

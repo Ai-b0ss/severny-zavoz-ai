@@ -387,9 +387,11 @@ def test_qd_rec_pareto_portfolio_diversity_duals_and_speed(client: TestClient):
             "balanced_resilient",
         ]
 
-        # All 4 strategies have distinct hashes and physically valid zero-grounding plans
+        # Distinct plans only where a real trade-off exists: Yakutia (cat-1 before freeze-up costs
+        # extra An-26 flights). In Evenkia cat-1 is already 100% timely with 0 flights, so strategies
+        # honestly coincide with «Мин. бюджет» instead of a dominated, costlier copy.
         hashes = {s["plan_sha256"] for s in strategies}
-        min_distinct = 2
+        min_distinct = 2 if rid == "yakutia_2026" else 1
         assert len(hashes) >= min_distinct, f"{rid}: expected >={min_distinct} distinct Pareto plans, got {len(hashes)}"
 
         by_id = {s["strategy_id"]: s for s in strategies}

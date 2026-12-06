@@ -91,6 +91,9 @@ class LPResult:
 
 # Цели оптимизации Sprint 4B (см. CONTRACT.md §Objectives). None = прежняя (legacy) обобщённая стоимость.
 OBJECTIVES = ("max_delivery", "min_cost", "min_risk", "balanced")
+# Internal goals used by the Pareto portfolio only (not part of the public API ``objective``).
+# ``max_cat1_timely``: min cat-1 unmet → min cat-1 deferred/late (after freeze-up) → min generalized cost.
+INTERNAL_OBJECTIVES = ("max_cat1_timely",)
 # ASSUMPTION: вес категории 1 (жизнеобеспечение, 411-ФЗ) в тоннажных целях — в 10 раз выше категории 2;
 # совпадает с соотношением существующего приоритетного tie-break EARLY_DISPATCH (10 : 1).
 CATEGORY_PRIORITY_WEIGHT = {1: 10.0, 2: 1.0}
@@ -594,7 +597,7 @@ def optimize(
     multipliers in ``[0.0, 1.0]`` (vessel breakdowns & bunker/diesel fuel rationing). At ``1.0``
     the LP formulation is identical bit-for-bit to the undisrupted baseline.
     """
-    if objective is not None and objective not in OBJECTIVES:
+    if objective is not None and objective not in OBJECTIVES + INTERNAL_OBJECTIVES:
         raise ValueError(f"objective должен быть одним из {OBJECTIVES}, получено {objective!r}")
     if transport_budget_rub is not None and (
         not math.isfinite(float(transport_budget_rub)) or float(transport_budget_rub) < 0.0
@@ -1550,6 +1553,10 @@ def _solve_objective_stages(
     elif objective == "min_risk":
         _stage("expected_risk_plus_unmet_penalty_rub", metric_ru)
         _stage("transport_rub", t_vec)
+        res = _stage("generalized_cost_tiebreak_rub", legacy, fix=False)
+    elif objective == "max_cat1_timely":
+        cat1_mask = np.array([1.0 if int(v["category"]) == 1 else 0.0 for v in variables])
+        _stage("cat1_deferred_or_late_tons", cat1_mask * late_mask)
         res = _stage("generalized_cost_tiebreak_rub", legacy, fix=False)
     elif objective == "max_delivery":
         _stage("weighted_unmet_tons", w_vec * unmet_mask)

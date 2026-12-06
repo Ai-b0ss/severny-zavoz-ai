@@ -796,11 +796,30 @@ def explain_pareto_strategy(
             f"зимник {_fmt_num(s.winter_road_tons)} т, авиамост {s.aviation_flights_count} рейс."
         )
     elif strategy_id == "max_cat1_pre_freeze":
-        hypothesis_ru = (
-            f"Приоритетный фрахт паузки и опережающая доставка 1-й категории до ледостава "
-            f"поднимают долю своевременного завоза до {s.cat1_timely_pre_freeze_pct:.1f}% "
-            f"(+{_fmt_num(max(0.0, delta_c1_pre), 1)} п.п. к мин. бюджету) без нарушения осадок.{dual_anchor}"
-        )
+        if delta_c1_pre > 0.05:
+            # Name the modes that actually carry the extra cat-1 cargo (from the plan, not a template).
+            shifts = [
+                (name, round(after - before, 1))
+                for name, after, before in (
+                    ("авиамост", s.aviation_tons, bs.aviation_tons),
+                    ("лихтеровка", s.lighterage_tons, bs.lighterage_tons),
+                    ("речные рейсы", s.accelerated_river_tons, bs.accelerated_river_tons),
+                )
+            ]
+            grown = [f"{name} {_fmt_signed(d, 0)} т" for name, d in shifts if d > 0.5]
+            via = f" за счёт: {', '.join(grown)}" if grown else ""
+            pp_ru = f"{delta_c1_pre:.1f}".replace(".", ",")
+            hypothesis_ru = (
+                f"Расчёт в два этапа: сначала максимум груза 1-й категории до ледостава, затем минимум "
+                f"стоимости. Доля своевременного завоза растёт до {s.cat1_timely_pre_freeze_pct:.1f}% "
+                f"(+{pp_ru} п.п. к мин. бюджету){via}; осадки не нарушены.{dual_anchor}"
+            )
+        else:
+            hypothesis_ru = (
+                f"Расчёт в два этапа: сначала максимум груза 1-й категории до ледостава, затем минимум "
+                f"стоимости. При текущих глубинах и разрешённых мерах доля {s.cat1_timely_pre_freeze_pct:.1f}% "
+                f"уже максимальна — план совпадает с «Мин. бюджет» по своевременности.{dual_anchor}"
+            )
         tradeoff_ru = (
             f"Компромисс к «Мин. бюджет»: {_fmt_signed(delta_cost, 1)} млн ₽ "
             f"({_fmt_signed(delta_cost_pct, 1)}%), авиарейсы {_fmt_signed(delta_fl, 0)}, "

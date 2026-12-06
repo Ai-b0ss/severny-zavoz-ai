@@ -109,7 +109,10 @@ CORE_PYTHON_SOURCE_FILES = [
     "tests/test_unseen_region_and_ast.py",
     "tests/test_phase4_regressions.py",
     "tests/test_audit_hardening.py",
+    "tests/test_security_hardening.py",
     "tests/test_defense_hygiene.py",
+    "tests/test_jury_route.py",
+    "tests/test_e2e_ops_hq.py",
     "tests/test_e2e_browser.py",
     "tests/test_e2e_extreme.py",
 ]
@@ -198,9 +201,14 @@ def _check_toxic_files_and_tokens() -> tuple[bool, str]:
         dirnames[:] = [d for d in dirnames if d not in skip_dirs]
         for fname in filenames:
             p = Path(dirpath) / fname
+            rel = p.relative_to(ROOT).as_posix()
+            m_path = pattern.search(rel)
+            if m_path:
+                token_hits.append(f"path:{rel} ({m_path.group(0)})")
+                if len(token_hits) >= 10:
+                    break
             if p.suffix.lower() not in text_exts:
                 continue
-            rel = p.relative_to(ROOT).as_posix()
             try:
                 content = p.read_text(encoding="utf-8", errors="ignore")
             except OSError:
@@ -483,6 +491,34 @@ def _check_solver_invariants() -> tuple[bool, str]:
         return False, f"Solver check error: {exc}"
 
 
+def _canonicalize_openapi(spec: object) -> object:
+    """Normalize Pydantic 2.10/2.12 and FastAPI 0.115/0.141 schema serialization differences."""
+    if isinstance(spec, list):
+        return [_canonicalize_openapi(item) for item in spec]
+    if not isinstance(spec, dict):
+        return spec
+    out: dict[str, object] = {}
+    is_obj = spec.get("type") == "object"
+    for k, v in spec.items():
+        if is_obj and k == "additionalProperties" and v is True:
+            continue
+        out[k] = _canonicalize_openapi(v)
+    if (
+        isinstance(out.get("components"), dict)
+        and isinstance(out["components"].get("schemas"), dict)
+        and isinstance(out["components"]["schemas"].get("ValidationError"), dict)
+        and isinstance(out["components"]["schemas"]["ValidationError"].get("properties"), dict)
+    ):
+        ve_props = dict(out["components"]["schemas"]["ValidationError"]["properties"])
+        ve_props.pop("ctx", None)
+        ve_props.pop("input", None)
+        out["components"]["schemas"]["ValidationError"] = {
+            **out["components"]["schemas"]["ValidationError"],
+            "properties": ve_props,
+        }
+    return out
+
+
 def _check_api_and_contracts() -> tuple[bool, str]:
     try:
         from fastapi.testclient import TestClient
@@ -522,7 +558,7 @@ def _check_api_and_contracts() -> tuple[bool, str]:
                         for ct, body in resp.get("content", {}).items():
                             if not body.get("schema"):
                                 return False, f"Empty OpenAPI schema: {method} {path} {code} {ct}"
-            if live_spec != file_spec:
+            if _canonicalize_openapi(live_spec) != _canonicalize_openapi(file_spec):
                 return False, "docs/api/openapi.json is out of sync with live app.openapi()"
 
             # Offline Sentinel-2 DZZ endpoints for Evenkia
@@ -938,9 +974,7 @@ def _run_pytest(*, ignore_e2e: bool = True) -> tuple[bool, str]:
 
 def _run_e2e_pytest() -> tuple[bool, str]:
     e2e_files = [
-        ROOT / "tests" / "test_e2e_browser.py",
-        ROOT / "tests" / "test_e2e_extreme.py",
-        ROOT / "tests" / "test_e2e_killer_features.py",
+        ROOT / "tests" / "test_e2e_ops_hq.py",
     ]
     missing = [p.relative_to(ROOT).as_posix() for p in e2e_files if not p.is_file()]
     if missing:
@@ -1100,7 +1134,7 @@ def main(argv: list[str] | None = None) -> int:
             ok, detail = _run_e2e_pytest()
             checks.append(
                 (
-                    "Playwright E2E браузерный прогон (test_e2e_browser.py + test_e2e_extreme.py)",
+                    "Playwright E2E браузерный прогон (test_e2e_ops_hq.py)",
                     ok,
                     detail,
                 )

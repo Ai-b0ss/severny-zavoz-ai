@@ -303,7 +303,7 @@ export function App() {
     return {
       source: "baseline",
       regionId: plan.region_id,
-      labelRu: "План системы (HiGHS MILP)",
+      labelRu: "План системы (HiGHS LP)",
       isLiveOverride: false,
       riverTons: Math.max(0, s.delivered_tons - s.lighterage_tons - s.winter_road_tons - s.aviation_tons - (s.deferred_tons ?? 0)),
       lighterageTons: s.lighterage_tons,

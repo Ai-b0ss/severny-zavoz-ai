@@ -195,7 +195,7 @@ export function OverviewTab() {
           />
         </GlowingEffect>
         <GlowingEffect testId="kpi-saving">
-          <Kpi label="Ожидаемая экономия" value={fmtNum(m.saving, 1)} unit="млн ₽" prov="MODEL" sub="К факту 2026, базовый сценарий (по бассейнам)" />
+          <Kpi label="Ожидаемая экономия" value={fmtNum(m.saving, 1)} unit="млн ₽" prov="MODEL" sub="К статус-кво 2026, базовый сценарий (по бассейнам)" />
         </GlowingEffect>
         <GlowingEffect testId="kpi-fleet">
           <Kpi
@@ -207,7 +207,7 @@ export function OverviewTab() {
           />
         </GlowingEffect>
         <GlowingEffect testId="kpi-plan-forecast">
-          <Kpi label="Прогноз выполнения плана" value={fmtNum(m.planPct, 1)} unit="%" prov="MODEL" sub={m.unmet > 0 ? `Недовоз ${fmtNum(m.unmet)} т` : "План системы HiGHS MILP, горизонт 14 сут"} />
+          <Kpi label="Прогноз выполнения плана" value={fmtNum(m.planPct, 1)} unit="%" prov="MODEL" sub={m.unmet > 0 ? `Недовоз ${fmtNum(m.unmet)} т` : "План системы HiGHS LP, горизонт 14 сут"} />
         </GlowingEffect>
         <GlowingEffect testId="kpi-decisions">
           <Kpi label="Принятые решения" value={fmtNum(m.decisions)} unit="шт" sub="Журнал LATCH + решения диспетчера" />

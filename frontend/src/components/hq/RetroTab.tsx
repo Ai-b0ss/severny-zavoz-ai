@@ -10,8 +10,8 @@ export function RetroTab() {
     <div className="hq-page" data-testid="tab-retro">
       <HqHeader title="Ретроспектива" />
       <p className="muted">
-        Навигация 2026: «Статус-кво» — как прошёл сезон, «С корректировками системы» — базовый сценарий HiGHS MILP на тех же данных. Каждое значение
-        помечено: Факт / Модель / Допущение.
+        Навигация 2026: «Статус-кво» — причинный расчёт без прогноза глубины (та же модель флота), «С корректировками системы» — базовый сценарий HiGHS LP
+        (горизонт ≤14 сут). Каждое значение помечено: Факт / Модель / Допущение.
       </p>
       <Legend
         items={[
@@ -25,6 +25,7 @@ export function RetroTab() {
           return b.error ? <ErrorNote key={b.regionId} text={b.error} /> : <Skeleton key={b.regionId} h={240} />;
         }
         const was = c.as_was_2026;
+        const sq = c.status_quo_2026 ?? null;
         const fp = was.field_provenance ?? {};
         const plan = c.baseline_scenario;
         const metrics: PairedMetric[] = [
@@ -32,9 +33,9 @@ export function RetroTab() {
             id: "cost",
             label: "Затраты на завоз",
             unit: "млн ₽",
-            a: was.estimated_total_cost_mln_rub,
+            a: sq?.total_cost_mln_rub ?? was.estimated_total_cost_mln_rub,
             b: plan.summary.total_cost_mln_rub,
-            provenanceA: fp.estimated_total_cost_mln_rub ?? was.provenance,
+            provenanceA: sq ? (sq.provenance ?? "MODEL") : (fp.estimated_total_cost_mln_rub ?? was.provenance),
             provenanceB: plan.summary.provenance,
             format: (v) => fmtNum(v, 1),
             better: "lower",
@@ -81,7 +82,15 @@ export function RetroTab() {
               <div className="retro-idle" data-testid="retro-idle">
                 <strong>Простои флота</strong>
                 <span>
-                  Статус-кво: <b>н/д</b> (нет учёта простоев сезона 2026) · С системой: сокращение на{" "}
+                  Статус-кво:{" "}
+                  {sq?.idle_vessel_days != null ? (
+                    <b className="tnum">{fmtNum(sq.idle_vessel_days, 1)} судо-сут</b>
+                  ) : (
+                    <>
+                      <b>н/д</b> (нет учёта простоев сезона 2026)
+                    </>
+                  )}{" "}
+                  · С системой: сокращение на{" "}
                   <b className="tnum">{fmtNum(fm?.saved_vessel_days ?? null, 1)} судо-сут</b> ({fmtNum(fm?.demurrage_saving_mln_rub ?? null, 1)} млн ₽){" "}
                   <ProvTag p={fm?.provenance ?? "MODEL"} />
                 </span>

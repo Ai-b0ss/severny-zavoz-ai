@@ -245,7 +245,10 @@ export function mergeLatchJournalForRegion(
   return regionMerged;
 }
 
-export function useLatchJournal(regionId: string): {
+export function useLatchJournal(
+  regionId: string,
+  opsStorageReady?: boolean | null
+): {
   entries: HitlJournalEntry[];
   addEntry: (entry: HitlJournalEntry) => void;
   refresh: () => void;
@@ -253,6 +256,9 @@ export function useLatchJournal(regionId: string): {
   const [entries, setEntries] = useState<HitlJournalEntry[]>(() => readLatchJournal(regionId));
 
   const fetchFromServer = useCallback(() => {
+    if (opsStorageReady === false) {
+      return () => {};
+    }
     let cancelled = false;
     void api
       .getHitlJournal(regionId)
@@ -269,7 +275,7 @@ export function useLatchJournal(regionId: string): {
     return () => {
       cancelled = true;
     };
-  }, [regionId]);
+  }, [regionId, opsStorageReady]);
 
   useEffect(() => {
     setEntries(readLatchJournal(regionId));

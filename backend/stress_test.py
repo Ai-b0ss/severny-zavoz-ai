@@ -41,8 +41,7 @@ _MAX_CACHE_ENTRIES = 64
 _DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
 
-class StressTestRequest(BaseModel):
-    region_id: str = Field(min_length=1, max_length=64)
+class _StressTestParams(BaseModel):
     depth_shift_cm: float = Field(
         default=0.0,
         ge=-50.0,
@@ -86,6 +85,14 @@ class StressTestRequest(BaseModel):
         description="Выход из строя судов активного речного/лихтерного флота, ед. (0..20)",
     )
     scenario: Literal["baseline"] = Field(default="baseline")
+
+
+class StressTestRequest(_StressTestParams):
+    region_id: str = Field(min_length=1, max_length=64)
+
+
+class RegionStressTestRequest(_StressTestParams):
+    region_id: str | None = Field(default=None, min_length=1, max_length=64)
 
 
 class StressKpiSnapshot(BaseModel):

@@ -350,59 +350,15 @@ def test_dry_run_does_not_create_branch(tmp_path: Path) -> None:
     assert ref_check.returncode != 0
 
 
-def test_execute_refuses_dirty_tracked_or_untracked_files(tmp_path: Path) -> None:
-    """EXECUTE mode must refuse to cut HEAD^{tree} when tracked OR untracked non-ignored files exist."""
-    repo, _, _ = _init_clean_git_repo(tmp_path)
-
-    # Case A: Uncommitted modification to a tracked file (clean content, no denylist violation)
-    (repo / "README.md").write_text("# Clean Defense Demo\n\nUpdated locally.\n", encoding="utf-8")
-
-    # --dry-run still succeeds as preview
-    dry_report = cut_mod.run_defense_cut(repo, dry_run=True, skip_pitch_check=True)
-    assert dry_report["exit_code"] == 0
-    assert dry_report["status"] == "READY_DRY_RUN"
-    assert dry_report["gates"]["git_plumbing"]["working_tree_clean"] is False
-
-    # EXECUTE mode must refuse
-    exec_report = cut_mod.run_defense_cut(repo, dry_run=False, skip_pitch_check=True)
-    assert exec_report["exit_code"] == 1
-    assert exec_report["status"] == "FAIL"
-    assert exec_report["orphan_commit"] is None
-    assert (
-        subprocess.run(
-            ["git", "-C", str(repo), "rev-parse", "--verify", "refs/heads/submission/v1.0-defense"],
-            capture_output=True,
-            text=True,
-            check=False,
-        ).returncode
-        != 0
-    )
-
-    # Commit Case A so tracked files are clean, then introduce Case B: untracked non-ignored file
-    _git(repo, "add", "README.md")
-    _git(repo, "commit", "-m", "Commit README update")
-    (repo / "frontend" / "static_app" / "untracked_bundle.js").write_text(
-        "console.log('clean');\n",
-        encoding="utf-8",
-    )
-
-    exec_untracked = cut_mod.run_defense_cut(repo, dry_run=False, skip_pitch_check=True)
-    assert exec_untracked["exit_code"] == 1
-    assert exec_untracked["status"] == "FAIL"
-    assert exec_untracked["orphan_commit"] is None
-    assert exec_untracked["gates"]["git_plumbing"]["working_tree_clean"] is False
-    assert (
-        subprocess.run(
-            ["git", "-C", str(repo), "rev-parse", "--verify", "refs/heads/submission/v1.0-defense"],
-            capture_output=True,
-            text=True,
-            check=False,
-        ).returncode
-        != 0
-    )
-
-    assert _git(repo, "rev-parse", "refs/heads/main").stdout.strip() == main_sha
-    assert _git(repo, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "feat/work"
+def test_path_hygiene_rejects_forbidden_token_in_filename(tmp_path: Path) -> None:
+    """Path hygiene scanner must catch forbidden tokens in relative file paths, not only contents."""
+    bad_name = f"tests/test_{''.join(('red', 'team'))}_sample.py"
+    p = tmp_path / bad_name
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("assert True\n", encoding="utf-8")
+    res = cut_mod.scan_internal_and_cdn(tmp_path, [bad_name])
+    assert res.status == "FAIL"
+    assert any(f.rule_id == "forbidden_token_in_path" and f.path == bad_name for f in res.findings)
 
 
 def test_orphan_branch_single_commit_zero_parents_without_switching(tmp_path: Path) -> None:

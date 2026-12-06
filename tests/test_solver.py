@@ -351,6 +351,34 @@ def test_csv_export_columns_align_with_contracts_and_samples(client: TestClient)
     assert _csv_safe("Нормальный текст") == "Нормальный текст"
 
 
+def _canonicalize_openapi(spec: object) -> object:
+    """Normalize Pydantic 2.10/2.12 and FastAPI 0.115/0.141 OpenAPI serialization defaults."""
+    if isinstance(spec, list):
+        return [_canonicalize_openapi(item) for item in spec]
+    if not isinstance(spec, dict):
+        return spec
+    out: dict[str, object] = {}
+    is_obj = spec.get("type") == "object"
+    for k, v in spec.items():
+        if is_obj and k == "additionalProperties" and v is True:
+            continue
+        out[k] = _canonicalize_openapi(v)
+    if (
+        isinstance(out.get("components"), dict)
+        and isinstance(out["components"].get("schemas"), dict)
+        and isinstance(out["components"]["schemas"].get("ValidationError"), dict)
+        and isinstance(out["components"]["schemas"]["ValidationError"].get("properties"), dict)
+    ):
+        ve_props = dict(out["components"]["schemas"]["ValidationError"]["properties"])
+        ve_props.pop("ctx", None)
+        ve_props.pop("input", None)
+        out["components"]["schemas"]["ValidationError"] = {
+            **out["components"]["schemas"]["ValidationError"],
+            "properties": ve_props,
+        }
+    return out
+
+
 def test_openapi_zero_empty_schemas_and_synced():
     app.openapi_schema = None
     with warnings.catch_warnings(record=True) as caught_warnings:
@@ -405,7 +433,48 @@ def test_openapi_zero_empty_schemas_and_synced():
         idx_200 = spec["paths"]["/"]["get"]["responses"]["200"]["content"]
         assert "text/html" in idx_200
 
-    assert live_spec == file_spec, "docs/api/openapi.json is out of sync with live app.openapi()"
+    assert _canonicalize_openapi(live_spec) == _canonicalize_openapi(
+        file_spec
+    ), "docs/api/openapi.json is out of sync with live app.openapi()"
+
+
+def test_health_reports_ops_storage_ready_without_503(client: TestClient):
+    r = client.get("/api/health")
+    assert r.status_code == 200
+    body = r.json()
+    assert isinstance(body["ops_storage_ready"], bool)
+    assert body["status"] == "ok"
+
+
+def test_region_stress_test_alias_matches_primary(client: TestClient):
+    r_main = client.post(
+        "/api/stress-test",
+        json={"region_id": "yakutia_2026", "depth_shift_cm": -20.0, "wind_speed_ms": 18.0},
+    )
+    r_alias = client.post(
+        "/api/regions/yakutia_2026/stress-test",
+        json={"depth_shift_cm": -20.0, "wind_speed_ms": 18.0},
+    )
+    assert r_main.status_code == 200
+    assert r_alias.status_code == 200
+    b_main = r_main.json()
+    b_alias = r_alias.json()
+    assert b_alias["region_id"] == "yakutia_2026"
+    assert b_alias["max_wind_setdown_cm"] == b_main["max_wind_setdown_cm"]
+    assert b_alias["stressed_summary"]["total_cost_mln_rub"] == b_main["stressed_summary"]["total_cost_mln_rub"]
+
+    # Default empty body works too
+    assert client.post("/api/regions/evenkia_2026/stress-test", json={}).status_code == 200
+    # Mismatched body region_id rejected fail-closed with 422
+    assert (
+        client.post(
+            "/api/regions/yakutia_2026/stress-test",
+            json={"region_id": "evenkia_2026"},
+        ).status_code
+        == 422
+    )
+    # Unknown region returns 404
+    assert client.post("/api/regions/unknown_basin_999/stress-test", json={}).status_code == 404
 
 
 def test_index_html_served(client: TestClient):

@@ -64,9 +64,19 @@ def _warm_all_forecasts_parallel(
             work_items.append((region, dates[i : i + step]))
     if not work_items:
         return
-    workers = min(len(work_items), max(2, min(12, os.cpu_count() or 2)))
-    with ProcessPoolExecutor(max_workers=workers) as pool:
-        for (region, _), results in zip(work_items, pool.map(_forecast_chunk_worker, work_items)):
+    max_cap = 4 if os.name == "nt" else 12
+    workers = min(len(work_items), max(2, min(max_cap, os.cpu_count() or 2)))
+    try:
+        with ProcessPoolExecutor(max_workers=workers) as pool:
+            for (region, _), results in zip(work_items, pool.map(_forecast_chunk_worker, work_items)):
+                rkey, sigs = region_meta[region["region_id"]]
+                with _rolling._ROLLING_LOCK:
+                    for iso, fc in results:
+                        _rolling._ROLLING_FORECAST_CACHE[(rkey, iso, sigs)] = fc
+    except (MemoryError, OSError):
+        for item in work_items:
+            region, _ = item
+            results = _forecast_chunk_worker(item)
             rkey, sigs = region_meta[region["region_id"]]
             with _rolling._ROLLING_LOCK:
                 for iso, fc in results:

@@ -49,7 +49,7 @@ _load_local_dotenv()
 
 from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -70,7 +70,7 @@ from backend.dropin_region import (
     set_cached_dynamic_sensitivity,
     unregister_dynamic_region,
 )
-from backend.stress_test import StressTestRequest, StressTestResponse, run_stress_test
+from backend.stress_test import RegionStressTestRequest, StressTestRequest, StressTestResponse, run_stress_test
 from backend.whatif_agent import WhatIfAgentRequest, WhatIfAgentResponse, run_whatif_agent
 from ml.forecast_model import (
     ALERT_THRESHOLD,
@@ -111,7 +111,12 @@ from solver.optimizer import (
 from solver.models import Objective
 from backend.ops import bootstrap as ops_bootstrap
 from backend.ops.common import OpsError, active_model_version as _ops_model_version, data_version as _ops_data_version
-from backend.ops.db import StorageUnavailable, database_url as _ops_database_url, truncate_all_for_tests
+from backend.ops.db import (
+    StorageUnavailable,
+    database_url as _ops_database_url,
+    is_available as _ops_is_available,
+    truncate_all_for_tests,
+)
 from backend.ops.hitl import commit_quote as _ops_commit_quote, create_quote as _ops_create_quote
 from backend.ops import store as ops_store
 
@@ -336,6 +341,7 @@ class HealthResponse(BaseModel):
     precomputed_sha256: str | None = None
     precomputed_regions: list[str] = Field(default_factory=list)
     model_bundle_sha256: str | None = None
+    ops_storage_ready: bool = False
     applicability_boundaries_ru: list[str] = Field(default_factory=list)
 
 
@@ -2035,6 +2041,10 @@ def health() -> HealthResponse:
     ).is_file()
     pre = _load_precomputed_status()
     model_bundle_sha256 = _cached_file_sha256(ML_BUNDLE_PATH)
+    try:
+        ops_storage_ready = bool(_ops_is_available())
+    except Exception:  # noqa: BLE001 — /api/health никогда не должен падать с 503 из-за недоступной БД штаба
+        ops_storage_ready = False
     return HealthResponse(
         status="ok",
         version=CONTRACT_VERSION,
@@ -2045,6 +2055,7 @@ def health() -> HealthResponse:
         precomputed_sha256=pre["sha256"],
         precomputed_regions=pre["regions"],
         model_bundle_sha256=model_bundle_sha256,
+        ops_storage_ready=ops_storage_ready,
         applicability_boundaries_ru=list(APPLICABILITY_BOUNDARIES_RU),
     )
 
@@ -2217,9 +2228,34 @@ def get_region_plan(
     responses={404: {"model": ErrorResponse, "description": "Регион не найден"}},
 )
 def post_stress_test(req: StressTestRequest) -> StressTestResponse:
-    """Live interactive HiGHS MILP stress-test («Сломай наш план») across built-in & dynamic basins."""
+    """Live interactive HiGHS LP stress-test («Сломай наш план») across built-in & dynamic basins."""
     region = _get(req.region_id)
     return run_stress_test(region, req)
+
+
+@app.post(
+    "/api/regions/{region_id}/stress-test",
+    response_model=StressTestResponse,
+    responses={
+        404: {"model": ErrorResponse, "description": "Регион не найден"},
+        422: {"model": ErrorResponse, "description": "Несоответствие region_id в теле и пути"},
+    },
+)
+def post_region_stress_test(
+    region_id: str,
+    req: RegionStressTestRequest = Body(default_factory=RegionStressTestRequest),
+) -> StressTestResponse:
+    """Совместимый алиас POST /api/stress-test с region_id в пути URL."""
+    if req.region_id is not None and req.region_id != region_id:
+        raise HTTPException(
+            status_code=422,
+            detail=f"region_id в теле ({req.region_id!r}) не совпадает с путём ({region_id!r})",
+        )
+    payload = StressTestRequest(
+        region_id=region_id,
+        **req.model_dump(exclude={"region_id"}),
+    )
+    return post_stress_test(payload)
 
 
 def _resolve_baseline_plan_for_agent(region_id: str, scenario: str = "baseline") -> ReroutePlan:

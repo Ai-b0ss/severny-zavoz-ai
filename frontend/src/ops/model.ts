@@ -417,7 +417,7 @@ export function deriveAlerts(
         ...at(node),
         validFrom: asOf,
         validTo: horizonEnd,
-        source: "Оптимизатор HiGHS MILP",
+        source: "Оптимизатор HiGHS LP",
         provenance: r.provenance,
       });
     }
@@ -433,7 +433,7 @@ export function deriveAlerts(
         ...at(top),
         validFrom: asOf,
         validTo: horizonEnd,
-        source: "Оптимизатор HiGHS MILP",
+        source: "Оптимизатор HiGHS LP",
         provenance: "MODEL",
       });
     }
@@ -444,12 +444,12 @@ export function deriveAlerts(
         kind: "logistics",
         severity: "critical",
         title: "Солвер: допустимого плана нет",
-        detail: "HiGHS MILP вернул отказ — ограничения несовместны.",
+        detail: "HiGHS LP вернул отказ — ограничения несовместны.",
         regionId,
         ...at(top),
         validFrom: asOf,
         validTo: horizonEnd,
-        source: "Оптимизатор HiGHS MILP",
+        source: "Оптимизатор HiGHS LP",
         provenance: "MODEL",
       });
     }
@@ -464,7 +464,7 @@ export function deriveAlerts(
         ...at(top),
         validFrom: asOf,
         validTo: horizonEnd,
-        source: "Оптимизатор HiGHS MILP",
+        source: "Оптимизатор HiGHS LP",
         provenance: "MODEL",
       });
     }

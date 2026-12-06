@@ -65,6 +65,7 @@ import {
   fleetSource,
   riverLegs,
   shoalWindows,
+  type FleetSceneContext,
   type LngLat,
   type Route,
   type VehicleKind,
@@ -1127,6 +1128,8 @@ export function ArcticMap({
             if (hoveredBeaconId !== null) clearBeaconHover();
           }
           const queryLayers = [
+            "fleet-air",
+            "fleet-surface",
             "sar-shoals-fill",
             "rivers-lighterage-flow",
             "rivers-target-core",
@@ -1138,8 +1141,8 @@ export function ArcticMap({
           if (!queryLayers.length) return;
           const feats = map.queryRenderedFeatures(
             [
-              [pt.x - 5, pt.y - 5],
-              [pt.x + 5, pt.y + 5],
+              [pt.x - 6, pt.y - 6],
+              [pt.x + 6, pt.y + 6],
             ],
             { layers: queryLayers }
           );
@@ -1152,6 +1155,12 @@ export function ArcticMap({
           map.getCanvas().style.cursor = "pointer";
           const topFeat = feats[0];
           const props = (topFeat.properties ?? {}) as Record<string, unknown>;
+          if (topFeat.layer?.id === "fleet-air" || topFeat.layer?.id === "fleet-surface") {
+            setHoveredSar(null);
+            const tip = String(props.tooltip ?? "");
+            if (tip) setHoverText(tip);
+            return;
+          }
           if (topFeat.layer?.id === "sar-shoals-fill") {
             const sar = normalizeSarProps(props);
             setHoveredSar(sar);
@@ -1673,9 +1682,39 @@ export function ArcticMap({
     return planned;
   }, [mapMode, seasonFilter, flowMetrics, factAviationFlights, allowWinterRoad, mapLayer, fleetLegs]);
 
+  const fleetSceneCtx = useMemo<FleetSceneContext>(() => {
+    const nodes = forecast?.region_id === currentRegion ? forecast.nodes : [];
+    const criticalNodes = [...nodes]
+      .map((n) => {
+        const depthCm = nodeDepthCm(n, seasonIndex, lastPeriodIdx, horizonDay, depthShiftLive);
+        return {
+          name: n.limiting_shoal || n.node_name,
+          lon: n.lon,
+          lat: n.lat,
+          depthCm,
+          draftCm: n.required_loaded_draft_cm,
+          deficit: n.required_loaded_draft_cm - depthCm,
+        };
+      })
+      .filter((n) => n.deficit > -15)
+      .sort((a, b) => b.deficit - a.deficit);
+    const fallbackCritical =
+      criticalNodes.length > 0
+        ? criticalNodes
+        : nodes.slice(0, 1).map((n) => ({ name: n.limiting_shoal || n.node_name, lon: n.lon, lat: n.lat }));
+    return {
+      mapMode,
+      regionId: currentRegion,
+      criticalNodes: fallbackCritical,
+      aviationFlights: flowMetrics.aviationFlights,
+      factFlights: factAviationFlights,
+      lighterageTons: flowMetrics.lighterageTons,
+    };
+  }, [forecast, currentRegion, seasonIndex, lastPeriodIdx, horizonDay, depthShiftLive, mapMode, flowMetrics.aviationFlights, factAviationFlights, flowMetrics.lighterageTons]);
+
   useEffect(() => {
-    if (loaded) fleetRef.current?.setScene(fleetLegs, fleetCounts, !prefersReducedMotion());
-  }, [loaded, fleetLegs, fleetCounts]);
+    if (loaded) fleetRef.current?.setScene(fleetLegs, fleetCounts, !prefersReducedMotion(), fleetSceneCtx);
+  }, [loaded, fleetLegs, fleetCounts, fleetSceneCtx]);
 
   // Dragging the horizon day moves the fleet along its legs
   useEffect(() => {

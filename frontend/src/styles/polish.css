@@ -1289,3 +1289,38 @@
 .map-stage[data-projection="globe"] .shoal-pill {
   display: none;
 }
+
+/* ---------- HQ: larger type everywhere (cards, tables, charts) ----------
+   The whole HQ page scales up as one piece on wide screens, so the free space goes to legible
+   text; charts measure their own width, so their axes and labels grow with it. */
+@media (min-width: 1100px) {
+  .hq-view .hq-page {
+    zoom: 1.12;
+  }
+}
+@media (min-width: 1680px) {
+  .hq-view .hq-page {
+    zoom: 1.22;
+    max-width: 1480px;
+  }
+}
+/* Chart text: one step larger than the rest of the small print */
+.chart .tick {
+  font-size: 14px;
+}
+.chart .ref-label,
+.fc-chart .fc-asof-label {
+  font-size: 14px;
+}
+.chart-legend {
+  font-size: 15px;
+}
+.chart-tip {
+  font-size: 15px;
+}
+.donut-value {
+  font-size: 24px;
+}
+.donut-label {
+  font-size: 14px;
+}

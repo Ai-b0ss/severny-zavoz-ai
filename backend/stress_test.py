@@ -88,6 +88,12 @@ class StressTestRequest(BaseModel):
     scenario: Literal["baseline"] = Field(default="baseline")
 
 
+class RegionStressTestRequest(StressTestRequest):
+    """Request schema for path-scoped POST /api/regions/{region_id}/stress-test alias."""
+
+    region_id: str | None = Field(default=None, min_length=1, max_length=64)
+
+
 class StressKpiSnapshot(BaseModel):
     total_cost_rub: float = Field(ge=0.0)
     total_cost_mln_rub: float = Field(ge=0.0)
@@ -207,10 +213,12 @@ def _region_fingerprint(region: dict[str, Any]) -> str:
 
 
 def invalidate_stress_caches() -> None:
+    global _PRECOMPUTED_BASELINE_BY_KEY
     with _CACHE_LOCK:
         _FORECAST_CACHE.clear()
         _BASELINE_PLAN_CACHE.clear()
         _STATUS_QUO_COST_CACHE.clear()
+        _PRECOMPUTED_BASELINE_BY_KEY = None
 
 
 def _load_precomputed_baseline_map() -> dict[tuple[str, str], tuple[dict[str, Any] | None, float | None]]:

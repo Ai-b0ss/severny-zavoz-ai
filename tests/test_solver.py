@@ -405,7 +405,11 @@ def test_openapi_zero_empty_schemas_and_synced():
         idx_200 = spec["paths"]["/"]["get"]["responses"]["200"]["content"]
         assert "text/html" in idx_200
 
-    assert live_spec == file_spec, "docs/api/openapi.json is out of sync with live app.openapi()"
+    from backend.main import canonicalize_openapi_spec
+
+    assert canonicalize_openapi_spec(live_spec) == canonicalize_openapi_spec(file_spec), (
+        "docs/api/openapi.json is out of sync with live app.openapi()"
+    )
 
 
 def test_index_html_served(client: TestClient):

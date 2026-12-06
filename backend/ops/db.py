@@ -338,7 +338,7 @@ def is_available() -> bool:
         with transaction() as conn:
             conn.execute("SELECT 1")
         return True
-    except StorageUnavailable:
+    except Exception:  # noqa: BLE001 — health-probe никогда не должен падать с 500/503
         return False
 
 

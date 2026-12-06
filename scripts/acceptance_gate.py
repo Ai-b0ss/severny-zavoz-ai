@@ -487,7 +487,7 @@ def _check_api_and_contracts() -> tuple[bool, str]:
     try:
         from fastapi.testclient import TestClient
 
-        from backend.main import CSV_EXPORT_COLUMNS, app
+        from backend.main import CSV_EXPORT_COLUMNS, app, canonicalize_openapi_spec
 
         with TestClient(app) as client:
             if client.get("/api/health").status_code != 200:
@@ -522,7 +522,7 @@ def _check_api_and_contracts() -> tuple[bool, str]:
                         for ct, body in resp.get("content", {}).items():
                             if not body.get("schema"):
                                 return False, f"Empty OpenAPI schema: {method} {path} {code} {ct}"
-            if live_spec != file_spec:
+            if canonicalize_openapi_spec(live_spec) != canonicalize_openapi_spec(file_spec):
                 return False, "docs/api/openapi.json is out of sync with live app.openapi()"
 
             # Offline Sentinel-2 DZZ endpoints for Evenkia

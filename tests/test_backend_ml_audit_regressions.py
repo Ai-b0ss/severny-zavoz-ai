@@ -18,10 +18,12 @@ from fastapi.testclient import TestClient
 from backend import main as backend_main
 from backend.dropin_region import DropInHistorical, build_geojson_for_region
 from backend.ops import alerts as ops_alerts
+from backend.ops import bootstrap as ops_bootstrap
 from backend.ops import common as ops_common
 from backend.ops import db as ops_db_mod
 from backend.ops import hitl as ops_hitl
 from backend.ops import jobs as ops_jobs
+from backend.ops import materialized as ops_materialized
 from backend.ops import planning as ops_planning
 from backend.ops import views as ops_views
 from backend.stress_test import StressTestRequest, _apply_perturbations, _region_fingerprint
@@ -678,3 +680,190 @@ def test_ice_model_nan_thermal_state_and_delta_vs_climatology_consistency() -> N
         assert item["delta_vs_climatology"] == expected_delta
     assert agg["ice_closure_curve"][1]["prob_ice_closure"] == 0.60
     assert agg["ice_closure_curve"][1]["delta_vs_climatology"] == 0.10
+
+
+# ---------------------------------------------------------------------------
+# 5. Wave 2 hardening: health ops_storage_ready, region stress-test alias,
+#    OpenAPI canonicalization, Windows precompute worker cap & bootstrap/cache
+# ---------------------------------------------------------------------------
+
+
+def test_health_reports_ops_storage_ready_and_survives_probe_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("OPS_DATABASE_URL", raising=False)
+    monkeypatch.setattr(ops_db_mod, "_POOL", None)
+    monkeypatch.setattr(ops_db_mod, "_POOL_URL", None)
+
+    with TestClient(backend_main.app) as client:
+        r_off = client.get("/api/health")
+        assert r_off.status_code == 200
+        assert r_off.json()["ops_storage_ready"] is False
+
+        monkeypatch.setattr(backend_main, "_ops_db_available", lambda: True)
+        r_on = client.get("/api/health")
+        assert r_on.status_code == 200
+        assert r_on.json()["ops_storage_ready"] is True
+
+    # Direct db.is_available() must never raise even on unexpected driver errors
+    monkeypatch.setattr(
+        ops_db_mod,
+        "transaction",
+        lambda: (_ for _ in ()).throw(RuntimeError("unexpected probe failure")),
+    )
+    assert ops_db_mod.is_available() is False
+
+
+def test_region_stress_test_alias_parity_and_validation() -> None:
+    with TestClient(backend_main.app) as client:
+        params = {"depth_shift_cm": -20, "freeze_shift_days": -4, "wind_speed_ms": 15.0}
+        r_direct = client.post("/api/stress-test", json={"region_id": "yakutia_2026", **params})
+        r_alias = client.post("/api/regions/yakutia_2026/stress-test", json=params)
+        r_alias_same_id = client.post(
+            "/api/regions/yakutia_2026/stress-test",
+            json={"region_id": "yakutia_2026", **params},
+        )
+        assert r_direct.status_code == 200
+        assert r_alias.status_code == 200
+        assert r_alias_same_id.status_code == 200
+
+        body_direct = r_direct.json()
+        body_alias = r_alias.json()
+        body_same = r_alias_same_id.json()
+        for key in (
+            "region_id",
+            "total_cost_mln_rub",
+            "baseline_cost_mln_rub",
+            "river_tons",
+            "aviation_flights",
+            "groundings_count",
+            "max_wind_setdown_cm",
+            "status_badge",
+        ):
+            assert body_alias[key] == body_direct[key]
+            assert body_same[key] == body_direct[key]
+
+        # Empty body and empty JSON object both fall back to baseline defaults
+        r_no_body = client.post("/api/regions/evenkia_2026/stress-test")
+        r_empty_json = client.post("/api/regions/evenkia_2026/stress-test", json={})
+        assert r_no_body.status_code == 200
+        assert r_empty_json.status_code == 200
+        assert r_no_body.json()["total_cost_mln_rub"] == r_empty_json.json()["total_cost_mln_rub"]
+
+        # Mismatched region_id -> 422; unknown region -> 404
+        r_mismatch = client.post(
+            "/api/regions/yakutia_2026/stress-test",
+            json={"region_id": "evenkia_2026"},
+        )
+        assert r_mismatch.status_code == 422
+
+        r_unknown = client.post("/api/regions/unknown_basin_999/stress-test", json={})
+        assert r_unknown.status_code == 404
+
+
+def test_canonicalize_openapi_spec_strips_only_minor_version_noise() -> None:
+    sample = {
+        "paths": {},
+        "components": {
+            "schemas": {
+                "FreeMap": {"type": "object", "additionalProperties": True, "title": "FreeMap"},
+                "StrictMap": {"type": "object", "additionalProperties": False},
+                "TypedMap": {"type": "object", "additionalProperties": {"type": "number"}},
+                "TypedObj": {
+                    "type": "object",
+                    "properties": {"a": {"type": "string"}},
+                    "additionalProperties": True,
+                },
+                "ValidationError": {
+                    "type": "object",
+                    "properties": {
+                        "loc": {"type": "array"},
+                        "msg": {"type": "string"},
+                        "type": {"type": "string"},
+                        "ctx": {"type": "object", "additionalProperties": True},
+                        "input": {},
+                    },
+                },
+            }
+        },
+    }
+    original = copy.deepcopy(sample)
+    norm = backend_main.canonicalize_openapi_spec(sample)
+    assert sample == original  # non-mutating
+
+    schemas = norm["components"]["schemas"]
+    assert "additionalProperties" not in schemas["FreeMap"]
+    assert schemas["StrictMap"]["additionalProperties"] is False
+    assert schemas["TypedMap"]["additionalProperties"] == {"type": "number"}
+    assert schemas["TypedObj"]["additionalProperties"] is True
+    assert set(schemas["ValidationError"]["properties"].keys()) == {"loc", "msg", "type"}
+
+
+def test_precompute_worker_cap_and_memory_error_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    import scripts.precompute as precompute_mod
+
+    monkeypatch.delenv("PRECOMPUTE_WORKERS", raising=False)
+    monkeypatch.setattr(precompute_mod.os, "name", "nt")
+    monkeypatch.setattr(precompute_mod.os, "cpu_count", lambda: 16)
+    assert precompute_mod._select_warm_workers(12) <= 4
+    assert precompute_mod._select_warm_workers(2) == 2
+
+    monkeypatch.setenv("PRECOMPUTE_WORKERS", "2")
+    assert precompute_mod._select_warm_workers(12) == 2
+    monkeypatch.setenv("PRECOMPUTE_WORKERS", "invalid")
+    assert precompute_mod._select_warm_workers(12) == 4
+    monkeypatch.delenv("PRECOMPUTE_WORKERS", raising=False)
+
+    # Verify graceful sequential fallback if ProcessPoolExecutor raises MemoryError
+    class _ExplodingPool:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        def __enter__(self) -> "_ExplodingPool":
+            raise MemoryError("spawn OOM")
+
+        def __exit__(self, *args: Any) -> bool:
+            return False
+
+    calls: list[list[str]] = []
+
+    def _fake_worker(args: tuple[dict[str, Any], list[str]]) -> list[tuple[str, dict[str, Any]]]:
+        _, dates_iso = args
+        calls.append(list(dates_iso))
+        return [(iso, {"as_of_date": iso, "nodes": []}) for iso in dates_iso]
+
+    reg = copy.deepcopy(_minimal_region_payload("precompute_fallback_2026"))
+    reg["historical_2026"] = {"navigation_start_date": "2026-08-10", "freeze_up_date": "2026-08-12"}
+    clear_rolling_cache()
+    monkeypatch.setattr(precompute_mod, "ProcessPoolExecutor", _ExplodingPool)
+    monkeypatch.setattr(precompute_mod, "_forecast_chunk_worker", _fake_worker)
+
+    precompute_mod._warm_all_forecasts_parallel(
+        {"precompute_fallback_2026": reg},
+        start_date=date(2026, 8, 10),
+        end_date=date(2026, 8, 12),
+    )
+    assert sorted(d for chunk in calls for d in chunk) == ["2026-08-10", "2026-08-11", "2026-08-12"]
+    clear_rolling_cache()
+
+
+def test_ops_bootstrap_try_startup_survives_migration_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        ops_bootstrap,
+        "ensure_ready",
+        lambda: (_ for _ in ()).throw(RuntimeError("db permission denied")),
+    )
+    # Must log and return cleanly rather than aborting app lifespan startup
+    ops_bootstrap.try_startup()
+
+
+def test_ops_materialized_cache_key_includes_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    p1 = tmp_path / "mat1.json"
+    p2 = tmp_path / "mat2.json"
+    p1.write_text(json.dumps({"regions": {"r1": {}}}), encoding="utf-8")
+    p2.write_text(json.dumps({"regions": {"r2": {}}}), encoding="utf-8")
+
+    monkeypatch.setattr(ops_materialized, "_CACHE", None)
+    monkeypatch.setattr(ops_materialized, "MATERIALIZED_PATH", p1)
+    assert "r1" in (ops_materialized.load_materialized() or {})["regions"]
+
+    monkeypatch.setattr(ops_materialized, "MATERIALIZED_PATH", p2)
+    assert "r2" in (ops_materialized.load_materialized() or {})["regions"]

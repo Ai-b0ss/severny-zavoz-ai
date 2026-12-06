@@ -1,6 +1,6 @@
 # CONTRACT.md — Открытый контракт данных и REST API (v3.0)
 
-> **Статус:** синхронизировано с `solver/models.py`, `backend/main.py` и автогенерируемой спецификацией [`docs/api/openapi.json`](docs/api/openapi.json) (`OpenAPI 3.1`, `51` путь / `54` операции, `0` пустых схем).  
+> **Статус:** синхронизировано с `solver/models.py`, `backend/main.py` и автогенерируемой спецификацией [`docs/api/openapi.json`](docs/api/openapi.json) (`OpenAPI 3.1`, `52` пути / `55` операций, `0` пустых схем).  
 > **Архитектурное позиционирование:** **внешняя оболочка, органично дополняющая существующую ФГИС «Северный завоз»** в **режиме параллельного расчёта (советчик диспетчера / Shadow Mode)** без прямой записи во ФГИС (`fgis_write_back = false`) и без обработки персональных данных (`pdn_152fz_processed = false`, 152-ФЗ).
 
 ---
@@ -56,12 +56,12 @@
 
 | Метод и путь | Назначение | Ключевые поля / коды |
 | :--- | :--- | :--- |
-| `GET /api/health` | Статус сервиса, число регионов, SHA-256 предрасчёта | `status`, `regions_loaded`, `precomputed_sha256` (HTTP `200`/`503`) |
+| `GET /api/health` | Статус сервиса, число регионов, готовность Ops БД (`ops_storage_ready`), SHA-256 предрасчёта | `status`, `regions_loaded`, `ops_storage_ready`, `precomputed_sha256` (HTTP `200`/`503`) |
 | `GET /api/regions` | Реестр подключённых субъектов РФ без хардкода | `region_id`, `region_name`, `sentinel_available`, `total_arctic_fleet_vessels`, `affected_vessels_count` |
 | `GET /api/regions/{region_id}/geo` | Геометрия коридоров, узлов и перекатов | `GeoJSON FeatureCollection (RFC 7946)` (HTTP `404` для неизвестного ID) |
 | `GET /api/regions/{region_id}/forecast` | ML v3 прогноз (`1–14` сут, `p01–p10, p50`, `quantile_calibration`), вероятностный ледостав `ice_model` | Query `water_drop_cm`, `as_of_date`, `season`; `days[]`, `route[]`, `freeze_up_forecast`, `ice_closure_curve`, `metrics` (opt-in ДЗЗ-ассимиляция `apply_dzz_assimilation` доступна в ML Python API) |
 | `POST /api/regions/{region_id}/reroute` | Разовый 14-суточный план HiGHS LP с проверкой осадки + UKC `15 см`, `PARTIAL_LOAD`, `DEFERRED`, ветровым сгоном и негидрологическими факторами | `scenario_label_ru`, `explain_basis`, `summary` (`deferred_tons`, `cat1_timely_pre_freeze_pct`), `passage_checks`, `shadow_prices[]`, `rejected_measures[]`, `robustness` (`±20%`) |
-| `POST /api/stress-test` | Интерактивный стресс-тест (`region_id` в JSON-теле): ветровой сгон на барах (`wind_speed_ms`, `wind_direction_deg`), дефицит топлива (`fuel_shortage_pct`), поломки судов (`vessel_breakdown_count`) | `max_wind_setdown_cm`, `water_fleet_capacity_factor`, `motorized_fuel_capacity_factor`, `deferred_tons`, `shoal_profile[]`, `status_badge` |
+| `POST /api/stress-test`, `POST /api/regions/{region_id}/stress-test` | Интерактивный стресс-тест (`region_id` в JSON-теле или в пути): ветровой сгон на барах (`wind_speed_ms`, `wind_direction_deg`), дефицит топлива (`fuel_shortage_pct`), поломки судов (`vessel_breakdown_count`) | `max_wind_setdown_cm`, `water_fleet_capacity_factor`, `motorized_fuel_capacity_factor`, `deferred_tons`, `shoal_profile[]`, `status_badge` |
 | `POST /api/regions/{region_id}/counterfactuals` | Контрфактуальный расчёт вклада 4 рычагов (`no_lighterage`, `no_expedite`, `no_winter_deferral`, `no_storm`) для разового плана на дату решения | Дельта стоимости, авиарейсов и недовоза при сохранении баланса масс |
 | `GET /api/regions/{region_id}/compare-2026` | Причинная 14-суточная ретроспектива 2026: **Статус-кво 2026** vs **ML v3 + Ньюсвендор $\tau^*$** (и справочный `as_was_2026`) | `primary_horizon_days = 14`, `rolling_risk_quantile`, `status_quo_2026`, `baseline_scenario`, `scenario_runs`, `deltas`, `rolling_days`, `failed_trips` |
 | `GET /api/regions/{region_id}/sensitivity` | 2D-матрица чувствительности **Прогноз → Солвер** (`water_drop_cm × early_warning_days`, `p50 = 7,47–11,82 мс`) и асимметрия ошибки прогноза (`−45..+30 см`) | `grid[]`, `forecast_bias_sensitivity[]`, `latency_p50_ms`, `latency_p95_ms` |

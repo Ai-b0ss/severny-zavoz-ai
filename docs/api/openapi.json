@@ -347,6 +347,73 @@
         }
       }
     },
+    "/api/regions/{region_id}/stress-test": {
+      "post": {
+        "summary": "Post Region Stress Test",
+        "description": "Path-scoped compatible alias for POST /api/stress-test («Сломай наш план»).",
+        "operationId": "post_region_stress_test_api_regions__region_id__stress_test_post",
+        "parameters": [
+          {
+            "name": "region_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Region Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RegionStressTestRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Req"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StressTestResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Регион не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Некорректные параметры стресс-теста или несовпадение region_id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/whatif-agent": {
       "post": {
         "summary": "Post Whatif Agent",
@@ -8993,6 +9060,11 @@
             "type": "boolean",
             "title": "Frontend Ready"
           },
+          "ops_storage_ready": {
+            "type": "boolean",
+            "title": "Ops Storage Ready",
+            "default": false
+          },
           "precomputed_loaded": {
             "type": "boolean",
             "title": "Precomputed Loaded",
@@ -13410,6 +13482,88 @@
           "latency_p95_ms"
         ],
         "title": "RegionSensitivityResponse"
+      },
+      "RegionStressTestRequest": {
+        "properties": {
+          "region_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region Id"
+          },
+          "depth_shift_cm": {
+            "type": "number",
+            "maximum": 30.0,
+            "minimum": -50.0,
+            "title": "Depth Shift Cm",
+            "description": "Сдвиг глубины на лимитирующем перекате, см (−50..+30)",
+            "default": 0.0
+          },
+          "freeze_shift_days": {
+            "type": "integer",
+            "maximum": 14.0,
+            "minimum": -14.0,
+            "title": "Freeze Shift Days",
+            "description": "Сдвиг даты ледостава, сут (−14 раньше .. +14 позже)",
+            "default": 0
+          },
+          "aviation_tariff_pct": {
+            "type": "number",
+            "maximum": 40.0,
+            "minimum": -20.0,
+            "title": "Aviation Tariff Pct",
+            "description": "Изменение тарифа авиации, % (−20..+40)",
+            "default": 0.0
+          },
+          "wind_speed_ms": {
+            "type": "number",
+            "maximum": 35.0,
+            "minimum": 0.0,
+            "title": "Wind Speed Ms",
+            "description": "Скорость ветра на устьевом баре, м/с (0..35; сгонный эффект на Яне/Индигирке)",
+            "default": 0.0
+          },
+          "wind_direction_deg": {
+            "type": "number",
+            "exclusiveMaximum": 360.0,
+            "minimum": 0.0,
+            "title": "Wind Direction Deg",
+            "description": "Метеонаправление ветра, град (180° = южный сгонный ветер на арктических устьях)",
+            "default": 180.0
+          },
+          "fuel_shortage_pct": {
+            "type": "number",
+            "maximum": 80.0,
+            "minimum": 0.0,
+            "title": "Fuel Shortage Pct",
+            "description": "Дефицит бункера / нормирование ГСМ, % (0..80)",
+            "default": 0.0
+          },
+          "vessel_breakdown_count": {
+            "type": "integer",
+            "maximum": 20.0,
+            "minimum": 0.0,
+            "title": "Vessel Breakdown Count",
+            "description": "Выход из строя судов активного речного/лихтерного флота, ед. (0..20)",
+            "default": 0
+          },
+          "scenario": {
+            "type": "string",
+            "const": "baseline",
+            "title": "Scenario",
+            "default": "baseline"
+          }
+        },
+        "type": "object",
+        "title": "RegionStressTestRequest",
+        "description": "Request schema for path-scoped POST /api/regions/{region_id}/stress-test alias."
       },
       "RejectedMeasure": {
         "properties": {

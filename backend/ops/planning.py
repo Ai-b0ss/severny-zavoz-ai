@@ -15,7 +15,10 @@ from collections import defaultdict
 from datetime import date
 from typing import Any
 
-import psycopg
+try:
+    import psycopg
+except ImportError:  # pragma: no cover
+    psycopg = None  # type: ignore[assignment]
 
 from backend.ops.common import (
     FLEET_TYPE_BY_MEASURE,

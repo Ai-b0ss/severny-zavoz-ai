@@ -8,7 +8,10 @@ import uuid
 from datetime import date
 from typing import Any
 
-import psycopg
+try:
+    import psycopg
+except ImportError:  # pragma: no cover
+    psycopg = None  # type: ignore[assignment]
 
 from backend.ops.common import (
     OpsError,

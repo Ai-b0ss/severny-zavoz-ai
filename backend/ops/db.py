@@ -14,10 +14,16 @@ import threading
 from contextlib import contextmanager
 from typing import Any, Iterator
 
-import psycopg
-from psycopg.rows import dict_row
-from psycopg.types.json import Jsonb
-from psycopg_pool import ConnectionPool
+try:
+    import psycopg
+    from psycopg.rows import dict_row
+    from psycopg.types.json import Jsonb
+    from psycopg_pool import ConnectionPool
+except ImportError:  # pragma: no cover
+    psycopg = None  # type: ignore[assignment]
+    dict_row = None  # type: ignore[assignment]
+    Jsonb = None  # type: ignore[assignment]
+    ConnectionPool = None  # type: ignore[assignment]
 
 MIGRATION_LOCK_KEY = 7_402_026  # pg_advisory_xact_lock key для миграций
 
@@ -243,6 +249,8 @@ def _configure(conn: psycopg.Connection) -> None:
 
 
 def get_pool() -> ConnectionPool:
+    if psycopg is None or ConnectionPool is None:
+        raise StorageUnavailable("Драйвер psycopg/psycopg_pool не установлен: PostgreSQL-хранилище штаба недоступно")
     global _POOL, _POOL_URL
     url = database_url()
     if url is None:
@@ -321,6 +329,8 @@ def is_available() -> bool:
 
 
 def jsonb(value: Any) -> Jsonb:
+    if Jsonb is None:
+        raise StorageUnavailable("Драйвер psycopg не установлен")
     return Jsonb(value, dumps=lambda v: json.dumps(v, ensure_ascii=False, default=str, allow_nan=False))
 
 

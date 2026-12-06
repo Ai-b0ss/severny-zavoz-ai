@@ -14,7 +14,10 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import Any
 
-import psycopg
+try:
+    import psycopg
+except ImportError:  # pragma: no cover
+    psycopg = None  # type: ignore[assignment]
 
 from backend.ops.common import (
     OpsError,

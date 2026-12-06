@@ -31,13 +31,13 @@
   --weight-strong: 600;
 
   /* Type scale (px) */
-  --text-2xs: 10px;
-  --text-xs: 11px;
-  --text-sm: 12px;
-  --text-base: 13px;
-  --text-md: 14px;
-  --text-lg: 16px;
-  --text-xl: 20px;
+  --text-2xs: 12px;
+  --text-xs: 12.5px;
+  --text-sm: 14px;
+  --text-base: 15px;
+  --text-md: 16px;
+  --text-lg: 18.5px;
+  --text-xl: 23px;
 
   --leading-tight: 1.2;
   --leading-base: 1.45;

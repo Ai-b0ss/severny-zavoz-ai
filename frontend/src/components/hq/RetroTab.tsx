@@ -2,7 +2,7 @@ import { useOps } from "../../ops/context";
 import { humanizeCodes } from "../../ops/labels";
 import { fmtNum, regionIdsFor } from "../../ops/model";
 import { Legend, PairedBars, SwatchBox, type PairedMetric } from "./Charts";
-import { Card, ErrorNote, HqHeader, ProvTag, Skeleton } from "./ui";
+import { Card, ErrorNote, HqHeader, Skeleton } from "./ui";
 
 export function RetroTab() {
   const { bundles, filter } = useOps();
@@ -11,8 +11,7 @@ export function RetroTab() {
     <div className="hq-page" data-testid="tab-retro">
       <HqHeader title="Ретроспектива" />
       <p className="muted">
-        Навигация 2026: «Статус-кво» — как прошёл сезон, «С корректировками системы» — оптимальный план на тех же данных. У каждого значения
-        отмечено происхождение: факт, модель или допущение.
+        Навигация 2026: «Статус-кво» — как прошёл сезон, «С корректировками системы» — оптимальный план на тех же данных.
       </p>
       <Legend
         items={[
@@ -83,8 +82,7 @@ export function RetroTab() {
                 <strong>Простои флота</strong>
                 <span>
                   Статус-кво: простои в сезоне 2026 не учитывались · С системой: сокращение на{" "}
-                  <b className="tnum">{fmtNum(fm?.saved_vessel_days ?? null, 1)} судо-сут</b> ({fmtNum(fm?.demurrage_saving_mln_rub ?? null, 1)} млн ₽){" "}
-                  <ProvTag p={fm?.provenance ?? "MODEL"} />
+                  <b className="tnum">{fmtNum(fm?.saved_vessel_days ?? null, 1)} судо-сут</b> ({fmtNum(fm?.demurrage_saving_mln_rub ?? null, 1)} млн ₽)
                 </span>
               </div>
               <p className="muted small">{humanizeCodes(was.provenance_notes)}</p>

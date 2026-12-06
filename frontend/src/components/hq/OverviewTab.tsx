@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { ArrowRight, Bell, MapPin } from "lucide-react";
+import { Bell, MapPin } from "lucide-react";
 import { useOps } from "../../ops/context";
 import {
   RIVERS,
@@ -115,8 +115,17 @@ export function OverviewTab() {
           }))
         : [];
 
+    // The HQ server snapshot on the date takes precedence over the client-side estimate
+    const snap = ops.server.ready ? ops.server.snapshot?.kpis ?? null : null;
+    const serverTonsAtRisk = snap?.cargo_at_risk_tons ?? null;
+    const serverSettlements = snap?.settlements_at_risk_count ?? null;
+    const serverDecisions = snap?.accepted_decisions_count ?? null;
+
     return {
       demand,
+      serverTonsAtRisk,
+      serverSettlements,
+      serverDecisions,
       factPct: factCoverage && demand > 0 ? (100 * factDelivered) / demand : null,
       known,
       atRisk,
@@ -136,7 +145,7 @@ export function OverviewTab() {
       catalog,
       states,
     };
-  }, [list, filter, date, alerts, alertStates, journal, regionIds]);
+  }, [list, filter, date, alerts, alertStates, journal, regionIds, ops.server.ready, ops.server.snapshot]);
 
   if (loading) {
     return (
@@ -199,7 +208,6 @@ export function OverviewTab() {
             extra={
               m.planPct != null ? (
                 <span className="kpi-delta is-good">
-                  <ArrowRight className="kpi-delta-icon" aria-hidden="true" />
                   {fmtNum(m.planPct, m.planPct >= 99.95 ? 0 : 1)}% с системой
                 </span>
               ) : undefined
@@ -233,7 +241,7 @@ export function OverviewTab() {
               tone={m.critical > 0 ? "critical" : undefined}
               extra={
                 <span className="kpi-link-hint">
-                  Центр алертов <ArrowRight className="kpi-delta-icon" aria-hidden="true" />
+                  Центр алертов
                 </span>
               }
               sub={`Всего открыто: ${m.openAlerts.length}`}
@@ -255,11 +263,11 @@ export function OverviewTab() {
       <div className="status-strip" role="list" aria-label="Статус на выбранную дату" data-testid="overview-status">
         <span className="status-item" role="listitem" data-testid="status-tons-risk">
           <span className="status-cap">Грузы под угрозой</span>
-          <b className="tnum">{unknownDate ? "н/д" : `${fmtNum(m.tonsAtRisk)} т`}</b>
+          <b className="tnum">{unknownDate ? "нет данных" : `${fmtNum(m.serverTonsAtRisk ?? m.tonsAtRisk)} т`}</b>
         </span>
         <span className="status-item" role="listitem" data-testid="status-settlements-risk">
           <span className="status-cap">Пункты под угрозой</span>
-          <b className="tnum">{unknownDate ? "н/д" : `${fmtNum(m.atRisk.length)} из ${m.catalog.length}`}</b>
+          <b className="tnum">{unknownDate ? "нет данных" : `${fmtNum(m.serverSettlements ?? m.atRisk.length)} из ${m.catalog.length}`}</b>
           {!unknownDate && m.popAtRisk > 0 && <span className="muted tnum">· {fmtNum(m.popAtRisk)} жит.</span>}
         </span>
         <span className="status-item" role="listitem" data-testid="status-plan-forecast">
@@ -268,8 +276,7 @@ export function OverviewTab() {
         </span>
         <button type="button" className="status-item status-link" role="listitem" onClick={() => ops.setTab("journal")} data-testid="status-decisions">
           <span className="status-cap">Принятые решения</span>
-          <b className="tnum">{fmtNum(m.decisions)}</b>
-          <ArrowRight className="status-icon" aria-hidden="true" />
+          <b className="tnum">{fmtNum(m.serverDecisions ?? m.decisions)}</b>
         </button>
       </div>
 
@@ -365,7 +372,7 @@ export function OverviewTab() {
                   <RiskDot status={a.severity} />
                   <div className="attn-body">
                     <strong>{a.title}</strong>
-                    <span className="muted">{a.source}</span>
+                    {(a.river || a.nodeName) && <span className="muted">{[a.river, a.nodeName].filter(Boolean).join(" · ")}</span>}
                   </div>
                   <div className="attn-actions">
                     <button
@@ -380,15 +387,14 @@ export function OverviewTab() {
                     </button>
                     <button
                       type="button"
-                      className="ui-icon-btn"
+                      className="ui-btn ui-btn-sm"
                       title="Открыть в Центре алертов"
-                      aria-label="Открыть в Центре алертов"
                       onClick={() => {
                         ops.setFocusAlertId(a.id);
                         ops.setTab("alerts");
                       }}
                     >
-                      <ArrowRight size={15} />
+                      Открыть
                     </button>
                   </div>
                 </li>
@@ -404,7 +410,7 @@ export function OverviewTab() {
         testId="overview-recos"
         action={
           <button type="button" className="ui-btn ui-btn-sm" onClick={() => ops.setTab("optimization")}>
-            Оптимизация <ArrowRight className="btn-arrow" aria-hidden="true" />
+            Оптимизация
           </button>
         }
       >

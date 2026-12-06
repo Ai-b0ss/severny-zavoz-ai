@@ -64,8 +64,107 @@ export function freezeMethodRu(code: string | null | undefined): string {
 
 const CODE_RE = /\b(FACT_2026_CARRIED|FACT_2026|FACT_SENTINEL2_STAC|FACT_SENTINEL1_SAR|ASSUMPTION|CLIMATOLOGY|MODEL|LIVE_HYDROPOST_ALLRIVERS|LIVE_HYDROPOST|LIVE_ALLRIVERS|ARCHIVED_USE_SENTINEL_AND_OPENMETEO)\b/g;
 
-/** Replaces backend provenance / source codes inside a free-text note with their Russian captions. */
+const PROV_CODES = "FACT_2026_CARRIED|FACT_2026|FACT_SENTINEL2_STAC|FACT_SENTINEL1_SAR|ASSUMPTION|CLIMATOLOGY|MODEL";
+const PROV_ONLY_BRACKETED = new RegExp(`\\s*[([]\\s*(${PROV_CODES})\\s*[)\\]]`, "g");
+const PROV_ONLY_INLINE = new RegExp(`\\s*[·:—-]?\\s*\\b(${PROV_CODES})\\b:?`, "g");
+
+/** Replaces backend source codes inside a free-text note with Russian captions and drops origin marks. */
 export function humanizeCodes(text: string | null | undefined): string {
   if (!text) return "";
-  return text.replace(CODE_RE, (code) => PROV_RU[code] ?? SOURCE_RU[code] ?? code);
+  return text
+    // Origin marks (fact / model / assumption) are technical: dropped from the text with their brackets
+    .replace(PROV_ONLY_BRACKETED, "")
+    .replace(PROV_ONLY_INLINE, "")
+    .replace(CODE_RE, (code) => SOURCE_RU[code] ?? PROV_RU[code] ?? code)
+    .replace(/\s{2,}/g, " ")
+    .replace(/\s+([,.;:)])/g, "$1")
+    .trim()
+    // Server notes sometimes chain steps with arrow glyphs; the interface never shows them
+    .replace(/\s*[\u2190-\u21FF\u27F0-\u27FF\u2900-\u297F]\s*/g, " — ");
+}
+
+const FLEET_RU: Record<string, string> = {
+  RIVER_STANDARD: "речной флот",
+  LIGHTERAGE_BARGE: "перевалка на баржи",
+  LIGHTERAGE: "перевалка на баржи",
+  WINTER_ROAD: "автозимник",
+  AVIATION_AN26: "авиадоставка",
+  AVIATION_LAST_RESORT: "авиадоставка",
+  PARTIAL_LOAD: "частичная загрузка",
+  ACCELERATE_RIVER: "ускоренный рейс",
+  REALLOCATE_VESSEL: "перераспределение судна",
+  DEFERRED: "перенос срока",
+  UNMET_DEMAND: "недовоз",
+};
+const FLEET_RE = new RegExp(`\\b(${Object.keys(FLEET_RU).join("|")})\\b`, "g");
+
+/**
+ * Server plan text in plain Russian: transport codes become words, «18000.0 т» becomes «18 000 т»,
+ * ISO dates become «25 янв 2027».
+ */
+export function humanizePlanText(text: string | null | undefined): string {
+  if (!text) return "";
+  return humanizeCodes(text)
+    // Solver internals (LP shadow prices, compute times) are not for the dispatcher
+    .replace(/\s*Опорная теневая цена[\s\S]*$/, "")
+    .replace(/\s*(?:по предельному маршруту\s+)?HiGHS(?:\s+(?:MILP|LP))?/g, "")
+    .replace(/\bMILP\b|\bLP\b/g, "")
+    .replace(/\s*\(?(?:расч[её]т[^()]*?)?\d[\d.,]*\s*мс(?![а-яё])\)?/g, "")
+    .replace(FLEET_RE, (c) => FLEET_RU[c] ?? c)
+    .replace(/(\d{4})-(\d{2})-(\d{2})/g, (_, y: string, m: string, d: string) => `${Number(d)} ${MONTHS_SHORT[Number(m) - 1]} ${y}`)
+    .replace(/(\d[\d ]*)\.(\d+)(?=\s*(т|млн|см|%))/g, (_, int: string, frac: string) => {
+      const n = Number(`${int.replace(/\s/g, "")}.${frac}`);
+      return n.toLocaleString("ru-RU", { maximumFractionDigits: n >= 100 ? 0 : 1 });
+    })
+    .replace(/\b(\d{4,})(?=\s*т\b)/g, (n: string) => Number(n).toLocaleString("ru-RU"))
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+const JOB_RU: Record<string, string> = {
+  optimization: "расчёт плана перевозок",
+  forecast_inference: "обновление прогноза глубин",
+  model_training: "переобучение модели прогноза",
+};
+const JOB_DONE_RU: Record<string, string> = {
+  optimization: "Расчёт плана перевозок выполнен",
+  forecast_inference: "Прогноз глубин обновлён",
+  model_training: "Модель прогноза переобучена",
+};
+const OBJECTIVE_RU: Record<string, string> = {
+  max_delivery: "максимум доставки",
+  min_cost: "минимум стоимости",
+  min_risk: "минимум риска",
+  balanced: "сбалансированное решение",
+};
+const ALERT_STATUS_RU: Record<string, string> = {
+  detected: "обнаружен",
+  reviewed: "рассмотрен",
+  decision_made: "решение принято",
+  resolved: "устранён",
+};
+
+/** Server audit summaries carry ids and internal names (LATCH, job ids, plan ids): the dispatcher sees plain words. */
+export function humanizeAuditText(text: string | null | undefined): string {
+  if (!text) return "";
+  return humanizeCodes(text)
+    .replace(/^Коммит LATCH\s+\S+\s*\([^)]*\):\s*/, "Решение записано. ")
+    .replace(/^Котировка LATCH\s+\S+:\s*/, "")
+    .replace(/^Рекомендация\s+\S+:\s*принят совместный план\s+\S+\s+через LATCH\s*\(\S+\)/, "Принят совместный план перевозок")
+    .replace(/^Рекомендация\s+\S+:\s*/, "Рекомендация ")
+    .replace(/^Сохранён план\s+\S+\s+\(цель\s+(\w+)\)\s+на\s+/, (_, g: string) => `Сохранён план перевозок (${OBJECTIVE_RU[g] ?? "выбранная цель"}) на `)
+    .replace(/^Поставлена задача\s+(\w+)\s+\(\S+\)/, (_, k: string) => `Запущено ${JOB_RU[k] ?? "задание"}`)
+    .replace(/^Задача\s+(\w+)\s+\(\S+\)\s+выполнена за\s+[\d.,]+\s*мс/, (_, k: string) => JOB_DONE_RU[k] ?? "Задание выполнено")
+    .replace(/^Задача\s+(\w+)\s+\(\S+\)\s+завершилась ошибкой:.*$/, (_, k: string) => `Не удалось выполнить ${JOB_RU[k] ?? "задание"}`)
+    .replace(/^Задача\s+\S+\s+прервана перезапуском/, "Задание прервано перезапуском сервера")
+    .replace(/^Опубликована модель\s+\S+\s+\(предыдущая\s+\S+\s+в архиве\)/, "Опубликована новая версия модели прогноза")
+    .replace(/^Материализованы forecast-алерты региона\s+\S+\s+из скраббера\s+\((\d+) эпизодов\)/, "Алерты по прогнозу обновлены: $1")
+    .replace(/^Алерт\s+\S+:\s*(\w+)\s+—\s+(\w+)/, (_, a: string, b: string) => `Статус алерта: ${ALERT_STATUS_RU[a] ?? a} — ${ALERT_STATUS_RU[b] ?? b}`)
+    .replace(/(\d{4})-(\d{2})-(\d{2})/g, (_, y: string, m: string, d: string) => `${Number(d)} ${MONTHS_SHORT[Number(m) - 1]} ${y}`)
+    .replace(/Цена ручного вмешательства/g, "Цена решения")
+    .replace(/Cat-1/g, "кат. 1")
+    .replace(/авиарейс\./g, "авиарейсов")
+    .replace(/(\d)\.(\d+)(?=\s*(?:млн|%|п\.п\.|т(?![а-яё])))/g, "$1,$2")
+    .replace(/\s{2,}/g, " ")
+    .trim();
 }

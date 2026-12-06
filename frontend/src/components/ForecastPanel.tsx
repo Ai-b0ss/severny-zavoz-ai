@@ -86,10 +86,10 @@ const GANTT_MONTHS = [
 ] as const;
 
 const NOWRAP_STYLE: React.CSSProperties = { whiteSpace: "nowrap" };
-const BADGE_SM_STYLE: React.CSSProperties = { fontSize: 11 };
-const CONTOUR_VAL_STYLE: React.CSSProperties = { fontSize: 13, minWidth: 0 };
+const BADGE_SM_STYLE: React.CSSProperties = { fontSize: 12.5 };
+const CONTOUR_VAL_STYLE: React.CSSProperties = { fontSize: 15, minWidth: 0 };
 const CONTOUR_BADGE_STYLE: React.CSSProperties = {
-  fontSize: 12,
+  fontSize: 14,
   fontWeight: 600,
   whiteSpace: "normal",
   maxWidth: "100%",
@@ -104,16 +104,16 @@ const SHOAL_BTN_RESET_STYLE: React.CSSProperties = {
   color: "inherit",
   display: "block",
 };
-const SHOAL_NAME_STYLE: React.CSSProperties = { fontSize: 12.5 };
+const SHOAL_NAME_STYLE: React.CSSProperties = { fontSize: 14.5 };
 const SHOAL_HEALTH_ROW_STYLE: React.CSSProperties = {
   display: "flex",
   gap: 8,
   flexWrap: "wrap",
   alignItems: "center",
 };
-const CHAIN_STYLE: React.CSSProperties = { fontSize: 10.5, color: "var(--text-muted)" };
+const CHAIN_STYLE: React.CSSProperties = { fontSize: 12, color: "var(--text-muted)" };
 const POINTER_STYLE: React.CSSProperties = { cursor: "pointer" };
-const GANTT_META_STYLE: React.CSSProperties = { fontSize: 11, color: "var(--text-muted)" };
+const GANTT_META_STYLE: React.CSSProperties = { fontSize: 12.5, color: "var(--text-muted)" };
 const DOT_SUCCESS_STYLE: React.CSSProperties = { background: "var(--status-success)" };
 const DOT_WARN_STYLE: React.CSSProperties = { background: "var(--status-warning)" };
 const DOT_DANGER_STYLE: React.CSSProperties = { background: "var(--status-danger)" };
@@ -121,7 +121,7 @@ const DOT_VIOLET_STYLE: React.CSSProperties = { background: "var(--arctic-cyan)"
 const SOURCES_LIST_STYLE: React.CSSProperties = {
   margin: 0,
   paddingLeft: 18,
-  fontSize: 12,
+  fontSize: 14,
   color: "var(--text-secondary)",
   lineHeight: 1.55,
 };
@@ -229,7 +229,7 @@ const ShoalItemRow = memo(function ShoalItemRow({
           )}
           {sh.active_source_chain && sh.active_source_chain.length > 0 && (
             <span className="mono" style={CHAIN_STYLE}>
-              {sh.active_source_chain.join(" → ")}
+              {sh.active_source_chain.join(", ")}
             </span>
           )}
         </div>
@@ -695,7 +695,7 @@ export const ForecastPanel = memo(function ForecastPanel({
           </div>
           <div className="kpi-sub tabular-nums">
             <span style={NOWRAP_STYLE}>Лёд {forecast.freeze_up_date}</span>
-            <span aria-hidden="true">→</span>
+            <span aria-hidden="true">·</span>
             <span style={NOWRAP_STYLE}>зимник {forecast.winter_road_open_date}</span>
           </div>
         </div>

@@ -420,7 +420,8 @@ def test_forecast_monitoring_retro_honesty(browser: Browser, server_url: str) ->
     page.locator('[data-testid="forecast-retrain"]').click()
     status = page.locator('[data-testid="retrain-status"]')
     status.wait_for(state="visible", timeout=5000)
-    assert "ml.train" in status.inner_text()
+    retrain_text = status.inner_text()
+    assert "переобучение" in retrain_text.lower() and "ml.train" not in retrain_text
 
     page.locator('[data-testid="nav-tab-monitoring"]').click()
     page.wait_for_selector('[data-testid="table-deliveries"]', timeout=15000)
@@ -434,6 +435,9 @@ def test_forecast_monitoring_retro_honesty(browser: Browser, server_url: str) ->
     page.locator('[data-testid="nav-tab-retro"]').click()
     page.wait_for_selector('[data-testid^="retro-metric-"]', timeout=15000)
     text = page.locator('[data-testid="tab-retro"]').inner_text()
-    assert "Факт" in text and "Модель" in text
+    # Plain-language retro: no provenance captions («Допущение», «Модель», raw source codes)
+    assert "Статус-кво" in text
+    for raw in ("Допущение", "ASSUMPTION", "FACT_2026", "MODEL"):
+        assert raw not in text, raw
     watch.assert_clean()
     page.context.close()

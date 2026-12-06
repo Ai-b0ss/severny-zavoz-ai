@@ -31,6 +31,7 @@ import {
 } from "../api/client";
 import type { MapFlowSnapshot } from "./ArcticMap";
 import { DraftCrossSection } from "./DraftCrossSection";
+import { humanizePlanText } from "../ops/labels";
 
 interface StressTestPanelProps {
   regionId: string;
@@ -685,7 +686,7 @@ export function StressTestPanel({
           </div>
           {r && (
             <div className="stress-status-line" data-testid="stress-status-badge">
-              <span className={`badge ${statusBadgeClass(r.status_badge)}`} style={{ whiteSpace: "normal", fontSize: 11.5 }}>
+              <span className={`badge ${statusBadgeClass(r.status_badge)}`} style={{ whiteSpace: "normal", fontSize: 13 }}>
                 {r.status_label_ru}
               </span>
             </div>
@@ -796,7 +797,7 @@ export function StressTestPanel({
             <button
               type="button"
               className={`seg-btn ${!isPerturbed ? "active" : ""}`}
-              style={{ padding: "4px 9px", fontSize: 11.5 }}
+              style={{ padding: "4px 9px", fontSize: 13 }}
               onClick={() => {
                 onChangeScenario("baseline");
                 applyPreset(STRESS_PRESETS[0]);
@@ -807,7 +808,7 @@ export function StressTestPanel({
             <button
               type="button"
               className={`seg-btn ${isPerturbed ? "active" : ""}`}
-              style={{ padding: "4px 9px", fontSize: 11.5 }}
+              style={{ padding: "4px 9px", fontSize: 13 }}
               onClick={() => {
                 onChangeScenario("baseline");
                 setDepthShiftCm(-20);
@@ -874,7 +875,7 @@ export function StressTestPanel({
               <div className="kpi-label">Навигационное окно и дефицит</div>
               <div className={`kpi-value ${r.deficit_tons > 0.5 ? "danger" : ""}`}>
                 {r.navigable_days} сут
-                <span className="badge badge-quiet mono" style={{ fontSize: 11 }}>
+                <span className="badge badge-quiet mono" style={{ fontSize: 12.5 }}>
                   база {r.baseline.navigable_days} сут
                 </span>
               </div>
@@ -888,7 +889,7 @@ export function StressTestPanel({
               <div className="kpi-label">Речной флот и авиамост</div>
               <div className="kpi-value">
                 {fmtInt(Math.round(r.river_tons))} т
-                <span className={`badge ${r.aviation_flights > r.baseline.aviation_flights ? "badge-danger" : "badge-MODEL"} mono`} style={{ fontSize: 11.5 }}>
+                <span className={`badge ${r.aviation_flights > r.baseline.aviation_flights ? "badge-danger" : "badge-MODEL"} mono`} style={{ fontSize: 13 }}>
                   Авиа: {r.aviation_flights} р.
                 </span>
               </div>
@@ -901,7 +902,7 @@ export function StressTestPanel({
               <div className="kpi-label">Автозимник и 411-ФЗ</div>
               <div className="kpi-value ok">
                 {fmt(r.stressed.cat1_completion_pct)}%
-                <span className="badge badge-success mono" style={{ fontSize: 11 }}>
+                <span className="badge badge-success mono" style={{ fontSize: 12.5 }}>
                   <ShieldCheck size={11} /> {r.groundings_count} посадок
                 </span>
               </div>
@@ -927,7 +928,7 @@ export function StressTestPanel({
             </div>
             {r.explanation_ru && (
               <div className="stress-explanation" data-testid="stress-explanation">
-                {r.explanation_ru}
+                {humanizePlanText(r.explanation_ru)}
               </div>
             )}
           </div>
@@ -943,18 +944,18 @@ export function StressTestPanel({
               What-If Советник диспетчера
             </h3>
             <div className="card-sub">
-              Вопрос на естественном языке → вызов инструмента HiGHS MILP (0 галлюцинаций)
+              Вопрос на естественном языке, затем вызов инструмента HiGHS MILP (0 галлюцинаций)
             </div>
           </div>
           <span
             className="badge badge-MODEL mono"
             data-testid="whatif-mode-badge"
-            style={{ fontSize: 10.5 }}
+            style={{ fontSize: 12 }}
           >
             <Sparkles size={11} />
             {agentResponse?.mode === "llm_tool_calling"
-              ? `LLM Tool Calling${agentResponse.llm_model ? ` (${agentResponse.llm_model})` : ""} → HiGHS MILP`
-              : "Офлайн детерминированный NLU → HiGHS MILP"}
+              ? `LLM Tool Calling${agentResponse.llm_model ? ` (${agentResponse.llm_model})` : ""} · HiGHS MILP`
+              : "Офлайн детерминированный NLU · HiGHS MILP"}
           </span>
         </div>
 
@@ -1013,7 +1014,7 @@ export function StressTestPanel({
               </span>
               <div className="whatif-meta-badges">
                 {agentResponse.actual_engine && (
-                  <span className="badge badge-quiet mono" style={{ fontSize: 10 }}>
+                  <span className="badge badge-quiet mono" style={{ fontSize: 12 }}>
                     {agentResponse.actual_engine}
                   </span>
                 )}
@@ -1021,7 +1022,7 @@ export function StressTestPanel({
                   <span
                     className={`badge ${agentResponse.coe_verified ? "badge-success" : "badge-warning"} mono`}
                     data-testid="whatif-coe-badge"
-                    style={{ fontSize: 10 }}
+                    style={{ fontSize: 12 }}
                     title="Детерминированная проверка числовых утверждений (Chain-of-Evidence)"
                   >
                     {agentResponse.coe_verified ? <Check size={10} /> : <AlertTriangle size={10} />}
@@ -1029,11 +1030,11 @@ export function StressTestPanel({
                   </span>
                 )}
                 {agentResponse.status === "refuse" || agentResponse.status === "unsure" ? (
-                  <span className="badge badge-danger mono" style={{ fontSize: 10.5 }}>
+                  <span className="badge badge-danger mono" style={{ fontSize: 12 }}>
                     <ShieldAlert size={11} /> {agentResponse.status.toUpperCase()} · fgis_write_back=false
                   </span>
                 ) : agentResponse.stress_result ? (
-                  <span className="badge badge-success mono" style={{ fontSize: 10.5 }}>
+                  <span className="badge badge-success mono" style={{ fontSize: 12 }}>
                     <Check size={11} /> Слайдеры синхронизированы · {fmt(agentResponse.stress_result.solve_time_ms)} мс
                   </span>
                 ) : null}
@@ -1060,7 +1061,7 @@ export function StressTestPanel({
                           <span
                             className="badge badge-danger mono"
                             data-testid="a2ui-fgis-guard-badge"
-                            style={{ fontSize: 10.5 }}
+                            style={{ fontSize: 12 }}
                           >
                             fgis_write_back = {String(widget.fgis_write_back === true)}
                           </span>
@@ -1072,7 +1073,7 @@ export function StressTestPanel({
                           </div>
                         )}
                         {widget.reason_code && (
-                          <div className="meta-line mono" style={{ marginTop: 4, fontSize: 10.5 }}>
+                          <div className="meta-line mono" style={{ marginTop: 4, fontSize: 12 }}>
                             код: {widget.reason_code}
                           </div>
                         )}
@@ -1088,8 +1089,8 @@ export function StressTestPanel({
                         data-testid="a2ui-breaking-point-card"
                       >
                         <div className="row-between" style={{ gap: 6, flexWrap: "wrap" }}>
-                          <strong style={{ fontSize: 12.5 }}>{sanitizeHorizonText(widget.title_ru)}</strong>
-                          <span className={`badge badge-${widget.provenance || "MODEL"} mono`} style={{ fontSize: 10 }}>
+                          <strong style={{ fontSize: 14.5 }}>{sanitizeHorizonText(widget.title_ru)}</strong>
+                          <span className={`badge badge-${widget.provenance || "MODEL"} mono`} style={{ fontSize: 12 }}>
                             {widget.provenance || "MODEL"}
                           </span>
                         </div>
@@ -1128,9 +1129,9 @@ export function StressTestPanel({
                         data-testid="a2ui-delta-kpis"
                       >
                         <div className="row-between" style={{ marginBottom: 6, gap: 6 }}>
-                          <strong style={{ fontSize: 12 }}>{sanitizeHorizonText(widget.title_ru)}</strong>
+                          <strong style={{ fontSize: 14 }}>{sanitizeHorizonText(widget.title_ru)}</strong>
                           {agentResponse.coe_verified !== false && (
-                            <span className="badge badge-success mono" style={{ fontSize: 10 }}>
+                            <span className="badge badge-success mono" style={{ fontSize: 12 }}>
                               <ShieldCheck size={10} /> CoE Verified
                             </span>
                           )}
@@ -1146,7 +1147,7 @@ export function StressTestPanel({
                               <div className="a2ui-kpi-foot mono">
                                 {item.delta_str && <span>{sanitizeHorizonText(item.delta_str)}</span>}
                                 {item.provenance && (
-                                  <span className={`badge badge-${item.provenance}`} style={{ fontSize: 9.5 }}>
+                                  <span className={`badge badge-${item.provenance}`} style={{ fontSize: 12 }}>
                                     {item.provenance}
                                   </span>
                                 )}
@@ -1165,7 +1166,7 @@ export function StressTestPanel({
                         className="a2ui-card a2ui-cf-table-card"
                         data-testid="a2ui-counterfactual-table"
                       >
-                        <strong style={{ fontSize: 12, display: "block", marginBottom: 6 }}>
+                        <strong style={{ fontSize: 14, display: "block", marginBottom: 6 }}>
                           {sanitizeHorizonText(widget.title_ru)}
                         </strong>
                         <div className="table-wrap">
@@ -1215,7 +1216,7 @@ export function StressTestPanel({
                           {sanitizeHorizonText(widget.label_ru || "Показать на карте")}
                         </button>
                         {appliedMapToast && (
-                          <span className="badge badge-success mono" style={{ fontSize: 10.5 }}>
+                          <span className="badge badge-success mono" style={{ fontSize: 12 }}>
                             <Check size={11} /> {sanitizeHorizonText(appliedMapToast)}
                           </span>
                         )}
@@ -1277,7 +1278,7 @@ export function StressTestPanel({
               Перекат: <strong>{activeShoalItem.limiting_shoal}</strong>
             </span>
             <span>
-              База {activeShoalItem.baseline_depth_cm} см → Стресс{" "}
+              База {activeShoalItem.baseline_depth_cm} см, стресс{" "}
               <strong className={depthShiftCm < 0 ? "stress-delta-bad" : depthShiftCm > 0 ? "stress-delta-good" : ""}>
                 {activeShoalItem.stressed_depth_cm} см
               </strong>{" "}
@@ -1320,10 +1321,10 @@ export function StressTestPanel({
                 {r.voyages.slice(0, 10).map((v, idx) => (
                   <tr key={`${v.node_id}-${v.measure_type}-${v.cargo_category}-${idx}`} title={v.explanation_ru}>
                     <td>
-                      <div style={{ fontWeight: 600, fontSize: 12 }}>
+                      <div style={{ fontWeight: 600, fontSize: 14 }}>
                         {cleanNodeShort(v.node_name)} · Кат. {v.cargo_category}
                       </div>
-                      <div className="meta-line" style={{ marginTop: 1, fontSize: 11 }}>
+                      <div className="meta-line" style={{ marginTop: 1, fontSize: 12.5 }}>
                         {v.measure_label_ru}
                       </div>
                     </td>

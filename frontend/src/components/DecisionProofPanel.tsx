@@ -21,6 +21,7 @@ import {
   type ReroutePlan,
   type ShadowPriceItem,
 } from "../api/client";
+import { humanizePlanText } from "../ops/labels";
 
 export const DEFAULT_APPLICABILITY_BOUNDARIES_RU: string[] = [
   "Не заменяет официальные лоцманские промеры и ст. 77 КВВТ РФ — расчёт опирается на прогнозные уровни (p50/p05) и ДЗЗ.",
@@ -66,12 +67,12 @@ const ZERO_CELL_STYLE: React.CSSProperties = {
   padding: 0,
   borderBottom: "1px solid var(--hairline)",
 };
-const REASON_BADGE_STYLE: React.CSSProperties = { fontSize: 11 };
+const REASON_BADGE_STYLE: React.CSSProperties = { fontSize: 12.5 };
 const DUAL_LABEL_STYLE: React.CSSProperties = {
   fontWeight: 500,
   color: "var(--text-primary)",
 };
-const DUAL_EXPLAIN_STYLE: React.CSSProperties = { marginTop: 2, fontSize: 11 };
+const DUAL_EXPLAIN_STYLE: React.CSSProperties = { marginTop: 2, fontSize: 12.5 };
 const DUAL_PRICE_DANGER_STYLE: React.CSSProperties = {
   fontWeight: 600,
   color: "var(--status-danger)",
@@ -428,7 +429,7 @@ export const DecisionProofPanel = memo(function DecisionProofPanel({
                 </strong>
               </div>
               <div className="meta-line" style={SHOAL_EXPLAIN_STYLE}>
-                {shoalDual.explanation_ru}
+                {humanizePlanText(shoalDual.explanation_ru)}
               </div>
             </div>
           )}
@@ -457,7 +458,7 @@ export const DecisionProofPanel = memo(function DecisionProofPanel({
                         <td>
                           <div style={DUAL_LABEL_STYLE}>{sp.label_ru}</div>
                           <div className="meta-line" style={DUAL_EXPLAIN_STYLE}>
-                            {sp.explanation_ru}
+                            {humanizePlanText(sp.explanation_ru)}
                           </div>
                         </td>
                         <td
@@ -509,7 +510,7 @@ export const DecisionProofPanel = memo(function DecisionProofPanel({
             className="badge badge-quiet mono"
             data-testid="model-bundle-sha256"
             title={bundleSha ? `SHA-256 hydro_forecast_bundle.joblib: ${bundleSha}` : "Проверка хэша модельного бандла"}
-            style={{ fontSize: 10.5 }}
+            style={{ fontSize: 12 }}
           >
             <Fingerprint size={11} />
             {bundleSha ? `SHA-256: ${bundleSha.slice(0, 12)}` : "SHA-256: offline-bundle"}

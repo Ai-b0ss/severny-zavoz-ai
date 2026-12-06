@@ -34,16 +34,16 @@ const CLOSE_BTN_STYLE: React.CSSProperties = {
 };
 const ERR_ICON_STYLE: React.CSSProperties = { flexShrink: 0, marginTop: 1 };
 const ERR_DETAIL_STYLE: React.CSSProperties = {
-  fontSize: 11,
+  fontSize: 12.5,
   marginTop: 2,
   overflowWrap: "anywhere",
 };
-const BADGE_SM_STYLE: React.CSSProperties = { fontSize: 11 };
+const BADGE_SM_STYLE: React.CSSProperties = { fontSize: 12.5 };
 const FILE_ICON_STYLE: React.CSSProperties = { verticalAlign: "-2px", marginRight: 5 };
 const KICKER_MB_STYLE: React.CSSProperties = { marginBottom: 6 };
 const DYNAMIC_INFO_STYLE: React.CSSProperties = { minWidth: 0 };
-const DYNAMIC_NAME_STYLE: React.CSSProperties = { fontSize: 12.5 };
-const DYNAMIC_META_STYLE: React.CSSProperties = { marginTop: 1, fontSize: 11 };
+const DYNAMIC_NAME_STYLE: React.CSSProperties = { fontSize: 14.5 };
+const DYNAMIC_META_STYLE: React.CSSProperties = { marginTop: 1, fontSize: 12.5 };
 const DYNAMIC_ACTIONS_STYLE: React.CSSProperties = {
   display: "flex",
   gap: 6,

@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import { AlertTriangle, RefreshCw } from "lucide-react";
-import { provHint, provLabel, provTone } from "../../ops/labels";
 import { RIVERS, fmtDateLong, type RiverFilter } from "../../ops/model";
 import { useOps } from "../../ops/context";
 
@@ -35,15 +34,12 @@ export function Card({
   );
 }
 
-/** Quiet provenance mark: a coloured dot and a short Russian word; the meaning is in the tooltip. */
-export function ProvTag({ p }: { p: string | null | undefined }) {
-  if (!p) return null;
-  return (
-    <span className={`prov-tag prov-t-${provTone(p)}`} title={provHint(p)}>
-      <i className="prov-dot" aria-hidden="true" />
-      {provLabel(p)}
-    </span>
-  );
+/**
+ * Data-origin marks (fact / model / assumption) are technical meta-captions: the interface does not
+ * show them. Kept as a no-op so call sites stay simple.
+ */
+export function ProvTag(_props: { p: string | null | undefined }) {
+  return null;
 }
 
 export function RiverSelect({ value, onChange }: { value: RiverFilter; onChange: (v: RiverFilter) => void }) {
@@ -104,7 +100,7 @@ export function Kpi({
   value,
   unit,
   sub,
-  prov,
+  prov: _prov,
   tone,
   extra,
   hint,
@@ -129,10 +125,9 @@ export function Kpi({
         {unit && value !== "н/д" && <span className="kpi-unit">{unit}</span>}
       </div>
       {extra && <div className="kpi-extra">{extra}</div>}
-      {(sub || prov) && (
+      {sub && (
         <div className="kpi-foot">
-          {sub && <span className="kpi-sub">{sub}</span>}
-          <ProvTag p={prov} />
+          <span className="kpi-sub">{sub}</span>
         </div>
       )}
     </div>

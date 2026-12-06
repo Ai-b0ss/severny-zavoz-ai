@@ -19,6 +19,7 @@ import {
   type SensitivityGridCell,
   scenarioLabelForRegion,
 } from "../api/client";
+import { humanizePlanText } from "../ops/labels";
 
 interface ComparePanelProps {
   compare: Compare2026Response;
@@ -47,25 +48,25 @@ const SVG_RESPONSIVE_STYLE: React.CSSProperties = {
   height: "auto",
   display: "block",
 };
-const DIFF_TOGGLE_STYLE: React.CSSProperties = { padding: "4px 8px", fontSize: 11.5 };
-const BADGE_SM_STYLE: React.CSSProperties = { fontSize: 11 };
+const DIFF_TOGGLE_STYLE: React.CSSProperties = { padding: "4px 8px", fontSize: 13 };
+const BADGE_SM_STYLE: React.CSSProperties = { fontSize: 12.5 };
 const METRIC_LABEL_STYLE: React.CSSProperties = { fontWeight: 600, lineHeight: "15px" };
-const PROV_MT_STYLE: React.CSSProperties = { marginTop: 3, fontSize: 10 };
+const PROV_MT_STYLE: React.CSSProperties = { marginTop: 3, fontSize: 12 };
 const TH_SUB_STYLE: React.CSSProperties = {
   display: "block",
-  fontSize: 10,
+  fontSize: 12,
   fontWeight: 500,
   color: "var(--text-muted)",
   lineHeight: "13px",
 };
 const CELL_SUB_STYLE: React.CSSProperties = {
   display: "block",
-  fontSize: 10,
+  fontSize: 12,
   fontWeight: 500,
   color: "var(--text-muted)",
   lineHeight: "13px",
 };
-const COMPACT_TABLE_STYLE: React.CSSProperties = { fontSize: 11.5 };
+const COMPACT_TABLE_STYLE: React.CSSProperties = { fontSize: 13 };
 const COMPACT_CELL_PAD: React.CSSProperties = { padding: "6px 6px" };
 const META_MT8_STYLE: React.CSSProperties = { marginTop: 8 };
 const SENS_BADGES_STYLE: React.CSSProperties = {
@@ -839,7 +840,7 @@ export const ComparePanel = memo(function ComparePanel({
 
         {/* One compact caption instead of three separate footnotes */}
         <p className="card-caption" style={META_MT8_STYLE}>
-          {robustness.robCons?.summary_ru && <>{robustness.robCons.summary_ru} </>}
+          {robustness.robCons?.summary_ru && <>{humanizePlanText(robustness.robCons.summary_ru)} </>}
           {robustness.uniqueChanged.length > 0 && (
             <span className="mono">Изменённые шоки: {robustness.uniqueChanged.join(", ")}. </span>
           )}
@@ -853,7 +854,7 @@ export const ComparePanel = memo(function ComparePanel({
           <div className="card-head">
             <div>
               <h3 className="card-title">
-                <Grid3X3 size={14} aria-hidden="true" /> Матрица чувствительности: Прогноз → Солвер
+                <Grid3X3 size={14} aria-hidden="true" /> Матрица чувствительности: Прогноз и солвер
                 MILP
               </h3>
               <div className="card-sub">

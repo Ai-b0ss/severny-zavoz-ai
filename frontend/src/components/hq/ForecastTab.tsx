@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { idempotencyKey, opsApi, runJob } from "../../api/ops";
 import { CheckCircle2, ChevronDown, Cpu, HelpCircle, RefreshCw } from "lucide-react";
 import type { ForecastNode, RegionForecast } from "../../api/client";
 import { useOps } from "../../ops/context";
-import { dayMonthRu, freezeMethodRu, provHint, sourceLabel } from "../../ops/labels";
+import { dayMonthRu, freezeMethodRu } from "../../ops/labels";
 import {
   RIVERS,
   addDays,
@@ -21,7 +23,7 @@ import { PassabilityMatrix } from "../PassabilityMatrix";
 import { BorderBeam } from "../fx/Effects";
 import { RiskBadge } from "../geo/GeoOverlay";
 import { ForecastChart, Legend, SwatchBox, SwatchLine, type ForecastChartData } from "./Charts";
-import { Card, ErrorNote, HqHeader, ProvTag, Skeleton } from "./ui";
+import { Card, ErrorNote, HqHeader, Skeleton } from "./ui";
 
 const DAY = 86_400_000;
 /** Fact context shown before the run date: enough to read the trend, the 14-day outlook stays large. */
@@ -49,7 +51,6 @@ function FreezeUpCard({ forecast, asOf }: { forecast: RegionForecast; asOf: stri
       title="Прогноз ледостава"
       sub={freezeMethodRu(f.proxy)}
       testId="freeze-up-card"
-      action={<ProvTag p={f.provenance} />}
     >
       <div className="ice-scale" role="img" aria-label={pts.map((p) => `${p.cap}: ${dayMonthRu(p.iso)}`).join(", ")}>
         <div className="ice-track" aria-hidden="true">
@@ -103,16 +104,11 @@ function RouteCard({ node }: { node: ForecastNode }) {
                   <span className="route-anchor muted">Замера нет</span>
                 )}
               </div>
-              {a &&
-                (isFact ? (
-                  <span className="route-src is-fact" title={provHint(a.source)}>
-                    <CheckCircle2 size={14} aria-hidden="true" /> Факт замера
-                  </span>
-                ) : (
-                  <span className="route-src" title={provHint(a.source)}>
-                    Оценка
-                  </span>
-                ))}
+              {a && isFact && (
+                <span className="route-src is-fact">
+                  <CheckCircle2 size={14} aria-hidden="true" /> Замер
+                </span>
+              )}
             </li>
           );
         })}
@@ -203,18 +199,46 @@ export function ForecastTab() {
     return rows.filter((r) => r.value != null);
   }, [test, metrics]);
 
+  // HQ server: the model registry tells whether retraining is available on this stand
+  const modelsQuery = useQuery({ queryKey: ["ops-models"], queryFn: () => opsApi.models(), enabled: ops.server.ready, retry: false, staleTime: 60_000 });
+  const registry = modelsQuery.data ?? null;
+  const [training, setTraining] = useState<string | null>(null);
+
   const refresh = async () => {
     setRefreshing(true);
     setRefreshError(null);
     const t0 = performance.now();
     try {
+      const issue = date ?? asOf;
+      if (ops.server.ready && issue) {
+        // A real inference job on the server: new forecast + alerts, then the views re-read
+        await runJob({ kind: "forecast_inference", region_id: river.regionId, as_of_date: issue, parameters: { force_refresh: true }, idempotency_key: idempotencyKey("fc") });
+        ops.server.refresh();
+      }
       await b.refetchForecast();
-      setRefreshInfo(`Прогноз обновлён за ${Math.round(performance.now() - t0)} мс · ${new Date().toLocaleTimeString("ru-RU")}`);
-      ops.addJournal({ kind: "run", regionId: river.regionId, title: "Обновление прогноза глубины", detail: `Пересчёт прогноза на 14 суток для бассейна ${b.region?.short_name ?? river.regionId}` });
+      const secs = (performance.now() - t0) / 1000;
+      setRefreshInfo(`Прогноз пересчитан за ${secs < 1 ? `${Math.round(secs * 1000)} мс` : `${fmtNum(secs, 1)} с`} · ${new Date().toLocaleTimeString("ru-RU")}`);
+      if (!ops.server.ready) ops.addJournal({ kind: "run", regionId: river.regionId, title: "Обновление прогноза глубины", detail: `Пересчёт прогноза на 14 суток для бассейна ${b.region?.short_name ?? river.regionId}` });
     } catch (e) {
       setRefreshError(e instanceof Error ? e.message : "Ошибка запроса прогноза");
     } finally {
       setRefreshing(false);
+    }
+  };
+
+  const retrain = async () => {
+    setRetrainNote(true);
+    if (!ops.server.ready || !registry?.training.available) return;
+    setTraining("Обучение запущено…");
+    try {
+      const job = await runJob({ kind: "model_training", parameters: { profile: "fast" }, idempotency_key: idempotencyKey("train") }, (j) =>
+        setTraining(j.status === "running" ? "Идёт обучение модели…" : "Обучение в очереди…")
+      );
+      setTraining(`Обучение завершено: ${job.result_ref?.id ?? "новая версия"} опубликована`);
+      void modelsQuery.refetch();
+      ops.server.refresh();
+    } catch (e) {
+      setTraining(e instanceof Error ? `Обучение не удалось: ${e.message}` : "Обучение не удалось");
     }
   };
 
@@ -251,7 +275,7 @@ export function ForecastTab() {
         <>
           <Card
             title={`Глубина на перекате: ${node.limiting_shoal}`}
-            sub={`Прогноз глубины на 14 суток от ${dayMonthRu(asOf)} · ${sourceLabel(node.hydropost_status)}`}
+            sub={`Прогноз глубины на 14 суток от ${dayMonthRu(asOf)}`}
             testId="forecast-card"
             className="beam-host"
             action={
@@ -337,10 +361,10 @@ export function ForecastTab() {
                           <dd>{metrics.model_type}</dd>
                         </div>
                       )}
-                      {fc.model_version && (
+                      {(registry?.active_version ?? fc.model_version) && (
                         <div className="metric-row">
                           <dt>Версия модели</dt>
-                          <dd className="mono small">{fc.model_version}</dd>
+                          <dd className="mono small">{registry?.active_version ?? fc.model_version}</dd>
                         </div>
                       )}
                       {(fc.issued_at ?? fc.as_of_date) && (
@@ -379,7 +403,7 @@ export function ForecastTab() {
                     <RefreshCw size={14} aria-hidden="true" className={refreshing ? "spin" : ""} />
                     {refreshing ? "Обновление…" : "Обновить прогноз"}
                   </button>
-                  <button type="button" className="ui-btn" onClick={() => setRetrainNote((v) => !v)} aria-expanded={retrainNote} data-testid="forecast-retrain">
+                  <button type="button" className="ui-btn" onClick={() => void retrain()} aria-expanded={retrainNote} data-testid="forecast-retrain">
                     <Cpu size={14} aria-hidden="true" /> Переобучить модель
                   </button>
                 </div>
@@ -387,8 +411,12 @@ export function ForecastTab() {
                 {refreshError && <ErrorNote text={refreshError} />}
                 {retrainNote && (
                   <div className="info-note" role="status" data-testid="retrain-status">
-                    Переобучение недоступно из интерфейса: в офлайн-прототипе нет эндпоинта обучения. Модель обучается отдельным пайплайном
-                    <code> make train</code> (<code>python -m ml.train</code>, walk-forward с тестом на 2026) и подхватывается сервисом по новой контрольной сумме.
+                    {training ??
+                      (ops.server.ready
+                        ? registry?.training.available
+                          ? "Готово к запуску обучения"
+                          : "Переобучение на этом стенде выключено: работает опубликованная версия модели. Новая версия появится после обучения на сервере штаба."
+                        : "Сервер штаба недоступен: переобучение запускается только на сервере.")}
                   </div>
                 )}
               </div>

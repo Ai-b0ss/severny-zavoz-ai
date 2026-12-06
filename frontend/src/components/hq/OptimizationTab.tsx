@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Play, ShieldAlert, X } from "lucide-react";
 import {
   api,
@@ -8,13 +8,15 @@ import {
   type ParetoStrategy,
   type RerouteAction,
 } from "../../api/client";
+import { idempotencyKey, OpsApiError, opsApi, runJob, type Objective, type PlanComparison, type Recommendation } from "../../api/ops";
 import { useOps } from "../../ops/context";
+import { humanizePlanText } from "../../ops/labels";
 import { RIVERS, fmtNum, newId, nodeMatchesFilter } from "../../ops/model";
 import { MEASURE_RU, groupByTransport, type CargoOnlyGroup, type TransportGroup } from "../../ops/transport";
 import { DecisionPassport411 } from "../DecisionPassport411";
 import { BorderBeam } from "../fx/Effects";
 import { TransportLoadIcon } from "../TransportLoadIcon";
-import { Card, ErrorNote, HqHeader, ProvTag } from "./ui";
+import { Card, ErrorNote, HqHeader } from "./ui";
 
 type Goal = "volume" | "cost" | "risk" | "balanced";
 
@@ -38,7 +40,12 @@ const MEASURES: Array<{ id: MeasureKey; label: string; hint: string }> = [
   { id: "winter", label: "Зимники", hint: "WINTER_ROAD" },
 ];
 
+/** Goal of the form → objective of the HQ server optimiser. */
+const OBJECTIVE: Record<Goal, Objective> = { volume: "max_delivery", cost: "min_cost", risk: "min_risk", balanced: "balanced" };
+
 interface RunResult {
+  /** Immutable plan saved by the HQ server (null when the server storage is off). */
+  serverPlanId: string | null;
   portfolio: ParetoPortfolioResponse;
   wallMs: number;
   goal: Goal;
@@ -91,22 +98,51 @@ export function OptimizationTab() {
   const run = useMutation({
     mutationFn: async (): Promise<RunResult> => {
       const t0 = performance.now();
-      const portfolio = await api.postParetoPortfolio(regionId, {
-        excluded_actions: excluded,
-        allow_lighterage: allowed.lighterage,
-        allow_winter_road: allowed.winter,
-      });
-      return { portfolio, wallMs: performance.now() - t0, goal, regionId, excluded, allowLighterage: allowed.lighterage, allowWinter: allowed.winter };
+      // The HQ server solves and stores the plan for the date (job), the portfolio gives the alternatives
+      const serverJob =
+        ops.server.ready && ops.date
+          ? runJob({
+              kind: "optimization",
+              region_id: regionId,
+              as_of_date: ops.date,
+              idempotency_key: idempotencyKey("opt"),
+              parameters: {
+                objective: OBJECTIVE[goal],
+                max_budget_increase_pct: budgetPct,
+                early_warning_days: 14,
+                excluded_actions: excluded,
+                allow_lighterage: allowed.lighterage,
+                allow_winter_road: allowed.winter,
+                allow_aviation: allowed.aviation,
+                allow_partial_load: allowed.load,
+                allow_reallocation: allowed.reallocate,
+              },
+            })
+          : Promise.resolve(null);
+      const [portfolio, job] = await Promise.all([
+        api.postParetoPortfolio(regionId, {
+          excluded_actions: excluded,
+          allow_lighterage: allowed.lighterage,
+          allow_winter_road: allowed.winter,
+        }),
+        serverJob,
+      ]);
+      const serverPlanId = job?.result_ref?.type === "plan" ? job.result_ref.id : null;
+      return { serverPlanId, portfolio, wallMs: performance.now() - t0, goal, regionId, excluded, allowLighterage: allowed.lighterage, allowWinter: allowed.winter };
     },
     onSuccess: (r) => {
       setResult(r);
       setQuote(null);
       setDecision(null);
+      if (r.serverPlanId) {
+        ops.server.refresh();
+        return;
+      }
       ops.addJournal({
         kind: "run",
         regionId: r.regionId,
         title: "Запуск оптимизации плана",
-        detail: `Цель: ${GOALS.find((g) => g.id === r.goal)?.label}; исключено мер: ${r.excluded.length}; баржи ${r.allowLighterage ? "да" : "нет"}, зимники ${r.allowWinter ? "да" : "нет"}; ${Math.round(r.wallMs)} мс`,
+        detail: `Цель: ${GOALS.find((g) => g.id === r.goal)?.label}; исключено мер: ${r.excluded.length}; баржи ${r.allowLighterage ? "да" : "нет"}, зимники ${r.allowWinter ? "да" : "нет"}`,
       });
     },
   });
@@ -245,7 +281,7 @@ export function OptimizationTab() {
               {run.isPending
                 ? "Оптимизатор сравнивает стратегии…"
                 : result
-                  ? `Готово за ${Math.round(result.wallMs)} мс (расчёт плана ${fmtNum(result.portfolio.compute_ms, 1)} мс)`
+                  ? "Расчёт готов"
                   : "Расчёт ещё не запускался"}
             </span>
           </div>
@@ -265,15 +301,13 @@ export function OptimizationTab() {
                 title={`Рекомендация: ${goalSpec.label}`}
                 sub={`Стратегия портфеля: ${chosen.label_ru}`}
                 testId="opt-result"
-                action={<span className={`slo slo-${chosen.slo_411fz_status}`} title={`Статус проверки 411-ФЗ: ${chosen.slo_411fz_status}`}>411-ФЗ: {SLO_RU[chosen.slo_411fz_status] ?? chosen.slo_411fz_status}</span>}
+                action={<span className={`slo slo-${chosen.slo_411fz_status}`}>411-ФЗ: {SLO_RU[chosen.slo_411fz_status] ?? chosen.slo_411fz_status}</span>}
               >
-                <p>{chosen.hypothesis_ru}</p>
-                <p className="muted">{chosen.tradeoff_ru}</p>
+                <p>{humanizePlanText(chosen.hypothesis_ru)}</p>
                 <div className="kv-row tnum">
-                  <span>Δ бюджета: <b>{fmtNum(chosen.delta_cost_mln_rub, 1)} млн ₽ ({fmtNum(chosen.delta_cost_pct ?? null, 1)}%)</b></span>
-                  <span>Δ авиарейсов: <b>{fmtNum(chosen.delta_aviation_flights ?? null)}</b></span>
-                  <span>Δ кат. 1 до ледостава: <b>{fmtNum(chosen.delta_cat1_timely_pre_freeze_pct ?? null, 1)} п.п.</b></span>
-                  <ProvTag p={chosen.provenance ?? "MODEL"} />
+                  <span>Изменение бюджета: <b>{fmtNum(chosen.delta_cost_mln_rub, 1)} млн ₽ ({fmtNum(chosen.delta_cost_pct ?? null, 1)}%)</b></span>
+                  <span>Изменение авиарейсов: <b>{fmtNum(chosen.delta_aviation_flights ?? null)}</b></span>
+                  <span>Груз 1-й категории до ледостава: <b>{fmtNum(chosen.delta_cat1_timely_pre_freeze_pct ?? null, 1)} п.п.</b></span>
                 </div>
                 {overBudget && (
                   <div className="warn-note" role="status" data-testid="opt-over-budget">
@@ -289,6 +323,8 @@ export function OptimizationTab() {
                   <BAColumn title={`После · ${chosen.label_ru}`} groups={after?.groups ?? []} cargo={after?.cargo ?? []} />
                 </div>
               </Card>
+
+              {result.serverPlanId && <ServerPlanCard planId={result.serverPlanId} />}
 
               {targetNode && b.plan && b.forecast && (
                 <Card title="Почему так: паспорт решения" sub={targetNode.node_name} testId="opt-passport">
@@ -314,7 +350,7 @@ export function OptimizationTab() {
                 ) : (
                   <div className="quote" data-testid="opt-quote">
                     <p>
-                      Оценка решения: Δ {fmtNum(quote.delta_cost_mln_rub, 1)} млн ₽, авиарейсы {fmtNum(quote.delta_aviation_flights)}, требования 411-ФЗ —{" "}
+                      Оценка решения: бюджет {fmtNum(quote.delta_cost_mln_rub, 1)} млн ₽, авиарейсы {fmtNum(quote.delta_aviation_flights)}, требования 411-ФЗ —{" "}
                       <b>{SLO_RU[quote.slo_411fz_status] ?? quote.slo_411fz_status}</b>, уровень <b>{quote.risk_tier === "red" ? "красный" : "зелёный"}</b>.
                     </p>
                     {quote.price_of_override_ru && <p className="muted small">{quote.price_of_override_ru}</p>}
@@ -405,4 +441,145 @@ function FilterNote({ filterActive, actions }: { filterActive: boolean; actions:
   if (!filterActive || !actions.length) return null;
   const n = actions.filter((a) => nodeMatchesFilter(a.river, filter)).length;
   return <p className="muted small">Оптимизация выполняется по бассейну целиком; мер на выбранной реке: {n} из {actions.length}.</p>;
+}
+
+/* ------------------------------------------------------------ HQ server plan */
+
+function fmtSigned(v: number | null | undefined, digits = 1): string {
+  if (v == null) return "—";
+  return `${v > 0 ? "+" : ""}${fmtNum(v, digits)}`;
+}
+
+/**
+ * The plan saved by the HQ server: «До / После» totals and its recommendations, each accepted
+ * (through the same LATCH commit on the server) or rejected with a reason.
+ */
+function ServerPlanCard({ planId }: { planId: string }) {
+  const ops = useOps();
+  const qc = useQueryClient();
+  const recs = useQuery({ queryKey: ["ops-recs", planId], queryFn: () => opsApi.recommendations(planId) });
+  const cmp = useQuery({ queryKey: ["ops-cmp", planId], queryFn: () => opsApi.comparison(planId), retry: false });
+  // Reason box: rejecting always needs one; accepting needs one when the server marks the plan as costly
+  const [reasonFor, setReasonFor] = useState<{ id: string; decision: "accept" | "reject" } | null>(null);
+  const [why, setWhy] = useState("");
+  const decide = useMutation({
+    mutationFn: (v: { rec: Recommendation; decision: "accept" | "reject"; reason?: string }) =>
+      opsApi.decide(v.rec.recommendation_id, {
+        decision: v.decision,
+        reason: v.reason,
+        expected_version: v.rec.version,
+        idempotency_key: idempotencyKey("dec"),
+      }),
+    onError: (err, v) => {
+      if (err instanceof OpsApiError && err.code === "red_gate_confirmation_required") setReasonFor({ id: v.rec.recommendation_id, decision: "accept" });
+    },
+    onSuccess: () => {
+      setReasonFor(null);
+      setWhy("");
+      void qc.invalidateQueries({ queryKey: ["ops-recs", planId] });
+      ops.server.refresh();
+    },
+  });
+  const totals = cmp.data?.status === "available" ? cmp.data.totals : null;
+  const rows: Array<[string, keyof NonNullable<PlanComparison["totals"]>["before"], string, number]> = [
+    ["Выполнение плана", "completion_pct", "%", 1],
+    ["Кат. 1 вовремя до ледостава", "cat1_timely_pre_freeze_pct", "%", 1],
+    ["Транспортные затраты", "transport_cost_mln_rub", "млн ₽", 1],
+    ["Авиарейсы", "aviation_flights_count", "", 0],
+    ["Недовоз", "unmet_tons", "т", 0],
+  ];
+  const items = recs.data?.items ?? [];
+  return (
+    <Card title="План сервера штаба" sub="Сохранённый план на выбранную дату и его рекомендации" testId="opt-server-plan">
+      {cmp.data?.status === "comparison_unavailable" && <p className="muted">{cmp.data.reason_ru ?? "Сравнение недоступно"}</p>}
+      {totals && (
+        <table className="reco-table" data-testid="opt-server-totals">
+          <thead>
+            <tr>
+              <th>Показатель</th>
+              <th>До</th>
+              <th>После</th>
+              <th>Изменение</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(([label, key, unit, digits]) => (
+              <tr key={key}>
+                <td>{label}</td>
+                <td className="tnum">{fmtNum(totals.before[key], digits)} {unit}</td>
+                <td className="tnum">{fmtNum(totals.after[key], digits)} {unit}</td>
+                <td className="tnum">{fmtSigned((totals.after[key] ?? 0) - (totals.before[key] ?? 0), digits)} {unit}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {recs.isLoading && <p className="muted">Загрузка рекомендаций…</p>}
+      {items.length > 0 && (
+        <ul className="srv-recs" data-testid="opt-server-recs">
+          {items.map((r) => (
+            <li key={r.recommendation_id} className="srv-rec" data-status={r.status}>
+              <div className="srv-rec-head">
+                <strong>{humanizePlanText(r.description_ru)}</strong>
+                <span className={`srv-rec-status is-${r.status}`}>
+                  {r.status === "accepted" ? "Принята" : r.status === "rejected" ? "Отклонена" : "Предложена"}
+                </span>
+              </div>
+              {r.reasons_ru[0] && <p className="muted small">{humanizePlanText(r.reasons_ru[0])}</p>}
+              {r.status === "proposed" && (
+                <div className="btn-row">
+                  <button
+                    type="button"
+                    className="ui-btn ui-btn-primary ui-btn-sm"
+                    disabled={decide.isPending}
+                    onClick={() => decide.mutate({ rec: r, decision: "accept" })}
+                    data-testid="srv-rec-accept"
+                  >
+                    <Check size={14} aria-hidden="true" /> Принять
+                  </button>
+                  <button
+                    type="button"
+                    className="ui-btn ui-btn-sm"
+                    onClick={() =>
+                      setReasonFor(reasonFor?.id === r.recommendation_id && reasonFor.decision === "reject" ? null : { id: r.recommendation_id, decision: "reject" })
+                    }
+                    aria-expanded={reasonFor?.id === r.recommendation_id && reasonFor.decision === "reject"}
+                  >
+                    <X size={14} aria-hidden="true" /> Отклонить
+                  </button>
+                </div>
+              )}
+              {reasonFor?.id === r.recommendation_id && (
+                <div className="quote">
+                  {reasonFor.decision === "accept" && (
+                    <p className="small">Решение заметно увеличивает затраты. Чтобы принять его, укажите причину.</p>
+                  )}
+                  <textarea
+                    className="ui-textarea"
+                    placeholder={reasonFor.decision === "accept" ? "Причина принятия" : "Причина отклонения"}
+                    value={why}
+                    onChange={(e) => setWhy(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="ui-btn ui-btn-sm"
+                    disabled={!why.trim() || decide.isPending}
+                    onClick={() => decide.mutate({ rec: r, decision: reasonFor.decision, reason: why.trim() })}
+                  >
+                    {reasonFor.decision === "accept" ? "Принять с причиной" : "Отклонить с причиной"}
+                  </button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {!recs.isLoading && items.length === 0 && <p className="muted">Рекомендаций по плану нет: действующий план уже оптимален.</p>}
+      {decide.isError && !(decide.error instanceof OpsApiError && decide.error.code === "red_gate_confirmation_required") && (
+        <ErrorNote
+          text={decide.error instanceof OpsApiError && decide.error.code === "version_conflict" ? "Рекомендацию уже изменили: список обновлён" : "Не удалось записать решение"}
+        />
+      )}
+    </Card>
+  );
 }

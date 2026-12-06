@@ -7,6 +7,7 @@ import type {
   RegionItem,
   ReroutePlan,
 } from "../api/client";
+import type { AuditEvent, OpsSnapshot } from "../api/ops";
 import type {
   AlertLifecycle,
   AlertStateMap,
@@ -61,6 +62,14 @@ export interface OpsContextValue {
   /** Node to open in the forecast tab («Открыть в Штабе» from the map). */
   focusNodeId: string | null;
   setFocusNodeId: (id: string | null) => void;
+  /** HQ server (PostgreSQL storage): availability, the snapshot on the date, the unified audit. */
+  server: {
+    ready: boolean;
+    snapshot: OpsSnapshot | null;
+    audit: AuditEvent[];
+    error: string | null;
+    refresh: () => void;
+  };
 }
 
 export const OpsContext = createContext<OpsContextValue | null>(null);

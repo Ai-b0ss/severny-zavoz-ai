@@ -21,6 +21,7 @@ import { averageLoadPct } from "../TransportLoadIcon";
 import { RiskBadge, RiskDot } from "../geo/GeoOverlay";
 import { DataTable } from "./DataTable";
 import { Card, HqHeader, ProvTag } from "./ui";
+import { humanizePlanText } from "../../ops/labels";
 
 type Sub = "deliveries" | "fleet" | "settlements";
 
@@ -221,7 +222,6 @@ export function MonitoringTab() {
       { id: "fact", header: "Завезено 2026", accessorFn: (r) => r.factPct, cell: ({ row }) => <span className="tnum">{fmtNum(row.original.delivered)} т · {fmtPct(row.original.factPct)}</span> },
       { id: "depth", header: "Глубина на дату", accessorFn: (r) => r.depth, cell: ({ getValue }) => <span className="tnum">{getValue() == null ? "нет данных" : `${getValue()} см`}</span> },
       { id: "stock", header: "Остаток склада", enableSorting: false, cell: () => <span className="muted">нет данных складов</span> },
-      { id: "prov", header: "Источник", accessorFn: (r) => r.provenance, cell: ({ getValue }) => <ProvTag p={getValue() as string} /> },
     ],
     []
   );
@@ -252,7 +252,7 @@ export function MonitoringTab() {
             initialSort={[{ id: "status", desc: true }]}
             renderDetail={(r) => (
               <div className="alert-detail">
-                <p>{r.explanation_ru}</p>
+                <p>{humanizePlanText(r.explanation_ru)}</p>
                 <p className="muted small">
                   {r.measure_label_ru} · глубина {fmtNum(r.physical_depth_cm ?? null)} см · осадка {fmtNum(r.required_draft_cm ?? null)} см · запас под килем {fmtNum(r.under_keel_clearance_cm ?? null)} см · <ProvTag p={r.provenance} />
                 </p>
@@ -270,7 +270,7 @@ export function MonitoringTab() {
               <div className="alert-detail">
                 <p>{r.name}</p>
                 <p className="muted small">
-                  Расчётный тип флота из данных региона (<ProvTag p={r.provenance} />). Фактические позиции судов (GPS/АИС) в прототип не поступают — показан модельный план рейсов.
+                  Расчётный тип флота из данных региона. Фактические позиции судов (GPS/АИС) в прототип не поступают — показан план рейсов.
                 </p>
               </div>
             )}

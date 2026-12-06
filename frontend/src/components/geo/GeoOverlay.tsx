@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowRight,
   CalendarClock,
   ChevronDown,
   ChevronLeft,
@@ -206,7 +205,6 @@ export function GeoBrief({
                         {b.alerts} {alertsWord(b.alerts)}
                       </span>
                     )}
-                    <ArrowRight size={16} className="geo-brief-go" aria-hidden="true" />
                   </button>
                 </li>
               );

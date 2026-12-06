@@ -364,7 +364,7 @@ export function deriveAlerts(
         detail:
           sh.summary_ru ??
           `Источник: ${sourceLabel(sh.status)}${sh.data_health_score != null ? `, качество данных ${Math.round(sh.data_health_score * 100)}%` : ""}${
-            sh.active_source_chain?.length ? `; цепочка: ${sh.active_source_chain.join(" → ")}` : ""
+            sh.active_source_chain?.length ? `; цепочка: ${sh.active_source_chain.join(", ")}` : ""
           }.`,
         regionId,
         ...at(n),

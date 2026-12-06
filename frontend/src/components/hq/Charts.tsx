@@ -3,7 +3,6 @@
  * a legend + direct labels for identity (grey hues alone never carry meaning), hover tooltips.
  */
 import { useCallback, useId, useRef, useState, type ReactNode } from "react";
-import { provHint, provLabel, provTone } from "../../ops/labels";
 
 /* ------------------------------------------------------------ helpers */
 
@@ -333,23 +332,16 @@ export function PairedBars({ metrics, labelA, labelB }: { metrics: PairedMetric[
       {metrics.map((m) => {
         const max = niceMax(Math.max(m.a ?? 0, m.b ?? 0) * 1.1);
         const h = 150;
-        const bar = (v: number | null, cls: string, label: string, prov: string) => {
+        const bar = (v: number | null, cls: string, label: string, _prov: string) => {
           const bh = v == null ? 0 : Math.max(2, (v / max) * h);
           return (
-            <div className={`pb-col ${v == null ? "is-empty" : ""}`} title={`${label}: ${v == null ? "не учитывалось" : `${m.format(v)} ${m.unit}`}${prov ? ` · ${provLabel(prov)}` : ""}`}>
+            <div className={`pb-col ${v == null ? "is-empty" : ""}`} title={`${label}: ${v == null ? "не учитывалось" : `${m.format(v)} ${m.unit}`}`}>
               <span className="pb-val tnum">{v == null ? "—" : m.format(v)}</span>
               <div className="pb-track" style={{ height: h }}>
                 {v != null && <div className={`pb-bar ${cls}`} style={{ height: bh }} />}
               </div>
               <span className="pb-cap">{label}</span>
-              {prov && v != null ? (
-                <span className={`prov-tag prov-t-${provTone(prov)}`} title={provHint(prov)}>
-                  <i className="prov-dot" aria-hidden="true" />
-                  {provLabel(prov)}
-                </span>
-              ) : (
-                <span className="prov-tag">не учитывалось</span>
-              )}
+              {v == null && <span className="prov-tag">не учитывалось</span>}
             </div>
           );
         };
@@ -366,7 +358,7 @@ export function PairedBars({ metrics, labelA, labelB }: { metrics: PairedMetric[
               {bar(m.b, "is-b", labelB, m.provenanceB)}
             </div>
             <div className={`pb-delta tnum ${delta == null ? "" : good ? "is-good" : "is-bad"}`}>
-              {delta == null ? "Сравнение недоступно" : `Δ ${delta > 0 ? "+" : delta < 0 ? "−" : ""}${m.format(Math.abs(delta))} ${m.unit}`}
+              {delta == null ? "Сравнение недоступно" : `Разница ${delta > 0 ? "+" : delta < 0 ? "−" : ""}${m.format(Math.abs(delta))} ${m.unit}`}
             </div>
           </figure>
         );

@@ -71,7 +71,6 @@ import {
   type VehicleKind,
 } from "../utils/vehicles";
 import { depthAt } from "../utils/horizon";
-import { sourceLabel } from "../ops/labels";
 import type { RiskStatus } from "../ops/model";
 import { GLOBE_OVERVIEW_EVENT } from "./QuickJumpModal";
 
@@ -245,10 +244,6 @@ const REGION_CAMERAS: Record<string, CameraSpec> = {
   },
 };
 
-/** lucide ArrowRight as static markup for the DOM-built map popups (16 px, inherits the text colour). */
-const ARROW_RIGHT_SVG =
-  '<svg class="pop-arrow" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>';
-
 /** Quick river jumps land here or closer: the zoom where the basin satellite tiles are crisp. */
 const RIVER_FLY_MIN_ZOOM = 6.2;
 
@@ -323,7 +318,7 @@ function buildNodePopup(
     // «Бар р. Яна / Нижнеянск (входной перекат)» → the settlement after the slash
     const alias = n.node_name.split("/")[1]?.split("(")[0].trim() ?? "";
     const place = /перекат/i.test(alias) ? "" : alias;
-    sub.textContent = [place, shoalText, sourceLabel(n.hydropost_status)].filter(Boolean).join(" · ");
+    sub.textContent = [place, shoalText].filter(Boolean).join(" · ");
     el.append(grid, sub);
   }
   const btn = document.createElement("button");
@@ -331,7 +326,6 @@ function buildNodePopup(
   btn.className = "alert-pop-btn node-pop-btn";
   btn.setAttribute("data-testid", "node-open-hq");
   btn.append(document.createTextNode("Открыть в Штабе"));
-  btn.insertAdjacentHTML("beforeend", ARROW_RIGHT_SVG);
   btn.addEventListener("click", (e) => {
     e.stopPropagation();
     opts.onOpen();
@@ -1526,7 +1520,7 @@ export function ArcticMap({
       const popup = new maplibregl.Popup({ offset: 14, closeOnClick: false }).setHTML(`
         <div class="map-popup-body">
           <div class="map-popup-title">${escapeHtml(sar.name)}</div>
-          <div class="map-popup-meta">${escapeHtml(sar.sensor)} · ${escapeHtml(sar.provenance)}</div>
+          <div class="map-popup-meta">${escapeHtml(sar.sensor)}</div>
           ${sar.river ? `<div>Река: <strong>${escapeHtml(sar.river)}</strong> · Орбита: <strong class="mono">${escapeHtml(sar.orbitDate)}</strong></div>` : `<div>Орбита: <strong class="mono">${escapeHtml(sar.orbitDate)}</strong></div>`}
           <div>Площадь отмели: <strong class="mono">${escapeHtml(fmtSarArea(sar.areaKm2))}</strong> · <strong class="mono">${escapeHtml(fmtSarSignal(sar))}</strong></div>
           <div>Облачность S2 в тот же день: <strong class="mono">${escapeHtml(cloud)}</strong> — радар её пробивает</div>
@@ -1886,7 +1880,7 @@ export function ArcticMap({
     if (cam.bounds) {
       // Leave room for the river brief on the left and the compact timeline bar at the bottom
       const wide = map.getContainer().clientWidth > 900;
-      const padding = { top: 82, bottom: 80, left: wide ? 340 : 48, right: wide ? 84 : 48 };
+      const padding = { top: 82, bottom: 80, left: wide ? 380 : 48, right: wide ? 84 : 48 };
       const fit = map.cameraForBounds(cam.bounds, { padding, maxZoom: 6.75, bearing: cam.bearing });
       const sw = cam.bounds[0];
       const ne = cam.bounds[1];
@@ -2364,7 +2358,6 @@ export function ArcticMap({
         btn.type = "button";
         btn.className = "alert-pop-btn";
         btn.append(document.createTextNode("Открыть в Штабе"));
-        btn.insertAdjacentHTML("beforeend", ARROW_RIGHT_SVG);
         btn.setAttribute("data-testid", "alert-open-hq");
         btn.addEventListener("click", () => onAlertOpenRef.current?.(pin.id));
         row.append(head, body, btn);
@@ -2931,7 +2924,6 @@ export function ArcticMap({
               <>
                 <div className="map-sar-head">
                   <strong>{hoveredSar.name}</strong>
-                  <span className="badge badge-sar mono">{hoveredSar.provenance}</span>
                 </div>
                 <div className="map-sar-meta mono">
                   <span>{hoveredSar.sensor}</span>

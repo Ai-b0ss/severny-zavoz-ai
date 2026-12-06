@@ -9,7 +9,7 @@ import {
   type ColumnDef,
   type SortingState,
 } from "@tanstack/react-table";
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronRight, Search } from "lucide-react";
+import { ChevronDown, ChevronRight, ChevronsUpDown, ChevronUp, Search } from "lucide-react";
 
 /** Shared table: global search, sortable headers, optional row expansion; filters live above it. */
 export function DataTable<T>({
@@ -83,7 +83,7 @@ export function DataTable<T>({
                       {canSort ? (
                         <button type="button" className="dt-sort" onClick={h.column.getToggleSortingHandler()}>
                           {flexRender(h.column.columnDef.header, h.getContext())}
-                          {sorted === "asc" ? <ArrowUp size={12} /> : sorted === "desc" ? <ArrowDown size={12} /> : <ArrowUpDown size={12} className="dt-sort-idle" />}
+                          {sorted === "asc" ? <ChevronUp size={13} /> : sorted === "desc" ? <ChevronDown size={13} /> : <ChevronsUpDown size={13} className="dt-sort-idle" />}
                         </button>
                       ) : (
                         flexRender(h.column.columnDef.header, h.getContext())

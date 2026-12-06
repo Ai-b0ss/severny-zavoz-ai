@@ -55,8 +55,8 @@ const DOT_CHANNEL_STYLE: React.CSSProperties = { background: "#22d3ee" };
 const DOT_SHOALS_STYLE: React.CSSProperties = { background: "#fb4844" };
 const STAC_WRAP_STYLE: React.CSSProperties = { overflowWrap: "anywhere" };
 const LIGHTBOX_HEAD_STYLE: React.CSSProperties = { marginBottom: 10 };
-const LIGHTBOX_TITLE_STYLE: React.CSSProperties = { fontSize: 14 };
-const SCENE_DATE_STYLE: React.CSSProperties = { fontSize: 11.5 };
+const LIGHTBOX_TITLE_STYLE: React.CSSProperties = { fontSize: 16 };
+const SCENE_DATE_STYLE: React.CSSProperties = { fontSize: 13 };
 const BADGE_ROW_STYLE: React.CSSProperties = {
   display: "flex",
   gap: 6,
@@ -65,7 +65,7 @@ const BADGE_ROW_STYLE: React.CSSProperties = {
   justifyContent: "flex-end",
 };
 const DELTA_SUB_STYLE: React.CSSProperties = {
-  fontSize: 10.5,
+  fontSize: 12,
   lineHeight: "14px",
   color: "var(--text-muted)",
 };
@@ -493,7 +493,7 @@ export const SentinelCompareSlider = memo(function SentinelCompareSlider({
             className={`seg-btn tabular-nums ${mode === "wipe" ? "active" : ""}`}
             onClick={handleModeWipe}
           >
-            Шторка {derived.hiDateShort} ↔ {derived.loDateShort}
+            Шторка {derived.hiDateShort} / {derived.loDateShort}
           </button>
           <button
             type="button"
@@ -659,7 +659,7 @@ export const SentinelCompareSlider = memo(function SentinelCompareSlider({
           {sentinel.high_water.water_area_km2 != null &&
             sentinel.low_water.water_area_km2 != null && (
               <span className="mono tabular-nums" style={DELTA_SUB_STYLE}>
-                {fmt2(sentinel.high_water.water_area_km2)} → {fmt2(sentinel.low_water.water_area_km2)}{" "}
+                {fmt2(sentinel.high_water.water_area_km2)} / {fmt2(sentinel.low_water.water_area_km2)}{" "}
                 км²
               </span>
             )}
@@ -674,7 +674,7 @@ export const SentinelCompareSlider = memo(function SentinelCompareSlider({
             {fmtSigned(sentinel.delta.width_change_pct)}%
           </strong>
           <span className="mono tabular-nums" style={DELTA_SUB_STYLE}>
-            {fmtInt(derived.hiWidthM)} → {fmtInt(derived.loWidthM)} м ({fmtSigned(derived.widthDeltaM)} м)
+            {fmtInt(derived.hiWidthM)} / {fmtInt(derived.loWidthM)} м ({fmtSigned(derived.widthDeltaM)} м)
           </span>
         </div>
         <div className="sentinel-delta-cell">
@@ -758,7 +758,7 @@ export const SentinelCompareSlider = memo(function SentinelCompareSlider({
         <div className="sentinel-sar-head row-between">
           <div style={{ display: "inline-flex", alignItems: "center", gap: 6, minWidth: 0 }}>
             <Radar size={14} style={ICON_NO_SHRINK} aria-hidden="true" />
-            <strong style={{ fontSize: 12 }}>
+            <strong style={{ fontSize: 14 }}>
               {derived.sar
                 ? `Sentinel-1 SAR RTC · C-band (${derived.sarPols}) сквозь облака`
                 : "Sentinel-1 SAR (C-band · всепогодный контур Арктики)"}
@@ -872,7 +872,7 @@ export const SentinelCompareSlider = memo(function SentinelCompareSlider({
                   {derived.sensorShort} · {sentinel.location}
                 </strong>
                 <div className="card-sub tabular-nums">
-                  {sentinel.high_water.date} ↔ {sentinel.low_water.date}
+                  {sentinel.high_water.date} / {sentinel.low_water.date}
                   {derived.tile ? ` · ${derived.isSarPrimary ? "орбита" : "тайл"} ${derived.tile}` : ""}
                   {derived.transects ? ` · ${fmtInt(derived.transects)} створов` : ""}
                 </div>

@@ -95,7 +95,7 @@
   border-radius: 0;
   background: none;
   color: var(--ui-muted) !important;
-  font: 500 11px/1.2 var(--ui-font);
+  font: 500 12.5px/1.2 var(--ui-font);
   white-space: nowrap;
   cursor: help;
 }
@@ -121,17 +121,17 @@
   height: 100%;
 }
 .kpi-grid-main .kpi-label {
-  font-size: 13px;
+  font-size: 15px;
   color: var(--ui-muted);
 }
 .kpi-grid-main .kpi-value {
-  font-size: 34px;
+  font-size: 39px;
   font-weight: 680;
   letter-spacing: -0.025em;
   margin-top: 4px;
 }
 .kpi-grid-main .kpi-unit {
-  font-size: 15px;
+  font-size: 17px;
 }
 .kpi-good .kpi-value { color: var(--viz-good); }
 .kpi-extra {
@@ -143,7 +143,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
   color: var(--ui-text);
 }
@@ -180,7 +180,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 12.5px;
+  font-size: 14.5px;
   font-weight: 500;
   color: var(--ui-muted);
   transition: color 0.15s ease, gap 0.15s ease;
@@ -204,7 +204,7 @@
   border-radius: 10px;
   border: 1px solid var(--ui-border);
   background: var(--ui-surface);
-  font-size: 12.5px;
+  font-size: 14.5px;
   color: var(--ui-text);
 }
 .status-cap {
@@ -213,7 +213,7 @@
 .status-link {
   cursor: pointer;
   font: inherit;
-  font-size: 12.5px;
+  font-size: 14.5px;
   transition: background 0.15s ease;
 }
 .status-link:hover {
@@ -233,7 +233,7 @@
 .chart-tip {
   min-width: 170px;
   pointer-events: none;
-  font-size: 12px;
+  font-size: 14px;
 }
 .chart-tip .tip-row {
   display: flex;
@@ -281,17 +281,17 @@
   flex-wrap: wrap;
 }
 .reco-head strong {
-  font-size: 14px;
+  font-size: 16px;
 }
 .reco-status {
-  font-size: 12px;
+  font-size: 14px;
   color: var(--ui-muted);
 }
 .reco-table {
   width: 100%;
   border-collapse: collapse;
   table-layout: fixed;
-  font-size: 13px;
+  font-size: 15px;
 }
 .reco-table th,
 .reco-table td {
@@ -304,7 +304,7 @@
   border-bottom: 0;
 }
 .reco-table thead th {
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 500;
   color: var(--ui-muted);
   padding-top: 0;
@@ -335,7 +335,7 @@
   gap: 10px;
 }
 .reco-fleet figcaption {
-  font-size: 11.5px;
+  font-size: 13px;
   color: var(--ui-muted);
   text-align: center;
 }
@@ -359,7 +359,7 @@
   margin-top: 3px;
   padding: 2px 8px;
   border-radius: 999px;
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 600;
 }
 .tip-verdict.is-ok { background: color-mix(in srgb, var(--viz-good) 16%, transparent); color: var(--viz-good); }
@@ -426,7 +426,7 @@
 }
 .fc-chart .fc-asof-label {
   fill: var(--ui-text);
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: 600;
 }
 .fc-chart .fc-hover-dot {
@@ -454,7 +454,7 @@
 }
 .pm-v9 .pm-intro {
   margin: 0;
-  font-size: 12px;
+  font-size: 14px;
   color: var(--ui-muted);
 }
 .pm-v9 .pm-grid {
@@ -469,7 +469,7 @@
 .pm-v9 .pm-label {
   align-items: center;
   padding-right: 10px;
-  font-size: 12.5px;
+  font-size: 14.5px;
   color: var(--ui-text);
 }
 .pm-v9 .pm-name {
@@ -478,11 +478,11 @@
 }
 .pm-v9 .pm-draft {
   color: var(--ui-muted);
-  font-size: 11.5px;
+  font-size: 13px;
 }
 .pm-v9 .pm-head .pm-label {
   color: var(--ui-muted);
-  font-size: 11.5px;
+  font-size: 13px;
 }
 .pm-v9 .pm-day {
   font-family: var(--ui-font);
@@ -499,7 +499,7 @@
   left: 0;
   bottom: 5px;
   white-space: nowrap;
-  font-size: 11.5px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
@@ -543,13 +543,13 @@
   min-width: 200px;
 }
 .pm-v9 .pm-foot {
-  font-size: 12px;
+  font-size: 14px;
   color: var(--ui-muted);
   align-items: center;
 }
 .pm-v9 .pm-readout {
   color: var(--ui-text);
-  font-size: 12.5px;
+  font-size: 14.5px;
 }
 
 /* ---------- freeze-up mini scale ---------- */
@@ -602,14 +602,14 @@
   white-space: nowrap;
 }
 .ice-label small {
-  font-size: 11px;
+  font-size: 12.5px;
   color: var(--ui-muted);
 }
 .ice-label b {
-  font-size: 13.5px;
+  font-size: 15.5px;
 }
 .ice-label.ice-p50 b {
-  font-size: 15px;
+  font-size: 17px;
   color: #0284c7;
 }
 :root[data-theme="dark"] .ice-label.ice-p50 b {
@@ -617,7 +617,7 @@
 }
 .ice-note {
   margin: 10px 0 0;
-  font-size: 12px;
+  font-size: 14px;
   color: var(--ui-muted);
   line-height: 1.45;
 }
@@ -642,7 +642,7 @@
   border-bottom: 0;
 }
 .route-day {
-  font-size: 11.5px;
+  font-size: 13px;
   color: var(--ui-muted);
 }
 .route-body {
@@ -650,17 +650,17 @@
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-  font-size: 12.5px;
+  font-size: 14.5px;
 }
 .route-anchor {
   color: var(--ui-muted);
-  font-size: 12px;
+  font-size: 14px;
 }
 .route-src {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 11.5px;
+  font-size: 13px;
   color: var(--ui-muted);
   white-space: nowrap;
   cursor: help;
@@ -691,11 +691,11 @@
   gap: 3px;
 }
 .tech-acc-head strong {
-  font-size: 14.5px;
+  font-size: 16.5px;
   font-weight: 600;
 }
 .tech-acc-head small {
-  font-size: 12.5px;
+  font-size: 14.5px;
   color: var(--ui-muted);
 }
 .tech-acc-head:hover {
@@ -723,7 +723,7 @@
 }
 .tech-h {
   margin: 14px 0 8px;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--ui-muted);
 }
@@ -738,7 +738,7 @@
   gap: 16px;
   padding: 6px 0;
   border-bottom: 1px solid var(--ui-border);
-  font-size: 12.5px;
+  font-size: 14.5px;
 }
 .tech-acc .metric-row dt {
   color: var(--ui-muted);
@@ -751,7 +751,7 @@
 .tech-sources {
   margin: 0;
   padding-left: 16px;
-  font-size: 12px;
+  font-size: 14px;
   color: var(--ui-muted);
   line-height: 1.5;
 }
@@ -788,10 +788,10 @@
   top: 64px;
   left: 14px;
   z-index: 12;
-  width: 300px;
+  width: 340px;
   padding: 4px 0;
   box-shadow: var(--ui-shadow);
-  font-size: 13px;
+  font-size: 15px;
 }
 .geo-brief-head {
   display: flex;
@@ -814,10 +814,10 @@
 }
 .geo-brief-title {
   font-weight: 600;
-  font-size: 13px;
+  font-size: 15px;
 }
 .geo-brief-sub {
-  font-size: 12px;
+  font-size: 14px;
   color: var(--ui-muted);
 }
 .geo-brief:not(.is-open) .geo-legend-chev {
@@ -858,11 +858,11 @@
 }
 .geo-brief-name b {
   font-weight: 600;
-  font-size: 13.5px;
+  font-size: 15.5px;
 }
 .geo-brief-name small {
   overflow: hidden;
-  font-size: 12px;
+  font-size: 14px;
   color: var(--ui-muted);
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -870,7 +870,7 @@
 .geo-brief-alerts {
   padding: 2px 7px;
   border-radius: 999px;
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
   background: var(--risk-unknown-soft, rgba(127, 127, 127, 0.14));
@@ -889,7 +889,7 @@
 }
 .geo-brief-hint {
   margin: 4px 12px 8px;
-  font-size: 12px;
+  font-size: 14px;
   color: var(--ui-muted);
 }
 /* Phones: the top bar's river chips (with status dots) are the quick jump; the map keeps the room */
@@ -902,7 +902,7 @@
 /* ---------- node labels on the map: Inter 13.5 px, firm halo ---------- */
 .map-stage .shoal-pill {
   gap: 6px;
-  font: 600 13.5px/1.1 var(--font-sans);
+  font: 600 15.5px/1.1 var(--font-sans);
   letter-spacing: 0;
   text-shadow:
     0 0 2px var(--map-label-halo),
@@ -911,7 +911,7 @@
     0 1px 3px var(--map-label-halo);
 }
 .map-stage .shoal-depth {
-  font: 600 13px/1.1 var(--font-sans);
+  font: 600 15px/1.1 var(--font-sans);
   font-variant-numeric: tabular-nums;
 }
 .map-stage .shoal-depth[hidden] {
@@ -943,7 +943,7 @@
   background: var(--ui-surface) !important;
   color: var(--ui-text) !important;
   box-shadow: var(--ui-shadow);
-  font: 400 13px/1.4 var(--ui-font);
+  font: 400 15px/1.4 var(--ui-font);
 }
 .node-popup .maplibregl-popup-close-button {
   display: none;
@@ -958,7 +958,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 14px;
+  font-size: 16px;
 }
 .node-pop-dot {
   width: 10px;
@@ -973,7 +973,7 @@
 .node-pop-dot.MEDIUM { background: var(--risk-warn); }
 .node-pop-dot.LOW { background: var(--risk-ok); }
 .node-pop-status {
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--ui-muted);
 }
@@ -996,7 +996,7 @@
   font-variant-numeric: tabular-nums;
 }
 .node-pop-sub {
-  font-size: 12px;
+  font-size: 14px;
   color: var(--ui-muted);
 }
 .node-pop-btn {
@@ -1025,19 +1025,19 @@
   border-radius: inherit;
   background: none;
   color: var(--ui-text);
-  font: 400 13px/1 var(--ui-font);
+  font: 400 15px/1 var(--ui-font);
   white-space: nowrap;
   cursor: pointer;
 }
 .tl-mini strong {
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 600;
 }
 .tl-mini-mode {
   padding: 4px 8px;
   border-radius: 999px;
   background: var(--ui-hover, rgba(127, 127, 127, 0.1));
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 500;
 }
 .tl-mini-open {
@@ -1048,7 +1048,7 @@
   padding: 0 8px 0 10px;
   border-radius: 8px;
   color: var(--ui-muted);
-  font-size: 12.5px;
+  font-size: 14.5px;
   transition: background-color 120ms ease, color 120ms ease;
 }
 .tl-mini:hover .tl-mini-open {
@@ -1092,3 +1092,44 @@
 .app-shell .geo-view .hud-left-stack {
   top: calc(64px + var(--geo-brief-h, 0px));
 }
+
+/* ---------- Server plan recommendations (Оптимизация) ---------- */
+.srv-recs {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.srv-rec {
+  border: 1px solid var(--ui-border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: var(--ui-surface);
+  display: grid;
+  gap: 8px;
+}
+.srv-rec[data-status="accepted"] { border-color: color-mix(in srgb, var(--risk-ok) 45%, var(--ui-border)); }
+.srv-rec[data-status="rejected"] { opacity: 0.72; }
+.srv-rec p { margin: 0; }
+.srv-rec-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 15px;
+  line-height: 1.4;
+}
+.srv-rec-head strong { font-weight: var(--weight-medium); }
+.srv-rec-status {
+  flex: none;
+  font-size: 13px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--ui-soft);
+  color: var(--ui-strong);
+  white-space: nowrap;
+}
+.srv-rec-status.is-accepted { background: color-mix(in srgb, var(--risk-ok) 16%, transparent); color: var(--risk-ok); }
+.srv-rec-status.is-rejected { background: color-mix(in srgb, var(--risk-critical) 12%, transparent); color: var(--risk-critical); }
+.srv-rec .quote { display: grid; gap: 8px; }

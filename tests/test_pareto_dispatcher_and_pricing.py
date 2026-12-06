@@ -85,3 +85,31 @@ def test_as_of_date_is_the_decision_date(client: TestClient):
     resp = client.post("/api/regions/evenkia_2026/pareto", json={"as_of_date": "2026-08-14"})
     assert resp.status_code == 200, resp.text
     assert resp.json()["forecast_issue_date"] == "2026-08-14"
+
+
+def test_max_cat1_strategy_really_maximises_cat1_before_freeze(client: TestClient):
+    """«Макс. Cat-1 до ледостава» is a lexicographic LP: max cat-1 before freeze-up, then min cost.
+
+    It must reach the LP optimum of cat-1 timeliness (the public ``max_delivery`` goal is an upper-bound
+    reference here, it also chases cat-2), and when nothing can be gained it costs no more than «Мин. бюджет».
+    """
+    from backend.main import _get
+    from solver.models import RerouteRequest
+    from solver.optimizer import _compute_plan_core
+
+    for rid in ("yakutia_2026", "evenkia_2026"):
+        by_id = {s["strategy_id"]: s for s in _pareto(client, rid, {})}
+        best = by_id["max_cat1_pre_freeze"]["summary"]
+        base = by_id["min_budget"]["summary"]
+        ref = _compute_plan_core(_get(rid), RerouteRequest(objective="max_delivery"), include_explain=False).summary
+        assert best["cat1_timely_pre_freeze_pct"] >= ref.cat1_timely_pre_freeze_pct - 0.01
+        assert best["cat1_timely_pre_freeze_pct"] >= base["cat1_timely_pre_freeze_pct"] - 0.01
+        if best["cat1_timely_pre_freeze_pct"] <= base["cat1_timely_pre_freeze_pct"] + 0.01:
+            assert best["total_cost_mln_rub"] <= base["total_cost_mln_rub"] + 0.05
+            assert "уже максимальна" in by_id["max_cat1_pre_freeze"]["hypothesis_ru"]
+        else:
+            assert by_id["max_cat1_pre_freeze"]["is_dominated"] is False
+
+    # Yakutia: a real gain exists (Indigirka cat-1 by An-26 before freeze-up instead of the winter road).
+    yak = {s["strategy_id"]: s for s in _pareto(client, "yakutia_2026", {})}
+    assert yak["max_cat1_pre_freeze"]["delta_cat1_timely_pre_freeze_pct"] >= 1.0

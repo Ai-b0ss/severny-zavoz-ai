@@ -994,8 +994,12 @@ def _compute_plan_core(
     include_explain: bool = True,
     extract_lp_duals_only: bool = False,
     transport_budget_total_rub: float | None = None,
+    lp_objective: str | None = None,
 ) -> ReroutePlan:
     """Core unified LP solver + diagnostics + optional explain layer (shadow prices & robustness).
+
+    ``lp_objective`` — internal LP goal (``lp_engine.INTERNAL_OBJECTIVES``) for Pareto strategies;
+    overrides ``req.objective`` for the LP only.
 
     ``transport_budget_total_rub`` — лимит транспортных затрат всего плана (как summary.transport_cost),
     включая уже понесённые до даты решения; LP получает остаток лимита.
@@ -1047,7 +1051,7 @@ def _compute_plan_core(
         allow_lighterage=req.allow_lighterage,
         allow_winter_road=req.allow_winter_road,
         allow_aviation=req.allow_aviation,
-        objective=req.objective,
+        objective=lp_objective or req.objective,
         transport_budget_rub=lp_budget_rub,
         permit_partial=req.allow_partial_load,
         demand_override=remaining_demand,
@@ -1508,8 +1512,10 @@ def compute_pareto_portfolio(
     )
     base_shadow_prices = list(plan_min_budget.shadow_prices)
 
-    reg_cat1 = _region_with_fleet_mults(region, {"WINTER_ROAD": 1.35})
-    plan_max_cat1 = _compute_plan_core(reg_cat1, req, forecast=fc, include_explain=False)
+    # Lexicographic: max cat-1 delivered before freeze-up, then the cheapest such plan.
+    plan_max_cat1 = _compute_plan_core(
+        region, req, forecast=fc, include_explain=False, lp_objective="max_cat1_timely"
+    )
 
     reg_min_avia = _region_with_fleet_mults(region, {"AVIATION_AN26": 2.5})
     plan_min_avia = _compute_plan_core(reg_min_avia, req, forecast=fc, include_explain=False)

@@ -88,3 +88,15 @@ def test_forecast_ice_road_does_not_leak_future_freeze_up_date() -> None:
     assert fc_base["predicted_winter_road_open_date"] == fc_mut["predicted_winter_road_open_date"]
     assert fc_base["predicted_dead_gap_days"] == fc_mut["predicted_dead_gap_days"]
 
+
+def test_operational_risk_endpoint_returns_causal_gap_after_freeze() -> None:
+    """GET /api/regions/{id}/operational-risk возвращает непустой причинный gap_after_freeze_days."""
+    from backend.main import get_region_operational_risk
+
+    res = get_region_operational_risk("yakutia_2026", as_of_date="2026-08-20")
+    assert res["provenance"] == "MODEL"
+    od30 = (res["ice_road_readiness"] or {}).get("opening_dates", {}).get("30t", {})
+    assert isinstance(od30.get("gap_after_freeze_days"), int)
+    assert od30["gap_after_freeze_days"] > 0
+    assert (res["storm_downtime_risk"] or {}).get("expected_storm_days_14d", -1) >= 0.0
+

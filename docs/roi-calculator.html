@@ -49,10 +49,10 @@
 </header>
 
 <div class="presets">
-  <button class="btn active" onclick="applyPreset('lorp_14d', this)">ПАО «ЛОРП» (Якутия) — Осторожный 14 сут (+54,09 / +11,55 млн ₽)</button>
-  <button class="btn" onclick="applyPreset('lorp_stress', this)">ПАО «ЛОРП» (Якутия) — Стресс −20% / TCO 12,0 млн ₽ (+43,27 / +9,24 млн ₽)</button>
-  <button class="btn" onclick="applyPreset('erp_14d', this)">АО «ЕРП» + Край (Эвенкия) — Осторожный 14 сут (+11,24 / +29,93 млн ₽)</button>
-  <button class="btn" onclick="applyPreset('erp_stress', this)">АО «ЕРП» + Край (Эвенкия) — Стресс −20% / TCO 12,0 млн ₽ (+8,99 / +23,94 млн ₽)</button>
+  <button class="btn active" onclick="applyPreset('lorp_14d', this)">ПАО «ЛОРП» (Якутия) — Осторожный 14 сут (+46,59 / +123,67 млн ₽)</button>
+  <button class="btn" onclick="applyPreset('lorp_stress', this)">ПАО «ЛОРП» (Якутия) — Стресс −20% / TCO 12,0 млн ₽ (+37,27 / +98,93 млн ₽)</button>
+  <button class="btn" onclick="applyPreset('erp_14d', this)">АО «ЕРП» + Край (Эвенкия) — Осторожный 14 сут (+21,55 / +52,15 млн ₽)</button>
+  <button class="btn" onclick="applyPreset('erp_stress', this)">АО «ЕРП» + Край (Эвенкия) — Стресс −20% / TCO 12,0 млн ₽ (+17,24 / +41,72 млн ₽)</button>
 </div>
 
 <div class="layout">
@@ -63,8 +63,8 @@
       <input type="range" id="vessels" min="10" max="88" step="1" value="25" />
     </div>
     <div class="field">
-      <div class="field-head"><span>Сэкономлено судо-суток простоя / судно <span class="tag t-model">MODEL</span></span><strong id="vDays">8,76 сут</strong></div>
-      <input type="range" id="days" min="0.50" max="12.00" step="0.01" value="8.76" />
+      <div class="field-head"><span>Сэкономлено судо-суток простоя / судно <span class="tag t-model">MODEL</span></span><strong id="vDays">7,54 сут</strong></div>
+      <input type="range" id="days" min="0.50" max="12.00" step="0.01" value="7.54" />
     </div>
     <div class="field">
       <div class="field-head"><span>Себестоимость содержания судна <span class="tag t-model">MODEL</span></span><strong id="vRate">247 тыс. ₽/сут</strong></div>
@@ -86,8 +86,8 @@
       <input type="range" id="flightCost" min="1.00" max="3.00" step="0.01" value="1.36" />
     </div>
     <div class="field">
-      <div class="field-head"><span>Прочая разница К2 (фрахт/зимник) <span class="tag t-model">MODEL</span></span><strong id="vExtra">-0,69 млн ₽</strong></div>
-      <input type="range" id="extra" min="-20" max="100" step="0.01" value="-0.69" />
+      <div class="field-head"><span>Прочая разница К2 (фрахт/зимник) <span class="tag t-model">MODEL</span></span><strong id="vExtra">+111,4 млн ₽</strong></div>
+      <input type="range" id="extra" min="-20" max="150" step="0.01" value="111.43" />
     </div>
     <div class="field">
       <div class="field-head"><span>Частота маловодных сезонов (Expected Value) <span class="tag t-assump">ASSUMPTION</span></span><strong id="vFreq">1 раз в 3 года</strong></div>
@@ -100,22 +100,22 @@
     <div class="kpis">
       <div class="kpi">
         <div class="sub">Кошелёк 1: Валовая экономия перевозчика</div>
-        <div class="kpi-val blue" id="kFleet">54,1 млн ₽</div>
-        <div class="sub" id="kFleetDays">219,0 судо-сут на лимитирующих перекатах</div>
+        <div class="kpi-val blue" id="kFleet">46,6 млн ₽</div>
+        <div class="sub" id="kFleetDays">188,6 судо-сут на лимитирующих перекатах</div>
       </div>
       <div class="kpi">
         <div class="sub">Кошелёк 1: Чистый эффект (минус TCO)</div>
-        <div class="kpi-val" id="kFleetNet">+44,1 млн ₽</div>
-        <div class="sub" id="kFleetRoi">ROI перевозчика: 4,41× (TCO 10,0 млн ₽)</div>
+        <div class="kpi-val" id="kFleetNet">+36,6 млн ₽</div>
+        <div class="sub" id="kFleetRoi">ROI перевозчика: 3,66× (TCO 10,0 млн ₽)</div>
       </div>
       <div class="kpi">
         <div class="sub">Кошелёк 2: Экономия бюджета субъекта РФ</div>
-        <div class="kpi-val" id="kBudget">11,6 млн ₽</div>
+        <div class="kpi-val" id="kBudget">123,7 млн ₽</div>
         <div class="sub" id="kBudgetSub">предотвращённый авиамост и дозавоз</div>
       </div>
       <div class="kpi">
         <div class="sub">Expected Value (среднегодовой, 3–5 лет)</div>
-        <div class="kpi-val warn" id="kEv">21,9 млн ₽/год</div>
+        <div class="kpi-val warn" id="kEv">56,8 млн ₽/год</div>
         <div class="sub" id="kEvSub">при аномальном сезоне 1 раз в 3 года</div>
       </div>
     </div>
@@ -124,17 +124,17 @@
     <svg id="sensSvg" viewBox="0 0 540 124" style="width:100%;height:126px;"></svg>
 
     <div class="note">
-      <strong>Верификация ставок (100% синхронизация с живым HiGHS LP + Ньюсвендор τ*, <code>data/precomputed_2026.json</code>, горизонт ≤ 14 сут против статус-кво 2026):</strong> себестоимость содержания флота ПАО «ЛОРП» = <code>8,7 млрд ₽ ÷ 207 ед. ÷ 170 сут = 247 тыс. ₽/судо-сут</code> (Осторожный 14 сут: <strong>218,97 судо-сут = +54,09 млн ₽</strong>, в стресс-тесте −20% эффекта / +20% TCO до 12,0 млн ₽ = <code>+43,27 vs 12,0 млн ₽</code> [<strong>+31,27 млн ₽</strong> чистыми, ROI 2,61× standalone], К2 Якутия <strong>+11,55 млн ₽</strong> [стресс −20%: <strong>+9,24 млн ₽</strong>]); окупаемость: <strong>&lt;1 сезона в стресс-год / 0,6 года по EV (p=1/3)</strong>. АО «ЕРП» = <code>210 тыс. ₽/судо-сут</code> (<strong>53,54 судо-сут = +11,24 млн ₽</strong> в 14 сут, <strong>+8,99 млн ₽</strong> в стресс-тесте −20%; К2 край <strong>+29,93 млн ₽</strong>, стресс −20%: <strong>+23,94 млн ₽</strong>). Суммарно 2 региона: <strong>+106,81 млн ₽</strong> (К1 <strong>+65,33</strong>, К2 <strong>+41,48</strong>; стресс −20%: <strong>+85,45 млн ₽</strong>).
+      <strong>Верификация ставок (100% синхронизация с живым симметричным HiGHS LP + ADP + Ньюсвендор τ*, <code>data/precomputed_2026.json</code>, горизонт ≤ 14 сут против статус-кво 2026):</strong> себестоимость содержания флота ПАО «ЛОРП» = <code>8,7 млрд ₽ ÷ 207 ед. ÷ 170 сут = 247 тыс. ₽/судо-сут</code> (Осторожный 14 сут: <strong>188,62 судо-сут = +46,59 млн ₽</strong>, в стресс-тесте −20% эффекта / +20% TCO до 12,0 млн ₽ = <code>+37,27 vs 12,0 млн ₽</code> [<strong>+25,27 млн ₽</strong> чистыми, ROI 2,11× standalone], К2 Якутия <strong>+123,67 млн ₽</strong> [стресс −20%: <strong>+98,93 млн ₽</strong>]); окупаемость: <strong>&lt;1 сезона в стресс-год / 0,6 года по EV (p=1/3)</strong>. АО «ЕРП» = <code>210 тыс. ₽/судо-сут</code> (<strong>102,60 судо-сут = +21,55 млн ₽</strong> в 14 сут, <strong>+17,24 млн ₽</strong> в стресс-тесте −20%; К2 край <strong>+52,15 млн ₽</strong>, стресс −20%: <strong>+41,72 млн ₽</strong>). Суммарно 2 региона: <strong>+243,95 млн ₽</strong> (К1 <strong>+68,13</strong>, К2 <strong>+175,82</strong>; стресс −20%: <strong>+195,16 млн ₽</strong>).
     </div>
   </div>
 </div>
 
 <script>
 const presets = {
-  lorp_14d:    { vessels: 25, days: 8.76, rate: 247, tco: 10.0, flights: 9, flightCost: 1.36, extra: -0.69, freq: 3 },
-  lorp_stress: { vessels: 25, days: 7.01, rate: 247, tco: 12.0, flights: 7, flightCost: 1.36, extra: -0.3, freq: 3 },
-  erp_14d:     { vessels: 12, days: 4.46, rate: 210, tco: 10.0, flights: 0, flightCost: 2.50, extra: 29.9, freq: 3 },
-  erp_stress:  { vessels: 12, days: 3.57, rate: 210, tco: 12.0, flights: 0, flightCost: 2.50, extra: 23.9, freq: 3 },
+  lorp_14d:    { vessels: 25, days: 7.54, rate: 247, tco: 10.0, flights: 9, flightCost: 1.36, extra: 111.43, freq: 3 },
+  lorp_stress: { vessels: 25, days: 6.04, rate: 247, tco: 12.0, flights: 7, flightCost: 1.36, extra: 89.41, freq: 3 },
+  erp_14d:     { vessels: 12, days: 8.55, rate: 210, tco: 10.0, flights: 0, flightCost: 2.50, extra: 52.15, freq: 3 },
+  erp_stress:  { vessels: 12, days: 6.84, rate: 210, tco: 12.0, flights: 0, flightCost: 2.50, extra: 41.72, freq: 3 },
 };
 const ids = ["vessels", "days", "rate", "tco", "flights", "flightCost", "extra", "freq"];
 const fmt = (n, d=1) => n.toLocaleString("ru-RU", { minimumFractionDigits: d, maximumFractionDigits: d });

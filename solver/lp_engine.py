@@ -686,14 +686,14 @@ def optimize(
             if isinstance(_nf_e, dict) and _nf_e.get("p10")
             else freeze
         )
-        node_last_river_dep[str(_n["id"])] = _nf - timedelta(days=int(_n["river_transit_days"]))
+        _river_transit = max(1, int(_n.get("river_transit_days") or 10))
+        node_last_river_dep[str(_n["id"])] = _nf - timedelta(days=_river_transit)
     min_node_last_dep = min(node_last_river_dep.values())
-    std_river_tariff = float(fleet["RIVER_STANDARD"]["tariff_rub_per_ton"])
-    winter_road_tariff = float(fleet["WINTER_ROAD"]["tariff_rub_per_ton"])
-    avia_base_tariff = float(fleet["AVIATION_AN26"]["tariff_rub_per_ton"])
+    std_river_tariff = float(fleet["RIVER_STANDARD"].get("tariff_rub_per_ton") or 0.0)
+    winter_road_tariff = float(fleet["WINTER_ROAD"].get("tariff_rub_per_ton") or 0.0)
+    avia_base_tariff = float(fleet["AVIATION_AN26"].get("tariff_rub_per_ton") or 0.0)
     spread_winter_river = max(0.0, winter_road_tariff - std_river_tariff)
     cat1_perishable_value = perishable_share * max(0.0, avia_base_tariff - winter_road_tariff)
-    is_status_quo_fc = str(forecast.get("forecast_basis", "")) == "STATUS_QUO_PERSISTENCE"
 
     for node in region["nodes"]:
         node_id = node["id"]

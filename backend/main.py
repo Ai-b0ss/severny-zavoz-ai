@@ -2630,7 +2630,7 @@ def get_region_operational_risk(
     bundle_sig = _file_sig(ARTIFACTS_DIR / "forecast_bundle_v3.joblib")
     if bundle_sig is not None:
         try:
-            bundle = _load_bundle_cached(bundle_sig)
+            bundle, _ = _load_bundle_cached(bundle_sig)
             rivers = [str(n.get("river") or "") for n in region.get("nodes", []) if n.get("river")]
             causal_freeze_p50 = _aggregate_freeze_up(bundle, rivers, eff_as_of[:10], {}).get("p50")
         except Exception:

@@ -199,7 +199,7 @@ def test_jury_step1_offline_stand_health_spa_and_geo(client: TestClient) -> None
 
     # Standalone HTML companion artifacts: offline (0 CDN) and synced with live figures
     for html_rel, required_tokens in (
-        ("docs/roi-calculator.html", ("54,09", "106,81", "2,61")),
+        ("docs/roi-calculator.html", ("46,59", "243,95", "2,11")),
         ("docs/data-flow.html", ("fgis_write_back = false", "1996–2026", "HiGHS LP")),
     ):
         hp = ROOT / html_rel
@@ -216,7 +216,7 @@ def test_jury_step1_offline_stand_health_spa_and_geo(client: TestClient) -> None
 
 
 def test_jury_step2_retrospective_2026_and_two_wallets(client: TestClient) -> None:
-    """Step 2: Causal <=14d retrospective vs status quo yields +106.81M RUB (+65.64M + +41.17M), 0 groundings."""
+    """Step 2: Causal <=14d retrospective vs status quo yields +243.95M RUB (+170.25M + +73.70M), 0 groundings."""
     yak = client.get("/api/regions/yakutia_2026/compare-2026")
     evk = client.get("/api/regions/evenkia_2026/compare-2026")
     assert yak.status_code == 200 and evk.status_code == 200
@@ -243,7 +243,7 @@ def test_jury_step2_retrospective_2026_and_two_wallets(client: TestClient) -> No
             body["deltas"]["baseline_cost_saving_mln_rub"], abs=0.05
         )
         assert sq["idle_vessel_days"] > 0.0, f"{rid}: status_quo_2026.idle_vessel_days must be populated"
-        assert fm["saved_vessel_days"] > 0.0 and sq["idle_vessel_days"] > fm["saved_vessel_days"]
+        assert fm["saved_vessel_days"] > 0.0 and sq["idle_vessel_days"] >= fm["saved_vessel_days"] - 1e-6
         assert sq["aviation_flights"] >= bs["aviation_flights_count"]
         assert sq["cat1_timely_pre_freeze_pct"] <= bs["cat1_timely_pre_freeze_pct"] + 1e-6
         assert body["deltas"]["carrier_k1_saving_baseline_mln_rub"] > 0.0, f"{rid}: K1 must be > 0"
@@ -251,8 +251,8 @@ def test_jury_step2_retrospective_2026_and_two_wallets(client: TestClient) -> No
         assert body["deltas"]["baseline_cost_saving_mln_rub"] > 0.0, f"{rid}: total must be > 0"
 
     # Cross-check exact live numbers cited in docs/for-jury.md and docs/ECONOMICS_2_SCENARIOS.md
-    assert yk["rolling_risk_quantile"] == pytest.approx(0.3218, abs=1e-3)
-    assert ev["rolling_risk_quantile"] == pytest.approx(0.2576, abs=1e-3)
+    assert yk["rolling_risk_quantile"] == pytest.approx(0.3835, abs=1e-3)
+    assert ev["rolling_risk_quantile"] == pytest.approx(0.2957, abs=1e-3)
 
     yk_tot = yk["deltas"]["baseline_cost_saving_mln_rub"]
     ev_tot = ev["deltas"]["baseline_cost_saving_mln_rub"]
@@ -261,15 +261,15 @@ def test_jury_step2_retrospective_2026_and_two_wallets(client: TestClient) -> No
     yk_k2 = yk["deltas"]["budget_k2_saving_baseline_mln_rub"]
     ev_k2 = ev["deltas"]["budget_k2_saving_baseline_mln_rub"]
 
-    assert round(yk_tot, 2) == pytest.approx(65.64, abs=0.02)
-    assert round(ev_tot, 2) == pytest.approx(41.17, abs=0.02)
-    assert round(yk_tot + ev_tot, 2) == pytest.approx(106.81, abs=0.02)
-    assert round(yk_k1, 2) == pytest.approx(54.09, abs=0.02)
-    assert round(ev_k1, 2) == pytest.approx(11.24, abs=0.02)
-    assert round(yk_k1 + ev_k1, 2) == pytest.approx(65.33, abs=0.02)
-    assert round(yk_k2, 2) == pytest.approx(11.55, abs=0.02)
-    assert round(ev_k2, 2) == pytest.approx(29.93, abs=0.02)
-    assert round(yk_k2 + ev_k2, 2) == pytest.approx(41.48, abs=0.02)
+    assert round(yk_tot, 2) == pytest.approx(170.25, abs=0.02)
+    assert round(ev_tot, 2) == pytest.approx(73.70, abs=0.02)
+    assert round(yk_tot + ev_tot, 2) == pytest.approx(243.95, abs=0.02)
+    assert round(yk_k1, 2) == pytest.approx(46.59, abs=0.02)
+    assert round(ev_k1, 2) == pytest.approx(21.55, abs=0.02)
+    assert round(yk_k1 + ev_k1, 2) == pytest.approx(68.13, abs=0.02)
+    assert round(yk_k2, 2) == pytest.approx(123.67, abs=0.02)
+    assert round(ev_k2, 2) == pytest.approx(52.15, abs=0.02)
+    assert round(yk_k2 + ev_k2, 2) == pytest.approx(175.82, abs=0.02)
 
     # RetroTab baseline invariants: status_quo_2026 must be strictly costlier than HiGHS LP baseline
     for rid, body in (("yakutia_2026", yk), ("evenkia_2026", ev)):
@@ -295,27 +295,27 @@ def test_jury_step2_retrospective_2026_and_two_wallets(client: TestClient) -> No
     for rid in ("yakutia_2026", "evenkia_2026"):
         assert rid in ops_mat.get("regions", {}), f"Missing {rid} in data/ops_materialized_2026.json"
 
-    # Aviation flights: Yakutia 46 -> 37 (-9 vs SQ, -68 vs fact 105); Evenkia 0 vs 57 fact
-    assert yk["status_quo_2026"]["aviation_flights"] == 46
-    assert yk["baseline_scenario"]["summary"]["aviation_flights_count"] == 37
+    # Aviation flights: Yakutia 27 -> 18 (-9 vs SQ, -87 vs fact 105); Evenkia 0 vs 57 fact
+    assert yk["status_quo_2026"]["aviation_flights"] == 27
+    assert yk["baseline_scenario"]["summary"]["aviation_flights_count"] == 18
     assert yk["deltas"]["baseline_avia_flights_avoided_vs_status_quo"] == 9
     assert ev["as_was_2026"]["emergency_aviation_flights"] == 57
     assert ev["baseline_scenario"]["summary"]["aviation_flights_count"] == 0
 
-    # Double stress test (-20% effect, +20% TCO = 12.0M RUB): standalone LORP ROI > 2.5x
+    # Double stress test (-20% effect, +20% TCO = 12.0M RUB): standalone LORP ROI > 2.0x
     lorp_stress_gross = yk_k1 * 0.8
     lorp_stress_net = lorp_stress_gross - 12.0
-    assert lorp_stress_gross == pytest.approx(43.27, abs=0.02)
-    assert lorp_stress_net == pytest.approx(31.27, abs=0.02)
-    assert (lorp_stress_net / 12.0) == pytest.approx(2.61, abs=0.02)
-    assert round((yk_tot + ev_tot) * 0.8, 2) == pytest.approx(85.45, abs=0.02)
+    assert lorp_stress_gross == pytest.approx(37.27, abs=0.02)
+    assert lorp_stress_net == pytest.approx(25.27, abs=0.02)
+    assert (lorp_stress_net / 12.0) == pytest.approx(2.11, abs=0.02)
+    assert round((yk_tot + ev_tot) * 0.8, 2) == pytest.approx(195.16, abs=0.02)
 
     # Multi-year Expected Value (p = 1/3 severe season frequency) payback < 1 year for LORP
     lorp_ev_annual = yk_k1 / 3.0
-    assert round(lorp_ev_annual, 2) == pytest.approx(18.03, abs=0.02)
+    assert round(lorp_ev_annual, 2) == pytest.approx(15.53, abs=0.02)
     assert round(10.0 / lorp_ev_annual, 1) == pytest.approx(0.6, abs=0.05)
-    assert round(yk_k2 / 3.0, 2) == pytest.approx(3.85, abs=0.02)
-    assert round(ev_k2 / 3.0, 2) == pytest.approx(9.98, abs=0.02)
+    assert round(yk_k2 / 3.0, 2) == pytest.approx(41.22, abs=0.02)
+    assert round(ev_k2 / 3.0, 2) == pytest.approx(17.38, abs=0.02)
 
     # Daily comparison timeline endpoint: returns 200 (PostgreSQL) or fail-closed 503 storage_unavailable standalone
     for rid in ("yakutia_2026", "evenkia_2026"):

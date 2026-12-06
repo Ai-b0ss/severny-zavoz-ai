@@ -35,8 +35,10 @@
   • FastAPI (51 OpenAPI-путь / 54 HTTP-операции, OpenAPI 3.1 без пустых схем) + PostgreSQL Sprint 4B Ops HQ (опц. OPS_DATABASE_URL)
   • React 19 + TypeScript + Vite + нативные SVG + офлайн 3D-глобус / 2D тактическая спутниковая карта
     MapLibre GL JS v5 с анимированными судами, Ан-26 и зимником (SVG Mercator WebGL-фолбэк, 0 CDN)
-  • Геоинформационный центр (3D→2D) + Оперативный штаб (7 вкладок: Обзор · Центр алертов · ML-прогнозы ·
-    Оптимизация [HiGHS LP + DEFERRED + Стресс-тест + What-If + LATCH HITL + A4 Паспорт] · Мониторинг · Ретроспектива · Журнал)
+  • Геоинформационный центр (3D→2D, слои потоков LP / рисков / отмелей ДЗЗ) + Оперативный штаб (7 вкладок:
+    Обзор · Центр алертов · ML-прогнозы · Оптимизация [Парето HiGHS LP + LATCH HITL + A4 Паспорт] · Мониторинг · Ретроспектива · Журнал)
+  • Расширенные REST API-инструменты (/docs): /api/sentinel/{id}{,/image,/shoals} (HTTP 200 для Якутии и Эвенкии),
+    POST /api/stress-test, POST /api/whatif-agent, GET /api/regions/{id}/sensitivity, POST /api/regions/{id}/reroute (DEFERRED, теневые цены)
 ```
 
 ---

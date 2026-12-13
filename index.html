@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Северный завоз AI — Демо и материалы (82-е «Дни науки» НИТУ МИСИС)</title>
+<style>
+  :root {
+    --bg: #F4F7FA; --card: #FFFFFF; --ink: #0F172A; --mute: #475569;
+    --blue: #0062FF; --blue-dark: #004ECC; --rule: #D5DEE8;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    background: var(--bg); color: var(--ink);
+    min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    padding: 20px;
+  }
+  .wrap {
+    width: 100%; max-width: 520px; background: var(--card);
+    border: 1px solid var(--rule); border-top: 6px solid var(--blue);
+    border-radius: 14px; padding: 28px 24px; box-shadow: 0 10px 30px rgba(15,23,42,.06);
+  }
+  .kicker { font-size: 13px; font-weight: 700; color: var(--blue); text-transform: uppercase; letter-spacing: .04em; }
+  h1 { font-size: 26px; font-weight: 800; line-height: 1.15; margin-top: 8px; letter-spacing: -.02em; }
+  .sub { font-size: 15px; color: var(--mute); line-height: 1.4; margin-top: 10px; }
+  .btns { display: flex; flex-direction: column; gap: 12px; margin-top: 24px; }
+  a.btn {
+    display: flex; align-items: center; justify-content: space-between;
+    text-decoration: none; padding: 16px 18px; border-radius: 10px;
+    font-weight: 700; font-size: 16px; transition: transform .12s, background .12s;
+  }
+  a.btn:active { transform: scale(.985); }
+  a.primary { background: var(--blue); color: #fff; }
+  a.primary:hover { background: var(--blue-dark); }
+  a.secondary { background: #F8FAFC; color: var(--ink); border: 1px solid var(--rule); }
+  a.secondary:hover { background: #EEF2F7; }
+  .btn small { display: block; font-size: 12.5px; font-weight: 500; opacity: .85; margin-top: 2px; }
+  .meta {
+    margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--rule);
+    font-size: 13px; color: var(--mute); line-height: 1.45;
+  }
+  .meta b { color: var(--ink); }
+</style>
+</head>
+<body>
+  <main class="wrap">
+    <div class="kicker">82-е «Дни науки» НИТУ МИСИС · Секция 1.2</div>
+    <h1>Северный завоз AI</h1>
+    <p class="sub">Автономная гибридная ИИ-система прогнозирования и принятия решений в условиях высокой неопределённости (411-ФЗ).</p>
+    <div class="btns">
+      <a class="btn primary" href="https://severny-zavoz-severnyzavoz.msk1.amvera.tech" target="_blank" rel="noopener">
+        <div>
+          Открыть живой веб-стенд
+          <small>Интерактивная карта, прогноз на 14 суток и расчёт экономии</small>
+        </div>
+        <span>→</span>
+      </a>
+      <a class="btn secondary" href="https://github.com/Ai-b0ss/severny-zavoz-ai" target="_blank" rel="noopener">
+        <div>
+          Исходный код и расчёты (GitHub)
+          <small>Архитектура, ML-модели, оптимизатор и бэктест 2026</small>
+        </div>
+        <span>→</span>
+      </a>
+    </div>
+    <div class="meta">
+      <b>Глуховский Игорь Семёнович</b> · ББИ-26-6-2 · рук. Мамаева А.А.<br>
+      Доказанный эффект на сезоне 2026: <b>+243,95 млн ₽</b> (0 мелей, 0 срывов 411-ФЗ).
+    </div>
+  </main>
+</body>
+</html>

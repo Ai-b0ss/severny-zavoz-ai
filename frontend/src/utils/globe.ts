@@ -39,7 +39,7 @@ export function nextProjectionMode(prev: "globe" | "mercator", zoom: number): "g
  * existing fitBounds/flyTo frame is unchanged.
  */
 export const GLOBE_PROJECTION = {
-  type: ["interpolate", ["linear"], ["zoom"], GLOBE_ENTER_ZOOM, "vertical-perspective", GLOBE_FLAT_ZOOM, "mercator"],
+  type: ["interpolate", ["linear"], ["zoom"], 2.6, "vertical-perspective", 4.8, "mercator"],
 } as const;
 
 /** Calm idle rotation over the globe. */
@@ -48,10 +48,10 @@ export const GLOBE_SPIN_DEG_PER_S = 5;
 export const GLOBE_SPIN_RESUME_MS = 7000;
 
 /** Cubic Hermite smoothstep — no rubber-band tail at the end of a camera flight. */
-export const smoothstep = (t: number): number => t * t * (3 - 2 * t);
+export const smoothstep = (t: number): number => 0.5 - 0.5 * Math.cos(Math.PI * t);
 
 /** Globe → basin descent timings (380–520 ms, curve 1.25, speed 1.85). */
-export const GLOBE_DESCENT = { duration: 520, curve: 1.25, speed: 1.85 } as const;
+export const GLOBE_DESCENT = { duration: 2800, curve: 1.35, speed: 0.8 } as const;
 
 /**
  * Horizon slant of a point on the globe as seen from the camera centre:
@@ -240,7 +240,7 @@ export class QualityGovernor {
 
   constructor(private readonly map: PixelRatioTarget) {
     const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
-    this.hiDpr = Math.min(dpr, 1.5);
+    this.hiDpr = Math.min(dpr, 1.35);
     this.loDpr = Math.min(dpr, 1.0);
   }
 
@@ -354,7 +354,7 @@ const EMPTY_TILE = Uint8Array.from(
   atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII="),
   (c) => c.charCodeAt(0)
 ).buffer;
-const MAX_TILE_CACHE = 250;
+const MAX_TILE_CACHE = 1200;
 const tileCache = new Map<string, Promise<ArrayBuffer>>();
 
 /** A fresh copy each time: MapLibre transfers tile buffers to its worker. */
@@ -388,4 +388,17 @@ export const BLUEMARBLE_PROTOCOL = "offline-bm";
 /** Protocol handler for `offline-bm://map/tiles/bluemarble/{z}/{x}/{y}.webp`. */
 export function loadBlueMarbleTile(params: { url: string }): Promise<{ data: ArrayBuffer }> {
   return fetchTile(params.url.replace(`${BLUEMARBLE_PROTOCOL}://`, "/"));
+}
+
+/** Warms the tile LRU in small background batches so zooming in never stalls or pops in chunks. */
+export function prefetchTiles(paths: string[], concurrency = 6): void {
+  const queue = paths.filter((p) => !tileCache.has(p));
+  if (!queue.length) return;
+  let idx = 0;
+  const runWorker = () => {
+    const next = queue[idx++];
+    if (!next) return;
+    void fetchTile(next).finally(runWorker);
+  };
+  for (let i = 0; i < Math.min(concurrency, queue.length); i++) runWorker();
 }

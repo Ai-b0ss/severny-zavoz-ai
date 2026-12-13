@@ -1,4 +1,4 @@
-import { AlertTriangle, Check, Satellite } from "lucide-react";
+import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import type { ForecastNode, NodeRiskProfile } from "../api/client";
 
 interface DraftCrossSectionProps {
@@ -10,11 +10,6 @@ interface DraftCrossSectionProps {
 
 const DEFAULT_UKC_CM = 15;
 
-/**
- * Parametric engineering SVG cross-section of limiting river shoal depth vs vessel draft.
- * Scales vertically from live depth and required drafts so open water clearance
- * (depth - draft) beneath passing vessels is visibly proportional and unambiguous.
- */
 export function DraftCrossSection({
   node,
   liveDepthCm,
@@ -24,422 +19,79 @@ export function DraftCrossSection({
   const ukcCm = DEFAULT_UKC_CM;
   const loadedReqCm = riskProfile?.std_loaded_req_cm ?? node.required_loaded_draft_cm;
   const lighterReqCm = riskProfile?.lgt_loaded_req_cm ?? node.lighterage_draft_cm;
-  const loadedHullCm = Math.max(40, loadedReqCm - ukcCm);
-  const lighterHullCm = Math.max(30, lighterReqCm - ukcCm);
-  const stormSurgeCm = riskProfile?.storm_surge_cm ?? 0;
+  const maxCm = Math.max(liveDepthCm, loadedReqCm, lighterReqCm, 320);
 
-  // Scale tightly to active live depth & loaded draft so clearance (depth - draft) is crisp
-  const maxScaleCm = Math.max(liveDepthCm + 28, loadedReqCm + 18, 220);
-  const svgW = 440;
-  const svgH = 228;
-  // Dedicated top header band y=0..62 for storm legend + above-hull vessel labels
-  const topY = 64;
-  const bedY = 196;
-  const usableH = bedY - topY;
-  const pxPerCm = usableH / maxScaleCm;
+  const loadedDiff = liveDepthCm - loadedReqCm;
+  const lighterDiff = liveDepthCm - lighterReqCm;
+  const loadedPasses = loadedDiff >= 0;
+  const lighterPasses = lighterDiff >= 0;
 
-  const surfaceY = bedY - Math.min(maxScaleCm, liveDepthCm) * pxPerCm;
-  const surgeDepthCm = Math.max(0, liveDepthCm - stormSurgeCm);
-  const surgeY = bedY - Math.min(maxScaleCm, surgeDepthCm) * pxPerCm;
+  const pct = (cm: number) => Math.max(4, Math.min(100, Math.round((cm / maxCm) * 100)));
+  const depthPct = pct(liveDepthCm);
 
-  const loadedHullKeelY = surfaceY + loadedHullCm * pxPerCm;
-  const loadedPassKeelY = surfaceY + loadedReqCm * pxPerCm;
-  const lighterHullKeelY = surfaceY + lighterHullCm * pxPerCm;
-  const lighterPassKeelY = surfaceY + lighterReqCm * pxPerCm;
-
-  const loadedPasses = liveDepthCm >= loadedReqCm;
-  const lighterPasses = liveDepthCm >= lighterReqCm;
-  const deficitLoaded = Math.max(0, loadedReqCm - liveDepthCm);
-  const clearanceLighter = liveDepthCm - lighterReqCm;
-
-  const isSatellite = node.hydropost_status.includes("SENTINEL");
-
-  const returnDepth = riskProfile?.lgt_return_depth_cm ?? null;
-  const emptyReq = riskProfile?.lgt_empty_req_cm ?? null;
-  const returnPassed =
-    returnDepth != null && emptyReq != null ? returnDepth >= emptyReq : null;
-  const tpcPct =
-    riskProfile != null ? Math.round(riskProfile.tpc_load_ratio * 100) : null;
-
-  const v1CabinTopY = surfaceY - 16;
-  const v2CabinTopY = surfaceY - 13;
-
-  // Proportional hull bottoms: grounded ships stop cleanly at riverbed (+2px embed),
-  // passing vessels float strictly at their real depth-proportional Y leaving clear blue water below
-  const v1HullBottomY = loadedPasses ? loadedHullKeelY : Math.min(bedY + 2, loadedHullKeelY);
-  const v1UkcBottomY = loadedPasses ? loadedPassKeelY : Math.min(bedY + 6, loadedPassKeelY);
-  const v2HullBottomY = lighterPasses ? lighterHullKeelY : Math.min(bedY + 2, lighterHullKeelY);
-  const v2UkcBottomY = lighterPasses ? lighterPassKeelY : Math.min(bedY + 6, lighterPassKeelY);
+  const rows = [
+    {
+      label: "Сухогруз с грузом",
+      reqCm: loadedReqCm,
+      diff: loadedDiff,
+      passes: loadedPasses,
+      tone: loadedPasses ? "ok" : "bad",
+      status: loadedPasses ? `Проходит (+${Math.round(loadedDiff)} см)` : `Не проходит (${Math.round(loadedDiff)} см)`,
+    },
+    {
+      label: "Мелкосидящая баржа (паузка)",
+      reqCm: lighterReqCm,
+      diff: lighterDiff,
+      passes: lighterPasses,
+      tone: lighterPasses ? "ok" : "warn",
+      status: lighterPasses ? `Проходит (+${Math.round(lighterDiff)} см)` : `Заблокирована (${Math.round(lighterDiff)} см)`,
+    },
+  ];
 
   return (
-    <div className="card" data-testid="draft-cross-section">
+    <div className="card draft-clean-card" data-testid="draft-cross-section">
       <div className="card-head">
         <div>
-          <h3 className="card-title">Профиль осадки и УКЦ на перекате</h3>
+          <h3 className="card-title">Проходимость переката</h3>
           <div className="card-sub">
-            {node.limiting_shoal},{" "}
-            <span style={{ whiteSpace: "nowrap" }}>{periodLabel}</span>
+            {node.limiting_shoal} · {periodLabel}
           </div>
         </div>
-        {isSatellite ? (
-          <span className="badge badge-dzz">
-            <Satellite size={12} /> ДЗЗ Sentinel-2 / SAR
-          </span>
-        ) : (
-          <span className="badge badge-quiet">Гидропост AllRivers</span>
-        )}
+        <div className={`draft-depth-pill tnum ${!lighterPasses ? "is-bad" : !loadedPasses ? "is-warn" : "is-ok"}`}>
+          <strong>{Math.round(liveDepthCm)} см</strong>
+          <span>глубина</span>
+        </div>
       </div>
 
-      <div className="draft-svg-wrap">
-        <svg
-          viewBox={`0 0 ${svgW} ${svgH}`}
-          className="draft-svg"
-          role="img"
-          aria-label="Срез глубины переката, осадки судов, запаса под килем УКЦ 15 см и сгона"
-        >
-          <defs>
-            <linearGradient id="szWaterGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="var(--accent-primary)" stopOpacity="0.18" />
-              <stop offset="100%" stopColor="var(--accent-primary)" stopOpacity="0.08" />
-            </linearGradient>
-            <pattern
-              id="szUkcHatch"
-              width="6"
-              height="6"
-              patternTransform="rotate(45 0 0)"
-              patternUnits="userSpaceOnUse"
-            >
-              <line
-                x1="0"
-                y1="0"
-                x2="0"
-                y2="6"
-                stroke="var(--status-warning)"
-                strokeWidth="1.5"
-                strokeOpacity="0.72"
-              />
-            </pattern>
-          </defs>
-
-          <rect x="0" y="0" width={svgW} height={svgH} fill="transparent" />
-
-          {/* Dedicated top-right storm surge legend */}
-          {stormSurgeCm > 0 && surgeY < bedY - 4 && (
-            <g>
-              <line
-                x1="226"
-                y1="9.5"
-                x2="244"
-                y2="9.5"
-                stroke="var(--status-danger)"
-                strokeWidth="1.5"
-                strokeDasharray="4 2"
-              />
-              <text
-                x="432"
-                y="13"
-                textAnchor="end"
-                fill="var(--status-danger)"
-                fontSize="11.5"
-                fontWeight="700"
-                fontFamily="var(--font-mono)"
-              >
-                Штормовой сгон −{stormSurgeCm} см
-              </text>
-            </g>
-          )}
-
-          {/* Above-hull clean labels (guaranteed zero overlap with hulls, water, or surge line) */}
-          <g>
-            <text
-              x="100"
-              y="28"
-              textAnchor="middle"
-              fill="var(--text-primary)"
-              fontSize="12"
-              fontWeight="700"
-              fontFamily="var(--font-sans)"
-            >
-              Судно в грузу
-            </text>
-            <text
-              x="100"
-              y="43"
-              textAnchor="middle"
-              fill={loadedPasses ? "var(--status-success)" : "var(--status-danger)"}
-              fontSize="11.5"
-              fontWeight="700"
-              fontFamily="var(--font-mono)"
-            >
-              {loadedHullCm}+{ukcCm} УКЦ = {loadedReqCm} см
-            </text>
-            {v1CabinTopY > 48 && (
-              <line
-                x1="100"
-                y1="47"
-                x2="100"
-                y2={v1CabinTopY - 2}
-                stroke="var(--border-strong)"
-                strokeWidth="1"
-                strokeDasharray="2 2"
-              />
-            )}
-          </g>
-
-          <g>
-            <text
-              x="258"
-              y="28"
-              textAnchor="middle"
-              fill="var(--text-primary)"
-              fontSize="12"
-              fontWeight="700"
-              fontFamily="var(--font-sans)"
-            >
-              Лихтеровка
-            </text>
-            <text
-              x="258"
-              y="43"
-              textAnchor="middle"
-              fill={lighterPasses ? "var(--status-success)" : "var(--status-danger)"}
-              fontSize="11.5"
-              fontWeight="700"
-              fontFamily="var(--font-mono)"
-            >
-              {lighterHullCm}+{ukcCm} УКЦ = {lighterReqCm} см
-            </text>
-            {v2CabinTopY > 48 && (
-              <line
-                x1="258"
-                y1="47"
-                x2="258"
-                y2={v2CabinTopY - 2}
-                stroke="var(--border-strong)"
-                strokeWidth="1"
-                strokeDasharray="2 2"
-              />
-            )}
-          </g>
-
-          {/* Water body */}
-          <rect
-            x="0"
-            y={surfaceY}
-            width={svgW}
-            height={Math.max(0, bedY - surfaceY)}
-            fill="url(#szWaterGrad)"
-          />
-          <line
-            x1="0"
-            y1={surfaceY}
-            x2={svgW}
-            y2={surfaceY}
-            stroke="var(--accent-primary)"
-            strokeWidth="1.8"
-          />
-
-          {/* Dashed storm-surge drawdown line */}
-          {stormSurgeCm > 0 && surgeY < bedY - 4 && (
-            <line
-              x1="0"
-              y1={surgeY}
-              x2={348}
-              y2={surgeY}
-              stroke="var(--status-danger)"
-              strokeWidth="1.25"
-              strokeDasharray="4 3"
-              opacity="0.85"
-            />
-          )}
-
-          {/* Flat clean riverbed line (no curve bulging into vessel clearance gap) */}
-          <rect
-            x="0"
-            y={bedY}
-            width={svgW}
-            height={svgH - bedY}
-            fill="var(--surface-sunken)"
-          />
-          <line
-            x1="0"
-            y1={bedY}
-            x2={svgW}
-            y2={bedY}
-            stroke="var(--border-strong)"
-            strokeWidth="1.4"
-          />
-
-          {/* Vessel 1: Standard Loaded Ship + UKC +15 cm hatched band */}
-          <g>
-            <rect
-              x="58"
-              y={v1HullBottomY}
-              width="84"
-              height={Math.max(2, v1UkcBottomY - v1HullBottomY)}
-              fill="url(#szUkcHatch)"
-              stroke={loadedPasses ? "var(--status-warning)" : "var(--status-danger)"}
-              strokeWidth="0.9"
-              strokeDasharray="2 2"
-            />
-            <path
-              d={`M 50 ${surfaceY - 8} L 150 ${surfaceY - 8} L 142 ${v1HullBottomY} L 58 ${v1HullBottomY} Z`}
-              fill={loadedPasses ? "var(--status-success-soft)" : "var(--status-danger-soft)"}
-              stroke={loadedPasses ? "var(--status-success)" : "var(--status-danger)"}
-              strokeWidth="1.8"
-            />
-            <rect
-              x="85"
-              y={v1CabinTopY}
-              width="30"
-              height="8"
-              rx="2"
-              fill={loadedPasses ? "var(--status-success)" : "var(--status-danger)"}
-              opacity="0.88"
-            />
-            {!loadedPasses && (
-              <line
-                x1="54"
-                y1={bedY}
-                x2="146"
-                y2={bedY}
-                stroke="var(--status-danger)"
-                strokeWidth="2.4"
-              />
-            )}
-          </g>
-
-          {/* Vessel 2: Lighterage / Shallow Barge + proportional UKC + visible open water clearance */}
-          <g>
-            <rect
-              x="215"
-              y={v2HullBottomY}
-              width="86"
-              height={Math.max(2, v2UkcBottomY - v2HullBottomY)}
-              fill="url(#szUkcHatch)"
-              stroke={lighterPasses ? "var(--status-warning)" : "var(--status-danger)"}
-              strokeWidth="0.9"
-              strokeDasharray="2 2"
-            />
-            <path
-              d={`M 209 ${surfaceY - 6} L 307 ${surfaceY - 6} L 301 ${v2HullBottomY} L 215 ${v2HullBottomY} Z`}
-              fill={lighterPasses ? "var(--status-success-soft)" : "var(--status-danger-soft)"}
-              stroke={lighterPasses ? "var(--status-success)" : "var(--status-danger)"}
-              strokeWidth="1.8"
-            />
-            <rect
-              x="235"
-              y={v2CabinTopY}
-              width="46"
-              height="7"
-              rx="2"
-              fill={lighterPasses ? "var(--status-warning)" : "var(--status-danger)"}
-              opacity="0.9"
-            />
-            {/* Open-water clearance bracket between UKC bottom and riverbed when passing */}
-            {lighterPasses && clearanceLighter > 0 && bedY - v2UkcBottomY >= 3 && (
-              <g>
-                <line
-                  x1="312"
-                  y1={v2UkcBottomY}
-                  x2="312"
-                  y2={bedY}
-                  stroke="var(--status-success)"
-                  strokeWidth="1.4"
-                />
-                <line x1="308" y1={v2UkcBottomY} x2="316" y2={v2UkcBottomY} stroke="var(--status-success)" strokeWidth="1.2" />
-                <line x1="308" y1={bedY} x2="316" y2={bedY} stroke="var(--status-success)" strokeWidth="1.2" />
-                <text
-                  x="318"
-                  y={Math.min(bedY - 2, (v2UkcBottomY + bedY) / 2 + 4)}
-                  fill="var(--status-success)"
-                  fontSize="11.5"
-                  fontWeight="700"
-                  fontFamily="var(--font-mono)"
-                >
-                  +{clearanceLighter}
-                </text>
-              </g>
-            )}
-          </g>
-
-          {/* Right-side engineering dimension gauge */}
-          <g>
-            <line
-              x1="364"
-              y1={surfaceY}
-              x2="364"
-              y2={bedY}
-              stroke="var(--text-primary)"
-              strokeWidth="1.3"
-              strokeDasharray="3 2"
-            />
-            <line x1="358" y1={surfaceY} x2="370" y2={surfaceY} stroke="var(--text-primary)" strokeWidth="1.5" />
-            <line x1="358" y1={bedY} x2="370" y2={bedY} stroke="var(--text-primary)" strokeWidth="1.5" />
-            <text
-              x="372"
-              y={(surfaceY + bedY) / 2 - 2}
-              fill="var(--text-primary)"
-              fontSize="13"
-              fontWeight="700"
-              fontFamily="var(--font-mono)"
-            >
-              {liveDepthCm} см
-            </text>
-            <text
-              x="372"
-              y={(surfaceY + bedY) / 2 + 14}
-              fill="var(--text-muted)"
-              fontSize="11.5"
-              fontFamily="var(--font-sans)"
-            >
-              глубина
-            </text>
-          </g>
-
-          {/* Bed label */}
-          <text x="12" y={svgH - 11} fill="var(--text-muted)" fontSize="11.5" fontFamily="var(--font-mono)">
-            Норма {node.normal_depth_cm} см · Проходная (с УКЦ +{ukcCm} см): {loadedReqCm} / {lighterReqCm} см
-          </text>
-        </svg>
-
-        {/* One verdict line: loaded draft is the anchor; lighterage is the fallback status */}
-        <div className="draft-verdict-row">
-          {loadedPasses ? (
-            <span className="badge badge-success">
-              <Check size={12} /> Судно в грузу проходит
-            </span>
-          ) : (
-            <span className="badge badge-danger">
-              <AlertTriangle size={12} /> Посадка на мель (−{deficitLoaded} см)
-            </span>
-          )}
-          <span className={`draft-verdict-sub ${lighterPasses ? "" : "is-danger"}`}>
-            {lighterPasses
-              ? `Лихтеровка проходит · запас +${clearanceLighter} см`
-              : `Лихтеровка заблокирована · −${Math.abs(clearanceLighter)} см`}
-          </span>
-        </div>
-
-        {/* Honest Physics Engineering Footer from MILP NodeRiskProfile — one quiet telemetry line */}
-        <div className="draft-physics-footer telemetry-line" data-testid="draft-physics-footer">
-          <span>Солвер проверяет гружёный ход и порожний возврат по защитному квантилю на дату прохода участка</span>
-          {riskProfile && (
-            <>
-              <span className={returnPassed ? "" : "telemetry-danger"}>
-                Возврат: <strong>{returnDepth} {returnPassed ? "≥" : "<"} {emptyReq} см</strong> {returnPassed ? "✓" : "✕"}
+      <div className="draft-bars">
+        {rows.map((row) => (
+          <div key={row.label} className="draft-bar-row">
+            <div className="draft-bar-head">
+              <span className="draft-bar-name">
+                {row.label} <small className="tnum">нужно {Math.round(row.reqCm)} см</small>
               </span>
-              {tpcPct != null && (
-                <span>
-                  TPC <strong>{tpcPct}%</strong>
-                </span>
-              )}
-              <span>
-                p05/p02 <strong>{riskProfile.effective_trough_p05_cm} / {riskProfile.effective_trough_p02_cm} см</strong>
+              <span className={`draft-bar-status is-${row.tone}`}>
+                {row.passes ? <CheckCircle2 size={14} /> : <AlertTriangle size={14} />}
+                {row.status}
               </span>
-            </>
-          )}
-        </div>
+            </div>
+            <div className="draft-bar-track" aria-hidden="true">
+              <div
+                className={`draft-bar-fill is-${row.tone}`}
+                style={{ width: `${depthPct}%` }}
+              />
+              <span
+                className="draft-bar-req-mark"
+                style={{ left: `${pct(row.reqCm)}%` }}
+                title={`Требуемая глубина с запасом под килем ${ukcCm} см: ${Math.round(row.reqCm)} см`}
+              />
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="draft-clean-foot">
+        Требуемая глубина уже включает запас под килем {ukcCm} см.
       </div>
     </div>
   );

@@ -283,7 +283,7 @@ export function OverviewTab() {
       <div className="grid-2-1">
         <Card
           title="Динамика выполнения плана"
-          sub="Накопленная доля спроса, закрытая мерами плана системы, по дням от даты расчёта"
+          sub="По дням от даты расчёта"
           testId="overview-area"
           action={
             <Legend
@@ -328,7 +328,7 @@ export function OverviewTab() {
       </div>
 
       <div className="grid-2">
-        <Card title="Выполнение плана по рекам" sub="Факт 2026 и прогноз плана системы" testId="overview-rivers">
+        <Card title="Выполнение плана по рекам" testId="overview-rivers">
           <ul className="river-bars">
             {rivers.map(({ r, factPct, planPct, status }) => (
               <li key={r.key}>
@@ -406,7 +406,7 @@ export function OverviewTab() {
 
       <Card
         title="Последние рекомендации оптимизатора"
-        sub="Расчёт оптимизатора по данным навигации 2026: «До» — сезон без прогноза глубин, «После» — план системы"
+        sub="Сравнение со статус-кво 2026"
         testId="overview-recos"
         action={
           <button type="button" className="ui-btn ui-btn-sm" onClick={() => ops.setTab("optimization")}>
@@ -518,7 +518,7 @@ export function OverviewTab() {
                 </table>
                 {grouped.groups.length > 0 && (
                   <figure className="reco-fleet">
-                    <figcaption>Транспорт плана системы · заливка силуэта — средняя загрузка рейса</figcaption>
+                    <figcaption>Загрузка флота по плану</figcaption>
                     <div className="reco-icons">
                       {grouped.groups.map((g) => (
                         <TransportLoadIcon key={g.key} compact kind={g.kind} tons={g.tons} capacityTons={g.capacityTons} voyages={g.voyages} />

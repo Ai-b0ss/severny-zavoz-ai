@@ -10,7 +10,7 @@
  */
 
 import type maplibregl from "maplibre-gl";
-import { fetchTile, transparentTile } from "./globe";
+import { fetchTile, prefetchTiles, transparentTile } from "./globe";
 
 export type BasemapMode = "hybrid" | "scheme";
 
@@ -38,12 +38,12 @@ interface SatLevel {
 }
 
 const SAT_PYRAMID: SatLevel[] = [
-  // Medium distance: the z6 basin tiles drawn at half size — sharp from the globe exit onwards
-  { id: "sat-basin-far", minzoom: 6, maxzoom: 6, fadeFrom: 3.6, fadeTo: 4.05, until: 5.0, tileSize: 128 },
-  // Native z6..z8: takes over at once (same imagery, so the hand-over is invisible)
-  { id: "sat-basin", minzoom: 6, maxzoom: 8, fadeFrom: 4.5, fadeTo: 4.7, tileSize: 256 },
-  { id: "sat-corridor", minzoom: 9, maxzoom: 10, fadeFrom: 7.5, fadeTo: 7.9, tileSize: 256 },
-  { id: "sat-ports", minzoom: 11, maxzoom: 12, fadeFrom: 9.5, fadeTo: 9.9, tileSize: 256 },
+  // Fade Sentinel-2 in smoothly only once entering basin zoom (z4.0+) so rectangular tile bounds are never visible on the globe
+  { id: "sat-basin-far", minzoom: 6, maxzoom: 6, fadeFrom: 3.6, fadeTo: 4.9, until: 5.8, tileSize: 128 },
+  // Native z6..z8 pre-warmed in RAM: crisp immediately with zero chunk pop
+  { id: "sat-basin", minzoom: 6, maxzoom: 8, fadeFrom: 4.2, fadeTo: 5.2, tileSize: 256 },
+  { id: "sat-corridor", minzoom: 9, maxzoom: 10, fadeFrom: 7.1, fadeTo: 7.8, tileSize: 256 },
+  { id: "sat-ports", minzoom: 11, maxzoom: 12, fadeFrom: 9.2, fadeTo: 9.8, tileSize: 256 },
 ];
 
 type TileRanges = Record<string, Record<string, [number, number][]>>;
@@ -208,11 +208,12 @@ function globeRasterPaint(mode: BasemapMode, dark: boolean): Record<string, unkn
     };
   }
   return {
-    "raster-opacity": byZoom(1.5, dark ? 0.95 : 0.9, 4.6, 1),
-    "raster-brightness-min": dark ? 0.0 : byZoom(1.5, 0.12, 5, 0.01),
-    "raster-brightness-max": dark ? 0.8 : byZoom(1.5, 0.98, 5, 0.94),
-    "raster-saturation": dark ? byZoom(1.5, -0.18, 5, -0.3) : byZoom(1.5, -0.3, 5, -0.25),
-    "raster-contrast": dark ? 0.14 : 0.0,
+    "raster-opacity": 1,
+    "raster-brightness-min": dark ? 0.04 : 0.07,
+    "raster-brightness-max": dark ? 0.94 : 1.0,
+    "raster-saturation": 0.04,
+    "raster-contrast": 0.05,
+    "raster-resampling": "linear",
   };
 }
 
@@ -222,10 +223,10 @@ function globeRasterPaint(mode: BasemapMode, dark: boolean): Record<string, unkn
  */
 function satellitePaint(dark: boolean): Record<string, unknown> {
   return {
-    "raster-saturation": -0.18,
-    "raster-contrast": 0.08,
-    "raster-brightness-min": dark ? 0.0 : 0.01,
-    "raster-brightness-max": dark ? 0.86 : 0.97,
+    "raster-saturation": 0.04,
+    "raster-contrast": 0.14,
+    "raster-brightness-min": 0.0,
+    "raster-brightness-max": dark ? 0.84 : 0.88,
     "raster-resampling": "linear",
   };
 }
@@ -247,7 +248,7 @@ export function basemapRules(mode: BasemapMode, dark: boolean, hasGlobeRaster: b
   };
 
   paint("ocean-bg", {
-    "background-color": hybrid ? byZoom(3.2, c.ocean, 4.6, c.satGround) : c.ocean,
+    "background-color": hybrid ? byZoom(3.2, "#07182c", 4.6, c.satGround) : c.ocean,
   });
   paint("bluemarble-raster", globeRasterPaint(mode, dark));
   paint("bluemarble-arctic-raster", globeRasterPaint(mode, dark));
@@ -264,7 +265,7 @@ export function basemapRules(mode: BasemapMode, dark: boolean, hasGlobeRaster: b
   // The generalised coastline and context rivers would contradict real imagery up close
   paint("arctic-coastline", {
     "line-color": hybrid ? c.label : c.coast,
-    "line-opacity": hybrid ? byZoom(1.5, 0.45, 4.2, 0.28, 5.4, 0) : 1,
+    "line-opacity": hybrid ? byZoom(1.5, 0.28, 2.5, 0.12, 3.1, 0) : 1,
   });
   paint("arctic-admin-borders", {
     "line-color": hybrid ? c.label : c.border,
@@ -325,4 +326,27 @@ export function applyRules(map: maplibregl.Map, rules: PaintRule[]): void {
     if (rule.kind === "layout") map.setLayoutProperty(rule.layer, rule.prop, rule.value);
     else map.setPaintProperty(rule.layer, rule.prop, rule.value);
   }
+}
+
+let preloadedBasins = false;
+
+/** Pre-warms z6 and z7 Sentinel-2 tiles into the in-memory LRU during idle time. */
+export function preloadBasinTiles(): void {
+  if (preloadedBasins) return;
+  preloadedBasins = true;
+  void loadManifest().then((levels) => {
+    const paths: string[] = [];
+    for (const z of ["6", "7", "8"]) {
+      const cols = levels[z];
+      if (!cols) continue;
+      for (const [x, ranges] of Object.entries(cols)) {
+        for (const [from, to] of ranges) {
+          for (let y = from; y <= to; y++) {
+            paths.push(`${SAT_ROOT}/${z}/${x}/${y}.webp`);
+          }
+        }
+      }
+    }
+    prefetchTiles(paths, 10);
+  });
 }

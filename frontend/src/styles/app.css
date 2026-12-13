@@ -4049,6 +4049,31 @@ textarea:focus-visible,
   /* Markers flying around the globe must never make the stage scrollable */
   overflow: clip;
 }
+.map-stage .map-canvas {
+  position: relative;
+  z-index: 1;
+  background: transparent;
+}
+.globe-cosmos {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  user-select: none;
+  opacity: 0;
+  transition: opacity 420ms ease;
+  background:
+    radial-gradient(circle at 50% 50%, rgba(37, 99, 235, 0.14) 0%, rgba(15, 35, 72, 0.08) 38%, rgba(3, 7, 18, 0) 68%),
+    radial-gradient(ellipse at 50% 48%, #0a1426 0%, #050a14 55%, #02050c 100%);
+}
+.map-stage[data-projection="globe"] .globe-cosmos {
+  opacity: 1;
+}
+.globe-cosmos-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
 
 /* Tactical markers belong to the 2D basin view; on the globe only basin beacons are interactive */
 .shoal-marker,

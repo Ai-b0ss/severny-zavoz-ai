@@ -87,10 +87,7 @@ export function JournalTab() {
   return (
     <div className="hq-page" data-testid="tab-journal">
       <HqHeader title="Журнал действий" />
-      <Card
-        title="Журнал решений диспетчера"
-        sub={server.ready ? "Единый журнал сервера штаба: угрозы, расчёты и решения" : "Сервер штаба недоступен: показаны действия, сохранённые в этом браузере"}
-      >
+      <Card title="Журнал решений диспетчера">
         <DataTable
           testId="journal-table"
           data={rows}

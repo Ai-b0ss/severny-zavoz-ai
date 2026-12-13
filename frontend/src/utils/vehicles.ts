@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Animated transport models on the delivery routes (100% offline, no extra dependencies).
  *
  * - High-detail top-down engineering sprites rendered on <canvas> at 2× Retina:
@@ -20,13 +20,13 @@ export type FleetCounts = Record<VehicleKind, number>;
 export type LngLat = [number, number];
 
 /** Below this zoom the globe overview would turn into clutter. */
-export const VEHICLE_MIN_ZOOM = 3.2;
+export const VEHICLE_MIN_ZOOM = 4.2;
 const SOURCE = "fleet-geo";
 const FRAME_MS = 33;
 /** Smooth, realistic cruise speeds in screen pixels per second. */
 const SPEED_PX: Record<VehicleKind, number> = { barge: 14, lighter: 10.5, truck: 16, plane: 38 };
 /** Emergency sorties drawn for the archived "as it was in 2026" season. */
-const FACT_PLANES = 4;
+const FACT_PLANES = 5;
 const MAX_PLANES = 4;
 /** Share of a round trip a vessel covers per day of the forecast horizon. */
 const DAY_SHARE = 0.045;
@@ -73,23 +73,25 @@ export function composeFleet(input: FleetInput): FleetCounts {
   const hasFlows = input.riverTons + input.lighterageTons + input.winterRoadTons + input.aviationTons > 1;
   let fleet: FleetCounts;
   if (input.mapMode === "fact") {
-    fleet = { barge: 1, lighter: 0, truck: 1, plane: FACT_PLANES };
+    fleet = { barge: 4, lighter: 0, truck: 2, plane: FACT_PLANES };
   } else {
     const flying = input.aviationFlights > 0 || input.aviationTons > 0.5;
     const ratio = input.aviationFlights / Math.max(1, input.factFlights ?? 100);
     fleet = {
-      barge: !hasFlows || input.riverTons > 0.5 ? 3 : 0,
-      lighter: input.lighterageTons > 0.5 ? (input.lighterageTons > 5000 ? 2 : 1) : 0,
-      truck: input.winterRoadTons > 0.5 ? 2 : input.allowWinterRoad ? 1 : 0,
-      plane: flying ? Math.max(input.aviationFlights >= 10 ? 2 : 1, Math.min(MAX_PLANES, Math.round(FACT_PLANES * ratio))) : 0,
+      barge: !hasFlows || input.riverTons > 0.5 ? 10 : 0,
+      lighter: input.lighterageTons > 0.5 ? 3 : 0,
+      truck: input.winterRoadTons > 0.5 ? 4 : input.allowWinterRoad ? 2 : 0,
+      plane: flying
+        ? Math.max(2, Math.min(MAX_PLANES, Math.round(FACT_PLANES * ratio) + 1))
+        : 2,
     };
   }
   if (input.seasonFilter === "navigation") {
-    fleet = { ...fleet, plane: Math.min(fleet.plane, 2), truck: 0 };
+    fleet = { ...fleet, plane: Math.max(2, Math.min(fleet.plane, 3)), truck: 0 };
   } else if (input.seasonFilter === "dead_gap") {
     fleet = { ...fleet, barge: 0, lighter: 0, truck: 0 };
   } else if (input.seasonFilter === "winter") {
-    fleet = { barge: 0, lighter: 0, plane: Math.min(fleet.plane, 2), truck: fleet.truck ? Math.min(3, fleet.truck + 1) : 0 };
+    fleet = { barge: 0, lighter: 0, plane: Math.min(fleet.plane, 2), truck: fleet.truck ? Math.min(5, fleet.truck + 1) : 0 };
   }
   return fleet;
 }
@@ -176,12 +178,11 @@ function legsBetween(route: Route, marks: number[]): Route[] {
  * Operational legs of a river (oriented source → mouth): between neighbouring ports, plus the
  * approach from the mouth side of the last port. The unused upstream tail carries no vessels.
  */
-export function riverLegs(line: LngLat[], stops: LngLat[], approachKm = 420): Route[] {
+export function riverLegs(line: LngLat[], stops: LngLat[], _approachKm = 420): Route[] {
   const route = makeRoute(line);
-  const marks = stops.map((p) => locate(route, p, 30)).filter((s): s is number => s !== null);
-  if (!marks.length) return [];
-  const last = Math.max(...marks);
-  return legsBetween(route, [...marks, Math.min(route.length, last + approachKm)]);
+  if (route.length < MIN_LEG_KM) return [];
+  const marks = stops.map((p) => locate(route, p, 35)).filter((s): s is number => s !== null);
+  return legsBetween(route, [0, ...marks, route.length]);
 }
 
 /** Legs of a road or air corridor: the whole line, split where it passes a forecast node. */
@@ -311,435 +312,113 @@ function canvasIcon(w: number, h: number, halo: string, draw: (p: Pen) => void):
   return g.getImageData(0, 0, canvas.width, canvas.height);
 }
 
-const DECK_DARK = "#21272e";
 
-function hullGrad(g: CanvasRenderingContext2D, halfW: number, bright = "#f7f6f3", mid = "#e4e6e9", edge = "#bfc7d0"): CanvasGradient {
-  const grad = g.createLinearGradient(-halfW, 0, halfW, 0);
-  grad.addColorStop(0, edge);
-  grad.addColorStop(0.38, bright);
-  grad.addColorStop(0.68, mid);
-  grad.addColorStop(1, edge);
-  return grad;
-}
-
-function bowWave(p: Pen, bowY: number, spread: number, len: number, alpha = 0.65): void {
-  if (p.pass === "halo") return;
-  const { g } = p;
-  const grad = g.createLinearGradient(0, bowY, 0, bowY + len);
-  grad.addColorStop(0, `rgba(235, 248, 255, ${alpha})`);
-  grad.addColorStop(1, "rgba(235, 248, 255, 0)");
-  g.strokeStyle = grad;
-  g.lineWidth = 1.05;
-  for (const side of [-1, 1]) {
-    g.beginPath();
-    g.moveTo(0, bowY - 0.5);
-    g.quadraticCurveTo(side * (spread * 0.62), bowY + len * 0.35, side * spread, bowY + len);
-    g.stroke();
-  }
-}
-
-function sternWake(p: Pen, fromY: number, spread: number, length: number, alpha = 0.72): void {
-  if (p.pass === "halo") return;
-  const { g } = p;
-  // Soft inner foam core
-  const foam = g.createLinearGradient(0, fromY, 0, fromY + length * 0.85);
-  foam.addColorStop(0, `rgba(224, 244, 255, ${alpha * 0.52})`);
-  foam.addColorStop(1, "rgba(224, 244, 255, 0)");
-  g.fillStyle = foam;
-  g.beginPath();
-  g.moveTo(-2.4, fromY);
-  g.lineTo(2.4, fromY);
-  g.lineTo(spread * 0.72, fromY + length * 0.85);
-  g.lineTo(-spread * 0.72, fromY + length * 0.85);
-  g.closePath();
-  g.fill();
-  // Crisp outer Kelvin wake arms
-  const arm = g.createLinearGradient(0, fromY, 0, fromY + length);
-  arm.addColorStop(0, `rgba(236, 249, 255, ${alpha})`);
-  arm.addColorStop(1, "rgba(236, 249, 255, 0)");
-  g.strokeStyle = arm;
-  g.lineWidth = 0.95;
-  for (const side of [-1, 1]) {
-    g.beginPath();
-    g.moveTo(side * 2.5, fromY);
-    g.quadraticCurveTo(side * (spread * 0.45), fromY + length * 0.5, side * spread, fromY + length);
-    g.stroke();
-  }
-}
-
-function navLights(p: Pen, x: number, y: number, r = 0.9): void {
-  if (p.pass === "halo") return;
-  p.circle(-x, y, r, "#ef4444"); // Port (red)
-  p.circle(x, y, r, "#22c55e"); // Starboard (green)
-}
-
-/**
- * Dry-cargo / fuel river vessel ("Ленанефть / СТ"):
- * - `mode="loaded"`: full cargo hatches + deck piping + strong bow wave & wake (290 cm draft, p50 + 15 cm)
- * - `mode="empty"`: recessed dark ballast hold + lighter wake (140 cm draft, p05 return)
- * - `mode="stalled"`: no wake + amber-red standby beacon ring (Fact 2026 demurrage)
- */
+/** Crisp AIS-style directional river vessel marker (bow up). */
 function drawRiverVessel(p: Pen, mode: "loaded" | "empty" | "stalled"): void {
-  const { g } = p;
-  if (mode === "stalled" && p.pass === "body") {
-    // Pulsed-look static standby ring around stalled hull
-    g.save();
-    g.beginPath();
-    g.ellipse(0, -1, 11.8, 28, 0, 0, Math.PI * 2);
-    g.fillStyle = "rgba(245, 158, 11, 0.16)";
-    g.fill();
-    g.strokeStyle = "rgba(245, 158, 11, 0.88)";
-    g.lineWidth = 1.25;
-    g.setLineDash([3.2, 2.4]);
-    g.stroke();
-    g.restore();
-  }
-  if (mode === "loaded") {
-    bowWave(p, -26, 7.2, 11, 0.65);
-    sternWake(p, 20, 7.6, 15, 0.78);
-  } else if (mode === "empty") {
-    bowWave(p, -26, 5.5, 8, 0.42);
-    sternWake(p, 20, 6.0, 11, 0.52);
-  }
-  // Sculpted steel hull with red-rust boot-top accent on loaded/stalled
-  const hullFill = p.pass === "body" ? hullGrad(g, 6.2, "#f8f7f4", "#e3e7ec", "#b7c0cb") : "#ffffff";
+  const fill =
+    mode === "stalled" ? "#f59e0b" : mode === "empty" ? "#94a3b8" : "#38bdf8";
+  const stroke = 0.85;
   p.shape(
-    (ctx) => {
-      ctx.moveTo(0, -26);
-      ctx.bezierCurveTo(3.8, -22, 6.2, -16, 6.2, -9.5);
-      ctx.lineTo(6.2, 16.5);
-      ctx.quadraticCurveTo(6.2, 20.5, 2.8, 21);
-      ctx.lineTo(-2.8, 21);
-      ctx.quadraticCurveTo(-6.2, 20.5, -6.2, 16.5);
-      ctx.lineTo(-6.2, -9.5);
-      ctx.bezierCurveTo(-6.2, -16, -3.8, -22, 0, -26);
+    (g) => {
+      g.moveTo(0, -11.5);
+      g.quadraticCurveTo(4.2, -6.5, 4.4, -2.5);
+      g.lineTo(4.4, 8.2);
+      g.quadraticCurveTo(4.2, 10.4, 2.2, 10.8);
+      g.lineTo(-2.2, 10.8);
+      g.quadraticCurveTo(-4.2, 10.4, -4.4, 8.2);
+      g.lineTo(-4.4, -2.5);
+      g.quadraticCurveTo(-4.2, -6.5, 0, -11.5);
     },
-    hullFill,
-    0.75
+    fill,
+    stroke
   );
-  // Forecastle dark deck & bow centerline
   if (p.pass === "body") {
-    p.shape(
-      (ctx) => {
-        ctx.moveTo(0, -24.2);
-        ctx.bezierCurveTo(2.4, -21.2, 4.1, -17.5, 4.3, -15.5);
-        ctx.lineTo(-4.3, -15.5);
-        ctx.bezierCurveTo(-4.1, -17.5, -2.4, -21.2, 0, -24.2);
-      },
-      "#36414d",
-      0.35
-    );
     p.line(
       [
-        [0, -23.5],
-        [0, -17.2],
+        [0, -8.5],
+        [0, -3.2],
       ],
-      "rgba(255,255,255,0.45)",
-      0.6
+      "rgba(255,255,255,0.72)",
+      1.0
     );
-  }
-  // Cargo holds: vivid loaded hatches + piping vs recessed empty hold
-  if (mode === "empty") {
-    p.rect(-4.3, -14.2, 8.6, 22.8, "#333e49", 0.7, 0.55);
-    if (p.pass === "body") {
-      p.rect(-3.5, -13.3, 7.0, 21.0, "#27313b", 0.4, 0);
-      for (const y of [-9.5, -5.5, -1.5, 2.5, 6.0]) {
-        p.line(
-          [
-            [-3.3, y],
-            [3.3, y],
-          ],
-          "rgba(180, 196, 212, 0.22)",
-          0.55
-        );
-      }
-    }
-  } else {
-    const hatchGrad = p.pass === "body" ? hullGrad(g, 4.4, "#2d87c2", "#1c6799", "#144b70") : "#1c6799";
-    p.rect(-4.4, -14.2, 8.8, 22.8, hatchGrad, 0.8, 0.55);
-    if (p.pass === "body") {
-      // 3 discrete cargo hatch bays + orange fuel manifold spine
-      for (const y of [-7.0, 0.5]) {
-        p.line(
-          [
-            [-4.3, y],
-            [4.3, y],
-          ],
-          "rgba(240, 248, 255, 0.65)",
-          0.7
-        );
-      }
-      p.line(
-        [
-          [0, -13.4],
-          [0, 7.8],
-        ],
-        mode === "stalled" ? "#f59e0b" : "#e36432",
-        1.15
-      );
-      for (const y of [-10.8, -3.3, 4.2]) {
-        p.rect(-2.8, y - 1.3, 5.6, 2.6, "rgba(255,255,255,0.2)", 0.35, 0);
-      }
-    }
-  }
-  // Tiered white aft superstructure, panoramic bridge & radar
-  p.rect(-4.3, 9.6, 8.6, 8.2, "#ffffff", 1.0, 0.55);
-  p.rect(-3.4, 10.6, 6.8, 2.1, DECK_DARK, 0.45, 0);
-  if (p.pass === "body") {
-    p.rect(-2.2, 13.6, 4.4, 2.6, "#dce3ea", 0.5, 0.35);
-    p.circle(0, 14.9, 0.8, mode === "stalled" ? "#ef4444" : "#38bdf8");
-    navLights(p, 5.2, 11.4, 0.85);
+    p.rect(-2.4, 4.4, 4.8, 2.6, "#f8fafc", 0.6, 0);
   }
 }
 
-/** Shallow-draft Arctic pusher-tug + lighter barge (паузка, 190 cm draft). */
+/** Crisp AIS-style shallow-draft barge / lighter marker (bow up). */
 function drawLighter(p: Pen): void {
-  const { g } = p;
-  bowWave(p, -25.5, 8.8, 8.5, 0.52);
-  sternWake(p, 24.5, 6.8, 12, 0.68);
-  // Wide flat steel bow ramp
   p.shape(
-    (ctx) => {
-      ctx.moveTo(-6.0, -25.5);
-      ctx.lineTo(6.0, -25.5);
-      ctx.lineTo(8.2, -21.2);
-      ctx.lineTo(-8.2, -21.2);
+    (g) => {
+      g.moveTo(-3.6, -10.0);
+      g.lineTo(3.6, -10.0);
+      g.lineTo(4.8, -7.2);
+      g.lineTo(4.8, 8.4);
+      g.quadraticCurveTo(4.6, 10.2, 2.8, 10.4);
+      g.lineTo(-2.8, 10.4);
+      g.quadraticCurveTo(-4.6, 10.2, -4.8, 8.4);
+      g.lineTo(-4.8, -7.2);
     },
-    "#8e98a3",
-    0.65
+    "#2dd4bf",
+    0.85
   );
-  // Wide shallow deck barge hull
-  const bargeFill = p.pass === "body" ? hullGrad(g, 8.2, "#ebb654", "#d69833", "#ad751e") : "#d69833";
-  p.rect(-8.2, -21.2, 16.4, 27.6, bargeFill, 1.1, 0.7);
   if (p.pass === "body") {
-    // Side bulwarks & organized deck cargo (containers + fuel packs)
-    p.rect(-6.3, -18.8, 5.7, 10.4, "#f4ecdc", 0.55, 0.4);
-    p.rect(0.6, -18.8, 5.7, 10.4, "#246c9c", 0.55, 0.4);
-    p.rect(-6.3, -6.8, 12.6, 10.2, "#efe4cd", 0.55, 0.4);
-    p.line(
-      [
-        [-6.2, -1.7],
-        [6.2, -1.7],
-      ],
-      "rgba(21,21,20,0.28)",
-      0.55
-    );
-    // Twin steel push-knees (упоры сцепки)
-    p.rect(-4.2, 5.8, 1.9, 3.6, DECK_DARK, 0.3, 0);
-    p.rect(2.3, 5.8, 1.9, 3.6, DECK_DARK, 0.3, 0);
-  }
-  // Compact pusher-tug astern
-  const tugFill = p.pass === "body" ? hullGrad(g, 5.0, "#f8f7f4", "#dde3ea", "#b4bec9") : "#f2f1ee";
-  p.shape(
-    (ctx) => {
-      ctx.moveTo(-4.8, 8.6);
-      ctx.lineTo(4.8, 8.6);
-      ctx.lineTo(4.8, 19.6);
-      ctx.quadraticCurveTo(4.8, 24.0, 0, 24.4);
-      ctx.quadraticCurveTo(-4.8, 24.0, -4.8, 19.6);
-    },
-    tugFill,
-    0.7
-  );
-  p.rect(-3.3, 11.4, 6.6, 6.2, "#ffffff", 0.8, 0.5);
-  p.rect(-2.5, 12.2, 5.0, 1.6, DECK_DARK, 0.35, 0);
-  if (p.pass === "body") {
-    p.circle(-1.2, 16.0, 0.65, "#475569");
-    p.circle(1.2, 16.0, 0.65, "#475569");
-    navLights(p, 4.4, 13.0, 0.8);
+    p.rect(-2.7, -6.5, 5.4, 10.6, "rgba(15, 23, 42, 0.22)", 0.7, 0);
+    p.rect(-2.4, 5.6, 4.8, 2.4, "#f8fafc", 0.5, 0);
   }
 }
 
-/** Arctic 6×6 winter-road fuel tanker tractor with warm dual headlight cones. */
+/** Crisp GIS tactical convoy marker for winter-road transport (nose up). */
 function drawWinterTruck(p: Pen): void {
-  const { g } = p;
-  // Warm dual headlight beams on body pass only (no dark halo around light)
+  // Compact articulated convoy silhouette: orange cab + clean light cargo body
+  p.rect(-3.1, -9.8, 6.2, 5.4, "#fb923c", 1.8, 0.8);
+  p.rect(-3.4, -3.2, 6.8, 12.8, "#f1f5f9", 1.1, 0.8);
   if (p.pass === "body") {
-    for (const side of [-1, 1]) {
-      const lx = side * 3.4;
-      const beam = g.createLinearGradient(lx, -22, lx, -34);
-      beam.addColorStop(0, "rgba(255, 246, 200, 0.56)");
-      beam.addColorStop(1, "rgba(255, 246, 200, 0)");
-      g.fillStyle = beam;
-      g.beginPath();
-      g.moveTo(lx - 0.9, -22.5);
-      g.lineTo(lx + 0.9, -22.5);
-      g.lineTo(lx + 3.4, -34);
-      g.lineTo(lx - 3.4, -34);
-      g.closePath();
-      g.fill();
-    }
-  }
-  const axle = (y: number, half: number) => {
-    p.rect(-half - 2.0, y - 1.8, 2.0, 3.6, DECK_DARK, 0.45, 0);
-    p.rect(half, y - 1.8, 2.0, 3.6, DECK_DARK, 0.45, 0);
-  };
-  for (const y of [-17.5, -6.5, -2.5]) axle(y, 5.0);
-  for (const y of [13.2, 17.2, 21.2]) axle(y, 5.2);
-
-  // Polar-orange Arctic cab
-  const cabFill = p.pass === "body" ? hullGrad(g, 5.2, "#ef6735", "#d94f22", "#a93814") : "#d94f22";
-  p.rect(-5.2, -22.8, 10.4, 8.2, cabFill, 1.4, 0.7);
-  p.rect(-4.1, -21.8, 8.2, 2.3, DECK_DARK, 0.55, 0);
-  // Tractor mid-chassis tank & fifth wheel
-  const tankFill = p.pass === "body" ? hullGrad(g, 5.2, "#f2f6fa", "#c7d1dc", "#8e9ba8") : "#cbd5e1";
-  p.rect(-4.8, -14.2, 9.6, 13.0, tankFill, 2.8, 0.65);
-  p.rect(-1.2, -0.8, 2.4, 2.6, DECK_DARK, 0.3, 0);
-  // Cylindrical fuel tanker semitrailer with specular sheen & manway hatches
-  p.rect(-5.4, 2.0, 10.8, 22.8, tankFill, 3.2, 0.7);
-  if (p.pass === "body") {
+    p.rect(-2.0, -8.4, 4.0, 1.5, "rgba(15, 23, 42, 0.55)", 0.5, 0);
     p.line(
       [
-        [0, -13.0],
-        [0, -2.2],
+        [0, -1.2],
+        [0, 7.6],
       ],
-      "rgba(255,255,255,0.6)",
-      0.8
+      "rgba(15, 23, 42, 0.22)",
+      0.9
     );
-    p.line(
-      [
-        [-5.2, 6.2],
-        [5.2, 6.2],
-      ],
-      "#e35a2b",
-      1.15
-    );
-    for (const y of [10.0, 15.2, 20.4]) {
-      p.circle(0, y, 1.25, "#64748b", 0.35);
-    }
-    // Tail brake lights & amber roof beacon
-    p.circle(0, -18.2, 0.85, "#fbbf24");
-    p.circle(-3.8, 24.4, 0.8, "#ef4444");
-    p.circle(3.8, 24.4, 0.8, "#ef4444");
   }
 }
 
-/** Antonov An-26 transport aircraft: high straight wing, spinning turboprop discs, nav lights. */
+/** Crisp ADS-B / Flightradar24 minimalist aircraft silhouette (nose up). */
 function drawAircraft(p: Pen, solidShadow = false): void {
-  const { g } = p;
-  const wingFill: FillLike = solidShadow
-    ? "#000000"
-    : p.pass === "body"
-      ? hullGrad(g, 23, "#ffffff", "#e5ecf3", "#b8c5d4")
-      : "#ffffff";
-  const bodyFill: FillLike = solidShadow
-    ? "#000000"
-    : p.pass === "body"
-      ? hullGrad(g, 3.0, "#ffffff", "#e9eff5", "#bcc7d4")
-      : "#ffffff";
-  const detail = solidShadow ? "#000000" : DECK_DARK;
-
-  // High straight tapered wing
+  const fill = solidShadow ? "#090d14" : "#f8fafc";
+  const edge = solidShadow ? 0 : 0.85;
   p.shape(
-    (ctx) => {
-      ctx.moveTo(-23.5, -2.2);
-      ctx.lineTo(-4.8, -5.0);
-      ctx.lineTo(4.8, -5.0);
-      ctx.lineTo(23.5, -2.2);
-      ctx.lineTo(23.5, 0.7);
-      ctx.lineTo(4.8, 2.2);
-      ctx.lineTo(-4.8, 2.2);
-      ctx.lineTo(-23.5, 0.7);
+    (g) => {
+      // Nose
+      g.moveTo(0, -11.8);
+      g.quadraticCurveTo(1.5, -9.8, 1.6, -5.2);
+      // Right swept wing
+      g.lineTo(11.4, 0.8);
+      g.lineTo(11.4, 2.8);
+      g.lineTo(1.6, -0.4);
+      // Aft fuselage
+      g.lineTo(1.3, 6.8);
+      // Right horizontal stabilizer
+      g.lineTo(5.2, 9.6);
+      g.lineTo(5.2, 11.1);
+      g.lineTo(0.8, 9.8);
+      g.lineTo(0, 11.2);
+      // Left mirror
+      g.lineTo(-0.8, 9.8);
+      g.lineTo(-5.2, 11.1);
+      g.lineTo(-5.2, 9.6);
+      g.lineTo(-1.3, 6.8);
+      g.lineTo(-1.6, -0.4);
+      g.lineTo(-11.4, 2.8);
+      g.lineTo(-11.4, 0.8);
+      g.lineTo(-1.6, -5.2);
+      g.quadraticCurveTo(-1.5, -9.8, 0, -11.8);
     },
-    wingFill,
-    solidShadow ? 0 : 0.7
+    fill,
+    edge
   );
-  // Flap/aileron line
-  if (!solidShadow && p.pass === "body") {
-    p.line(
-      [
-        [-21.5, -0.3],
-        [-5.2, 0.9],
-      ],
-      "rgba(30,41,59,0.28)",
-      0.55
-    );
-    p.line(
-      [
-        [5.2, 0.9],
-        [21.5, -0.3],
-      ],
-      "rgba(30,41,59,0.28)",
-      0.55
-    );
-  }
-  // Twin turboprop engine nacelles + translucent spinning propeller discs
-  for (const x of [-8.4, 8.4]) {
-    p.rect(x - 1.85, -9.8, 3.7, 11.4, bodyFill, 1.5, solidShadow ? 0 : 0.6);
-    if (!solidShadow && p.pass === "body") {
-      // Translucent spinning prop blur disc
-      g.save();
-      g.beginPath();
-      g.ellipse(x, -10.4, 4.9, 1.25, 0, 0, Math.PI * 2);
-      g.fillStyle = "rgba(226, 240, 255, 0.55)";
-      g.fill();
-      g.strokeStyle = "rgba(15, 23, 42, 0.45)";
-      g.lineWidth = 0.65;
-      g.stroke();
-      g.restore();
-    } else if (solidShadow && p.pass === "body") {
-      p.line(
-        [
-          [x - 4.6, -10.2],
-          [x + 4.6, -10.2],
-        ],
-        detail,
-        0.9
-      );
-    }
-  }
-  // Tailplane
-  p.shape(
-    (ctx) => {
-      ctx.moveTo(-9.2, 16.4);
-      ctx.lineTo(-1.8, 13.8);
-      ctx.lineTo(1.8, 13.8);
-      ctx.lineTo(9.2, 16.4);
-      ctx.lineTo(9.2, 18.6);
-      ctx.lineTo(-9.2, 18.6);
-    },
-    wingFill,
-    solidShadow ? 0 : 0.65
-  );
-  // Sculpted cylindrical fuselage
-  p.shape(
-    (ctx) => {
-      ctx.moveTo(0, -22.5);
-      ctx.bezierCurveTo(2.2, -21.2, 2.9, -18.2, 2.9, -14.2);
-      ctx.lineTo(2.9, 10.6);
-      ctx.lineTo(1.2, 21.5);
-      ctx.lineTo(-1.2, 21.5);
-      ctx.lineTo(-2.9, 10.6);
-      ctx.lineTo(-2.9, -14.2);
-      ctx.bezierCurveTo(-2.9, -18.2, -2.2, -21.2, 0, -22.5);
-    },
-    bodyFill,
-    solidShadow ? 0 : 0.72
-  );
-  if (!solidShadow && p.pass === "body") {
-    // Cockpit glass, polar aviation stripe & dorsal fin highlight
-    p.rect(-1.85, -19.2, 3.7, 2.0, detail, 0.7, 0);
-    p.line(
-      [
-        [0, -13.5],
-        [0, 11.0],
-      ],
-      "rgba(0, 98, 255, 0.72)",
-      0.85
-    );
-    p.line(
-      [
-        [0, 12.8],
-        [0, 20.8],
-      ],
-      "rgba(30, 41, 59, 0.45)",
-      0.95
-    );
-    // Wingtip nav lights (red port, green starboard) + tail strobe
-    p.circle(-23.2, -0.8, 1.05, "#ef4444");
-    p.circle(23.2, -0.8, 1.05, "#22c55e");
-    p.circle(0, 21.4, 0.85, "#ffffff");
-  }
 }
 
 interface IconSpec {
@@ -750,12 +429,12 @@ interface IconSpec {
 }
 
 const ICON_SPECS: IconSpec[] = [
-  { name: "river_vessel", w: 22, h: 76, draw: (p) => drawRiverVessel(p, "loaded") },
-  { name: "river_vessel_empty", w: 22, h: 76, draw: (p) => drawRiverVessel(p, "empty") },
-  { name: "river_vessel_stalled", w: 28, h: 76, draw: (p) => drawRiverVessel(p, "stalled") },
-  { name: "lighter", w: 26, h: 78, draw: drawLighter },
-  { name: "winter_truck", w: 24, h: 70, draw: drawWinterTruck },
-  { name: "aircraft", w: 54, h: 54, draw: (p) => drawAircraft(p, false) },
+  { name: "river_vessel", w: 18, h: 30, draw: (p) => drawRiverVessel(p, "loaded") },
+  { name: "river_vessel_empty", w: 18, h: 30, draw: (p) => drawRiverVessel(p, "empty") },
+  { name: "river_vessel_stalled", w: 18, h: 30, draw: (p) => drawRiverVessel(p, "stalled") },
+  { name: "lighter", w: 18, h: 28, draw: drawLighter },
+  { name: "winter_truck", w: 18, h: 26, draw: drawWinterTruck },
+  { name: "aircraft", w: 30, h: 30, draw: (p) => drawAircraft(p, false) },
 ];
 
 function registerIcons(map: maplibregl.Map): void {
@@ -767,8 +446,8 @@ function registerIcons(map: maplibregl.Map): void {
   }
   add(
     "veh-aircraft-shadow",
-    canvasIcon(54, 54, "rgba(0,0,0,0)", (p) => {
-      p.g.filter = "blur(1.6px)";
+    canvasIcon(30, 30, "rgba(0,0,0,0)", (p) => {
+      p.g.filter = "blur(1.2px)";
       if (p.pass === "body") drawAircraft(p, true);
     })
   );
@@ -800,7 +479,7 @@ export function fleetLayers(tone: HaloTone = "dark"): maplibregl.SymbolLayerSpec
     filter: ["in", ["get", "kind"], ["literal", kinds]],
     layout: {
       "icon-image": icon as maplibregl.ExpressionSpecification,
-      "icon-size": ["interpolate", ["linear"], ["zoom"], 2.5, 0.46, 4.5, 0.64, 7, 0.82, 10, 1.0, 12.5, 1.15],
+      "icon-size": ["interpolate", ["linear"], ["zoom"], 4.2, 0.78, 5.6, 0.96, 7.5, 1.10, 10, 1.22, 12.5, 1.32],
       "icon-rotate": ["get", "bearing"],
       "icon-rotation-alignment": "map",
       "icon-pitch-alignment": "map",
@@ -813,8 +492,8 @@ export function fleetLayers(tone: HaloTone = "dark"): maplibregl.SymbolLayerSpec
     layer("fleet-surface", ["barge", "lighter", "truck"], iconExpr(tone)),
     // The shadow falls down-right on screen, whatever the heading
     layer("fleet-air-shadow", ["plane"], "veh-aircraft-shadow", {
-      "icon-opacity": 0.34,
-      "icon-translate": [10, 14],
+      "icon-opacity": 0.24,
+      "icon-translate": [5, 7],
       "icon-translate-anchor": "viewport",
     }),
     layer("fleet-air", ["plane"], iconExpr(tone)),
@@ -843,8 +522,12 @@ export function segmentAround(line: LngLat[], target: LngLat, halfKm: number): L
 interface Vehicle {
   kind: VehicleKind;
   leg: Route;
-  /** Odometer over the round trip: [0, length) outbound, [length, 2·length) homebound. */
+  /** Odometer along leg: [0, length) for one-way convoy legs, [0, 2*length) for single-unit ping-pong. */
   odo: number;
+  /** True when all units on this leg flow in one direction at identical speed (mathematically zero collisions). */
+  oneWay: boolean;
+  /** Direction for one-way legs: false = outbound loaded, true = homebound ballast. */
+  reverse: boolean;
   /** True when a river vessel is stalled on anchorage near a shallow rift in Fact 2026. */
   stalled: boolean;
   stalledS: number;
@@ -887,23 +570,83 @@ export class FleetAnimator {
   ): void {
     if (ctx) this.ctx = ctx;
     const previous = this.vehicles.filter((v) => !v.stalled);
+    // Trim endpoints slightly so vehicles turn around / wrap cleanly away from port & shoal markers
+    const trimLeg = (leg: Route): Route => {
+      if (leg.length < 40) return leg;
+      const pad = Math.min(leg.length * 0.08, 22);
+      return slice(leg, pad, leg.length - pad);
+    };
+
+    // Minimum distance between consecutive units in a same-direction convoy on the same leg
+    const MIN_CONVOY_KM: Record<VehicleKind, number> = {
+      barge: 175,
+      lighter: 95,
+      truck: 240,
+      plane: 260,
+    };
+
     const next: Vehicle[] = VEHICLE_KINDS.flatMap((kind) => {
       const available = legs[kind];
-      if (!available.length) return [];
-      const ordered = [...available].sort((a, b) => b.length - a.length);
-      return Array.from({ length: counts[kind] }, (_, i) => {
-        const leg = ordered[i % ordered.length];
-        const old = previous.filter((v) => v.kind === kind)[i];
-        const keeps = old && Math.abs(old.leg.length - leg.length) < 0.01;
-        const phase = golden(i + VEHICLE_KINDS.indexOf(kind) * 3);
-        return {
-          kind,
-          leg,
-          odo: keeps ? old.odo : phase * leg.length * 2,
-          stalled: false,
-          stalledS: 0,
-        };
-      });
+      const targetCount = counts[kind];
+      if (!available.length || targetCount <= 0) return [];
+      const trimmed = available
+        .map(trimLeg)
+        .filter((l) => l.length >= MIN_LEG_KM)
+        .sort((a, b) => b.length - a.length);
+      if (!trimmed.length) return [];
+
+      // Allocate slots across legs proportionally via round-robin respecting each leg's physical capacity
+      const slotCap = trimmed.map((l) =>
+        kind === "lighter" ? 1 : Math.max(1, Math.floor(l.length / MIN_CONVOY_KM[kind]))
+      );
+      const assigned = trimmed.map(() => 0);
+      let remaining = targetCount;
+      while (remaining > 0) {
+        let progressed = false;
+        for (let idx = 0; idx < trimmed.length && remaining > 0; idx++) {
+          if (assigned[idx] < slotCap[idx]) {
+            assigned[idx] += 1;
+            remaining -= 1;
+            progressed = true;
+          }
+        }
+        if (!progressed) break;
+      }
+
+      const prevOfKind = previous.filter((v) => v.kind === kind);
+      const out: Vehicle[] = [];
+      let prevIdx = 0;
+      for (let legIdx = 0; legIdx < trimmed.length; legIdx++) {
+        const n = assigned[legIdx];
+        if (!n) continue;
+        const leg = trimmed[legIdx];
+        // One-way synchronized convoy on every leg with 2+ units (or any river barge leg) => zero head-on crossings
+        const oneWay = n > 1 || kind === "barge";
+        const reverse = (legIdx + VEHICLE_KINDS.indexOf(kind)) % 2 === 1;
+        const phaseShift = golden(legIdx + VEHICLE_KINDS.indexOf(kind) * 7) / n;
+        for (let sIdx = 0; sIdx < n; sIdx++) {
+          const old = prevOfKind[prevIdx++];
+          const keeps =
+            old &&
+            old.oneWay === oneWay &&
+            old.reverse === reverse &&
+            Math.abs(old.leg.length - leg.length) < 0.5;
+          const frac = ((sIdx / n) + phaseShift) % 1;
+          const initialOdo = oneWay
+            ? frac * leg.length
+            : (reverse ? leg.length : 0) + (0.2 + frac * 0.6) * leg.length;
+          out.push({
+            kind,
+            leg,
+            odo: keeps ? old.odo : initialOdo,
+            oneWay,
+            reverse,
+            stalled: false,
+            stalledS: 0,
+          });
+        }
+      }
+      return out;
     });
 
     // In "Fact / Status-quo" mode, show 1–2 river vessels stalled on anchorage near choked rifts
@@ -932,6 +675,8 @@ export class FleetAnimator {
             kind: "barge",
             leg: bestLeg,
             odo: anchorS,
+            oneWay: true,
+            reverse: false,
             stalled: true,
             stalledS: anchorS,
             riftName: node.name,
@@ -988,7 +733,7 @@ export class FleetAnimator {
     if (!delta) return;
     for (const v of this.vehicles) {
       if (v.stalled) continue;
-      const cycle = v.leg.length * 2;
+      const cycle = v.oneWay ? v.leg.length : v.leg.length * 2;
       v.odo = (((v.odo + delta * cycle * DAY_SHARE) % cycle) + cycle) % cycle;
     }
     this.draw();
@@ -1032,7 +777,8 @@ export class FleetAnimator {
       const len = v.leg.length;
       if (len <= 0.1) continue;
       const modeScale = this.ctx.mapMode === "fact" && v.kind === "barge" ? 0.65 : 1;
-      v.odo = (v.odo + SPEED_PX[v.kind] * kmPerPx * seconds * modeScale) % (len * 2);
+      const cycle = v.oneWay ? len : len * 2;
+      v.odo = (v.odo + SPEED_PX[v.kind] * kmPerPx * seconds * modeScale) % cycle;
     }
     this.draw();
   };
@@ -1079,7 +825,18 @@ export class FleetAnimator {
       return;
     }
     this.cleared = false;
-    const lookAhead = Math.max(0.25, this.kmPerPixel(zoom) * 9);
+    const kmPerPx = this.kmPerPixel(zoom);
+    // Tight tangent lookAhead so vessels hug river meanders cleanly without cutting across bends
+    const lookAhead = Math.max(0.25, Math.min(7.5, kmPerPx * 2.8));
+    // Screen-space deconfliction thresholds (in km at current zoom) so icons never stack or cover port badges
+    const minSurfaceSepKm = kmPerPx * 28;
+    const minAirSepKm = kmPerPx * 36;
+    const minPortClearKm = kmPerPx * 20;
+    const critPts: LngLat[] = (this.ctx.criticalNodes ?? []).map((n) => [n.lon, n.lat]);
+    const placedSurface: LngLat[] = [];
+    const placedAir: LngLat[] = [];
+    const visible: GeoJSON.Feature<GeoJSON.Point>[] = [];
+
     for (let i = 0; i < this.vehicles.length; i++) {
       const v = this.vehicles[i];
       const feat = this.features[i];
@@ -1092,12 +849,28 @@ export class FleetAnimator {
         props.tooltip = this.tooltipFor(v, false);
         feat.geometry.coordinates[0] = pos[0];
         feat.geometry.coordinates[1] = pos[1];
+        placedSurface.push(pos);
+        visible.push(feat);
         continue;
       }
 
-      const homebound = v.odo >= v.leg.length;
-      const s = homebound ? v.leg.length * 2 - v.odo : v.odo;
+      const homebound = v.oneWay ? v.reverse : v.odo >= v.leg.length;
+      const s = v.oneWay
+        ? (v.reverse ? v.leg.length - v.odo : v.odo)
+        : (homebound ? v.leg.length * 2 - v.odo : v.odo);
+      // Strictly dead-center on the exact river/corridor polyline (zero lateral drift)
       const pos = pointOnRoute(v.leg, s);
+
+      const isAir = v.kind === "plane";
+      if (!isAir) {
+        // Keep surface icons clear of critical port/shoal exclamation badges and each other
+        if (critPts.some((p) => km(p, pos) < minPortClearKm)) continue;
+        if (placedSurface.some((p) => km(p, pos) < minSurfaceSepKm)) continue;
+        placedSurface.push(pos);
+      } else {
+        if (placedAir.some((p) => km(p, pos) < minAirSepKm)) continue;
+        placedAir.push(pos);
+      }
 
       if (v.kind === "barge") {
         props.icon = homebound ? "river_vessel_empty" : "river_vessel";
@@ -1105,11 +878,14 @@ export class FleetAnimator {
         props.icon = VEHICLE_ICON[v.kind];
       }
 
-      props.bearing = Math.round(headingAt(v.leg, s, lookAhead, homebound));
+      const bearing = headingAt(v.leg, s, lookAhead, homebound);
+      props.bearing = Math.round(bearing);
       props.tooltip = this.tooltipFor(v, homebound);
       feat.geometry.coordinates[0] = pos[0];
       feat.geometry.coordinates[1] = pos[1];
+      visible.push(feat);
     }
+    this.fc.features = visible;
     this.write(this.fc);
   };
 

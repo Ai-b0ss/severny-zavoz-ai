@@ -1,5 +1,4 @@
 import { useOps } from "../../ops/context";
-import { humanizeCodes } from "../../ops/labels";
 import { fmtNum, regionIdsFor } from "../../ops/model";
 import { Legend, PairedBars, SwatchBox, type PairedMetric } from "./Charts";
 import { Card, ErrorNote, HqHeader, Skeleton } from "./ui";
@@ -10,9 +9,6 @@ export function RetroTab() {
   return (
     <div className="hq-page" data-testid="tab-retro">
       <HqHeader title="Ретроспектива" />
-      <p className="muted">
-        «Статус-кво» — как прошёл бы сезон без прогноза глубин на том же флоте, «С системой» — оптимальный план на тех же данных. Фактические итоги навигации показаны отдельно.
-      </p>
       <Legend
         items={[
           { label: "Статус-кво", swatch: <SwatchBox color="var(--chart-bar-a)" /> },
@@ -76,7 +72,7 @@ export function RetroTab() {
         ];
         const fm = plan.fleet_metrics;
         return (
-          <Card key={b.regionId} title={c.region_name} sub={humanizeCodes(was.summary_ru)} testId={`retro-${b.regionId}`}>
+          <Card key={b.regionId} title={c.region_name} testId={`retro-${b.regionId}`}>
             <PairedBars metrics={metrics} labelA="Статус-кво" labelB="С системой" />
             <div className="retro-foot">
               <div className="retro-idle" data-testid="retro-idle">
@@ -97,7 +93,6 @@ export function RetroTab() {
                   <b className="tnum">{fmtNum(was.emergency_aviation_flights)} рейс.</b> ({fmtNum(was.emergency_aviation_tons)} т)
                 </span>
               </div>
-              <p className="muted small">{humanizeCodes(was.provenance_notes)}</p>
             </div>
           </Card>
         );

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Play, ShieldAlert, X } from "lucide-react";
 import {
@@ -162,6 +162,16 @@ export function OptimizationTab() {
       });
     },
   });
+
+  // Auto-run initial balanced plan on open/region switch so the planner never greets the user with an empty dead screen.
+  const autoRanForRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!b?.region || result || run.isPending) return;
+    const key = `${regionId}:${ops.date ?? ""}`;
+    if (autoRanForRef.current === key) return;
+    autoRanForRef.current = key;
+    run.mutate();
+  }, [regionId, ops.date, b?.region, result, run]);
 
   const strategies = result?.portfolio.strategies ?? [];
   const goalSpec = GOALS.find((g) => g.id === (result?.goal ?? goal))!;
@@ -334,7 +344,7 @@ export function OptimizationTab() {
     <div className="hq-page" data-testid="tab-optimization">
       <HqHeader title="Оптимизация" />
       <div className="grid-1-2">
-        <Card title="Параметры" sub="Горизонт планирования фиксирован: 14 суток" testId="opt-params">
+        <Card title="Параметры" sub="Горизонт: 14 суток" testId="opt-params">
           {regionOptions.length > 1 && (
             <label className="ui-field">
               <span>Бассейн</span>
@@ -440,13 +450,13 @@ export function OptimizationTab() {
 
               {!serverLoading &&
                 (unchanged ? (
-                  <Card title="Действующий план" sub="Средняя загрузка рейса по видам транспорта" testId="before-after">
+                  <Card title="Действующий план" testId="before-after">
                     <div className="ba-grid is-single">
                       <BAColumn title="Без изменений" groups={before.groups} cargo={before.cargo} />
                     </div>
                   </Card>
                 ) : (
-                  <Card title="До / После" sub="Средняя загрузка рейса по видам транспорта" testId="before-after">
+                  <Card title="До / После" testId="before-after">
                     <div className="ba-grid">
                       <BAColumn title={beforeTitle} groups={before.groups} cargo={before.cargo} />
                       <BAColumn title={afterTitle} groups={after?.groups ?? []} cargo={after?.cargo ?? []} />
@@ -457,9 +467,15 @@ export function OptimizationTab() {
               {result.serverPlanId && <ServerPlanCard planId={result.serverPlanId} />}
 
               {targetNode && b.plan && b.forecast && (
-                <Card title="Почему так: паспорт решения" sub={targetNode.node_name} testId="opt-passport">
-                  <DecisionPassport411 node={targetNode} plan={{ ...b.plan, actions: afterActions ?? b.plan.actions }} forecast={b.forecast} />
-                </Card>
+                <details className="ui-card hq-card opt-passport-acc" data-testid="opt-passport">
+                  <summary className="opt-passport-sum">
+                    <span>Почему так: паспорт решения</span>
+                    <small>{targetNode.node_name}</small>
+                  </summary>
+                  <div className="opt-passport-body">
+                    <DecisionPassport411 node={targetNode} plan={{ ...b.plan, actions: afterActions ?? b.plan.actions }} forecast={b.forecast} />
+                  </div>
+                </details>
               )}
 
               <Card title="Решение диспетчера" testId="opt-decision">
@@ -647,11 +663,7 @@ function ServerPlanCard({ planId }: { planId: string }) {
   return (
     <Card
       title="Эффект плана"
-      sub={
-        cmp.data?.comparison_basis === "saved_plan"
-          ? "«До» — ранее сохранённый план на ту же дату, «После» — новый план системы"
-          : "«До» — завоз на ту же дату без прогноза глубин, «После» — план системы по прогнозу"
-      }
+      sub="До и после оптимизации"
       testId="opt-server-plan"
     >
       {cmp.data?.status === "comparison_unavailable" && <p className="muted">{cmp.data.reason_ru ?? "Сравнение недоступно"}</p>}

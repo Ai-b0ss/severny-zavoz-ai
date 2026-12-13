@@ -18,6 +18,7 @@ import {
   BASIN_BEACON_COORDS,
   BLUEMARBLE_PROTOCOL,
   loadBlueMarbleTile,
+  prefetchTiles,
   GLOBE_CAMERA,
   GLOBE_PROJECTION,
   GLOBE_EXIT_ZOOM,
@@ -47,6 +48,7 @@ import {
   loadBasinTile,
   mapColorsFor,
   patchStyle,
+  preloadBasinTiles,
   satelliteLayers,
   satelliteSources,
   type BasemapMode,
@@ -334,6 +336,28 @@ function buildNodePopup(
   return { key, el };
 }
 
+
+// Immediately warm Sentinel-2 globe tiles (z=0..3 + Siberian z=4) into RAM before MapLibre mounts
+if (typeof window !== "undefined") {
+  const warmPaths: string[] = [];
+  for (let z = 0; z <= 2; z++) {
+    const n = 1 << z;
+    for (let x = 0; x < n; x++) {
+      for (let y = 0; y < n; y++) warmPaths.push(`/map/tiles/bluemarble/${z}/${x}/${y}.webp?v=s2021`);
+    }
+  }
+  for (let x = 0; x < 8; x++) {
+    for (let y = 0; y < 4; y++) warmPaths.push(`/map/tiles/bluemarble/3/${x}/${y}.webp?v=s2021`);
+  }
+  for (let x = 9; x <= 15; x++) {
+    for (let y = 1; y <= 5; y++) warmPaths.push(`/map/tiles/bluemarble/4/${x}/${y}.webp?v=s2021`);
+  }
+  for (let x = 22; x <= 31; x++) {
+    for (let y = 4; y <= 9; y++) warmPaths.push(`/map/tiles/bluemarble/5/${x}/${y}.webp?v=s2021`);
+  }
+  prefetchTiles(warmPaths, 16);
+}
+
 function prefersReducedMotion(): boolean {
   return (
     typeof window !== "undefined" &&
@@ -528,21 +552,21 @@ function isDarkTheme(): boolean {
   return document.documentElement.getAttribute("data-theme") === "dark";
 }
 
-function skyFor(c: MapColors) {
+function skyFor(_c: MapColors) {
   return {
-    "sky-color": c.sky,
-    "horizon-color": c.horizon,
-    "fog-color": c.horizon,
-    "sky-horizon-blend": 0.6,
-    "horizon-fog-blend": 0.5,
-    "fog-ground-blend": 0.9,
-    "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 0.85, 3.2, 0.35, 4.2, 0],
+    "sky-color": "rgba(3, 7, 18, 0)",
+    "horizon-color": "rgba(38, 130, 232, 0.78)",
+    "fog-color": "rgba(12, 42, 86, 0.42)",
+    "sky-horizon-blend": 0.32,
+    "horizon-fog-blend": 0.48,
+    "fog-ground-blend": 0.88,
+    "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 0.86, 3.2, 0.42, 4.15, 0],
   } as maplibregl.SkySpecification;
 }
 
 function buildStyleFromTokens(basemap: BasemapMode): StyleSpecification {
   const c = mapColorsFor(basemap);
-  const rasterFadeMs = prefersReducedMotion() ? 0 : 180;
+  const rasterFadeMs = prefersReducedMotion() ? 0 : 90;
   ensureTileProtocols();
   const pulseBase = (id: FlowPulseLayer, source: string, filter: unknown[]): maplibregl.LineLayerSpecification => ({
     id,
@@ -566,16 +590,16 @@ function buildStyleFromTokens(basemap: BasemapMode): StyleSpecification {
         ? {
             bluemarble: {
               type: "raster" as const,
-              tiles: [`${BLUEMARBLE_PROTOCOL}://map/tiles/bluemarble/{z}/{x}/{y}.webp`],
-              tileSize: 256,
+              tiles: [`${BLUEMARBLE_PROTOCOL}://map/tiles/bluemarble/{z}/{x}/{y}.webp?v=s2021`],
+              tileSize: 128,
               minzoom: 0,
               maxzoom: 4,
             },
-            // Arctic-only z5 (Siberian basins) — sharper surface on the globe→basin descent.
+            // Arctic-only z5 (Siberian basins) — crisp surface on the globe→basin descent.
             "bluemarble-arctic": {
               type: "raster" as const,
-              tiles: [`${BLUEMARBLE_PROTOCOL}://map/tiles/bluemarble/{z}/{x}/{y}.webp`],
-              tileSize: 256,
+              tiles: [`${BLUEMARBLE_PROTOCOL}://map/tiles/bluemarble/{z}/{x}/{y}.webp?v=s2021`],
+              tileSize: 128,
               minzoom: 5,
               maxzoom: 5,
               bounds: [60, 50, 179.99, 82] as [number, number, number, number],
@@ -613,7 +637,7 @@ function buildStyleFromTokens(basemap: BasemapMode): StyleSpecification {
       },
     },
     layers: [
-      { id: "ocean-bg", type: "background", paint: { "background-color": c.ocean } },
+      { id: "ocean-bg", type: "background", paint: { "background-color": basemap === "hybrid" ? "#07182c" : c.ocean } },
       ...(HAS_GLOBE_RASTER
         ? [
             {
@@ -621,15 +645,15 @@ function buildStyleFromTokens(basemap: BasemapMode): StyleSpecification {
               type: "raster" as const,
               source: "bluemarble",
               maxzoom: 6.2,
-              paint: { "raster-fade-duration": rasterFadeMs },
+              paint: { "raster-fade-duration": 180 },
             },
             {
               id: "bluemarble-arctic-raster",
               type: "raster" as const,
               source: "bluemarble-arctic",
-              minzoom: 4.4,
+              minzoom: 2.0,
               maxzoom: 6.2,
-              paint: { "raster-fade-duration": rasterFadeMs },
+              paint: { "raster-fade-duration": 180 },
             },
           ]
         : []),
@@ -907,6 +931,7 @@ export function ArcticMap({
   const sarMarkersRef = useRef<maplibregl.Marker[]>([]);
   const sarCacheRef = useRef<Record<string, SarShoalsGeoJson>>({});
   const [loaded, setLoaded] = useState(false);
+  const [fleetReady, setFleetReady] = useState(false);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
   const [fallbackGeo, setFallbackGeo] = useState<FallbackGeoData | null>(null);
   const [dynamicGeoFeatures, setDynamicGeoFeatures] = useState<FallbackGeoFeature[]>([]);
@@ -1122,7 +1147,10 @@ export function ArcticMap({
         minZoom: 1.4,
         // Sentinel-2 is 10 m/px: past z12.5 at these latitudes the imagery only gets blurrier
         maxZoom: 12.5,
-        pixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
+        maxTileCacheSize: 600,
+        fadeDuration: 150,
+        collectResourceTiming: false,
+        pixelRatio: Math.min(window.devicePixelRatio || 1, 1.35),
       });
       mapRef.current = map;
       governor = new QualityGovernor(map);
@@ -1134,31 +1162,55 @@ export function ArcticMap({
       map.on("load", () => {
         if (!map) return;
         const target = map;
-        fleetRef.current = new FleetAnimator(target);
-        for (const layer of fleetLayers()) target.addLayer(layer, "basin-beacon-halo");
-        for (const lid of FLEET_LAYER_IDS) {
-          target.on("click", lid, () => onSelectVehicleRef.current?.());
-          target.on("mouseenter", lid, () => (target.getCanvas().style.cursor = "pointer"));
-          target.on("mouseleave", lid, () => (target.getCanvas().style.cursor = ""));
-        }
-        void preparePlaceLabels(target).then(() => {
-          if (mapRef.current !== target) return;
-          for (const layer of placeLayers()) target.addLayer(layer, "fleet-surface");
-          applyRules(target, basemapRules(basemapRef.current, isDarkTheme(), HAS_GLOBE_RASTER));
-        });
         loadedRef.current = true;
         setLoaded(true);
         syncTelemetry();
         syncProjection();
-        // Aviation corridors → smooth 24-segment great-circle arcs (same file, already cached)
-        void fetch("/map/corridors.geojson")
-          .then((r) => (r.ok ? r.json() : null))
-          .then((fc) => {
-            if (!fc || !map || !Array.isArray(fc.features)) return;
-            const src = map.getSource("corridors") as maplibregl.GeoJSONSource | undefined;
-            src?.setData(densifyAviationCorridors(fc) as unknown as GeoJSON.FeatureCollection);
-          })
-          .catch(() => undefined);
+
+
+        const scheduleIdle = (cb: () => void, timeout = 350) => {
+          const w = window as Window & { requestIdleCallback?: (fn: () => void, opts?: { timeout: number }) => number };
+          if (typeof w.requestIdleCallback === "function") w.requestIdleCallback(cb, { timeout });
+          else window.setTimeout(cb, Math.min(180, timeout));
+        };
+
+        // Defer 2× Retina sprite rasterization & place labels off the cold-start frame
+        scheduleIdle(() => {
+          if (mapRef.current !== target) return;
+          fleetRef.current = new FleetAnimator(target);
+          setFleetReady(true);
+          for (const layer of fleetLayers()) {
+            if (!target.getLayer(layer.id)) target.addLayer(layer, "basin-beacon-halo");
+          }
+          for (const lid of FLEET_LAYER_IDS) {
+            target.on("click", lid, () => onSelectVehicleRef.current?.());
+            target.on("mouseenter", lid, () => (target.getCanvas().style.cursor = "pointer"));
+            target.on("mouseleave", lid, () => (target.getCanvas().style.cursor = ""));
+          }
+          void preparePlaceLabels(target).then(() => {
+            if (mapRef.current !== target) return;
+            for (const layer of placeLayers()) {
+              if (!target.getLayer(layer.id)) target.addLayer(layer, "fleet-surface");
+            }
+            applyRules(target, basemapRules(basemapRef.current, isDarkTheme(), HAS_GLOBE_RASTER));
+          });
+          // Aviation corridors → smooth 24-segment great-circle arcs
+          void fetch("/map/corridors.geojson")
+            .then((r) => (r.ok ? r.json() : null))
+            .then((fc) => {
+              if (!fc || mapRef.current !== target || !Array.isArray(fc.features)) return;
+              const src = target.getSource("corridors") as maplibregl.GeoJSONSource | undefined;
+              src?.setData(densifyAviationCorridors(fc) as unknown as GeoJSON.FeatureCollection);
+            })
+            .catch(() => undefined);
+        }, 320);
+
+        // Warm Sentinel-2 z6..z8 basin tiles immediately in background so zooming into basins is instant with zero chunk pop
+        if (HAS_BASIN_TILES) {
+          window.setTimeout(() => {
+            if (mapRef.current === target) preloadBasinTiles();
+          }, 20);
+        }
       });
       const setMovingClass = (active: boolean) => {
         const stage = mapStageRef.current;
@@ -1825,8 +1877,8 @@ export function ArcticMap({
   }, [forecast, currentRegion, seasonIndex, lastPeriodIdx, horizonDay, depthShiftLive, mapMode, flowMetrics.aviationFlights, factAviationFlights, flowMetrics.lighterageTons]);
 
   useEffect(() => {
-    if (loaded) fleetRef.current?.setScene(fleetLegs, fleetCounts, !prefersReducedMotion(), fleetSceneCtx);
-  }, [loaded, fleetLegs, fleetCounts, fleetSceneCtx]);
+    if (loaded && fleetReady) fleetRef.current?.setScene(fleetLegs, fleetCounts, !prefersReducedMotion(), fleetSceneCtx);
+  }, [loaded, fleetReady, fleetLegs, fleetCounts, fleetSceneCtx]);
 
   // Dragging the horizon day moves the fleet along its legs
   useEffect(() => {
@@ -1891,7 +1943,7 @@ export function ArcticMap({
     const reduced = prefersReducedMotion();
     const fromGlobe = map.getZoom() < GLOBE_FLAT_ZOOM;
     // Intro keeps a slower hero descent; every other globe → basin hop is a quick 520 ms swoop.
-    const duration = opts.intro ? 2400 : fromGlobe ? GLOBE_DESCENT.duration : undefined;
+    const duration = opts.intro ? 2800 : fromGlobe ? GLOBE_DESCENT.duration : undefined;
     if (cam.bounds) {
       // Leave room for the river brief on the left and the compact timeline bar at the bottom
       const wide = map.getContainer().clientWidth > 900;
@@ -1903,9 +1955,10 @@ export function ArcticMap({
       const zoom = Math.max(fit?.zoom ?? cam.zoom, GLOBE_FLAT_ZOOM + 0.2);
       const center = fit?.center ?? [(sw[0] + ne[0]) / 2, (sw[1] + ne[1]) / 2];
       const target = { center, zoom, pitch: is3D ? cam.pitch : 0, bearing: cam.bearing };
-      if (reduced) map.jumpTo(target);
-      else map.flyTo({ ...target, duration: duration ?? 750, easing: smoothstep, essential: true });
-    } else if (reduced) {
+      if (reduced && opts.intro) map.jumpTo(target);
+      else if (fromGlobe) map.easeTo({ ...target, duration: duration ?? GLOBE_DESCENT.duration, easing: smoothstep, essential: true });
+      else map.easeTo({ ...target, duration: duration ?? 1100, easing: smoothstep, essential: true });
+    } else if (reduced && opts.intro) {
       map.jumpTo({
         center: cam.center,
         zoom: cam.zoom,
@@ -1913,15 +1966,13 @@ export function ArcticMap({
         bearing: cam.bearing,
       });
     } else {
-      map.flyTo({
+      map.easeTo({
         center: cam.center,
         zoom: cam.zoom,
         pitch: is3D ? cam.pitch : 0,
         bearing: cam.bearing,
-        speed: fromGlobe ? GLOBE_DESCENT.speed : 1.15,
-        curve: fromGlobe ? GLOBE_DESCENT.curve : 1.35,
+        duration: duration ?? (fromGlobe ? GLOBE_DESCENT.duration : 1100),
         easing: smoothstep,
-        ...(duration ? { duration } : {}),
         essential: true,
       });
     }
@@ -2448,7 +2499,7 @@ export function ArcticMap({
     if (prefersReducedMotion()) {
       map.jumpTo(target);
     } else {
-      map.flyTo({ ...target, curve: GLOBE_DESCENT.curve, duration: 900, easing: smoothstep, essential: true });
+      map.easeTo({ ...target, duration: 1650, easing: smoothstep, essential: true });
     }
   };
 
@@ -2668,6 +2719,130 @@ export function ArcticMap({
       data-fleet-planes={String(fleetCounts.plane)}
       data-fleet-trucks={String(fleetCounts.truck)}
     >
+      <div className="globe-cosmos" aria-hidden="true">
+        <svg className="globe-cosmos-svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+          <defs>
+            <radialGradient id="cosmos-limb-glow" cx="50%" cy="50%" r="48%">
+              <stop offset="0%" stopColor="#1e3a6d" stopOpacity="0.26" />
+              <stop offset="55%" stopColor="#0f2347" stopOpacity="0.10" />
+              <stop offset="100%" stopColor="#030712" stopOpacity="0" />
+            </radialGradient>
+          </defs>
+          <rect width="1600" height="900" fill="url(#cosmos-limb-glow)" />
+          <g>
+            <circle cx="263" cy="347" r="1.15" fill="#e2eeff" opacity="0.66" />
+            <circle cx="477" cy="635" r="1.15" fill="#bfdbfe" opacity="0.46" />
+            <circle cx="1558" cy="811" r="1.15" fill="#e2eeff" opacity="0.4" />
+            <circle cx="1277" cy="102" r="0.65" fill="#e2eeff" opacity="0.32" />
+            <circle cx="940" cy="31" r="1.0" fill="#f8fafc" opacity="0.52" />
+            <circle cx="833" cy="277" r="0.85" fill="#cbd5e1" opacity="0.67" />
+            <circle cx="790" cy="783" r="1.15" fill="#cbd5e1" opacity="0.5" />
+            <circle cx="203" cy="590" r="1.15" fill="#bfdbfe" opacity="0.33" />
+            <circle cx="308" cy="680" r="1.15" fill="#cbd5e1" opacity="0.33" />
+            <circle cx="764" cy="492" r="1.0" fill="#bfdbfe" opacity="0.23" />
+            <circle cx="258" cy="455" r="1.15" fill="#bfdbfe" opacity="0.58" />
+            <circle cx="835" cy="557" r="0.85" fill="#bfdbfe" opacity="0.6" />
+            <circle cx="1070" cy="550" r="0.65" fill="#f8fafc" opacity="0.47" />
+            <circle cx="120" cy="741" r="1.15" fill="#e2eeff" opacity="0.62" />
+            <circle cx="1489" cy="657" r="1.0" fill="#bfdbfe" opacity="0.42" />
+            <circle cx="488" cy="144" r="1.0" fill="#cbd5e1" opacity="0.52" />
+            <circle cx="1166" cy="431" r="0.85" fill="#bfdbfe" opacity="0.45" />
+            <circle cx="843" cy="463" r="0.75" fill="#cbd5e1" opacity="0.33" />
+            <circle cx="38" cy="53" r="0.75" fill="#bfdbfe" opacity="0.51" />
+            <circle cx="1090" cy="521" r="0.85" fill="#cbd5e1" opacity="0.64" />
+            <circle cx="1438" cy="517" r="1.0" fill="#bfdbfe" opacity="0.44" />
+            <circle cx="909" cy="591" r="0.65" fill="#cbd5e1" opacity="0.6" />
+            <circle cx="957" cy="851" r="0.65" fill="#cbd5e1" opacity="0.4" />
+            <circle cx="947" cy="207" r="1.0" fill="#bfdbfe" opacity="0.6" />
+            <circle cx="151" cy="684" r="0.85" fill="#cbd5e1" opacity="0.63" />
+            <circle cx="217" cy="219" r="1.0" fill="#e2eeff" opacity="0.25" />
+            <circle cx="208" cy="20" r="1.0" fill="#e2eeff" opacity="0.47" />
+            <circle cx="1269" cy="832" r="0.75" fill="#e2eeff" opacity="0.3" />
+            <circle cx="1559" cy="579" r="0.85" fill="#cbd5e1" opacity="0.51" />
+            <circle cx="336" cy="25" r="0.85" fill="#bfdbfe" opacity="0.51" />
+            <circle cx="1432" cy="757" r="0.75" fill="#bfdbfe" opacity="0.45" />
+            <circle cx="1224" cy="154" r="1.15" fill="#cbd5e1" opacity="0.62" />
+            <circle cx="192" cy="447" r="0.75" fill="#cbd5e1" opacity="0.65" />
+            <circle cx="1059" cy="441" r="1.0" fill="#f8fafc" opacity="0.58" />
+            <circle cx="790" cy="34" r="0.65" fill="#e2eeff" opacity="0.37" />
+            <circle cx="125" cy="873" r="0.85" fill="#e2eeff" opacity="0.5" />
+            <circle cx="72" cy="542" r="1.0" fill="#cbd5e1" opacity="0.34" />
+            <circle cx="941" cy="353" r="0.65" fill="#bfdbfe" opacity="0.43" />
+            <circle cx="1190" cy="653" r="0.75" fill="#f8fafc" opacity="0.26" />
+            <circle cx="908" cy="658" r="0.85" fill="#f8fafc" opacity="0.41" />
+            <circle cx="1409" cy="747" r="0.65" fill="#e2eeff" opacity="0.45" />
+            <circle cx="420" cy="682" r="0.75" fill="#e2eeff" opacity="0.2" />
+            <circle cx="945" cy="792" r="0.75" fill="#e2eeff" opacity="0.42" />
+            <circle cx="284" cy="681" r="1.15" fill="#f8fafc" opacity="0.29" />
+            <circle cx="348" cy="697" r="0.75" fill="#bfdbfe" opacity="0.37" />
+            <circle cx="1111" cy="444" r="0.65" fill="#f8fafc" opacity="0.37" />
+            <circle cx="724" cy="198" r="0.85" fill="#bfdbfe" opacity="0.41" />
+            <circle cx="609" cy="498" r="0.75" fill="#bfdbfe" opacity="0.34" />
+            <circle cx="930" cy="142" r="1.15" fill="#cbd5e1" opacity="0.58" />
+            <circle cx="213" cy="239" r="0.75" fill="#e2eeff" opacity="0.18" />
+            <circle cx="950" cy="681" r="0.85" fill="#f8fafc" opacity="0.38" />
+            <circle cx="75" cy="380" r="0.75" fill="#f8fafc" opacity="0.36" />
+            <circle cx="244" cy="655" r="0.85" fill="#f8fafc" opacity="0.46" />
+            <circle cx="1187" cy="321" r="1.15" fill="#f8fafc" opacity="0.31" />
+            <circle cx="227" cy="820" r="0.85" fill="#bfdbfe" opacity="0.23" />
+            <circle cx="370" cy="128" r="0.65" fill="#f8fafc" opacity="0.56" />
+            <circle cx="1342" cy="665" r="0.65" fill="#cbd5e1" opacity="0.43" />
+            <circle cx="1224" cy="877" r="0.65" fill="#cbd5e1" opacity="0.33" />
+            <circle cx="350" cy="287" r="0.85" fill="#bfdbfe" opacity="0.21" />
+            <circle cx="546" cy="444" r="0.65" fill="#f8fafc" opacity="0.21" />
+            <circle cx="67" cy="337" r="0.65" fill="#cbd5e1" opacity="0.23" />
+            <circle cx="665" cy="818" r="1.0" fill="#e2eeff" opacity="0.48" />
+            <circle cx="847" cy="343" r="1.15" fill="#bfdbfe" opacity="0.29" />
+            <circle cx="892" cy="712" r="0.65" fill="#cbd5e1" opacity="0.52" />
+            <circle cx="816" cy="318" r="0.85" fill="#bfdbfe" opacity="0.21" />
+            <circle cx="68" cy="308" r="0.85" fill="#e2eeff" opacity="0.32" />
+            <circle cx="628" cy="806" r="1.0" fill="#e2eeff" opacity="0.34" />
+            <circle cx="1130" cy="370" r="0.75" fill="#e2eeff" opacity="0.46" />
+            <circle cx="352" cy="653" r="0.65" fill="#f8fafc" opacity="0.24" />
+            <circle cx="1090" cy="382" r="1.15" fill="#cbd5e1" opacity="0.5" />
+            <circle cx="78" cy="454" r="1.15" fill="#bfdbfe" opacity="0.24" />
+            <circle cx="806" cy="406" r="0.75" fill="#f8fafc" opacity="0.57" />
+            <circle cx="276" cy="207" r="1.15" fill="#bfdbfe" opacity="0.19" />
+            <circle cx="542" cy="825" r="0.75" fill="#e2eeff" opacity="0.29" />
+            <circle cx="586" cy="574" r="1.0" fill="#cbd5e1" opacity="0.39" />
+            <circle cx="303" cy="661" r="1.15" fill="#f8fafc" opacity="0.22" />
+            <circle cx="1152" cy="58" r="1.15" fill="#cbd5e1" opacity="0.59" />
+            <circle cx="1316" cy="552" r="0.85" fill="#e2eeff" opacity="0.21" />
+            <circle cx="1305" cy="268" r="1.0" fill="#f8fafc" opacity="0.21" />
+            <circle cx="1410" cy="540" r="0.75" fill="#bfdbfe" opacity="0.64" />
+            <circle cx="1468" cy="388" r="0.75" fill="#cbd5e1" opacity="0.46" />
+            <circle cx="723" cy="225" r="0.85" fill="#bfdbfe" opacity="0.36" />
+            <circle cx="1143" cy="850" r="1.0" fill="#cbd5e1" opacity="0.63" />
+            <circle cx="404" cy="182" r="1.0" fill="#e2eeff" opacity="0.26" />
+            <circle cx="745" cy="853" r="1.15" fill="#e2eeff" opacity="0.53" />
+            <circle cx="1328" cy="196" r="0.65" fill="#cbd5e1" opacity="0.33" />
+            <circle cx="302" cy="751" r="0.65" fill="#e2eeff" opacity="0.68" />
+            <circle cx="1112" cy="242" r="1.15" fill="#e2eeff" opacity="0.33" />
+            <circle cx="825" cy="409" r="1.15" fill="#f8fafc" opacity="0.66" />
+            <circle cx="1061" cy="127" r="0.65" fill="#bfdbfe" opacity="0.25" />
+            <circle cx="703" cy="580" r="0.85" fill="#f8fafc" opacity="0.34" />
+            <circle cx="352" cy="319" r="0.85" fill="#cbd5e1" opacity="0.45" />
+            <circle cx="294" cy="417" r="0.75" fill="#e2eeff" opacity="0.67" />
+            <circle cx="1260" cy="683" r="1.0" fill="#cbd5e1" opacity="0.65" />
+            <circle cx="1120" cy="194" r="1.15" fill="#cbd5e1" opacity="0.19" />
+            <circle cx="1124" cy="168" r="0.75" fill="#e2eeff" opacity="0.19" />
+            <circle cx="1074" cy="703" r="0.65" fill="#e2eeff" opacity="0.6" />
+            <circle cx="773" cy="329" r="0.75" fill="#f8fafc" opacity="0.45" />
+            <circle cx="279" cy="128" r="0.85" fill="#e2eeff" opacity="0.42" />
+            <circle cx="800" cy="288" r="1.15" fill="#e2eeff" opacity="0.33" />
+            <circle cx="732" cy="505" r="1.0" fill="#f8fafc" opacity="0.24" />
+            <circle cx="754" cy="719" r="1.0" fill="#cbd5e1" opacity="0.64" />
+            <circle cx="189" cy="90" r="0.65" fill="#cbd5e1" opacity="0.58" />
+            <circle cx="563" cy="791" r="0.75" fill="#bfdbfe" opacity="0.26" />
+            <circle cx="1056" cy="595" r="0.85" fill="#bfdbfe" opacity="0.34" />
+            <circle cx="845" cy="341" r="0.75" fill="#bfdbfe" opacity="0.28" />
+            <circle cx="470" cy="725" r="0.85" fill="#cbd5e1" opacity="0.56" />
+            <circle cx="859" cy="871" r="1.15" fill="#f8fafc" opacity="0.37" />
+            <circle cx="924" cy="780" r="1.15" fill="#f8fafc" opacity="0.51" />
+            <circle cx="903" cy="294" r="0.85" fill="#cbd5e1" opacity="0.6" />
+          </g>
+        </svg>
+      </div>
       <div ref={containerRef} className="map-canvas" />
       {showFallbackGlobe && (
         <OrthoGlobeFallback

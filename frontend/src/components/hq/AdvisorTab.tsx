@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { useOps } from "../../ops/context";
-import { RIVERS, fmtDateLong, riverByKey } from "../../ops/model";
+import { RIVERS, riverByKey } from "../../ops/model";
 import { StressTestPanel } from "../StressTestPanel";
 import { HqHeader } from "./ui";
 
 export function AdvisorTab() {
-  const { filter, setFilter, date, regions, bundles, focusNodeId } = useOps();
+  const { filter, setFilter, regions, bundles, focusNodeId } = useOps();
 
   const resolvedFromFilter =
     filter === "all" ? RIVERS[0].regionId : (riverByKey(filter)?.regionId ?? RIVERS[0].regionId);
@@ -38,19 +38,8 @@ export function AdvisorTab() {
 
   return (
     <div className="hq-page" data-testid="tab-advisor">
-      <HqHeader title="ИИ-советчик (What-If · DeepSeek)" />
-      <p className="muted">
-        Интерактивный стресс-тест HiGHS MILP и What-If советник на естественном языке (DeepSeek Tool Calling).
-        Бассейн: <strong>{regionName}</strong>
-        {date ? (
-          <>
-            {" "}
-            · Дата среза: <strong className="tnum">{fmtDateLong(date)}</strong>
-          </>
-        ) : null}
-        .
-      </p>
-      <div style={{ minWidth: 0, maxWidth: "100%", overflowX: "clip" }}>
+      <HqHeader title="ИИ-советчик и What-If" />
+      <div className="advisor-workspace" style={{ minWidth: 0, maxWidth: "100%", overflowX: "clip" }}>
         <StressTestPanel
           regionId={regionId}
           regionName={regionName}

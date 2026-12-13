@@ -119,9 +119,9 @@
   --map-sar: #c8661c;
   --map-avia: #a52d25;
   --map-rescued: #0f6e43;
-  --globe-sky: #e4e9ec;
-  --globe-horizon: #f3f4f4;
-  --globe-space: radial-gradient(ellipse at 48% 41%, #fbfbfa 0%, #ebeceb 65%, #f7f6f4 100%);
+  --globe-sky: #040916;
+  --globe-horizon: #2682e8;
+  --globe-space: radial-gradient(ellipse at 52% 46%, #0b1930 0%, #050b18 58%, #02050c 100%);
   --globe-limb: rgba(0, 153, 230, 0.28);
   --globe-beacon: #0062ff;
 
@@ -244,9 +244,9 @@
   --map-sar: #e39058;
   --map-avia: #e0675c;
   --map-rescued: #55b88a;
-  --globe-sky: #0c0d0d;
-  --globe-horizon: #1d2427;
-  --globe-space: radial-gradient(ellipse at 50% 45%, #1a1b1b 0%, #0d0d0c 70%);
+  --globe-sky: #030712;
+  --globe-horizon: #2278d8;
+  --globe-space: radial-gradient(ellipse at 52% 46%, #0b1930 0%, #050b18 58%, #02050c 100%);
   --globe-limb: rgba(0, 153, 230, 0.32);
   --globe-beacon: #5c9bff;
   --map-hybrid-ground: #1a1e1b;
@@ -296,7 +296,7 @@
   --ui-muted: #71717A;
   --ui-accent: #27272A;
   --ui-soft: #E4E4E7;
-  --ui-font: "Inter Variable", "Inter", system-ui, sans-serif;
+  --ui-font: var(--font-sans);
 
   /* Единая семантика рисков */
   --risk-ok: #16A34A;        /* Зелёный: штатно */

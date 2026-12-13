@@ -1,4 +1,4 @@
-/* ==========================================================================
+﻿/* ==========================================================================
    Sprint 5 · UI polish v9 — loaded last, overrides only what it names.
    ========================================================================== */
 
@@ -1343,4 +1343,317 @@
 /* Optimization: a goal that keeps the system plan shows it once, full width */
 .ba-grid.is-single {
   grid-template-columns: 1fr;
+}
+
+/* Keep DonutChart center value cleanly inside the ring */
+.donut-value {
+  font-size: 19px !important;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.donut-label {
+  font-size: 12.5px !important;
+}
+
+/* ---------- Deep HQ Navigation & Overflow Fixes ---------- */
+.sidenav-pillar {
+  align-items: center;
+  min-height: 44px;
+  padding-top: 7px;
+  padding-bottom: 7px;
+}
+.sidenav-pillar-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1 1 auto;
+  text-align: left;
+}
+.sidenav-pillar-title {
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sidenav-pillar-hint {
+  font-size: 11.5px;
+  line-height: 1.2;
+  color: var(--ui-muted);
+  opacity: 0.85;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sidenav-pillar.is-active .sidenav-pillar-hint {
+  color: inherit;
+  opacity: 0.72;
+}
+
+.hq-head-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+.hq-head-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.hq-subtabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+  border-radius: 12px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface);
+}
+.hq-subtab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ui-muted);
+  font: 500 14px/1 var(--ui-font);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+.hq-subtab:hover {
+  color: var(--ui-text);
+  background: var(--ui-hover);
+}
+.hq-subtab.is-active {
+  background: var(--ui-accent);
+  color: var(--ui-surface);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+.hq-subtab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 650;
+  background: var(--ui-soft);
+  color: var(--ui-text);
+}
+.hq-subtab-badge.is-alert {
+  background: color-mix(in srgb, var(--risk-critical) 18%, transparent);
+  color: var(--risk-critical);
+}
+.hq-subtab.is-active .hq-subtab-badge {
+  background: color-mix(in srgb, var(--ui-surface) 22%, transparent);
+  color: var(--ui-surface);
+}
+
+/* Fix Advisor / StressTestPanel KPI grid overflow (was squeezing 4 cards to 63px wide) */
+.advisor-workspace .kpi-grid {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 12px !important;
+  width: 100% !important;
+  max-width: 100% !important;
+}
+.advisor-workspace .kpi-card {
+  min-width: 0 !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
+  padding: 12px 14px !important;
+  overflow: hidden !important;
+}
+.advisor-workspace .kpi-label,
+.advisor-workspace .kpi-value,
+.advisor-workspace .kpi-sub {
+  min-width: 0 !important;
+  max-width: 100% !important;
+  white-space: normal !important;
+  overflow-wrap: break-word !important;
+}
+.advisor-workspace .kpi-value {
+  font-size: 18px !important;
+  line-height: 1.25 !important;
+}
+
+/* Fix ForecastTab passability matrix date labels & ice-freeze labels overflow */
+.pm-v9 {
+  --pm-label-w: 196px;
+}
+.pm-v9 .pm-day-text {
+  font-size: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.pm-v9 .pm-day:first-of-type .pm-day-text {
+  left: 0;
+  transform: none;
+}
+.pm-v9 .pm-day:last-child .pm-day-text {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+.ice-scale {
+  padding: 18px 36px 6px !important;
+}
+.ice-labels {
+  overflow: visible !important;
+}
+.ice-label:first-child {
+  transform: translateX(-20%);
+}
+.ice-label:last-child {
+  transform: translateX(-80%);
+}
+
+/* ---------- Alerts Accent & Clean Draft Bars ---------- */
+.life-step-detected.has-items {
+  border-color: color-mix(in srgb, var(--risk-critical) 42%, var(--ui-border)) !important;
+  background: color-mix(in srgb, var(--risk-critical) 8%, var(--ui-surface)) !important;
+}
+.life-step-detected.has-items .life-idx,
+.life-step-detected.has-items b {
+  color: var(--risk-critical) !important;
+}
+.life-step-reviewed.has-items {
+  border-color: color-mix(in srgb, var(--viz-winter) 45%, var(--ui-border)) !important;
+  background: color-mix(in srgb, var(--viz-winter) 9%, var(--ui-surface)) !important;
+}
+.life-step-decided.has-items {
+  border-color: color-mix(in srgb, var(--viz-plan) 45%, var(--ui-border)) !important;
+  background: color-mix(in srgb, var(--viz-plan) 9%, var(--ui-surface)) !important;
+}
+.life-step-resolved.has-items {
+  border-color: color-mix(in srgb, var(--viz-good) 45%, var(--ui-border)) !important;
+  background: color-mix(in srgb, var(--viz-good) 9%, var(--ui-surface)) !important;
+}
+.btn-hq-primary {
+  background: var(--viz-plan) !important;
+  border-color: var(--viz-plan) !important;
+  color: #ffffff !important;
+  font-weight: 600 !important;
+}
+.btn-hq-primary:hover {
+  filter: brightness(1.08);
+}
+.btn-hq-map {
+  color: var(--viz-plan) !important;
+  border-color: color-mix(in srgb, var(--viz-plan) 36%, var(--ui-border)) !important;
+  background: color-mix(in srgb, var(--viz-plan) 7%, var(--ui-surface)) !important;
+  font-weight: 550 !important;
+}
+.btn-hq-map:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--viz-plan) 14%, var(--ui-surface)) !important;
+}
+
+/* Clean engineering depth clearance bars */
+.draft-clean-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.draft-depth-pill {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.draft-depth-pill strong {
+  font-size: 18px;
+  font-weight: 700;
+}
+.draft-depth-pill.is-bad {
+  background: color-mix(in srgb, var(--risk-critical) 12%, var(--ui-surface));
+  color: var(--risk-critical);
+}
+.draft-depth-pill.is-warn {
+  background: color-mix(in srgb, var(--viz-winter) 16%, var(--ui-surface));
+  color: color-mix(in srgb, var(--viz-winter) 72%, var(--ui-text));
+}
+.draft-depth-pill.is-ok {
+  background: color-mix(in srgb, var(--viz-good) 14%, var(--ui-surface));
+  color: var(--viz-good);
+}
+.draft-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.draft-bar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.draft-bar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.draft-bar-name {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--ui-text);
+}
+.draft-bar-name small {
+  font-weight: 400;
+  color: var(--ui-muted);
+  margin-left: 6px;
+}
+.draft-bar-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.draft-bar-status.is-ok { color: var(--viz-good); }
+.draft-bar-status.is-warn { color: color-mix(in srgb, var(--viz-winter) 78%, var(--ui-text)); }
+.draft-bar-status.is-bad { color: var(--risk-critical); }
+.draft-bar-track {
+  position: relative;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--ui-soft);
+  overflow: visible;
+}
+.draft-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 220ms ease;
+}
+.draft-bar-fill.is-ok { background: var(--viz-good); }
+.draft-bar-fill.is-warn { background: var(--viz-winter); }
+.draft-bar-fill.is-bad { background: var(--risk-critical); }
+.draft-bar-req-mark {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2.5px;
+  border-radius: 2px;
+  background: var(--ui-text);
+  transform: translateX(-50%);
+}
+.draft-clean-foot {
+  font-size: 13px;
+  color: var(--ui-muted);
 }

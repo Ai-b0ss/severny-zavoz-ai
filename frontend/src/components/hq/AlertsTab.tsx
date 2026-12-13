@@ -152,7 +152,7 @@ export function AlertsTab() {
           <button
             key={s}
             type="button"
-            className={`life-step ${life === s ? "is-active" : ""}`}
+            className={`life-step life-step-${s} ${counts[s] > 0 ? "has-items" : ""} ${life === s ? "is-active" : ""}`}
             aria-pressed={life === s}
             onClick={() => setLife(life === s ? "all" : s)}
           >
@@ -162,7 +162,7 @@ export function AlertsTab() {
           </button>
         ))}
       </div>
-      <Card title="Реестр угроз" sub="Прогнозные — риск срыва навигации по прогнозу глубины; логистические — отклонённые меры и недовоз; технические — качество данных гидропостов. «Решение принято» ещё не значит «Устранена».">
+      <Card title="Реестр угроз">
         <DataTable
           testId="alerts-table"
           data={rows}

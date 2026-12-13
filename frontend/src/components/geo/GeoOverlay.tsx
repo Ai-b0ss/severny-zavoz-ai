@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+﻿import { useEffect, useMemo, useRef, useState } from "react";
 import {
   CalendarClock,
   ChevronDown,
@@ -155,7 +155,7 @@ export function GeoBrief({
   riverStatus: Record<RiverKey, RiskStatus>;
   brief: Record<RiverKey, RiverBrief>;
 }) {
-  const [open, setOpen] = useState(() => typeof window === "undefined" || window.innerWidth > 640);
+  const [open, setOpen] = useState(false);
   const ref = useRef<HTMLElement | null>(null);
   // Map hover chips and override cards stack under the brief, never on top of it
   useEffect(() => {
@@ -188,9 +188,9 @@ export function GeoBrief({
         </span>
         <ChevronUp size={14} className="geo-legend-chev" aria-hidden="true" />
       </button>
-      <RiverSwitch filter={filter} onRiver={onRiver} riverStatus={riverStatus} />
       {open && (
         <>
+          <RiverSwitch filter={filter} onRiver={onRiver} riverStatus={riverStatus} />
           <ul className="geo-brief-list">
             {RIVERS.map((r) => {
               const st = riverStatus[r.key];
@@ -231,7 +231,7 @@ export function GeoBrief({
 /* ------------------------------------------------------------ legend */
 
 export function GeoLegend({ layer, onLayer }: { layer: MapLayerMode; onLayer: (l: MapLayerMode) => void }) {
-  const [open, setOpen] = useState(() => typeof window === "undefined" || window.innerWidth > 640);
+  const [open, setOpen] = useState(false);
   return (
     <section className={`geo-legend ui-card ${open ? "is-open" : ""}`} aria-label="Легенда карты" data-testid="geo-legend">
       <button type="button" className="geo-legend-head" onClick={() => setOpen((v) => !v)} aria-expanded={open}>

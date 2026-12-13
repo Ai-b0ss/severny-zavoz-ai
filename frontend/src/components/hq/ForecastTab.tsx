@@ -83,7 +83,7 @@ function RouteCard({ node }: { node: ForecastNode }) {
   const route = node.route ?? [];
   if (!route.length) return null;
   return (
-    <Card title="Маршрут к узлу" sub="Перекаты по пути и последний замер глубины на каждом" testId="route-card">
+    <Card title="Маршрут к узлу" testId="route-card">
       <ol className="route-list">
         {route.map((seg) => {
           const a = seg.anchor;
@@ -121,7 +121,7 @@ function RouteCard({ node }: { node: ForecastNode }) {
 
 export function ForecastTab() {
   const ops = useOps();
-  const { filter, setFilter, bundles, date, provenance } = ops;
+  const { filter, bundles, date, provenance } = ops;
   const riverKey: RiverKey = filter === "all" ? "yana" : filter;
   const river = RIVERS.find((r) => r.key === riverKey)!;
   const b = bundles[river.regionId];
@@ -155,17 +155,24 @@ export function ForecastTab() {
       .filter((t) => PERIOD_SPANS[t.period] && Number.isFinite(t.depth_cm))
       .map((t) => ({ x: mid(PERIOD_SPANS[t.period][0], PERIOD_SPANS[t.period][1]), y: t.depth_cm }))
       .sort((a, z) => a.x - z.x);
-    const from = asOf ? parseIso(asOf) - FACT_WINDOW_DAYS * DAY : -Infinity;
-    const recent = allFact.filter((p) => p.x >= from);
-    const fact = recent.length >= 2 ? recent : allFact.slice(-2);
+    const asOfMs = asOf ? parseIso(asOf) : Infinity;
+    const from = asOf ? asOfMs - FACT_WINDOW_DAYS * DAY : -Infinity;
+    // Strictly keep historical measurements on or before asOf so the fact curve never cuts across the future forecast zone
+    const pastFact = allFact.filter((p) => p.x <= asOfMs);
+    const recent = pastFact.filter((p) => p.x >= from);
+    const fact = (recent.length >= 2 ? recent : pastFact.slice(-2)).slice();
     const p50: { x: number; y: number }[] = [];
     const band: { x: number; lo: number; hi: number }[] = [];
     if (asOf) {
       for (let d = 0; d <= (sc.horizon_days ?? 14); d++) {
         const v = dailyBand(node, d);
-        const x = parseIso(asOf) + d * DAY;
+        const x = asOfMs + d * DAY;
         p50.push({ x, y: v.p50 });
         band.push({ x, lo: v.p05, hi: v.p50 });
+      }
+      // Clean handoff dot right at asOf so past fact meets the forecast origin seamlessly
+      if (fact.length && p50.length && fact[fact.length - 1].x < asOfMs) {
+        fact.push({ x: asOfMs, y: p50[0].y });
       }
     }
     return {
@@ -259,13 +266,6 @@ export function ForecastTab() {
     <div className="hq-page" data-testid="tab-forecast">
       <HqHeader title="ML-прогнозы" />
       <div className="toolbar-row">
-        <div className="ui-seg" role="group" aria-label="Река">
-          {RIVERS.map((r) => (
-            <button key={r.key} type="button" className={`ui-seg-btn ${riverKey === r.key ? "is-active" : ""}`} aria-pressed={riverKey === r.key} onClick={() => setFilter(r.key)}>
-              {r.label}
-            </button>
-          ))}
-        </div>
         <label className="ui-field">
           <span>Гидропост / участок</span>
           <select className="ui-select" value={node?.node_id ?? ""} onChange={(e) => setNodeId(e.target.value)} data-testid="forecast-node-select">
@@ -315,7 +315,7 @@ export function ForecastTab() {
           </Card>
 
           <div className="grid-2-1 fc-row">
-            <Card title="Матрица проходимости судов" sub="Профили флота по дням прогноза · нажмите на день, чтобы выбрать дату" testId="passability-card">
+            <Card title="Матрица проходимости судов" sub="Нажмите на день для выбора даты" testId="passability-card">
               <PassabilityMatrix
                 node={node}
                 risk={b.plan?.risk_profile?.find((r) => r.node_id === node.node_id) ?? null}
@@ -344,8 +344,7 @@ export function ForecastTab() {
               data-testid="forecast-tech-toggle"
             >
               <span>
-                <strong>Технические метрики модели и воспроизводимость</strong>
-                <small>Качество на тесте 2026, версия модели, источники данных, обновление и переобучение</small>
+                <strong>Технические метрики модели</strong>
               </span>
               <ChevronDown size={18} className="tech-acc-chev" aria-hidden="true" />
             </button>

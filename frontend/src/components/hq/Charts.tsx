@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Hand-built SVG charts in the Monochrome palette: one y-axis each, thin marks, recessive grid,
  * a legend + direct labels for identity (grey hues alone never carry meaning), hover tooltips.
  */
@@ -245,9 +245,9 @@ export function DonutChart({
 }) {
   const [hover, setHover] = useState<string | null>(null);
   const total = segments.reduce((a, s) => a + Math.max(0, s.value), 0);
-  const size = 180;
-  const r = 70;
-  const sw = 22;
+  const size = 200;
+  const r = 78;
+  const sw = 20;
   const c = 2 * Math.PI * r;
   const gap = segments.filter((s) => s.value > 0).length > 1 ? 3 : 0;
   let acc = 0;
@@ -408,9 +408,21 @@ export function ForecastChart({ data, xFormat, height = 320 }: { data: ForecastC
   if (!xs.length) return <div className="chart-empty">Нет данных прогноза</div>;
   const xMin = Math.min(...xs);
   const xMax = Math.max(...xs);
-  const yTop = niceMax(Math.max(...data.fact.map((p) => p.y), ...data.p50.map((p) => p.y), ...data.band.map((b) => b.hi), data.threshold) * 1.1);
-  const allX = Array.from(new Set(xs)).sort((a, b) => a - b);
   const lighter = data.lighterThreshold ?? null;
+  const allYs = [
+    ...data.fact.map((p) => p.y),
+    ...data.p50.map((p) => p.y),
+    ...data.band.map((b) => b.lo),
+    ...data.band.map((b) => b.hi),
+    data.threshold,
+    ...(lighter != null ? [lighter] : []),
+  ];
+  const rawMin = Math.min(...allYs);
+  const rawMax = Math.max(...allYs);
+  const yMin = Math.max(0, Math.floor((rawMin - 35) / 50) * 50);
+  const yTop = Math.max(yMin + 100, Math.ceil((rawMax + 35) / 50) * 50);
+  const ySpan = Math.max(1, yTop - yMin);
+  const allX = Array.from(new Set(xs)).sort((a, b) => a - b);
   return (
     <Measured className="chart fc-chart" height={height}>
       {(w) => {
@@ -418,7 +430,7 @@ export function ForecastChart({ data, xFormat, height = 320 }: { data: ForecastC
         const iw = w - m.l - m.r;
         const ih = height - m.t - m.b;
         const sx = (x: number) => m.l + ((x - xMin) / Math.max(1, xMax - xMin)) * iw;
-        const sy = (y: number) => m.t + ih - (y / yTop) * ih;
+        const sy = (y: number) => m.t + ih - ((y - yMin) / ySpan) * ih;
         const path = (pts: XYPoint[]) => pts.map((p, i) => `${i ? "L" : "M"}${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`).join("");
         const band =
           data.band.length > 1
@@ -427,7 +439,7 @@ export function ForecastChart({ data, xFormat, height = 320 }: { data: ForecastC
                 .map((b) => `L${sx(b.x)},${sy(b.lo)}`)
                 .join("")}Z`
             : "";
-        const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * yTop);
+        const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => yMin + f * ySpan);
         const xTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => xMin + f * (xMax - xMin));
         const hx = hover != null ? allX[hover] : null;
         const at = (pts: XYPoint[], x: number) => pts.find((p) => p.x === x);
@@ -464,14 +476,14 @@ export function ForecastChart({ data, xFormat, height = 320 }: { data: ForecastC
               ))}
               {band && <path d={band} fill={`url(#${gid}-band)`} className="fc-band-fill" />}
               <line x1={m.l} x2={w - m.r} y1={sy(data.threshold)} y2={sy(data.threshold)} className="ref-line is-critical fc-ship" />
-              <text x={m.l + 6} y={sy(data.threshold) - 6} className="ref-label fc-ship-label">
+              <text x={w - m.r - 4} y={sy(data.threshold) - 6} textAnchor="end" className="ref-label fc-ship-label" style={{ paintOrder: "stroke", stroke: "var(--ui-surface)", strokeWidth: 4 }}>
                 Судно с грузом · {data.threshold} см
               </text>
               {lighter != null && (
                 <>
                   <line x1={m.l} x2={w - m.r} y1={sy(lighter)} y2={sy(lighter)} className="ref-line fc-barge" />
-                  <text x={m.l + 6} y={sy(lighter) - 6} className="ref-label fc-barge-label">
-                    Мелкосидящая баржа · {lighter} см
+                  <text x={w - m.r - 4} y={sy(lighter) - 6} textAnchor="end" className="ref-label fc-barge-label" style={{ paintOrder: "stroke", stroke: "var(--ui-surface)", strokeWidth: 4 }}>
+                    Баржа-паузка · {lighter} см
                   </text>
                 </>
               )}

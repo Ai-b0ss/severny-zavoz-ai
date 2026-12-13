@@ -18,17 +18,58 @@ import type { HqTab, View } from "../../ops/model";
 import { BrandMark } from "./BrandMark";
 
 export const HQ_TAB_META: Record<HqTab, { label: string; icon: LucideIcon }> = {
-  overview: { label: "Обзор", icon: LayoutDashboard },
+  overview: { label: "Сводка", icon: LayoutDashboard },
   alerts: { label: "Центр угроз", icon: Bell },
-  forecast: { label: "ML-прогнозы", icon: TrendingUp },
-  optimization: { label: "Оптимизация", icon: SlidersHorizontal },
-  advisor: { label: "ИИ-советчик", icon: Bot },
-  monitoring: { label: "Мониторинг логистики", icon: Ship },
-  retro: { label: "Ретроспектива", icon: History },
-  journal: { label: "Журнал действий", icon: ClipboardList },
+  forecast: { label: "Прогноз рек", icon: TrendingUp },
+  optimization: { label: "Оптимизация плана", icon: SlidersHorizontal },
+  advisor: { label: "Стресс-тест и ИИ", icon: Bot },
+  monitoring: { label: "Поставки и флот", icon: Ship },
+  retro: { label: "Эффект за сезон", icon: History },
+  journal: { label: "Журнал решений", icon: ClipboardList },
 };
 
-const TAB_ORDER: HqTab[] = ["overview", "alerts", "forecast", "optimization", "advisor", "monitoring", "retro", "journal"];
+export interface HqNavGroup {
+  id: HqTab;
+  label: string;
+  hint: string;
+  icon: LucideIcon;
+  tabs: HqTab[];
+}
+
+export const HQ_NAV_GROUPS: HqNavGroup[] = [
+  {
+    id: "overview",
+    label: "Сводка и угрозы",
+    hint: "KPI и активные риски",
+    icon: LayoutDashboard,
+    tabs: ["overview", "alerts"],
+  },
+  {
+    id: "forecast",
+    label: "Прогноз рек",
+    hint: "Глубины, осадка, лёд",
+    icon: TrendingUp,
+    tabs: ["forecast"],
+  },
+  {
+    id: "optimization",
+    label: "План и What-If",
+    hint: "Оптимизатор и ИИ-советчик",
+    icon: SlidersHorizontal,
+    tabs: ["optimization", "advisor"],
+  },
+  {
+    id: "monitoring",
+    label: "Логистика и итоги",
+    hint: "Флот, ретро, журнал",
+    icon: Ship,
+    tabs: ["monitoring", "retro", "journal"],
+  },
+];
+
+export function hqGroupForTab(tab: HqTab): HqNavGroup {
+  return HQ_NAV_GROUPS.find((g) => g.tabs.includes(tab)) ?? HQ_NAV_GROUPS[0];
+}
 
 export function SideNav({
   view,
@@ -62,7 +103,6 @@ export function SideNav({
             <strong>Северный завоз</strong>
           </span>
         )}
-        {/* Left of «Свернуть меню»; in the collapsed (vertical) menu it sits below it */}
         <button
           type="button"
           className="ui-icon-btn sidenav-theme"
@@ -95,7 +135,7 @@ export function SideNav({
           data-testid="nav-geo"
         >
           <Globe size={18} aria-hidden="true" />
-          {!collapsed && <span>Геоинформационный центр</span>}
+          {!collapsed && <span>Карта и мониторинг</span>}
         </button>
         <button
           type="button"
@@ -113,24 +153,29 @@ export function SideNav({
       <div className="sidenav-sep" />
       {!collapsed && <div className="sidenav-caption">Разделы штаба</div>}
       <div className="sidenav-group" role="tablist" aria-label="Разделы штаба" aria-orientation="vertical">
-        {TAB_ORDER.map((t) => {
-          const { label, icon: Icon } = HQ_TAB_META[t];
-          const active = view === "hq" && tab === t;
+        {HQ_NAV_GROUPS.map((g) => {
+          const Icon = g.icon;
+          const active = view === "hq" && g.tabs.includes(tab);
           return (
             <button
-              key={t}
+              key={g.id}
               type="button"
               role="tab"
               aria-selected={active}
-              className={`sidenav-item sidenav-sub ${active ? "is-active" : ""}`}
-              onClick={() => onTab(t)}
-              title={label}
-              data-tab={t}
-              data-testid={`nav-tab-${t}`}
+              className={`sidenav-item sidenav-sub sidenav-pillar ${active ? "is-active" : ""}`}
+              onClick={() => onTab(g.id)}
+              title={`${g.label} — ${g.hint}`}
+              data-tab={g.id}
+              data-testid={`nav-tab-${g.id}`}
             >
               <Icon size={17} aria-hidden="true" />
-              {!collapsed && <span>{label}</span>}
-              {t === "alerts" && openAlerts > 0 && (
+              {!collapsed && (
+                <span className="sidenav-pillar-text">
+                  <span className="sidenav-pillar-title">{g.label}</span>
+                  <span className="sidenav-pillar-hint">{g.hint}</span>
+                </span>
+              )}
+              {g.id === "overview" && openAlerts > 0 && (
                 <span className="sidenav-count tnum" aria-label={`Открытых угроз: ${openAlerts}`}>
                   {openAlerts}
                 </span>

@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { AlertTriangle, RefreshCw } from "lucide-react";
-import { RIVERS, type RiverFilter } from "../../ops/model";
+import { RIVERS, alertActiveOn, nodeMatchesFilter, regionIdsFor, type RiverFilter } from "../../ops/model";
 import { useOps } from "../../ops/context";
+import { HQ_TAB_META, hqGroupForTab } from "../shell/SideNav";
 import { DatePicker } from "./DatePicker";
 
 export function Card({
@@ -63,16 +64,64 @@ export function RiverSelect({ value, onChange }: { value: RiverFilter; onChange:
 }
 
 export function HqHeader({ title, children }: { title: string; children?: ReactNode }) {
-  const { filter, setFilter, date, setDate } = useOps();
+  const { filter, setFilter, date, setDate, tab, setTab, alerts, alertStates, journal } = useOps();
+  const group = hqGroupForTab(tab);
+  const regionIds = regionIdsFor(filter);
+  const openAlerts = alerts.filter(
+    (a) =>
+      regionIds.includes(a.regionId) &&
+      (filter === "all" || !a.river || nodeMatchesFilter(a.river, filter)) &&
+      date &&
+      alertActiveOn(a, date) &&
+      alertStates[a.id]?.status !== "resolved"
+  ).length;
+  const journalCount = journal.length;
+
   return (
-    <header className="hq-head">
-      <h1>{title}</h1>
-      <div className="hq-head-tools">
-        <RiverSelect value={filter} onChange={setFilter} />
-        <DatePicker value={date} onChange={setDate} />
-        {children}
-      </div>
-    </header>
+    <div className="hq-head-wrap">
+      <header className="hq-head">
+        <div className="hq-head-title">
+          <h1>{group.tabs.length > 1 ? group.label : title}</h1>
+        </div>
+        <div className="hq-head-tools">
+          <RiverSelect value={filter} onChange={setFilter} />
+          <DatePicker value={date} onChange={setDate} />
+          {children}
+        </div>
+      </header>
+      {group.tabs.length > 1 && (
+        <nav className="hq-subtabs" role="tablist" aria-label={group.label}>
+          {group.tabs.map((childTab) => {
+            const meta = HQ_TAB_META[childTab];
+            const Icon = meta.icon;
+            const active = tab === childTab;
+            const badge =
+              childTab === "alerts" && openAlerts > 0
+                ? openAlerts
+                : childTab === "journal" && journalCount > 0
+                  ? journalCount
+                  : null;
+            return (
+              <button
+                key={childTab}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                className={`hq-subtab ${active ? "is-active" : ""}`}
+                onClick={() => setTab(childTab)}
+                data-testid={`nav-tab-${childTab}`}
+              >
+                <Icon size={15} aria-hidden="true" />
+                <span>{meta.label}</span>
+                {badge !== null && (
+                  <span className={`hq-subtab-badge tnum ${childTab === "alerts" ? "is-alert" : ""}`}>{badge}</span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+      )}
+    </div>
   );
 }
 

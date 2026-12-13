@@ -31,7 +31,6 @@ import {
 } from "../api/client";
 import type { MapFlowSnapshot } from "./ArcticMap";
 import { DraftCrossSection } from "./DraftCrossSection";
-import { humanizePlanText } from "../ops/labels";
 
 interface StressTestPanelProps {
   regionId: string;
@@ -663,14 +662,15 @@ export function StressTestPanel({
     depthShiftCm !== 0 || freezeShiftDays !== 0 || aviationTariffPct !== 0;
 
   return (
-    <div className="stress-panel-stack" data-testid="stress-test-panel">
+    <div className="stress-panel-stack advisor-split-grid" data-testid="stress-test-panel">
+      <div className="advisor-stress-col">
       {/* 1. Interactive Judge Stress-Test Control Deck */}
       <div className="card stress-hero-card">
         <div className="stress-hero-top">
           <div className="row-between" style={{ alignItems: "center", gap: 8 }}>
             <h3 className="card-title" style={{ margin: 0 }}>
               <Flame size={15} style={{ color: "var(--status-danger)", flexShrink: 0 }} />
-              «Сломай наш план»
+              Параметры стресс-теста
             </h3>
             <span
               className="stress-latency-pill mono"
@@ -926,36 +926,27 @@ export function StressTestPanel({
               <span><i className="dot-mini" style={{ background: "var(--status-winter)" }} />Зимник: {fmtInt(Math.round(r.winter_road_tons))} т ({fmtSigned(r.winter_road_tons - r.baseline.winter_road_tons)})</span>
               <span><i className="dot-mini" style={{ background: "var(--status-danger-solid)" }} />Авиа: {fmt(r.aviation_tons)} т / {r.aviation_flights} р. ({fmtSigned(r.aviation_flights - r.baseline.aviation_flights)} р.)</span>
             </div>
-            {r.explanation_ru && (
-              <div className="stress-explanation" data-testid="stress-explanation">
-                {humanizePlanText(r.explanation_ru)}
-              </div>
-            )}
+
           </div>
         </div>
       )}
 
-      {/* 3. Agentic What-If Советник (Natural Language -> Deterministic HiGHS MILP Tool) */}
-      <div className="card whatif-card" data-testid="whatif-agent-card">
+      </div>
+      {/* 3. Agentic Сценарный анализатор (Natural Language -> Deterministic HiGHS MILP Tool) */}
+      <div className="card whatif-card advisor-chat-col" data-testid="whatif-agent-card">
         <div className="card-head" style={{ marginBottom: 8 }}>
           <div>
             <h3 className="card-title">
-              <Bot size={15} style={{ color: "var(--accent-primary)" }} />
-              What-If Советник диспетчера
+              <Bot size={18} style={{ color: "var(--viz-plan, #2563eb)" }} />
+              Сценарный анализатор
             </h3>
-            <div className="card-sub">
-              Вопрос на естественном языке, затем вызов инструмента HiGHS MILP (0 галлюцинаций)
-            </div>
           </div>
           <span
             className="badge badge-MODEL mono"
             data-testid="whatif-mode-badge"
-            style={{ fontSize: 12 }}
           >
-            <Sparkles size={11} />
-            {agentResponse?.mode === "llm_tool_calling"
-              ? `LLM Tool Calling${agentResponse.llm_model ? ` (${agentResponse.llm_model})` : ""} · HiGHS MILP`
-              : "Офлайн детерминированный NLU · HiGHS MILP"}
+            <Sparkles size={12} />
+            HiGHS MILP
           </span>
         </div>
 
@@ -976,7 +967,7 @@ export function StressTestPanel({
             disabled={agentLoading || !queryText.trim()}
           >
             {agentLoading ? <RefreshCw size={13} className="spin" /> : <Send size={13} />}
-            Спросить советника
+            Проверить сценарий
           </button>
         </form>
 
@@ -1003,43 +994,41 @@ export function StressTestPanel({
 
         {agentResponse && (
           <div className="whatif-answer-box" data-testid="whatif-response" data-agent-status={agentResponse.status ?? "ok"}>
-            <div className="whatif-tool-row">
-              <span className="whatif-tool-pill mono" data-testid="whatif-tool-call">
-                <Terminal size={11} />
-                {agentResponse.tool_call.name}(
-                region={agentResponse.parsed_params.region_id},{" "}
-                depth={formatCmSigned(agentResponse.parsed_params.depth_shift_cm)},{" "}
-                freeze={formatDaysSigned(agentResponse.parsed_params.freeze_shift_days)},{" "}
-                aviation={formatPctSigned(agentResponse.parsed_params.aviation_tariff_pct)})
-              </span>
-              <div className="whatif-meta-badges">
-                {agentResponse.actual_engine && (
-                  <span className="badge badge-quiet mono" style={{ fontSize: 12 }}>
-                    {agentResponse.actual_engine}
-                  </span>
-                )}
+            <details className="whatif-tech-details">
+              <summary className="whatif-tech-sum">
+                <span>
+                  <Terminal size={12} />
+                  Параметры расчёта HiGHS MILP
+                  {agentResponse.stress_result ? ` · ${fmt(agentResponse.stress_result.solve_time_ms)} мс` : ""}
+                </span>
                 {agentResponse.coe_verified !== undefined && (
                   <span
                     className={`badge ${agentResponse.coe_verified ? "badge-success" : "badge-warning"} mono`}
                     data-testid="whatif-coe-badge"
-                    style={{ fontSize: 12 }}
-                    title="Детерминированная проверка числовых утверждений (Chain-of-Evidence)"
                   >
-                    {agentResponse.coe_verified ? <Check size={10} /> : <AlertTriangle size={10} />}
-                    CoE {agentResponse.coe_verified ? "OK" : "check"}
+                    {agentResponse.coe_verified ? <Check size={11} /> : <AlertTriangle size={11} />}
+                    {agentResponse.coe_verified ? "Проверено" : "Проверка"}
                   </span>
                 )}
-                {agentResponse.status === "refuse" || agentResponse.status === "unsure" ? (
-                  <span className="badge badge-danger mono" style={{ fontSize: 12 }}>
-                    <ShieldAlert size={11} /> {agentResponse.status.toUpperCase()} · fgis_write_back=false
+              </summary>
+              <div className="whatif-tool-row">
+                <span className="whatif-tool-pill mono" data-testid="whatif-tool-call">
+                  {agentResponse.tool_call.name}(
+                  region={agentResponse.parsed_params.region_id},{" "}
+                  depth={formatCmSigned(agentResponse.parsed_params.depth_shift_cm)},{" "}
+                  freeze={formatDaysSigned(agentResponse.parsed_params.freeze_shift_days)},{" "}
+                  aviation={formatPctSigned(agentResponse.parsed_params.aviation_tariff_pct)})
+                </span>
+                {agentResponse.actual_engine && (
+                  <span className="badge badge-quiet mono">{agentResponse.actual_engine}</span>
+                )}
+                {(agentResponse.status === "refuse" || agentResponse.status === "unsure") && (
+                  <span className="badge badge-danger mono">
+                    <ShieldAlert size={11} /> {agentResponse.status.toUpperCase()}
                   </span>
-                ) : agentResponse.stress_result ? (
-                  <span className="badge badge-success mono" style={{ fontSize: 12 }}>
-                    <Check size={11} /> Слайдеры синхронизированы · {fmt(agentResponse.stress_result.solve_time_ms)} мс
-                  </span>
-                ) : null}
+                )}
               </div>
-            </div>
+            </details>
 
             {/* Strictly typed A2UI Declarative Widgets */}
             {Array.isArray(agentResponse.a2ui_widgets) && agentResponse.a2ui_widgets.length > 0 && (
@@ -1121,43 +1110,7 @@ export function StressTestPanel({
                     );
                   }
 
-                  if (widget.type === "delta_kpis" && Array.isArray(widget.items) && widget.items.length > 0) {
-                    return (
-                      <div
-                        key={`a2ui-kpis-${wIdx}`}
-                        className="a2ui-card a2ui-delta-kpis"
-                        data-testid="a2ui-delta-kpis"
-                      >
-                        <div className="row-between" style={{ marginBottom: 6, gap: 6 }}>
-                          <strong style={{ fontSize: 14 }}>{sanitizeHorizonText(widget.title_ru)}</strong>
-                          {agentResponse.coe_verified !== false && (
-                            <span className="badge badge-success mono" style={{ fontSize: 12 }}>
-                              <ShieldCheck size={10} /> CoE Verified
-                            </span>
-                          )}
-                        </div>
-                        <div className="a2ui-kpi-strip">
-                          {widget.items.map((item, iIdx) => (
-                            <div key={`kpi-${iIdx}`} className={`a2ui-kpi-cell tone-${item.tone || "neutral"}`}>
-                              <div className="a2ui-kpi-lbl">{sanitizeHorizonText(item.label_ru)}</div>
-                              <div className="a2ui-kpi-val mono">
-                                {sanitizeHorizonText(String(item.value))}
-                                {item.unit ? ` ${sanitizeHorizonText(item.unit)}` : ""}
-                              </div>
-                              <div className="a2ui-kpi-foot mono">
-                                {item.delta_str && <span>{sanitizeHorizonText(item.delta_str)}</span>}
-                                {item.provenance && (
-                                  <span className={`badge badge-${item.provenance}`} style={{ fontSize: 12 }}>
-                                    {item.provenance}
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    );
-                  }
+                  if (widget.type === "delta_kpis") { return null; }
 
                   if (widget.type === "counterfactual_table" && Array.isArray(widget.columns)) {
                     return (
@@ -1230,7 +1183,7 @@ export function StressTestPanel({
             )}
 
             <div className="whatif-answer-text" data-testid="whatif-answer-text">
-              {sanitizeHorizonText(agentResponse.answer_ru)}
+              {sanitizeHorizonText(agentResponse.answer_ru).replace(/^\[Search as Code[^\]]*\]\s*/i, "")}
             </div>
 
             {agentResponse.recommended_action_ru && (
@@ -1239,16 +1192,7 @@ export function StressTestPanel({
               </div>
             )}
 
-            {Array.isArray(agentResponse.provenance_claims) && agentResponse.provenance_claims.length > 0 && (
-              <div className="a2ui-claims-bar mono" data-testid="whatif-provenance-claims">
-                {agentResponse.provenance_claims.slice(0, 5).map((cl, idx) => (
-                  <span key={`claim-${idx}`} className="a2ui-claim-chip" title={`source_key: ${cl.source_key}`}>
-                    {cl.verified ? "✓" : "!"} {sanitizeHorizonText(cl.claim)}: <strong>{sanitizeHorizonText(String(cl.value ?? "—"))}</strong> [{cl.provenance}]
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
+                      </div>
         )}
       </div>
 
@@ -1305,7 +1249,7 @@ export function StressTestPanel({
                 Активных назначений: {r.voyages.length} · заблокировано по осадке: {r.rejected_measures.length}
               </div>
             </div>
-            <span className="badge badge-MODEL mono">{r.solver_status}</span>
+            
           </div>
           <div className="table-wrap" tabIndex={0} role="region" aria-label="Распределение рейсов и мер MILP">
             <table className="data-table">
@@ -1318,7 +1262,21 @@ export function StressTestPanel({
                 </tr>
               </thead>
               <tbody>
-                {r.voyages.slice(0, 10).map((v, idx) => (
+                {Object.values(
+                  r.voyages.reduce<Record<string, typeof r.voyages[number]>>((acc, v) => {
+                    const k = `${v.node_id}|${v.measure_type}|${v.cargo_category}`;
+                    if (!acc[k]) acc[k] = { ...v };
+                    else {
+                      acc[k] = {
+                        ...acc[k],
+                        tons: acc[k].tons + v.tons,
+                        voyages_count: acc[k].voyages_count + v.voyages_count,
+                        cost_mln_rub: acc[k].cost_mln_rub + v.cost_mln_rub,
+                      };
+                    }
+                    return acc;
+                  }, {})
+                ).slice(0, 10).map((v, idx) => (
                   <tr key={`${v.node_id}-${v.measure_type}-${v.cargo_category}-${idx}`} title={v.explanation_ru}>
                     <td>
                       <div style={{ fontWeight: 600, fontSize: 14 }}>

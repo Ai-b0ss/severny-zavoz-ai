@@ -31,19 +31,21 @@ interface SatLevel {
   /** Map zoom where the layer starts to fade in and where it is fully opaque. */
   fadeFrom: number;
   fadeTo: number;
-  /** Map zoom where the layer hands over to the next level (omitted = never). */
-  until?: number;
   /** 128 px tiles are picked up two zoom levels earlier and drawn downsampled (crisp). */
   tileSize: 128 | 256;
 }
 
+// MapLibre uses 512 CSS pixels per world tile. A 128 px source selects z+2
+// (two source pixels per CSS pixel), without changing the 256 px WebP files.
+const retina = typeof window !== "undefined" && window.innerWidth <= 640 && window.devicePixelRatio >= 2;
+const detailSize = retina ? 128 : 256;
 const SAT_PYRAMID: SatLevel[] = [
   // Fade Sentinel-2 in smoothly only once entering basin zoom (z4.0+) so rectangular tile bounds are never visible on the globe
-  { id: "sat-basin-far", minzoom: 6, maxzoom: 6, fadeFrom: 3.6, fadeTo: 4.9, until: 5.8, tileSize: 128 },
-  // Native z6..z8 pre-warmed in RAM: crisp immediately with zero chunk pop
-  { id: "sat-basin", minzoom: 6, maxzoom: 8, fadeFrom: 4.2, fadeTo: 5.2, tileSize: 256 },
-  { id: "sat-corridor", minzoom: 9, maxzoom: 10, fadeFrom: 7.1, fadeTo: 7.8, tileSize: 256 },
-  { id: "sat-ports", minzoom: 11, maxzoom: 12, fadeFrom: 9.2, fadeTo: 9.8, tileSize: 256 },
+  // Keep z6 underneath the sparse z7/8 coverage, including during rapid zooms.
+  { id: "sat-basin-far", minzoom: 6, maxzoom: 6, fadeFrom: 3.6, fadeTo: 4.7, tileSize: 128 },
+  { id: "sat-basin", minzoom: 7, maxzoom: 8, fadeFrom: retina ? 4.5 : 5.5, fadeTo: retina ? 5 : 6, tileSize: detailSize },
+  { id: "sat-corridor", minzoom: 9, maxzoom: 10, fadeFrom: retina ? 6.5 : 7.5, fadeTo: retina ? 7 : 8, tileSize: detailSize },
+  { id: "sat-ports", minzoom: 11, maxzoom: 12, fadeFrom: retina ? 8.5 : 9.5, fadeTo: retina ? 9 : 10, tileSize: detailSize },
 ];
 
 type TileRanges = Record<string, Record<string, [number, number][]>>;
@@ -93,12 +95,11 @@ export function satelliteSources(): Record<string, maplibregl.RasterSourceSpecif
 }
 
 export function satelliteLayers(fadeMs: number): maplibregl.RasterLayerSpecification[] {
-  return SAT_PYRAMID.map(({ id, fadeFrom, until }) => ({
+  return SAT_PYRAMID.map(({ id, fadeFrom }) => ({
     id: `${id}-raster`,
     type: "raster",
     source: id,
     minzoom: fadeFrom,
-    ...(until != null ? { maxzoom: until } : {}),
     paint: { "raster-fade-duration": fadeMs },
   }));
 }

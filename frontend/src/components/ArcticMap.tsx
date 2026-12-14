@@ -29,6 +29,7 @@ import {
   globeSlant,
   labelVisibleOnGlobe,
   QualityGovernor,
+  mapPixelRatio,
   buildGraticule,
   densifyAviationCorridors,
   goldenPhase,
@@ -546,7 +547,7 @@ function skyFor(_c: MapColors) {
 
 function buildStyleFromTokens(basemap: BasemapMode): StyleSpecification {
   const c = mapColorsFor(basemap);
-  const rasterFadeMs = prefersReducedMotion() ? 0 : 90;
+  const rasterFadeMs = prefersReducedMotion() ? 0 : 280;
   ensureTileProtocols();
   const pulseBase = (id: FlowPulseLayer, source: string, filter: unknown[]): maplibregl.LineLayerSpecification => ({
     id,
@@ -570,7 +571,7 @@ function buildStyleFromTokens(basemap: BasemapMode): StyleSpecification {
         ? {
             bluemarble: {
               type: "raster" as const,
-              tiles: [`${window.location.origin}/map/tiles/bluemarble/{z}/{x}/{y}.webp?v=s2022`],
+              tiles: [`${BLUEMARBLE_PROTOCOL}://map/tiles/bluemarble/{z}/{x}/{y}.webp?v=s2022`],
               tileSize: 256,
               minzoom: 0,
               maxzoom: 4,
@@ -578,7 +579,7 @@ function buildStyleFromTokens(basemap: BasemapMode): StyleSpecification {
             // Arctic-only z5 (Siberian basins) — loads only when zoomed into a basin (4x fewer tiles on globe).
             "bluemarble-arctic": {
               type: "raster" as const,
-              tiles: [`${window.location.origin}/map/tiles/bluemarble/{z}/{x}/{y}.webp?v=s2022`],
+              tiles: [`${BLUEMARBLE_PROTOCOL}://map/tiles/bluemarble/{z}/{x}/{y}.webp?v=s2022`],
               tileSize: 256,
               minzoom: 5,
               maxzoom: 5,
@@ -624,7 +625,6 @@ function buildStyleFromTokens(basemap: BasemapMode): StyleSpecification {
               id: "bluemarble-raster",
               type: "raster" as const,
               source: "bluemarble",
-              maxzoom: 6.5,
               paint: { "raster-fade-duration": 240 },
             },
             {
@@ -632,7 +632,6 @@ function buildStyleFromTokens(basemap: BasemapMode): StyleSpecification {
               type: "raster" as const,
               source: "bluemarble-arctic",
               minzoom: 4.0,
-              maxzoom: 6.5,
               paint: { "raster-fade-duration": 240 },
             },
           ]
@@ -852,7 +851,19 @@ function buildStyleFromTokens(basemap: BasemapMode): StyleSpecification {
       },
     ],
   };
-  return patchStyle(style, basemapRules(basemap, isDarkTheme(), HAS_GLOBE_RASTER));
+  const patched = patchStyle(style, basemapRules(basemap, isDarkTheme(), HAS_GLOBE_RASTER));
+  // Cover partial first frames with the four preloaded z1 tiles until the
+  // visible globe is complete. A single opacity transition reveals all z3 tiles.
+  if (HAS_GLOBE_RASTER && window.innerWidth <= 640) {
+    patched.sources.preview = { ...patched.sources.bluemarble as maplibregl.RasterSourceSpecification, maxzoom: 1 };
+    const index = patched.layers.findIndex((layer) => layer.id === "bluemarble-raster");
+    patched.layers.splice(index + 1, 0, {
+      id: "globe-preview", type: "raster", source: "preview", maxzoom: 3.5,
+      paint: { "raster-fade-duration": 0, "raster-opacity": 1,
+        "raster-opacity-transition": { duration: prefersReducedMotion() ? 0 : 360 } },
+    });
+  }
+  return patched;
 }
 
 export function ArcticMap({
@@ -1130,7 +1141,7 @@ export function ArcticMap({
         maxTileCacheSize: 600,
         fadeDuration: 150,
         collectResourceTiming: false,
-        pixelRatio: Math.min(window.devicePixelRatio || 1, 1.35),
+        pixelRatio: mapPixelRatio(),
       });
       mapRef.current = map;
       governor = new QualityGovernor(map);
@@ -1145,7 +1156,9 @@ export function ArcticMap({
         loadedRef.current = true;
         setLoaded(true);
         const canvasEl = map.getCanvas();
-        if (canvasEl && !canvasEl.dataset.revealed) {
+        if (target.getLayer("globe-preview")) {
+          target.setPaintProperty("globe-preview", "raster-opacity", 0);
+        } else if (canvasEl && !canvasEl.dataset.revealed) {
           canvasEl.dataset.revealed = "1";
           canvasEl.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 360, easing: "ease-out" });
         }
@@ -2155,10 +2168,21 @@ export function ArcticMap({
         c.el.classList.toggle("is-culled", !visible);
       }
     };
-    // Flat map: every node keeps its label even when it overlaps a neighbour (the riskier node
-    // sits on top, see the marker z-order); nothing folds away.
+    // Keep the dot georeferenced. Flip the caption near the right edge
+    // and reserve the top controls and timeline on small screens.
     const declutterFlat = () => {
-      for (const m of markersRef.current) m.getElement().classList.remove("is-label-folded");
+      const width = map.getContainer().clientWidth;
+      const height = map.getContainer().clientHeight;
+      for (const m of markersRef.current) {
+        const el = m.getElement();
+        const { x, y } = map.project(m.getLngLat());
+        const right = width - (y < 185 ? 64 : 8);
+        const labelWidth = el.offsetWidth + 4;
+        const left = width <= 640 && x + labelWidth > right;
+        el.classList.toggle("caption-left", left);
+        el.classList.toggle("is-label-folded", width <= 640 &&
+          (y < 72 || y > height - 136 || (left && x < labelWidth + 8)));
+      }
     };
     const request = () => {
       if (!raf) raf = requestAnimationFrame(cull);

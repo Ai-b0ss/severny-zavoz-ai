@@ -69,6 +69,28 @@ export function DataTable<T>({
         {toolbar}
         <span className="dt-count tnum">{rows.length} из {data.length}</span>
       </div>
+      <div className="dt-mobile-sort">
+        <select
+          className="ui-select"
+          aria-label="Сортировка"
+          value={sorting[0]?.id ?? ""}
+          onChange={(e) => setSorting(e.target.value ? [{ id: e.target.value, desc: false }] : [])}
+        >
+          <option value="">Без сортировки</option>
+          {table.getVisibleLeafColumns().filter((c) => c.getCanSort()).map((c) => (
+            <option key={c.id} value={c.id}>По полю «{String(c.columnDef.header)}»</option>
+          ))}
+        </select>
+        <button
+          type="button"
+          className="ui-btn"
+          disabled={!sorting.length}
+          aria-label={sorting[0]?.desc ? "Сортировать по возрастанию" : "Сортировать по убыванию"}
+          onClick={() => setSorting(([first]) => [{ ...first, desc: !first.desc }])}
+        >
+          {sorting[0]?.desc ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
+        </button>
+      </div>
       <div className="dt-scroll">
         <table>
           <thead>
@@ -119,7 +141,9 @@ export function DataTable<T>({
                     </td>
                   )}
                   {row.getVisibleCells().map((cell) => (
-                    <td key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>
+                    <td key={cell.id} data-field={cell.column.id} data-label={String(cell.column.columnDef.header)}>
+                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                    </td>
                   ))}
                 </tr>
                 {row.getIsExpanded() && renderDetail && (

@@ -188,9 +188,9 @@ export function GeoBrief({
         </span>
         <ChevronUp size={14} className="geo-legend-chev" aria-hidden="true" />
       </button>
+      <RiverSwitch filter={filter} onRiver={onRiver} riverStatus={riverStatus} />
       {open && (
         <>
-          <RiverSwitch filter={filter} onRiver={onRiver} riverStatus={riverStatus} />
           <ul className="geo-brief-list">
             {RIVERS.map((r) => {
               const st = riverStatus[r.key];

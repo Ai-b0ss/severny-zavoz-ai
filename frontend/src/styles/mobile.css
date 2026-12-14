@@ -1,0 +1,154 @@
+.dt-mobile-sort { display: none; }
+
+@media screen and (max-width: 640px) {
+  .hq-page .hq-head-tools,
+  .hq-page .hq-subtabs,
+  .hq-page .ui-seg {
+    width: 100%;
+    flex-wrap: wrap;
+    height: auto;
+    overflow: visible;
+  }
+  .hq-page :is(.ui-seg-btn, .hq-subtab) {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: auto;
+    min-height: 44px;
+    justify-content: center;
+    padding: 6px 8px;
+    white-space: normal;
+    font-size: 14px;
+    line-height: 1.25;
+  }
+  .hq-head-tools .ui-seg {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .hq-page :is(.hq-date, .ui-btn, .dt-search, .ui-select, .check) { min-height: 44px; }
+  .hq-page :is(.dt-search input, .ui-select) { font-size: 16px; }
+  .hq-page .ui-select { min-width: 0; max-width: 100%; }
+  .hq-page .hq-card { padding: 16px; }
+  .hq-page .kpi-grid-main .kpi { padding: 14px; }
+  .hq-page .kpi-grid-main .kpi-value { font-size: clamp(26px, 8vw, 34px); }
+  .hq-page .kpi-grid-main .kpi-unit { font-size: 14px; }
+  .hq-page .dt-search { min-width: 0; max-width: none; }
+  .dt-mobile-sort { display: flex; gap: 8px; margin-bottom: 14px; }
+  .dt-mobile-sort select { flex: 1; }
+  .dt-mobile-sort button { width: 44px; justify-content: center; }
+
+  /* Keep the same rows, filters and expansion state when rotating the phone. */
+  .hq-page .dt-scroll { overflow: visible; }
+  .hq-page :is(.dt table, .dp-table, .reco-table, :where(.advisor-workspace) .data-table) {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+  .hq-page :is(.dt table, .dp-table, .reco-table, :where(.advisor-workspace) .data-table) thead { display: none; }
+  .hq-page :is(.dt table, .dp-table, .reco-table, :where(.advisor-workspace) .data-table) tbody {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .hq-page :is(.dt table, .dp-table, .reco-table, :where(.advisor-workspace) .data-table) tr {
+    display: flex;
+    flex-direction: column;
+    padding: 12px;
+    border-radius: 12px;
+    border: 1px solid var(--ui-border);
+    background: var(--ui-surface);
+  }
+  .hq-page :is(.dt table, .dp-table, .reco-table, :where(.advisor-workspace) .data-table) tr > :is(td, th) {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px 0;
+    font-size: 14px;
+    line-height: 1.4;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    border: 0;
+    text-align: right;
+  }
+  .hq-page :is(.dt table, .dp-table, .reco-table, :where(.advisor-workspace) .data-table) td::before {
+    content: attr(data-label);
+    flex: 0 0 39%;
+    color: var(--ui-muted);
+    font: 500 13px/1.35 var(--ui-font);
+    text-align: left;
+  }
+  .hq-page :is(.dp-table, .reco-table) tr > :first-child,
+  .hq-page .dt td:has(.cell-title) {
+    order: -1;
+    font-weight: 600;
+    font-size: 16px;
+    text-align: left;
+    border-bottom: 1px solid var(--ui-border);
+    padding: 0 0 10px;
+    margin-bottom: 4px;
+  }
+  .hq-page .dt .cell-title { white-space: normal; }
+  .hq-page .dt td.dt-exp-col { order: 1; padding-bottom: 0; }
+  .hq-page .dt .dt-exp-btn {
+    display: flex;
+    width: 100%;
+    min-height: 44px;
+    justify-content: center;
+    align-items: center;
+    gap: 6px;
+    background: var(--ui-soft);
+    font-size: 14px;
+  }
+  .dt-exp-btn::after { content: "Подробнее"; }
+  .dt-exp-btn[aria-expanded="true"]::after { content: "Свернуть"; }
+  .hq-page .dt tr.dt-detail td { display: block; text-align: left; }
+  .hq-page .dt td:not([data-label])::before,
+  .hq-page .dt td:has(.cell-title)::before,
+  .hq-page .reco-table td:first-child::before { content: none; }
+  .hq-page .reco-table td:nth-child(2)::before { content: "До"; }
+  .hq-page .reco-table td:nth-child(3)::before { content: "После"; }
+  .hq-page .reco-table td:nth-child(4)::before { content: "Изменение"; }
+  .hq-page .dp-table td:nth-child(2)::before { content: "В срок, т"; }
+  .hq-page .dp-table td:nth-child(3)::before { content: "млн ₽"; }
+  .hq-page .dp-table td:nth-child(4)::before { content: "Риск"; }
+  .hq-page .dp-table td:nth-child(5)::before { content: "Срок"; }
+}
+
+@media (min-width: 641px) {
+  .geo-brief:not(.is-open) .geo-rivers { display: none; }
+}
+@media screen and (max-width: 640px) {
+  .geo-brief .geo-rivers { display: flex; width: 100%; }
+  .geo-brief .geo-rivers .ui-seg-btn { flex: 1; min-height: 42px; justify-content: center; }
+  .map-stage .shoal-pill, .map-stage .shoal-depth { font-size: 15px; }
+  .map-stage .caption-left .shoal-pill { transform: translateX(calc(-100% - 24px)); }
+  .hq-page .toolbar-row > .ui-field { width: 100%; min-width: 0; }
+  .hq-page .toolbar-row .ui-select { width: 100%; padding-inline: 8px; }
+  .hq-page .pm-v9 .pm-name { white-space: normal; }
+  .hq-page .pm-v9 .pm-row:not(.pm-head) { height: 46px; }
+  .hq-page .pm-v9 .pm-cell { height: 36px; }
+}
+@media screen and (max-width: 640px) {
+  .hq-page .ice-scale { padding-inline: 8px !important; }
+  .hq-page .ice-labels { margin-inline: -4px; }
+  .hq-page .ice-label:first-child { transform: none; }
+  .hq-page .ice-label:last-child { transform: translateX(-100%); }
+  .hq-page .ice-label:not(:first-child, :last-child) { transform: translateX(-65%); }
+  .hq-page .ice-label small { font-size: 12px; }
+  .hq-page .dt .cell-nowrap { white-space: normal; }
+  .hq-page .dt tr td[data-field="actions"] { display: block; }
+  .hq-page .dt tr td[data-field="actions"]::before { content: none; }
+  .hq-page .row-actions { display: grid; gap: 6px; }
+  .hq-page .advisor-workspace .stress-preset-btn { min-height: 44px; height: auto; white-space: normal; overflow-wrap: anywhere; }
+  .hq-page .advisor-workspace .voyage-table tr td:first-child {
+    display: block;
+    text-align: left;
+  }
+}
+
+/* Keep the last delivery column visible on compact laptop displays. */
+@media screen and (min-width: 641px) and (max-width: 1440px) {
+  .hq-page .dt :is(th, td) { padding-inline: 6px; }
+  .hq-page .advisor-workspace .stress-preset-btn { white-space: normal; height: auto; min-height: 36px; }
+}

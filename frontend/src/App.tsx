@@ -588,7 +588,7 @@ export function App() {
             </div>
           </section>
           {view === "hq" && (
-            <section className="hq-view" aria-label={`Оперативный штаб — ${HQ_TAB_META[tab].label}`}>
+            <section key={tab} className="hq-view" aria-label={`Оперативный штаб — ${HQ_TAB_META[tab].label}`}>
               <MotionConfig reducedMotion="user">
                 <motion.div key={tab} className="hq-fade" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2, ease: "easeOut" }}>
                   <TabView />

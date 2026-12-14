@@ -223,11 +223,15 @@ interface PixelRatioTarget {
   setPixelRatio(pixelRatio: number): void;
 }
 
-/**
- * QualityGovernor: while the camera moves, sample FPS in 1 s windows. Two consecutive
- * windows under 40 FPS drop the pixel ratio to 1.0 (from max 1.5); it is restored above
- * 55 FPS or 15 s after the camera settles. Works on Windows 125–150% DPR laptops too.
- */
+/** Allow native phone resolution within a 3 MP framebuffer budget. */
+export function mapPixelRatio(): number {
+  if (typeof window === "undefined") return 1;
+  const { innerWidth, innerHeight, devicePixelRatio } = window;
+  const cap = innerWidth <= 640 ? Math.min(3, Math.sqrt(3_000_000 / (innerWidth * innerHeight))) : 1.35;
+  return Math.min(devicePixelRatio || 1, Math.max(1, cap));
+}
+
+/** Reduce GPU load during sustained slow movement, then restore detail after settling. */
 export class QualityGovernor {
   private readonly hiDpr: number;
   private readonly loDpr: number;
@@ -240,7 +244,7 @@ export class QualityGovernor {
 
   constructor(private readonly map: PixelRatioTarget) {
     const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
-    this.hiDpr = Math.min(dpr, 1.35);
+    this.hiDpr = mapPixelRatio();
     this.loDpr = Math.min(dpr, 1.0);
   }
 
@@ -280,7 +284,7 @@ export class QualityGovernor {
     this.lowWindows = 0;
     window.clearTimeout(this.restoreTimer);
     if (this.degraded) {
-      this.restoreTimer = window.setTimeout(() => this.apply(false), 15000);
+      this.restoreTimer = window.setTimeout(() => this.apply(false), 350);
     }
   };
 

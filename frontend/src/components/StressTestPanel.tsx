@@ -1142,7 +1142,7 @@ export function StressTestPanel({
                                 return (
                                   <tr key={`row-${rIdx}`}>
                                     {cells.map((cell, cellIdx) => (
-                                      <td key={`cell-${cellIdx}`} className={cellIdx > 0 ? "mono" : undefined}>
+                                      <td key={`cell-${cellIdx}`} data-label={sanitizeHorizonText(widget.columns[cellIdx] ?? "")} className={cellIdx > 0 ? "mono" : undefined}>
                                         {sanitizeHorizonText(String(cell))}
                                       </td>
                                     ))}
@@ -1252,7 +1252,7 @@ export function StressTestPanel({
             
           </div>
           <div className="table-wrap" tabIndex={0} role="region" aria-label="Распределение рейсов и мер MILP">
-            <table className="data-table">
+            <table className="data-table voyage-table">
               <thead>
                 <tr>
                   <th>Узел и мера</th>
@@ -1286,9 +1286,9 @@ export function StressTestPanel({
                         {v.measure_label_ru}
                       </div>
                     </td>
-                    <td className="mono num-col">{fmt(v.tons)}</td>
-                    <td className="mono num-col">{v.voyages_count > 0 ? v.voyages_count : "—"}</td>
-                    <td className="mono num-col">{fmt(v.cost_mln_rub)}</td>
+                    <td className="mono num-col" data-label="Тонны">{fmt(v.tons)}</td>
+                    <td className="mono num-col" data-label="Рейсы">{v.voyages_count > 0 ? v.voyages_count : "—"}</td>
+                    <td className="mono num-col" data-label="Млн ₽">{fmt(v.cost_mln_rub)}</td>
                   </tr>
                 ))}
               </tbody>

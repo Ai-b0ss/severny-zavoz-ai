@@ -10,7 +10,7 @@
  */
 
 import type maplibregl from "maplibre-gl";
-import { fetchTile, prefetchTiles, transparentTile } from "./globe";
+import { decodeTileImage, fetchTile, prefetchTiles, transparentTile, type TileImage } from "./globe";
 
 export type BasemapMode = "hybrid" | "scheme";
 
@@ -65,15 +65,15 @@ function loadManifest(): Promise<TileRanges> {
  * Anything outside the bundled coverage resolves to a transparent tile without a request,
  * letting the coarser satellite level or the globe raster show through.
  */
-export async function loadBasinTile(params: { url: string }): Promise<{ data: ArrayBuffer }> {
+export async function loadBasinTile(params: { url: string }): Promise<{ data: TileImage }> {
   const path = params.url.replace(`${SAT_PROTOCOL}://`, "/");
   const match = /\/(\d+)\/(\d+)\/(\d+)\.webp$/.exec(path);
-  if (!match) return { data: transparentTile() };
+  if (!match) return { data: await decodeTileImage(transparentTile()) };
   const [, z, x, y] = match;
   const levels = await loadManifest();
   const row = Number(y);
   const covered = levels[z]?.[x]?.some(([from, to]) => row >= from && row <= to);
-  return covered ? fetchTile(path) : { data: transparentTile() };
+  return covered ? fetchTile(path) : { data: await decodeTileImage(transparentTile()) };
 }
 
 export function satelliteSources(): Record<string, maplibregl.RasterSourceSpecification> {

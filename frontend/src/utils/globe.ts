@@ -357,15 +357,77 @@ const EMPTY_TILE = Uint8Array.from(
 const MAX_TILE_CACHE = 1200;
 const tileCache = new Map<string, Promise<ArrayBuffer>>();
 
+export type TileImage = ImageBitmap | HTMLImageElement | ArrayBuffer;
+
 /** A fresh copy each time: MapLibre transfers tile buffers to its worker. */
 export const transparentTile = (): ArrayBuffer => EMPTY_TILE.slice(0);
 
+function detectImageMime(buf: ArrayBuffer): string {
+  const b = new Uint8Array(buf);
+  if (
+    b.length >= 12 &&
+    b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 &&
+    b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50
+  ) {
+    return "image/webp";
+  }
+  if (b.length >= 4 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) {
+    return "image/png";
+  }
+  if (b.length >= 2 && b[0] === 0xff && b[1] === 0xd8) {
+    return "image/jpeg";
+  }
+  return "image/png";
+}
+
+function decodeViaImgElement(blob: Blob): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve(img);
+    };
+    img.onerror = (err) => {
+      URL.revokeObjectURL(url);
+      reject(err);
+    };
+    img.src = url;
+  });
+}
+
+/**
+ * Decodes raster tile bytes with the actual sniffed MIME type (e.g. image/webp).
+ * MapLibre GL v5 wraps raw ArrayBuffers from addProtocol in `new Blob([r], { type: "image/png" })`,
+ * which Safari/WebKit rejects for WebP payloads. Returning an ImageBitmap or HTMLImageElement
+ * bypasses that hardcoded MIME type on iOS/macOS Safari while staying fast on Chromium/Firefox.
+ */
+export async function decodeTileImage(buf: ArrayBuffer): Promise<TileImage> {
+  const mime = detectImageMime(buf);
+  const blob = new Blob([buf], { type: mime });
+  if (typeof createImageBitmap === "function") {
+    try {
+      return await createImageBitmap(blob);
+    } catch {
+      /* fallback to HTMLImageElement below */
+    }
+  }
+  if (typeof Image !== "undefined" && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+    try {
+      return await decodeViaImgElement(blob);
+    } catch {
+      /* fallback to raw buffer below */
+    }
+  }
+  return buf.slice(0);
+}
+
 /**
  * Requests are deliberately NOT aborted when the camera moves: each tile is fetched once,
- * cached in an LRU (capped at 250 entries) and reused, so fast globe flights never leave
- * aborted/failed requests or grow memory without bound.
+ * cached in an LRU and reused, so fast globe flights never leave aborted/failed requests
+ * or grow memory without bound.
  */
-export function fetchTile(path: string): Promise<{ data: ArrayBuffer }> {
+function fetchTileBytes(path: string): Promise<ArrayBuffer> {
   let pending = tileCache.get(path);
   if (pending) {
     tileCache.delete(path);
@@ -380,13 +442,18 @@ export function fetchTile(path: string): Promise<{ data: ArrayBuffer }> {
       if (oldestKey !== undefined) tileCache.delete(oldestKey);
     }
   }
-  return pending.then((data) => ({ data: data.slice(0) }));
+  return pending;
+}
+
+export async function fetchTile(path: string): Promise<{ data: TileImage }> {
+  const raw = await fetchTileBytes(path);
+  return { data: await decodeTileImage(raw) };
 }
 
 export const BLUEMARBLE_PROTOCOL = "offline-bm";
 
 /** Protocol handler for `offline-bm://map/tiles/bluemarble/{z}/{x}/{y}.webp`. */
-export function loadBlueMarbleTile(params: { url: string }): Promise<{ data: ArrayBuffer }> {
+export function loadBlueMarbleTile(params: { url: string }): Promise<{ data: TileImage }> {
   return fetchTile(params.url.replace(`${BLUEMARBLE_PROTOCOL}://`, "/"));
 }
 
@@ -398,7 +465,7 @@ export function prefetchTiles(paths: string[], concurrency = 6): void {
   const runWorker = () => {
     const next = queue[idx++];
     if (!next) return;
-    void fetchTile(next).finally(runWorker);
+    void fetchTileBytes(next).finally(runWorker);
   };
   for (let i = 0; i < Math.min(concurrency, queue.length); i++) runWorker();
 }

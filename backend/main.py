@@ -15,6 +15,12 @@ import hashlib
 import io
 import json
 import math
+import mimetypes
+
+# Minimal Linux containers (e.g. python:3.11-slim) lack /etc/mime.types;
+# register .webp and .geojson explicitly so StaticFiles never serves tiles as text/plain.
+mimetypes.add_type("image/webp", ".webp")
+mimetypes.add_type("application/geo+json", ".geojson")
 import re
 import threading
 import time

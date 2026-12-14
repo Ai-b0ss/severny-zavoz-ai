@@ -571,15 +571,15 @@ function buildStyleFromTokens(basemap: BasemapMode): StyleSpecification {
             bluemarble: {
               type: "raster" as const,
               tiles: [`${window.location.origin}/map/tiles/bluemarble/{z}/{x}/{y}.webp?v=s2022`],
-              tileSize: 128,
+              tileSize: 256,
               minzoom: 0,
               maxzoom: 4,
             },
-            // Arctic-only z5 (Siberian basins) — crisp surface on the globe→basin descent.
+            // Arctic-only z5 (Siberian basins) — loads only when zoomed into a basin (4x fewer tiles on globe).
             "bluemarble-arctic": {
               type: "raster" as const,
               tiles: [`${window.location.origin}/map/tiles/bluemarble/{z}/{x}/{y}.webp?v=s2022`],
-              tileSize: 128,
+              tileSize: 256,
               minzoom: 5,
               maxzoom: 5,
               bounds: [60, 50, 179.99, 82] as [number, number, number, number],
@@ -624,16 +624,16 @@ function buildStyleFromTokens(basemap: BasemapMode): StyleSpecification {
               id: "bluemarble-raster",
               type: "raster" as const,
               source: "bluemarble",
-              maxzoom: 6.2,
-              paint: { "raster-fade-duration": 180 },
+              maxzoom: 6.5,
+              paint: { "raster-fade-duration": 0 },
             },
             {
               id: "bluemarble-arctic-raster",
               type: "raster" as const,
               source: "bluemarble-arctic",
-              minzoom: 2.0,
-              maxzoom: 6.2,
-              paint: { "raster-fade-duration": 180 },
+              minzoom: 4.0,
+              maxzoom: 6.5,
+              paint: { "raster-fade-duration": 0 },
             },
           ]
         : []),

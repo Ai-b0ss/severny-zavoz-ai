@@ -343,17 +343,17 @@ if (typeof window !== "undefined") {
   for (let z = 0; z <= 2; z++) {
     const n = 1 << z;
     for (let x = 0; x < n; x++) {
-      for (let y = 0; y < n; y++) warmPaths.push(`/map/tiles/bluemarble/${z}/${x}/${y}.webp?v=s2021`);
+      for (let y = 0; y < n; y++) warmPaths.push(`/map/tiles/bluemarble/${z}/${x}/${y}.webp?v=s2022`);
     }
   }
   for (let x = 0; x < 8; x++) {
-    for (let y = 0; y < 4; y++) warmPaths.push(`/map/tiles/bluemarble/3/${x}/${y}.webp?v=s2021`);
+    for (let y = 0; y < 4; y++) warmPaths.push(`/map/tiles/bluemarble/3/${x}/${y}.webp?v=s2022`);
   }
   for (let x = 9; x <= 15; x++) {
-    for (let y = 1; y <= 5; y++) warmPaths.push(`/map/tiles/bluemarble/4/${x}/${y}.webp?v=s2021`);
+    for (let y = 1; y <= 5; y++) warmPaths.push(`/map/tiles/bluemarble/4/${x}/${y}.webp?v=s2022`);
   }
   for (let x = 22; x <= 31; x++) {
-    for (let y = 4; y <= 9; y++) warmPaths.push(`/map/tiles/bluemarble/5/${x}/${y}.webp?v=s2021`);
+    for (let y = 4; y <= 9; y++) warmPaths.push(`/map/tiles/bluemarble/5/${x}/${y}.webp?v=s2022`);
   }
   prefetchTiles(warmPaths, 16);
 }
@@ -590,7 +590,7 @@ function buildStyleFromTokens(basemap: BasemapMode): StyleSpecification {
         ? {
             bluemarble: {
               type: "raster" as const,
-              tiles: [`${BLUEMARBLE_PROTOCOL}://map/tiles/bluemarble/{z}/{x}/{y}.webp?v=s2021`],
+              tiles: [`${window.location.origin}/map/tiles/bluemarble/{z}/{x}/{y}.webp?v=s2022`],
               tileSize: 128,
               minzoom: 0,
               maxzoom: 4,
@@ -598,7 +598,7 @@ function buildStyleFromTokens(basemap: BasemapMode): StyleSpecification {
             // Arctic-only z5 (Siberian basins) — crisp surface on the globe→basin descent.
             "bluemarble-arctic": {
               type: "raster" as const,
-              tiles: [`${BLUEMARBLE_PROTOCOL}://map/tiles/bluemarble/{z}/{x}/{y}.webp?v=s2021`],
+              tiles: [`${window.location.origin}/map/tiles/bluemarble/{z}/{x}/{y}.webp?v=s2022`],
               tileSize: 128,
               minzoom: 5,
               maxzoom: 5,

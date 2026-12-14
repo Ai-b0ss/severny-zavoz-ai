@@ -4047,7 +4047,7 @@ elif FRONTEND_DIR.exists():
 def serve_index() -> Response:
     static_index = FRONTEND_STATIC_APP / "index.html"
     if static_index.is_file():
-        return FileResponse(str(static_index), media_type="text/html; charset=utf-8")
+        return FileResponse(str(static_index), media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-store, no-cache, must-revalidate"})
     index_file = FRONTEND_DIR / "index.html"
     if index_file.is_file():
         return FileResponse(str(index_file), media_type="text/html; charset=utf-8")

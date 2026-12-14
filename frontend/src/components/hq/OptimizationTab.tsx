@@ -28,7 +28,7 @@ const SLO_RU: Record<string, string> = { PASS: "в норме", OK: "в норм
 const GOALS: Array<{ id: Goal; label: string; strategy: string; hint: string }> = [
   { id: "volume", label: "Максимизация объёма доставки", strategy: "max_cat1_pre_freeze", hint: "Максимум своевременного завоза до ледостава" },
   { id: "cost", label: "Минимизация стоимости", strategy: "min_budget", hint: "Минимальный совокупный бюджет" },
-  { id: "risk", label: "Минимизация риска срыва", strategy: "min_aviation", hint: "Минимум зависимости от экстренной авиации" },
+  { id: "risk", label: "Снижение зависимости от авиации", strategy: "min_aviation", hint: "Приоритет наземных и речных перевозок" },
   { id: "balanced", label: "Сбалансированное решение", strategy: "balanced_resilient", hint: "Резерв провозной способности барж" },
 ];
 
@@ -57,6 +57,7 @@ interface RunResult {
   serverPlanId: string | null;
   portfolio: ParetoPortfolioResponse;
   wallMs: number;
+  settings: string;
   goal: Goal;
   regionId: string;
   /** Decision date the portfolio was computed for (the date selected in the HQ header). */
@@ -83,7 +84,9 @@ export function OptimizationTab() {
   const [goal, setGoal] = useState<Goal>("balanced");
   const [budgetPct, setBudgetPct] = useState(10);
   const [allowed, setAllowed] = useState<Record<MeasureKey, boolean>>({ reallocate: true, load: true, lighterage: true, aviation: true, winter: true });
-  const [result, setResult] = useState<RunResult | null>(null);
+  const settings = JSON.stringify([regionId, ops.date, goal, budgetPct, allowed]);
+  const [lastRun, setResult] = useState<RunResult | null>(null);
+  const result = lastRun?.settings === settings ? lastRun : null;
   const [quote, setQuote] = useState<HitlQuoteResponse | null>(null);
   const [localAcceptOpen, setLocalAcceptOpen] = useState(false);
   const [reason, setReason] = useState("");
@@ -91,11 +94,13 @@ export function OptimizationTab() {
   const [rejectOpen, setRejectOpen] = useState(false);
   const [decision, setDecision] = useState<string | null>(null);
   useEffect(() => {
-    setResult(null);
+    setRejectOpen(false);
+    setConfirmRed(false);
+    setReason("");
     setQuote(null);
     setLocalAcceptOpen(false);
     setDecision(null);
-  }, [regionId]);
+  }, [settings]);
 
   const nodeIds = useMemo(() => (b?.region?.nodes ?? []).map((n) => n.node_id), [b?.region]);
   const excluded = useMemo(() => {
@@ -143,7 +148,7 @@ export function OptimizationTab() {
         serverJob,
       ]);
       const serverPlanId = job?.result_ref?.type === "plan" ? job.result_ref.id : null;
-      return { serverPlanId, portfolio, wallMs: performance.now() - t0, goal, regionId, asOfDate, excluded, allowLighterage: allowed.lighterage, allowWinter: allowed.winter };
+      return { settings, serverPlanId, portfolio, wallMs: performance.now() - t0, goal, regionId, asOfDate, excluded, allowLighterage: allowed.lighterage, allowWinter: allowed.winter };
     },
     onSuccess: (r) => {
       setResult(r);
@@ -182,9 +187,10 @@ export function OptimizationTab() {
       ? [...strategies].filter((s) => (s.delta_cost_pct ?? 0) <= budgetPct).sort((a, b2) => (b2.delta_cat1_timely_pre_freeze_pct ?? 0) - (a.delta_cat1_timely_pre_freeze_pct ?? 0))[0] ?? null
       : null;
 
+  const matchingNodes = (b?.forecast?.nodes ?? []).filter((n) => nodeMatchesFilter(n.river, filter));
   const targetNode =
-    b?.forecast?.nodes.find((n) => n.node_id === optimizationTarget?.nodeId) ??
-    [...(b?.forecast?.nodes ?? [])].sort((x, y) => y.disruption_probability - x.disruption_probability)[0] ??
+    matchingNodes.find((n) => n.node_id === optimizationTarget?.nodeId) ??
+    matchingNodes.sort((x, y) => y.disruption_probability - x.disruption_probability)[0] ??
     null;
 
   // With the HQ server on, the page shows the plan it solved and stored for the date against its own
@@ -344,7 +350,7 @@ export function OptimizationTab() {
     <div className="hq-page" data-testid="tab-optimization">
       <HqHeader title="Оптимизация" />
       <div className="grid-1-2">
-        <Card title="Параметры" sub="Горизонт: 14 суток" testId="opt-params">
+        <Card title="Параметры" sub={`14 суток · весь бассейн · ${b?.region?.short_name ?? regionId}`} testId="opt-params">
           {regionOptions.length > 1 && (
             <label className="ui-field">
               <span>Бассейн</span>
@@ -399,7 +405,7 @@ export function OptimizationTab() {
                 ? "Оптимизатор сравнивает стратегии…"
                 : result
                   ? "Расчёт готов"
-                  : "Расчёт ещё не запускался"}
+                  : lastRun ? "Параметры изменились. Запустите расчёт заново." : "Расчёт ещё не запускался"}
             </span>
           </div>
           {run.isError && <ErrorNote text={run.error instanceof Error ? run.error.message : "Ошибка расчёта"} onRetry={() => run.mutate()} />}
@@ -427,8 +433,8 @@ export function OptimizationTab() {
                 {serverLoading ? (
                   <p className="muted">Загрузка плана сервера…</p>
                 ) : unchanged ? (
-                  <p className="ok-note" role="status" data-testid="opt-unchanged">
-                    <Check size={14} aria-hidden="true" /> Действующий план уже соответствует этой цели, менять его не нужно.
+                  <p className="muted" role="status" data-testid="opt-unchanged">
+                    Состав перевозок и стоимость совпадают с действующим планом.
                   </p>
                 ) : (
                   <>
@@ -571,7 +577,7 @@ export function OptimizationTab() {
           )}
         </div>
       </div>
-      {optimizationTarget?.nodeId && targetNode && (
+      {targetNode && optimizationTarget?.nodeId === targetNode.node_id && (
         <p className="muted small">Контекст: угроза на участке «{targetNode.node_name}».</p>
       )}
       <FilterNote filterActive={filter !== "all"} actions={chosen?.actions ?? []} />
@@ -749,7 +755,7 @@ function ServerPlanCard({ planId }: { planId: string }) {
           ))}
         </ul>
       )}
-      {!recs.isLoading && items.length === 0 && <p className="muted">Рекомендаций по плану нет: действующий план уже оптимален.</p>}
+      {!recs.isLoading && items.length === 0 && <p className="muted">Для этого плана нет рекомендаций.</p>}
       {decide.isError && !(decide.error instanceof OpsApiError && decide.error.code === "red_gate_confirmation_required") && (
         <ErrorNote
           text={decide.error instanceof OpsApiError && decide.error.code === "version_conflict" ? "Рекомендацию уже изменили: список обновлён" : "Не удалось записать решение"}

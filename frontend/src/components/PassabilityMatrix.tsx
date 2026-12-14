@@ -48,7 +48,7 @@ export const PassabilityMatrix = memo(function PassabilityMatrix({
   const cells = useMemo(() => profiles.map((p) => DAYS.map((d) => passStatus(p, bands[d]))), [profiles, bands]);
   const [tip, setTip] = useState<{ row: number; d: number } | null>(null);
   const today = bands[day] ?? bands[0];
-  const dayName = day === 0 ? "Сегодня" : dayMonth(horizonDate(asOf, day));
+  const dayName = dayMonth(horizonDate(asOf, day));
 
   const tipData = (() => {
     if (!tip) return null;

@@ -10,8 +10,7 @@ import {
   alertActiveOn,
   fmtDate,
   fmtDateTime,
-  nodeMatchesFilter,
-  regionIdsFor,
+  alertsForRiver,
   riskRank,
   type AlertKind,
   type AlertLifecycle,
@@ -28,26 +27,22 @@ export function AlertsTab() {
   const { alerts, alertStates, filter, date, focusAlertId, setFocusAlertId } = ops;
   const [kind, setKind] = useState<AlertKind | "all">("all");
   const [life, setLife] = useState<AlertLifecycle | "all">("all");
-  const [scope, setScope] = useState<Scope>("all");
+  const [scope, setScope] = useState<Scope>("date");
 
   useEffect(() => {
     if (focusAlertId) setScope("all");
   }, [focusAlertId]);
 
-  const scoped = useMemo(() => {
-    const ids = regionIdsFor(filter);
-    return alerts
-      .filter((a) => ids.includes(a.regionId))
-      .filter((a) => filter === "all" || !a.river || nodeMatchesFilter(a.river, filter));
-  }, [alerts, filter]);
+  const scoped = useMemo(() => alertsForRiver(alerts, filter)
+    .filter((a) => kind === "all" || a.kind === kind)
+    .filter((a) => scope === "all" || (date != null && alertActiveOn(a, date))),
+    [alerts, filter, kind, scope, date]);
 
   const rows = useMemo(() => {
     return scoped
-      .filter((a) => kind === "all" || a.kind === kind)
       .filter((a) => life === "all" || (alertStates[a.id]?.status ?? "detected") === life)
-      .filter((a) => scope === "all" || (date != null && alertActiveOn(a, date)))
       .sort((a, b) => (a.id === focusAlertId ? -1 : b.id === focusAlertId ? 1 : riskRank(b.severity) - riskRank(a.severity)));
-  }, [scoped, alertStates, kind, life, scope, date, focusAlertId]);
+  }, [scoped, alertStates, life, focusAlertId]);
 
   const counts = useMemo(() => {
     const c: Record<AlertLifecycle, number> = { detected: 0, reviewed: 0, decided: 0, resolved: 0 };

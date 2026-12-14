@@ -245,6 +245,10 @@ export function DonutChart({
 }) {
   const [hover, setHover] = useState<string | null>(null);
   const total = segments.reduce((a, s) => a + Math.max(0, s.value), 0);
+  const share = (value: number) => {
+    const pct = total > 0 ? 100 * value / total : 0;
+    return pct > 0 && pct < 0.1 ? "<0,1%" : `${pct.toFixed(1).replace(".", ",")}%`;
+  };
   const size = 200;
   const r = 78;
   const sw = 20;
@@ -276,7 +280,7 @@ export function DonutChart({
                   onMouseEnter={() => setHover(s.id)}
                   onMouseLeave={() => setHover(null)}
                 >
-                  <title>{`${s.label}: ${format(s.value)} (${((s.value / total) * 100).toFixed(1).replace(".", ",")}%)`}</title>
+                  <title>{`${s.label}: ${format(s.value)} (${share(s.value)})`}</title>
                 </circle>
               );
               acc += len;
@@ -288,7 +292,7 @@ export function DonutChart({
           return (
             <>
               <text x={size / 2} y={size / 2 - 2} textAnchor="middle" className="donut-value tnum">
-                {hs && total > 0 ? `${((hs.value / total) * 100).toFixed(1).replace(".", ",")}%` : centerValue}
+                {hs && total > 0 ? share(hs.value) : centerValue}
               </text>
               <text x={size / 2} y={size / 2 + 16} textAnchor="middle" className="donut-label">
                 {hs ? hs.label : centerLabel}
@@ -303,7 +307,7 @@ export function DonutChart({
             <SwatchBox color={s.color} />
             <span className="dl-label">{s.label}</span>
             <span className="dl-val tnum">{format(s.value)}</span>
-            <span className="dl-share tnum">{total > 0 ? `${((s.value / total) * 100).toFixed(1).replace(".", ",")}%` : "н/д"}</span>
+            <span className="dl-share tnum">{total > 0 ? share(s.value) : "н/д"}</span>
           </li>
         ))}
       </ul>
@@ -331,9 +335,9 @@ export function PairedBars({ metrics, labelA, labelB }: { metrics: PairedMetric[
     <div className="paired-grid">
       {metrics.map((m) => {
         const max = niceMax(Math.max(m.a ?? 0, m.b ?? 0) * 1.1);
-        const h = 150;
+        const h = (m.a ?? 0) === 0 && (m.b ?? 0) === 0 ? 0 : 150;
         const bar = (v: number | null, cls: string, label: string, _prov: string) => {
-          const bh = v == null ? 0 : Math.max(2, (v / max) * h);
+          const bh = !v ? 0 : Math.max(2, (v / max) * h);
           return (
             <div className={`pb-col ${v == null ? "is-empty" : ""}`} title={`${label}: ${v == null ? "не учитывалось" : `${m.format(v)} ${m.unit}`}`}>
               <span className="pb-val tnum">{v == null ? "—" : m.format(v)}</span>
@@ -491,7 +495,7 @@ export function ForecastChart({ data, xFormat, height = 320 }: { data: ForecastC
                 <g>
                   <line x1={sx(data.asOfX)} x2={sx(data.asOfX)} y1={m.t - 8} y2={m.t + ih} className="asof-line" />
                   <text x={sx(data.asOfX)} y={m.t - 14} className="fc-asof-label" textAnchor={sx(data.asOfX) > w - 150 ? "end" : "middle"}>
-                    Сегодня · дата расчёта
+                    Дата расчёта
                   </text>
                 </g>
               )}

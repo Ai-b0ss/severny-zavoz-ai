@@ -20,6 +20,7 @@ import {
   RIVERS,
   RIVER_REGION_IDS,
   alertActiveOn,
+  openAlertsOn,
   deriveAlerts,
   loadAlertStates,
   loadJournal,
@@ -463,7 +464,7 @@ export function App() {
     };
   }, [mapBundle?.plan]);
 
-  const openAlertCount = alerts.filter((a) => effectiveDate && alertActiveOn(a, effectiveDate) && alertStates[a.id]?.status !== "resolved").length;
+  const openAlertCount = openAlertsOn(alerts, alertStates, filter, effectiveDate).length;
   const activeSegment = effectiveDate ? segmentAt(mapBundle?.scrubber, effectiveDate) : null;
   const timelineDomains = useMemo(
     () =>
@@ -500,7 +501,7 @@ export function App() {
     setFocusNodeId,
     server: {
       ready: serverReady,
-      snapshot: snapshotQuery.data ?? null,
+      snapshot: snapshotQuery.isPlaceholderData ? null : snapshotQuery.data ?? null,
       audit: auditQuery.data?.items ?? [],
       error: serverError,
       refresh: refreshServer,

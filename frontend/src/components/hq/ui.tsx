@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { AlertTriangle, RefreshCw } from "lucide-react";
-import { RIVERS, alertActiveOn, nodeMatchesFilter, regionIdsFor, type RiverFilter } from "../../ops/model";
+import { RIVERS, openAlertsOn, type HqTab, type RiverFilter } from "../../ops/model";
 import { useOps } from "../../ops/context";
 import { HQ_TAB_META, hqGroupForTab } from "../shell/SideNav";
 import { DatePicker } from "./DatePicker";
@@ -22,7 +22,7 @@ export function Card({
 }) {
   return (
     <section className={`ui-card hq-card ${className}`} data-testid={testId}>
-      {(title || action) && (
+      {(title || sub || action) && (
         <header className="hq-card-head">
           <div>
             {title && <h3>{title}</h3>}
@@ -63,19 +63,16 @@ export function RiverSelect({ value, onChange }: { value: RiverFilter; onChange:
   );
 }
 
+const mobileTabLabels: Partial<Record<HqTab, string>> = {
+  monitoring: "Логистика", retro: "Эффект", journal: "Журнал",
+  optimization: "План", advisor: "Стресс-тест и ИИ",
+};
+
 export function HqHeader({ title, children }: { title: string; children?: ReactNode }) {
-  const { filter, setFilter, date, setDate, tab, setTab, alerts, alertStates, journal } = useOps();
+  const { filter, setFilter, date, setDate, tab, setTab, alerts, alertStates } = useOps();
   const group = hqGroupForTab(tab);
-  const regionIds = regionIdsFor(filter);
-  const openAlerts = alerts.filter(
-    (a) =>
-      regionIds.includes(a.regionId) &&
-      (filter === "all" || !a.river || nodeMatchesFilter(a.river, filter)) &&
-      date &&
-      alertActiveOn(a, date) &&
-      alertStates[a.id]?.status !== "resolved"
-  ).length;
-  const journalCount = journal.length;
+  const openAlerts = openAlertsOn(alerts, alertStates, filter, date).length;
+
 
   return (
     <div className="hq-head-wrap">
@@ -84,8 +81,8 @@ export function HqHeader({ title, children }: { title: string; children?: ReactN
           <h1>{group.tabs.length > 1 ? group.label : title}</h1>
         </div>
         <div className="hq-head-tools">
-          <RiverSelect value={filter} onChange={setFilter} />
-          <DatePicker value={date} onChange={setDate} />
+          {tab !== "journal" && <RiverSelect value={filter} onChange={setFilter} />}
+          {tab !== "retro" && tab !== "journal" && <DatePicker value={date} onChange={setDate} />}
           {children}
         </div>
       </header>
@@ -98,9 +95,7 @@ export function HqHeader({ title, children }: { title: string; children?: ReactN
             const badge =
               childTab === "alerts" && openAlerts > 0
                 ? openAlerts
-                : childTab === "journal" && journalCount > 0
-                  ? journalCount
-                  : null;
+                : null;
             return (
               <button
                 key={childTab}
@@ -112,7 +107,8 @@ export function HqHeader({ title, children }: { title: string; children?: ReactN
                 data-testid={`nav-tab-${childTab}`}
               >
                 <Icon size={15} aria-hidden="true" />
-                <span>{meta.label}</span>
+                <span className="hq-tab-full">{meta.label}</span>
+                <span className="hq-tab-short">{mobileTabLabels[childTab] ?? meta.label}</span>
                 {badge !== null && (
                   <span className={`hq-subtab-badge tnum ${childTab === "alerts" ? "is-alert" : ""}`}>{badge}</span>
                 )}

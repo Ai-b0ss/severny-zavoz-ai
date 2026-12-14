@@ -16,7 +16,6 @@ import {
   parseIso,
   riskFromLevel,
   toIso,
-  type RiverKey,
 } from "../../ops/model";
 import { dailyBand } from "../../utils/horizon";
 import { PassabilityMatrix } from "../PassabilityMatrix";
@@ -122,12 +121,14 @@ function RouteCard({ node }: { node: ForecastNode }) {
 export function ForecastTab() {
   const ops = useOps();
   const { filter, bundles, date, provenance } = ops;
-  const riverKey: RiverKey = filter === "all" ? "yana" : filter;
-  const river = RIVERS.find((r) => r.key === riverKey)!;
-  const b = bundles[river.regionId];
-  const nodes = useMemo(() => (b?.forecast?.nodes ?? []).filter((n) => n.river === river.river), [b?.forecast, river.river]);
+  const rivers = RIVERS.filter((r) => filter === "all" || r.key === filter);
+  const nodes = rivers.flatMap((r) =>
+    (bundles[r.regionId]?.forecast?.nodes ?? []).filter((n) => n.river === r.river)
+  );
   const [nodeId, setNodeId] = useState<string | null>(null);
   const node = nodes.find((n) => n.node_id === nodeId) ?? nodes[0] ?? null;
+  const river = rivers.find((r) => r.river === node?.river) ?? rivers[0];
+  const b = bundles[river.regionId];
   const [refreshing, setRefreshing] = useState(false);
   const [refreshInfo, setRefreshInfo] = useState<string | null>(null);
   const [refreshError, setRefreshError] = useState<string | null>(null);
@@ -138,7 +139,6 @@ export function ForecastTab() {
   const horizonDayForDate = date && asOf && inRange(date, asOf, addDays(asOf, 14)) ? diffDays(asOf, date) : 0;
   const [day, setDay] = useState(horizonDayForDate);
   useEffect(() => setDay(horizonDayForDate), [horizonDayForDate]);
-  useEffect(() => setNodeId(null), [riverKey]);
   // Opened from a node card on the map: focus that node once, after the river reset above
   const { focusNodeId, setFocusNodeId } = ops;
   useEffect(() => {
@@ -271,7 +271,7 @@ export function ForecastTab() {
           <select className="ui-select" value={node?.node_id ?? ""} onChange={(e) => setNodeId(e.target.value)} data-testid="forecast-node-select">
             {nodes.map((n) => (
               <option key={n.node_id} value={n.node_id}>
-                {n.node_name}
+                {filter === "all" ? `${n.river} · ` : ""}{n.node_name.split("(")[0].trim()}
               </option>
             ))}
           </select>

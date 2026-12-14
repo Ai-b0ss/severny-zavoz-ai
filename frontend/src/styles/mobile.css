@@ -152,3 +152,19 @@
   .hq-page .dt :is(th, td) { padding-inline: 6px; }
   .hq-page .advisor-workspace .stress-preset-btn { white-space: normal; height: auto; min-height: 36px; }
 }
+
+.risk-explanation {
+  grid-column: 1 / -1;
+  order: 1;
+  margin: 0;
+  font-size: 14px;
+}
+@media (max-width: 640px) {
+  .hq-page .opt-passport-sum small { display: block; margin-top: 6px; color: var(--ui-muted); }
+  .hq-page .reco { padding: 10px; min-width: 0; }
+  .hq-page .reco-icons { flex-wrap: wrap; }
+  .hq-page .summary-pair .kpi-value { font-size: clamp(24px, 7vw, 32px); }
+  .hq-page .summary-pair .kpi-label { min-height: 36px; }
+  .hq-page .summary-pair .kpi-unit { font-size: 13px; }
+  .hq-page .summary-section .summary-pair { background: transparent; border: 0; }
+}

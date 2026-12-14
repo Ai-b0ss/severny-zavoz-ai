@@ -1,10 +1,11 @@
 import { useMemo } from "react";
+import type { RerouteAction } from "../../api/client";
 import { Bell, MapPin } from "lucide-react";
 import { useOps } from "../../ops/context";
 import {
   RIVERS,
-  addDays,
-  alertActiveOn,
+  fmtDate,
+  openAlertsOn,
   fmtNum,
   fmtPct,
   nodeMatchesFilter,
@@ -18,8 +19,8 @@ import { groupByTransport } from "../../ops/transport";
 import { GlowingEffect } from "../fx/Effects";
 import { RiskBadge, RiskDot } from "../geo/GeoOverlay";
 import { TransportLoadIcon } from "../TransportLoadIcon";
-import { dayMonthRu } from "../../ops/labels";
-import { AreaChart, DonutChart, Legend, SwatchLine, type XYSeries } from "./Charts";
+
+import { AreaChart, DonutChart, type XYSeries } from "./Charts";
 import { Card, HqHeader, Kpi, Skeleton } from "./ui";
 
 const MODE_COLORS = {
@@ -27,7 +28,7 @@ const MODE_COLORS = {
   lighterage: "#06B6D4",
   winter: "#F59E0B",
   aviation: "#EF4444",
-  unmet: "#71717A",
+
 };
 
 /** Russian plural: plural(5, ["авиарейс", "авиарейса", "авиарейсов"]). */
@@ -42,6 +43,11 @@ function plural(n: number, forms: [string, string, string]): string {
 
 const signed = (v: number, digits = 0) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${fmtNum(Math.abs(v), digits)}`;
 
+// Deferred freight and unmet demand are not shipments.
+function shipment(a: RerouteAction) {
+  return a.measure_type !== "UNMET_DEMAND" && a.measure_type !== "DEFERRED";
+}
+
 export function OverviewTab() {
   const ops = useOps();
   const { filter, date, bundles, regions, alerts, alertStates, journal } = ops;
@@ -53,7 +59,7 @@ export function OverviewTab() {
     const catalog = list.flatMap((b) => (b.region?.nodes ?? []).filter((n) => nodeMatchesFilter(n.river, filter)).map((n) => ({ n, b })));
     const demand = catalog.reduce((a, { n }) => a + (n.demand_cat1_tons ?? 0) + (n.demand_cat2_tons ?? 0), 0);
     const factDelivered = catalog.reduce((a, { n }) => a + (n.delivered_fact_tons ?? 0), 0);
-    const factCoverage = catalog.length > 0 && catalog.every(({ n }) => n.delivered_fact_tons != null);
+    const factCoverage = list.length === regionIds.length && catalog.length > 0 && catalog.every(({ n }) => n.delivered_fact_tons != null);
 
     // Node state on the selected date
     const states = catalog.map(({ n, b }) => {
@@ -68,23 +74,21 @@ export function OverviewTab() {
 
     // Plan of the system (HiGHS LP) per node set
     const nodeIds = new Set(catalog.map(({ n }) => n.node_id));
-    const actions = list.flatMap((b) => (b.plan?.actions ?? []).filter((a) => nodeIds.has(a.node_id)));
-    const unmet = actions.filter((a) => (a.measure_type as string) === "UNMET_DEMAND").reduce((a, x) => a + x.tons, 0);
-    const planReady = list.length > 0 && list.every((b) => b.plan);
-    const planPct = planReady && demand > 0 ? (100 * (demand - unmet)) / demand : null;
+    const actions = list.flatMap((b) => (b.compare?.baseline_scenario.actions ?? []).filter((a) => nodeIds.has(a.node_id)));
+    const shipments = actions.filter(shipment);
+    const planned = shipments.reduce((sum, a) => sum + a.tons, 0);
+    const planReady = list.length === regionIds.length && list.every((b) => b.compare) && actions.length > 0;
+    const planPct = planReady && demand > 0 ? Math.min(100, 100 * planned / demand) : null;
 
-    const activeAlerts = alerts.filter(
-      (a) => regionIds.includes(a.regionId) && (filter === "all" || !a.river || nodeMatchesFilter(a.river, filter)) && date && alertActiveOn(a, date)
-    );
-    const openAlerts = activeAlerts.filter((a) => alertStates[a.id]?.status !== "resolved");
+    const openAlerts = openAlertsOn(alerts, alertStates, filter, date);
     const critical = openAlerts.filter((a) => a.severity === "critical").length;
 
     const savingParts = list.map((b) => b.compare?.deltas.baseline_cost_saving_mln_rub);
-    const saving = savingParts.every((v) => v != null) && savingParts.length ? savingParts.reduce((a, v) => a + (v ?? 0), 0) : null;
+    const saving = list.length === regionIds.length && savingParts.every((v) => v != null) && savingParts.length ? savingParts.reduce((a, v) => a + (v ?? 0), 0) : null;
 
     const fleetTotal = list.map((b) => b.region?.total_arctic_fleet_vessels);
     const fleetAffected = list.map((b) => b.region?.affected_vessels_count);
-    const fleetKnown = fleetTotal.every((v) => v != null) && fleetAffected.every((v) => v != null) && list.length > 0;
+    const fleetKnown = list.length === regionIds.length && fleetTotal.every((v) => v != null) && fleetAffected.every((v) => v != null) && list.length > 0;
     const total = fleetKnown ? fleetTotal.reduce<number>((a, v) => a + (v ?? 0), 0) : 0;
     const affected = fleetKnown ? fleetAffected.reduce<number>((a, v) => a + (v ?? 0), 0) : 0;
     const fleetPct = fleetKnown && total > 0 ? (100 * (total - affected)) / total : null;
@@ -95,25 +99,26 @@ export function OverviewTab() {
 
     // Donut: freight split of the system plan
     const by = { lighterage: 0, winter: 0, aviation: 0, river: 0 };
-    for (const a of actions) {
+    for (const a of shipments) {
       if (a.measure_type === "LIGHTERAGE") by.lighterage += a.tons;
       else if (a.measure_type === "WINTER_ROAD") by.winter += a.tons;
       else if (a.measure_type === "AVIATION_LAST_RESORT") by.aviation += a.tons;
+      else by.river += a.tons;
     }
-    by.river = Math.max(0, demand - unmet - by.lighterage - by.winter - by.aviation);
 
-    // Area: cumulative share of the plan by lead time of the LP measures (days from the run date)
-    const corrective = actions.filter((a) => (a.measure_type as string) !== "UNMET_DEMAND");
-    const correctiveTons = corrective.reduce((a, x) => a + x.tons, 0);
-    const base = Math.max(0, demand - unmet - correctiveTons);
-    const lastLead = Math.max(1, ...corrective.map((a) => a.lead_time_days));
-    const curve =
-      planReady && demand > 0
-        ? Array.from({ length: lastLead + 1 }, (_, d) => ({
-            x: d,
-            y: (100 * (base + corrective.filter((a) => a.lead_time_days <= d).reduce((s, a) => s + a.tons, 0))) / demand,
-          }))
-        : [];
+    // Accumulate scheduled shipments only. A missing action is not a day-zero delivery.
+    const daily = new Map<number, number>();
+    for (const a of shipments) {
+      daily.set(a.lead_time_days, (daily.get(a.lead_time_days) ?? 0) + a.tons);
+    }
+    const lastLead = Math.max(1, ...daily.keys());
+    let cumulative = 0;
+    const curve = planReady && demand > 0
+      ? Array.from({ length: lastLead + 1 }, (_, x) => {
+          cumulative += daily.get(x) ?? 0;
+          return { x, y: Math.min(100, 100 * cumulative / demand) };
+        })
+      : [];
 
     // The HQ server snapshot on the date takes precedence over the client-side estimate
     const snap = ops.server.ready ? ops.server.snapshot?.kpis ?? null : null;
@@ -123,6 +128,8 @@ export function OverviewTab() {
 
     return {
       demand,
+      planReady,
+      factDelivered: factCoverage ? factDelivered : null,
       serverTonsAtRisk,
       serverSettlements,
       serverDecisions,
@@ -132,7 +139,7 @@ export function OverviewTab() {
       tonsAtRisk,
       popAtRisk,
       planPct,
-      unmet,
+      planned,
       openAlerts,
       critical,
       saving,
@@ -158,16 +165,13 @@ export function OverviewTab() {
   }
 
   const unknownDate = m.known.length === 0;
-  const singleAsOf = list.length === 1 ? list[0].scrubber?.as_of_date ?? null : null;
   const lastDay = m.curve.length ? m.curve[m.curve.length - 1].x : 0;
   const series: XYSeries[] = [
     { id: "plan", label: "План системы", points: m.curve, variant: "area", color: "var(--viz-plan)" },
-    ...(m.factPct != null ? [{ id: "fact", label: "Факт 2026", points: m.curve.map((p) => ({ x: p.x, y: m.factPct! })), variant: "dashed" as const, color: "var(--viz-fact)" }] : []),
   ];
-  const tickStep = Math.max(7, Math.ceil(lastDay / 5 / 7) * 7);
-  const xTicks = Array.from({ length: Math.floor(lastDay / tickStep) + 1 }, (_, i) => i * tickStep);
-  const dayLabel = (x: number) => (singleAsOf ? dayMonthRu(addDays(singleAsOf, Math.round(x))) : `Нед. ${Math.floor(x / 7) + 1}`);
-  const dayTip = (x: number) => (singleAsOf ? `${dayMonthRu(addDays(singleAsOf, Math.round(x)))} · день ${Math.round(x)} плана` : `День ${Math.round(x)} плана`);
+  const xTicks = Array.from(new Set([0, Math.round(lastDay / 3), Math.round(lastDay * 2 / 3), lastDay]));
+  const dayLabel = (x: number) => String(Math.round(x));
+  const dayTip = (x: number) => `День ${Math.round(x)} плана`;
 
   const rivers = RIVERS.filter((r) => filter === "all" || r.key === filter).map((r) => {
     const b = bundles[r.regionId];
@@ -175,13 +179,14 @@ export function OverviewTab() {
     const dem = nodes.reduce((a, n) => a + (n.demand_cat1_tons ?? 0) + (n.demand_cat2_tons ?? 0), 0);
     const fact = nodes.every((n) => n.delivered_fact_tons != null) ? nodes.reduce((a, n) => a + (n.delivered_fact_tons ?? 0), 0) : null;
     const ids = new Set(nodes.map((n) => n.node_id));
-    const unmet = (b?.plan?.actions ?? []).filter((a) => ids.has(a.node_id) && (a.measure_type as string) === "UNMET_DEMAND").reduce((a, x) => a + x.tons, 0);
+    const actions = (b?.compare?.baseline_scenario.actions ?? []).filter((a) => ids.has(a.node_id));
+    const planned = actions.filter(shipment).reduce((a, x) => a + x.tons, 0);
     const statuses = (b?.forecast?.nodes ?? []).filter((n) => n.river === r.river).map((n) => (date ? nodeStateAt(n, b?.scrubber, date).status : "unknown"));
     const status = statuses.length && statuses.some((s) => s !== "unknown") ? worstRisk(statuses.filter((s) => s !== "unknown")) : "unknown";
     return {
       r,
       factPct: fact != null && dem > 0 ? (100 * fact) / dem : null,
-      planPct: b?.plan && dem > 0 ? (100 * (dem - unmet)) / dem : null,
+      planPct: actions.length && dem > 0 ? Math.min(100, 100 * planned / dem) : null,
       status: status as RiskStatus,
     };
   });
@@ -198,101 +203,56 @@ export function OverviewTab() {
         </div>
       )}
 
-      <div className="kpi-grid kpi-grid-main">
-        <GlowingEffect testId="kpi-plan-fact">
-          <Kpi
-            label="Выполнение плана"
-            value={fmtNum(m.factPct, 1)}
-            unit="%"
-            prov="FACT_2026"
-            extra={
-              m.planPct != null ? (
-                <span className="kpi-delta is-good">
-                  {fmtNum(m.planPct, m.planPct >= 99.95 ? 0 : 1)}% с системой
-                </span>
-              ) : undefined
-            }
-            sub={`Спрос ${fmtNum(m.demand / 1000, 1)} тыс. т`}
-            hint="Доля спроса, доставленная в навигацию 2026, и прогноз выполнения по плану системы"
-          />
-        </GlowingEffect>
-        <GlowingEffect testId="kpi-saving">
-          <Kpi
-            label="Экономия за сезон"
-            value={m.saving == null ? "н/д" : signed(m.saving, 1)}
-            unit="млн ₽"
-            prov="MODEL"
-            tone={m.saving != null && m.saving > 0 ? "good" : undefined}
-            sub={basinName ? `К статус-кво 2026 · ${basinName}` : `К статус-кво 2026 · ${list.length} бассейна`}
-            hint="Снижение затрат плана системы относительно статус-кво 2026 (базовый сценарий)"
-          />
-        </GlowingEffect>
-        <GlowingEffect testId="kpi-critical-alerts" className="kpi-clickable">
-          <button
-            type="button"
-            className="kpi-link"
-            onClick={() => ops.setTab("alerts")}
-            aria-label={`Угрозы навигации: ${m.critical} критических из ${m.openAlerts.length}. Открыть центр угроз`}
-          >
-            <Kpi
-              label="Угрозы навигации"
-              value={fmtNum(m.critical)}
-              unit={plural(m.critical, ["критическая", "критические", "критических"])}
-              tone={m.critical > 0 ? "critical" : undefined}
-              extra={
-                <span className="kpi-link-hint">
-                  Центр угроз
-                </span>
-              }
-              sub={`Всего открыто: ${m.openAlerts.length}`}
-            />
+      <section className="summary-section" aria-label="Обстановка на дату">
+        <h2>Риски на {fmtDate(date)}</h2>
+        <div className="summary-risks" data-testid="overview-status">
+          <button type="button" className="risk-summary-link" data-testid="kpi-critical-alerts" onClick={() => ops.setTab("alerts")}>
+            <span>Открытые угрозы</span>
+            <strong className="tnum">{unknownDate && !m.openAlerts.length ? "н/д" : m.openAlerts.length}</strong>
+            <span className={m.critical ? "critical-count" : ""}>{m.critical ? `Критических: ${m.critical}` : "Открыть"} →</span>
           </button>
-        </GlowingEffect>
-        <GlowingEffect testId="kpi-fleet">
-          <Kpi
-            label="Доступность флота"
-            value={fmtNum(m.fleetPct, 1)}
-            unit="%"
-            prov="ASSUMPTION"
-            sub={m.fleetPct == null ? "Нет данных перевозчика" : `${m.total - m.affected} из ${m.total} судов вне мелей`}
-            hint="Расчётная доля арктического флота вне участков с недостаточной глубиной"
-          />
-        </GlowingEffect>
-      </div>
+          {!m.openAlerts.length && m.atRisk.length > 0 && (
+            <p className="risk-explanation">На дату есть участки с высоким риском по глубине. Открытых уведомлений за этот период нет.</p>
+          )}
+          <div data-testid="status-tons-risk">
+            <span>Груз под угрозой</span>
+            <strong className="tnum">{unknownDate ? "н/д" : `${fmtNum(m.serverTonsAtRisk ?? m.tonsAtRisk)} т`}</strong>
+            <span>Спрос в пунктах риска</span>
+          </div>
+          <div data-testid="status-settlements-risk">
+            <span>Пункты под угрозой</span>
+            <strong className="tnum">{unknownDate ? "н/д" : `${fmtNum(m.serverSettlements ?? m.atRisk.length)} из ${m.catalog.length}`}</strong>
+            <span>{!unknownDate && m.popAtRisk > 0 && m.atRisk.length === (m.serverSettlements ?? m.atRisk.length) ? `${fmtNum(m.popAtRisk)} жителей` : "Высокий и критический риск"}</span>
+          </div>
+        </div>
+      </section>
 
-      <div className="status-strip" role="list" aria-label="Статус на выбранную дату" data-testid="overview-status">
-        <span className="status-item" role="listitem" data-testid="status-tons-risk">
-          <span className="status-cap">Грузы под угрозой</span>
-          <b className="tnum">{unknownDate ? "нет данных" : `${fmtNum(m.serverTonsAtRisk ?? m.tonsAtRisk)} т`}</b>
-        </span>
-        <span className="status-item" role="listitem" data-testid="status-settlements-risk">
-          <span className="status-cap">Пункты под угрозой</span>
-          <b className="tnum">{unknownDate ? "нет данных" : `${fmtNum(m.serverSettlements ?? m.atRisk.length)} из ${m.catalog.length}`}</b>
-          {!unknownDate && m.popAtRisk > 0 && <span className="muted tnum">· {fmtNum(m.popAtRisk)} жит.</span>}
-        </span>
-        <span className="status-item" role="listitem" data-testid="status-plan-forecast">
-          <span className="status-cap">Недовоз по плану системы</span>
-          <b className="tnum">{fmtNum(m.unmet)} т</b>
-        </span>
-        <button type="button" className="status-item status-link" role="listitem" onClick={() => ops.setTab("journal")} data-testid="status-decisions">
-          <span className="status-cap">Принятые решения</span>
-          <b className="tnum">{fmtNum(m.serverDecisions ?? m.decisions)}</b>
-        </button>
-      </div>
+      <section className="summary-section" aria-label="Сезонный спрос">
+        <h2>Покрытие спроса за сезон 2026</h2>
+        <div className="kpi-grid kpi-grid-main summary-pair">
+          <GlowingEffect testId="kpi-plan-fact">
+            <Kpi label="Факт · рекой" value={fmtNum(m.factPct, 1)} unit="%"
+              sub={m.factDelivered == null ? "Нет данных о доставке" : `${fmtNum(m.factDelivered)} из ${fmtNum(m.demand)} т`} />
+          </GlowingEffect>
+          <GlowingEffect testId="status-plan-forecast">
+            <Kpi label="План · все виды" value={fmtNum(m.planPct, 1)} unit="%"
+              sub={m.planReady ? `${fmtNum(m.planned)} из ${fmtNum(m.demand)} т` : "Нет сезонного плана"} />
+          </GlowingEffect>
+        </div>
+        {m.planReady && m.demand > 0 && (
+          <p className="season-split">
+            План по воде с учётом барж — <b className="tnum">{fmtNum(m.by.river + m.by.lighterage)} т</b>
+            {m.by.winter > 0 && <> · по зимнику — <b className="tnum">{fmtNum(m.by.winter)} т</b></>}
+            {m.by.aviation > 0 && <> · авиацией — <b className="tnum">{fmtNum(m.by.aviation)} т</b></>}
+          </p>
+        )}
+      </section>
 
       <div className="grid-2-1">
         <Card
-          title="Динамика выполнения плана"
-          sub="По дням от даты расчёта"
+          title="Выполнение сезонного плана"
+          sub="Доля спроса по плану, % · дни с начала расчёта"
           testId="overview-area"
-          action={
-            <Legend
-              items={[
-                { label: "План системы", swatch: <SwatchLine color="var(--viz-plan)" /> },
-                { label: "Факт 2026", swatch: <SwatchLine dashed color="var(--viz-fact)" /> },
-              ]}
-            />
-          }
         >
           {m.curve.length ? (
             <AreaChart
@@ -311,9 +271,9 @@ export function OverviewTab() {
           )}
         </Card>
         <Card title="Грузопоток по видам транспорта" sub="План системы, т" testId="overview-donut">
-          <DonutChart
+          {m.planReady ? <DonutChart
             testId="donut-chart"
-            centerValue={`${fmtNum((m.demand - m.unmet) / 1000, 1)} тыс.`}
+            centerValue={`${fmtNum(m.planned / 1000, 1)} тыс.`}
             centerLabel="т к доставке"
             format={(v) => `${fmtNum(v)} т`}
             segments={[
@@ -321,14 +281,13 @@ export function OverviewTab() {
               { id: "lighterage", label: "Перевалка на баржи", value: m.by.lighterage, color: MODE_COLORS.lighterage },
               { id: "winter", label: "Автозимник", value: m.by.winter, color: MODE_COLORS.winter },
               { id: "aviation", label: "Авиация", value: m.by.aviation, color: MODE_COLORS.aviation },
-              ...(m.unmet > 0 ? [{ id: "unmet", label: "Недовоз", value: m.unmet, color: MODE_COLORS.unmet }] : []),
             ]}
-          />
+          /> : <div className="chart-empty">Нет данных плана</div>}
         </Card>
       </div>
 
       <div className="grid-2">
-        <Card title="Выполнение плана по рекам" testId="overview-rivers">
+        <Card title="Покрытие спроса по рекам" testId="overview-rivers">
           <ul className="river-bars">
             {rivers.map(({ r, factPct, planPct, status }) => (
               <li key={r.key}>
@@ -337,14 +296,14 @@ export function OverviewTab() {
                   <RiskBadge status={status} />
                 </div>
                 <div className="rb-row">
-                  <span className="rb-cap">Факт 2026</span>
+                  <span className="rb-cap">Факт рекой</span>
                   <span className="rb-track">
                     <span className="rb-fill is-fact" style={{ width: `${Math.min(100, factPct ?? 0)}%` }} />
                   </span>
                   <span className="rb-val tnum">{fmtPct(factPct)}</span>
                 </div>
                 <div className="rb-row">
-                  <span className="rb-cap">План системы</span>
+                  <span className="rb-cap">План всего</span>
                   <span className="rb-track">
                     <span className="rb-fill is-plan" style={{ width: `${Math.min(100, planPct ?? 0)}%` }} />
                   </span>
@@ -404,9 +363,25 @@ export function OverviewTab() {
         </Card>
       </div>
 
+      <section className="summary-section" aria-label="Показатели бассейна">
+        <h2>{basinName ?? "Все бассейны"} · сезон 2026</h2>
+        <div className="kpi-grid kpi-grid-main summary-pair">
+          <GlowingEffect testId="kpi-saving">
+            <Kpi label="Расчётная экономия" value={m.saving == null ? "н/д" : signed(m.saving, 1)} unit="млн ₽"
+              tone={m.saving != null && m.saving > 0 ? "good" : undefined} sub="Относительно сценария без прогноза" />
+          </GlowingEffect>
+          <GlowingEffect testId="kpi-fleet">
+            <Kpi label="Доступность флота" value={fmtNum(m.fleetPct, 1)} unit="%"
+              sub={m.fleetPct == null ? "Нет данных перевозчика" : `${m.total - m.affected} из ${m.total} судов вне мелей`} />
+          </GlowingEffect>
+        </div>
+        <button type="button" className="status-item status-link" onClick={() => ops.setTab("journal")} data-testid="status-decisions">
+          Принятые решения <b className="tnum">{fmtNum(m.serverDecisions ?? m.decisions)}</b> →
+        </button>
+      </section>
       <Card
-        title="Последние рекомендации оптимизатора"
-        sub="Сравнение со статус-кво 2026"
+        title="Сравнение сценариев по бассейнам"
+        sub="Сезон 2026 · без прогноза и с прогнозом глубины"
         testId="overview-recos"
         action={
           <button type="button" className="ui-btn ui-btn-sm" onClick={() => ops.setTab("optimization")}>
@@ -418,10 +393,10 @@ export function OverviewTab() {
           {list.map((b) => {
             const region = regions.find((r) => r.region_id === b.regionId);
             const nodeIds = new Set((region?.nodes ?? []).filter((n) => nodeMatchesFilter(n.river, filter)).map((n) => n.node_id));
-            const grouped = groupByTransport((b.plan?.actions ?? []).filter((a) => nodeIds.has(a.node_id)), region);
+            const grouped = groupByTransport((b.compare?.baseline_scenario.actions ?? []).filter((a) => nodeIds.has(a.node_id)), region);
             const sq = b.compare?.status_quo_2026;
-            const was = b.compare?.as_was_2026;
-            const s = b.compare?.baseline_scenario?.summary ?? b.plan?.summary;
+
+            const s = b.compare?.baseline_scenario?.summary;
             const fm = b.compare?.baseline_scenario?.fleet_metrics;
             const afterIdle =
               sq?.idle_vessel_days != null && fm?.saved_vessel_days != null
@@ -431,7 +406,7 @@ export function OverviewTab() {
               {
                 id: "cost",
                 label: "Затраты",
-                before: sq?.total_cost_mln_rub ?? was?.estimated_total_cost_mln_rub ?? null,
+                before: sq?.total_cost_mln_rub ?? null,
                 after: s?.total_cost_mln_rub ?? null,
                 unit: "млн ₽",
                 digits: 1,
@@ -440,7 +415,7 @@ export function OverviewTab() {
               {
                 id: "avia",
                 label: "Авиарейсы",
-                before: sq?.aviation_flights ?? was?.emergency_aviation_flights ?? null,
+                before: sq?.aviation_flights ?? null,
                 after: s?.aviation_flights_count ?? null,
                 unit: "",
                 digits: 0,
@@ -459,8 +434,8 @@ export function OverviewTab() {
                 : {
                     id: "unmet",
                     label: "Недовоз",
-                    before: was?.shortfall_tons ?? null,
-                    after: s ? s.unmet_tons ?? 0 : null,
+                    before: sq?.unmet_tons ?? null,
+                    after: s?.unmet_tons ?? null,
                     unit: "т",
                     digits: 0,
                     delta: (d, after) => (after === 0 ? "0 т недовоза" : `${signed(d)} т`),
@@ -470,11 +445,6 @@ export function OverviewTab() {
               <div key={b.regionId} className="reco" data-testid={`overview-reco-${b.regionId}`}>
                 <div className="reco-head">
                   <strong>{region?.short_name ?? b.regionId}</strong>
-                  {b.plan?.solver_status && (
-                    <span className="reco-status" title={`Статус расчёта: ${b.plan.solver_status}`}>
-                      {b.plan.solver_status === "OPTIMAL" ? "Оптимальный план на 14 суток" : "План системы на 14 суток"}
-                    </span>
-                  )}
                 </div>
                 <table className="reco-table">
                   <thead>
@@ -503,11 +473,6 @@ export function OverviewTab() {
                           </td>
                           <td
                             className={`tnum reco-delta ${d == null ? "" : d < 0 || (r.id === "unmet" && r.after === 0) ? "is-good" : d > 0 && r.id !== "cost" ? "is-bad" : ""}`}
-                            title={
-                              r.id === "cost" && d != null && d > 0 && was && s
-                                ? `План довозит на ${fmtNum((was.shortfall_tons ?? 0) - (s.unmet_tons ?? 0))} т больше груза рекой и зимником вместо экстренной авиации`
-                                : undefined
-                            }
                           >
                             {d == null ? "н/д" : r.delta(d, r.after ?? 0)}
                           </td>
@@ -518,7 +483,7 @@ export function OverviewTab() {
                 </table>
                 {grouped.groups.length > 0 && (
                   <figure className="reco-fleet">
-                    <figcaption>Загрузка флота по плану</figcaption>
+                    <figcaption>Загрузка по сезонному плану · выбранные реки</figcaption>
                     <div className="reco-icons">
                       {grouped.groups.map((g) => (
                         <TransportLoadIcon key={g.key} compact kind={g.kind} tons={g.tons} capacityTons={g.capacityTons} voyages={g.voyages} />

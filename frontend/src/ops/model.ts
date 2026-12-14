@@ -487,6 +487,17 @@ export interface AlertStateEntry {
 }
 export type AlertStateMap = Record<string, AlertStateEntry>;
 
+export function alertsForRiver(alerts: OpsAlert[], filter: RiverFilter) {
+  const regions = regionIdsFor(filter);
+  return alerts.filter((a) => regions.includes(a.regionId) &&
+    (filter === "all" || !a.river || nodeMatchesFilter(a.river, filter)));
+}
+
+export function openAlertsOn(alerts: OpsAlert[], states: AlertStateMap, filter: RiverFilter, date: string | null) {
+  if (!date) return [];
+  return alertsForRiver(alerts, filter).filter((a) => alertActiveOn(a, date) && states[a.id]?.status !== "resolved");
+}
+
 export type JournalKind = "decision" | "alert" | "run";
 export const JOURNAL_KIND_RU: Record<JournalKind, string> = {
   decision: "Решение диспетчера",

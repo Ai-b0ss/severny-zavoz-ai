@@ -22,27 +22,27 @@ export function RetroTab() {
         }
         const was = c.as_was_2026;
         const sq = c.status_quo_2026 ?? null;
-        const fp = was.field_provenance ?? {};
+
         const plan = c.baseline_scenario;
         const metrics: PairedMetric[] = [
           {
             id: "cost",
             label: "Затраты на завоз",
             unit: "млн ₽",
-            a: sq?.total_cost_mln_rub ?? was.estimated_total_cost_mln_rub,
+            a: sq?.total_cost_mln_rub ?? null,
             b: plan.summary.total_cost_mln_rub,
-            provenanceA: sq?.provenance ?? fp.estimated_total_cost_mln_rub ?? was.provenance,
+            provenanceA: sq?.provenance ?? "",
             provenanceB: plan.summary.provenance,
             format: (v) => fmtNum(v, 1),
             better: "lower",
           },
           {
             id: "shortfall",
-            label: "Срыв доставки рекой",
+            label: "Недовоз всеми видами транспорта",
             unit: "т",
-            a: was.shortfall_tons,
-            b: plan.summary.unmet_tons ?? 0,
-            provenanceA: fp.shortfall_tons ?? was.provenance,
+            a: sq?.unmet_tons ?? null,
+            b: plan.summary.unmet_tons ?? null,
+            provenanceA: sq?.provenance ?? "",
             provenanceB: plan.summary.provenance,
             format: (v) => fmtNum(v),
             better: "lower",
@@ -51,9 +51,9 @@ export function RetroTab() {
             id: "aviation",
             label: "Авиарейсы",
             unit: "рейс.",
-            a: sq?.aviation_flights ?? was.emergency_aviation_flights,
+            a: sq?.aviation_flights ?? null,
             b: plan.summary.aviation_flights_count,
-            provenanceA: sq?.provenance ?? fp.emergency_aviation_flights ?? was.provenance,
+            provenanceA: sq?.provenance ?? "",
             provenanceB: plan.summary.provenance,
             format: (v) => fmtNum(v),
             better: "lower",
@@ -72,7 +72,7 @@ export function RetroTab() {
         ];
         const fm = plan.fleet_metrics;
         return (
-          <Card key={b.regionId} title={c.region_name} testId={`retro-${b.regionId}`}>
+          <Card key={b.regionId} title={c.region_name} sub="Модель за сезон 2026 по всему бассейну" testId={`retro-${b.regionId}`}>
             <PairedBars metrics={metrics} labelA="Статус-кво" labelB="С системой" />
             <div className="retro-foot">
               <div className="retro-idle" data-testid="retro-idle">

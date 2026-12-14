@@ -152,10 +152,10 @@ export function MonitoringTab() {
       { id: "status", header: "Участок", accessorFn: (r) => riskRank(r.nodeStatus), cell: ({ row }) => <RiskBadge status={row.original.nodeStatus} /> },
       { id: "node", header: "Пункт", accessorFn: (r) => r.node_name, cell: ({ row }) => <span className="cell-title"><strong>{row.original.node_name.split("(")[0]}</strong><span className="muted">{row.original.river}</span></span> },
       { id: "measure", header: "Мера", accessorFn: (r) => MEASURE_RU[r.measure_type] ?? r.measure_type },
-      { id: "cat", header: "Кат.", accessorFn: (r) => r.cargo_category },
+      { id: "cat", header: "Категория", accessorFn: (r) => r.cargo_category },
       { id: "tons", header: "Тонн", accessorFn: (r) => r.tons, cell: ({ getValue }) => <span className="tnum">{fmtNum(getValue() as number)}</span> },
       { id: "voy", header: "Рейсы", accessorFn: (r) => r.voyages_count ?? null, cell: ({ getValue }) => <span className="tnum">{fmtNum(getValue() as number | null)}</span> },
-      { id: "cost", header: "Млн ₽", accessorFn: (r) => r.cost_mln_rub, cell: ({ getValue }) => <span className="tnum">{fmtNum(getValue() as number, 1)}</span> },
+      { id: "cost", header: "Затраты, млн ₽", accessorFn: (r) => r.cost_mln_rub, cell: ({ getValue }) => <span className="tnum">{fmtNum(getValue() as number, 1)}</span> },
       { id: "due", header: "Срок (план)", accessorFn: (r) => r.dueDate ?? "", cell: ({ row }) => <span className="tnum">{fmtDate(row.original.dueDate)}</span> },
     ],
     []
@@ -231,7 +231,7 @@ export function MonitoringTab() {
           [
             ["deliveries", "Поставки"],
             ["fleet", "Флот"],
-            ["settlements", "Населённые пункты и склады"],
+            ["settlements", "Пункты"],
           ] as const
         ).map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={sub === id} className={`ui-seg-btn ${sub === id ? "is-active" : ""}`} onClick={() => setSub(id)} data-testid={`mon-sub-${id}`}>
@@ -239,7 +239,7 @@ export function MonitoringTab() {
           </button>
         ))}
       </div>
-      <Card>
+      <Card sub={sub === "settlements" ? "Спрос за сезон и глубина на выбранную дату" : "Меры по оперативному плану · риск на выбранную дату"}>
         {sub === "deliveries" && (
           <DataTable
             testId="table-deliveries"

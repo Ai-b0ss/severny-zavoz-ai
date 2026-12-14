@@ -1,4 +1,4 @@
-﻿/* ==========================================================================
+/* ==========================================================================
    Sprint 5 · UI polish v9 — loaded last, overrides only what it names.
    ========================================================================== */
 
@@ -270,7 +270,7 @@
 
 /* ---------- optimiser recommendations: aligned before / after table ---------- */
 .reco-grid.is-multi {
-  grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
 }
 .reco {
   padding: 16px 18px;
@@ -1866,3 +1866,67 @@
     min-height: 44px;
   }
 }
+
+/* The selected date, season and basin have different denominators. */
+.summary-section { display: grid; min-width: 0; gap: 12px; }
+.summary-section h2 { font: 600 18px/1.3 var(--ui-font); margin: 0; }
+.summary-risks, .summary-pair { display: grid; gap: 12px; }
+.summary-risks { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.summary-section .summary-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.summary-risks > * {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  min-width: 0;
+  gap: 6px;
+  padding: 16px 18px;
+  border: 1px solid var(--ui-border);
+  border-radius: 16px;
+  background: var(--ui-surface);
+  color: var(--ui-muted);
+  font: 500 14px/1.35 var(--ui-font);
+  text-align: left;
+}
+.risk-summary-link { cursor: pointer; }
+.risk-summary-link:hover { border-color: var(--ui-text); }
+.summary-risks strong { font-size: 30px; color: var(--ui-text); }
+.summary-risks .critical-count { color: var(--risk-critical); }
+.summary-section .status-link { justify-self: start; }
+.summary-section .summary-pair .kpi { min-height: 132px; }
+.hq-tab-short { display: none; }
+@media (max-width: 640px) {
+  .summary-section { gap: 8px; }
+  .summary-section h2 { font-size: 17px; }
+  .summary-risks, .summary-section .summary-pair { gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .summary-risks > * { padding: 12px; font-size: 13px; gap: 4px; }
+  .summary-risks strong { font-size: clamp(20px, 6vw, 26px); }
+  .summary-risks .risk-summary-link {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: start;
+    gap: 8px;
+  }
+  .risk-summary-link span:last-child { margin-left: auto; text-align: right; }
+  .summary-section .summary-pair .kpi-label { min-height: 34px; font-size: 14px; line-height: 1.25; }
+  .summary-section .summary-pair .kpi-sub { font-size: 13px; }
+  .summary-section .summary-pair .kpi { padding: 12px; }
+  .hq-tab-full { display: none; }
+  .hq-tab-short { display: inline; }
+  .hq-subtabs .hq-subtab svg { display: none; }
+  .hq-page .hq-head-wrap { gap: 8px; }
+  .hq-page .hq-head-title h1 { font-size: 21px; }
+  .hq-page .hq-date { justify-content: center; }
+}
+@media (min-width: 380px) and (max-width: 640px) {
+  .hq-page .hq-head-tools .ui-seg { grid-template-columns: auto auto auto auto; }
+  .hq-head-tools .ui-seg .ui-seg-btn { padding-inline: 5px; font-size: 13px; }
+}
+.season-split {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.season-split b { color: var(--ui-text); white-space: nowrap; }

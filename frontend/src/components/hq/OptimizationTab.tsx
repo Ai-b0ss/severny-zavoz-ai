@@ -113,44 +113,95 @@ export function OptimizationTab() {
     return out;
   }, [nodeIds, allowed]);
 
+  const queryClient = useQueryClient();
+  const active = useRef<AbortController | null>(null);
+  const retryKey = useRef<{ settings: string; key: string } | null>(null);
+  const [elapsed, setElapsed] = useState(0);
+  const limit = ops.server.ready ? 45 : 15;
+
+  useEffect(() => () => active.current?.abort(), [settings]);
+
   const run = useMutation({
-    mutationFn: async (): Promise<RunResult> => {
-      const t0 = performance.now();
-      const asOfDate = ops.date ?? null;
-      // The HQ server solves and stores the plan for the date (job), the portfolio gives the alternatives
-      const serverJob =
-        ops.server.ready && ops.date
-          ? runJob({
-              kind: "optimization",
-              region_id: regionId,
-              as_of_date: ops.date,
-              idempotency_key: idempotencyKey("opt"),
-              parameters: {
-                objective: OBJECTIVE[goal],
-                max_budget_increase_pct: budgetPct,
-                early_warning_days: 14,
-                excluded_actions: excluded,
-                allow_lighterage: allowed.lighterage,
-                allow_winter_road: allowed.winter,
-                allow_aviation: allowed.aviation,
-                allow_partial_load: allowed.load,
-                allow_reallocation: allowed.reallocate,
-              },
-            })
-          : Promise.resolve(null);
-      const [portfolio, job] = await Promise.all([
-        api.postParetoPortfolio(regionId, {
-          as_of_date: asOfDate,
-          excluded_actions: excluded,
-          allow_lighterage: allowed.lighterage,
-          allow_winter_road: allowed.winter,
-        }),
-        serverJob,
-      ]);
-      const serverPlanId = job?.result_ref?.type === "plan" ? job.result_ref.id : null;
-      return { settings, serverPlanId, portfolio, wallMs: performance.now() - t0, goal, regionId, asOfDate, excluded, allowLighterage: allowed.lighterage, allowWinter: allowed.winter };
+    // A paused offline mutation would never start its deadline on mobile.
+    networkMode: "always",
+    retry: false,
+    mutationFn: async (controller: AbortController): Promise<RunResult> => {
+      const { signal } = controller;
+      const started = Date.now();
+      let expired = false;
+      const stopAtDeadline = () => {
+        if (Date.now() - started >= limit * 1000) {
+          expired = true;
+          controller.abort();
+        }
+      };
+      const timer = window.setInterval(() => {
+        setElapsed(Math.floor((Date.now() - started) / 1000));
+        stopAtDeadline();
+      }, 1000);
+      document.addEventListener("visibilitychange", stopAtDeadline);
+      try {
+        if (signal.aborted) throw new DOMException("Ожидание остановлено", "AbortError");
+        if (retryKey.current?.settings !== settings) {
+          retryKey.current = { settings, key: idempotencyKey("opt") };
+        }
+        const key = retryKey.current.key;
+        const t0 = performance.now();
+        const asOfDate = ops.date ?? null;
+        // The HQ server solves and stores the plan for the date (job), the portfolio gives the alternatives
+        const serverJob =
+          ops.server.ready && ops.date
+            ? runJob({
+                kind: "optimization",
+                region_id: regionId,
+                as_of_date: ops.date,
+                idempotency_key: key,
+                parameters: {
+                  objective: OBJECTIVE[goal],
+                  max_budget_increase_pct: budgetPct,
+                  early_warning_days: 14,
+                  excluded_actions: excluded,
+                  allow_lighterage: allowed.lighterage,
+                  allow_winter_road: allowed.winter,
+                  allow_aviation: allowed.aviation,
+                  allow_partial_load: allowed.load,
+                  allow_reallocation: allowed.reallocate,
+                },
+              }, undefined, signal)
+            : Promise.resolve(null);
+        // A transport can stay pending even after abort (e.g. a suspended webview).
+        // Bound the UI wait independently of the transport's cancellation response.
+        const stopped = new Promise<never>((_, reject) => {
+          signal.addEventListener("abort", () => reject(new DOMException("Ожидание остановлено", "AbortError")), { once: true });
+        });
+        const requests = Promise.all([
+          api.postParetoPortfolio(regionId, {
+            as_of_date: asOfDate,
+            excluded_actions: excluded,
+            allow_lighterage: allowed.lighterage,
+            allow_winter_road: allowed.winter,
+          }, signal),
+          serverJob,
+        ]);
+        const [portfolio, job] = await Promise.race([requests, stopped]);
+        if (signal.aborted) throw new DOMException("Ожидание остановлено", "AbortError");
+        retryKey.current = null;
+        const serverPlanId = job?.result_ref?.type === "plan" ? job.result_ref.id : null;
+        return { settings, serverPlanId, portfolio, wallMs: performance.now() - t0, goal, regionId, asOfDate, excluded, allowLighterage: allowed.lighterage, allowWinter: allowed.winter };
+      } catch (error) {
+        if (expired) throw new Error(`Сервер не ответил за ${limit} с. Проверьте соединение и повторите расчёт.`);
+        if (signal.aborted) throw new Error("Ожидание остановлено.");
+        controller.abort();
+        if (error instanceof TypeError) throw new Error("Нет связи с сервером. Проверьте интернет и повторите расчёт.");
+        throw error;
+      } finally {
+        window.clearInterval(timer);
+        document.removeEventListener("visibilitychange", stopAtDeadline);
+        if (active.current === controller) active.current = null;
+      }
     },
     onSuccess: (r) => {
+      if (!r.serverPlanId) queryClient.setQueryData(["hq-portfolio", r.settings], r);
       setResult(r);
       setQuote(null);
       setLocalAcceptOpen(false);
@@ -168,15 +219,28 @@ export function OptimizationTab() {
     },
   });
 
-  // Auto-run initial balanced plan on open/region switch so the planner never greets the user with an empty dead screen.
+  const start = () => {
+    if (active.current || !b?.region || !ops.date) return;
+    const controller = new AbortController();
+    active.current = controller;
+    setElapsed(0);
+    run.mutate(controller);
+  };
+
+  // Reopening the tab can reuse a recent read-only comparison. Manual runs always refresh.
   const autoRanForRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!b?.region || result || run.isPending) return;
+    if (!b?.region || !ops.date || result || run.isPending) return;
     const key = `${regionId}:${ops.date ?? ""}`;
     if (autoRanForRef.current === key) return;
     autoRanForRef.current = key;
-    run.mutate();
-  }, [regionId, ops.date, b?.region, result, run]);
+    const cache = queryClient.getQueryState<RunResult>(["hq-portfolio", settings]);
+    if (!ops.server.ready && cache?.data && Date.now() - cache.dataUpdatedAt < 300_000) {
+      setResult(cache.data);
+      return;
+    }
+    start();
+  }, [regionId, ops.date, b?.region, result, run, settings, queryClient, ops.server.ready]);
 
   const strategies = result?.portfolio.strategies ?? [];
   const goalSpec = GOALS.find((g) => g.id === (result?.goal ?? goal))!;
@@ -397,22 +461,34 @@ export function OptimizationTab() {
           </fieldset>
           <div className="run-card beam-host" data-testid="opt-run-card" data-running={run.isPending}>
             <BorderBeam active={run.isPending} />
-            <button type="button" className="ui-btn ui-btn-primary" onClick={() => run.mutate()} disabled={run.isPending || !b?.region} data-testid="opt-run">
-              <Play size={14} aria-hidden="true" /> {run.isPending ? "Расчёт…" : "Запустить расчёт"}
-            </button>
-            <span className="muted small tnum" role="status">
-              {run.isPending
-                ? "Оптимизатор сравнивает стратегии…"
-                : result
-                  ? "Расчёт готов"
-                  : lastRun ? "Параметры изменились. Запустите расчёт заново." : "Расчёт ещё не запускался"}
-            </span>
+            {run.isPending ? (
+              <>
+                <span role="status" className="tnum">Сравниваем стратегии · {elapsed} с</span>
+                <button type="button" className="ui-btn" data-testid="opt-stop" onClick={() => active.current?.abort()}>
+                  Остановить ожидание
+                </button>
+              </>
+            ) : (
+              <>
+                <button type="button" className="ui-btn ui-btn-primary" onClick={start} disabled={!b?.region || !ops.date} data-testid="opt-run">
+                  <Play size={14} aria-hidden="true" /> {run.isError ? "Повторить расчёт" : "Запустить расчёт"}
+                </button>
+                {!run.isError && <span className="muted small tnum" role="status">
+                  {!b?.region || !ops.date ? "Загрузка данных бассейна…" : result ? "Расчёт готов" :
+                    lastRun ? "Параметры изменились. Запустите расчёт заново." : "Расчёт ещё не запускался"}
+                </span>}
+              </>
+            )}
           </div>
-          {run.isError && <ErrorNote text={run.error instanceof Error ? run.error.message : "Ошибка расчёта"} onRetry={() => run.mutate()} />}
+          {run.isError && <ErrorNote text={run.error instanceof Error ? run.error.message : "Ошибка расчёта"} />}
         </Card>
 
         <div className="stack">
-          {!result ? (
+          {run.isPending ? (
+            <Card title="Расчёт плана" testId="opt-pending">
+              <p className="muted">Ждём ответ сервера до {limit} с. Рекомендация появится здесь.</p>
+            </Card>
+          ) : run.isError ? null : !result ? (
             <Card title="Рекомендация" testId="opt-empty">
               <p className="muted">Выберите цель и меры, затем запустите расчёт. Оптимальный план рассчитывается на 14 суток по прогнозу глубины.</p>
             </Card>

@@ -1553,10 +1553,11 @@ export const api = {
     getJson<HitlJournalResponse>(
       `/api/regions/${encodeURIComponent(regionId)}/hitl/journal`
     ),
-  postParetoPortfolio: (regionId: string, payload: ParetoPortfolioRequest) =>
+  postParetoPortfolio: (regionId: string, payload: ParetoPortfolioRequest, signal?: AbortSignal) =>
     postJson<ParetoPortfolioResponse>(
       `/api/regions/${encodeURIComponent(regionId)}/pareto`,
-      payload
+      payload,
+      signal
     ),
   getProvenance: () => getJson<ProvenanceResponse>("/api/provenance"),
   getShoalsSarGeoJson: (regionId: string) =>

@@ -209,9 +209,9 @@ export const opsApi = {
   ) => call<ServerAlert>(`/api/alerts/${encodeURIComponent(id)}`, json("PATCH", body)),
   audit: (limit = 200) => call<Page<AuditEvent>>(`/api/ops/audit${qs({ limit })}`),
   models: () => call<ModelRegistry>("/api/ml/models"),
-  startJob: (body: { kind: JobKind; region_id?: string; as_of_date?: string; parameters?: Record<string, unknown>; idempotency_key?: string }) =>
-    call<JobDTO>("/api/jobs", json("POST", body)),
-  job: (id: string) => call<JobDTO>(`/api/jobs/${encodeURIComponent(id)}`),
+  startJob: (body: { kind: JobKind; region_id?: string; as_of_date?: string; parameters?: Record<string, unknown>; idempotency_key?: string }, signal?: AbortSignal) =>
+    call<JobDTO>("/api/jobs", { ...json("POST", body), signal }),
+  job: (id: string, signal?: AbortSignal) => call<JobDTO>(`/api/jobs/${encodeURIComponent(id)}`, { signal }),
   recommendations: (planId: string) => call<Page<Recommendation>>(`/api/recommendations${qs({ plan_id: planId, limit: 200 })}`),
   decide: (id: string, body: { decision: "accept" | "reject"; reason?: string; expected_version: number; idempotency_key: string }) =>
     call<{ recommendation: Recommendation; decision_id: string; next_step_ru: string | null }>(
@@ -223,12 +223,24 @@ export const opsApi = {
 };
 
 /** Starts a job and polls it at the pace the server asks for until it finishes. */
-export async function runJob(body: Parameters<typeof opsApi.startJob>[0], onUpdate?: (j: JobDTO) => void): Promise<JobDTO> {
-  let job = await opsApi.startJob(body);
+export async function runJob(body: Parameters<typeof opsApi.startJob>[0], onUpdate?: (j: JobDTO) => void, signal?: AbortSignal): Promise<JobDTO> {
+  let job = await opsApi.startJob(body, signal);
   onUpdate?.(job);
   while (job.status === "queued" || job.status === "running") {
-    await new Promise((res) => setTimeout(res, Math.max(400, job.poll_after_ms ?? 1000)));
-    job = await opsApi.job(job.job_id);
+    const delay = Math.max(400, job.poll_after_ms ?? 1000);
+    await new Promise<void>((resolve, reject) => {
+      const stop = () => {
+        clearTimeout(timer);
+        reject(new DOMException("Ожидание остановлено", "AbortError"));
+      };
+      const timer = setTimeout(() => {
+        signal?.removeEventListener("abort", stop);
+        resolve();
+      }, delay);
+      if (signal?.aborted) stop();
+      else signal?.addEventListener("abort", stop, { once: true });
+    });
+    job = await opsApi.job(job.job_id, signal);
     onUpdate?.(job);
   }
   if (job.status === "failed") throw new OpsApiError(500, job.error_message ?? "Задача завершилась ошибкой", job.error_code);

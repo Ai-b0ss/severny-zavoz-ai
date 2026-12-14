@@ -18,7 +18,6 @@ import {
   BASIN_BEACON_COORDS,
   BLUEMARBLE_PROTOCOL,
   loadBlueMarbleTile,
-  prefetchTiles,
   GLOBE_CAMERA,
   GLOBE_PROJECTION,
   GLOBE_EXIT_ZOOM,
@@ -337,26 +336,7 @@ function buildNodePopup(
 }
 
 
-// Immediately warm Sentinel-2 globe tiles (z=0..3 + Siberian z=4) into RAM before MapLibre mounts
-if (typeof window !== "undefined") {
-  const warmPaths: string[] = [];
-  for (let z = 0; z <= 2; z++) {
-    const n = 1 << z;
-    for (let x = 0; x < n; x++) {
-      for (let y = 0; y < n; y++) warmPaths.push(`/map/tiles/bluemarble/${z}/${x}/${y}.webp?v=s2022`);
-    }
-  }
-  for (let x = 0; x < 8; x++) {
-    for (let y = 0; y < 4; y++) warmPaths.push(`/map/tiles/bluemarble/3/${x}/${y}.webp?v=s2022`);
-  }
-  for (let x = 9; x <= 15; x++) {
-    for (let y = 1; y <= 5; y++) warmPaths.push(`/map/tiles/bluemarble/4/${x}/${y}.webp?v=s2022`);
-  }
-  for (let x = 22; x <= 31; x++) {
-    for (let y = 4; y <= 9; y++) warmPaths.push(`/map/tiles/bluemarble/5/${x}/${y}.webp?v=s2022`);
-  }
-  prefetchTiles(warmPaths, 16);
-}
+// Blue Marble loads directly via native HTTPS + browser HTTP cache (no eager JS prefetch flood on cold start).
 
 function prefersReducedMotion(): boolean {
   return (
@@ -1208,7 +1188,9 @@ export function ArcticMap({
         // Warm Sentinel-2 z6..z8 basin tiles immediately in background so zooming into basins is instant with zero chunk pop
         if (HAS_BASIN_TILES) {
           window.setTimeout(() => {
-            if (mapRef.current === target) preloadBasinTiles();
+            if (mapRef.current === target && window.matchMedia?.(FINE_POINTER_QUERY).matches) {
+              window.setTimeout(() => { if (mapRef.current === target) preloadBasinTiles(); }, 1800);
+            }
           }, 20);
         }
       });

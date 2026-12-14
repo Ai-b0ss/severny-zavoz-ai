@@ -440,7 +440,7 @@ export function ForecastChart({ data, xFormat, height = 320 }: { data: ForecastC
                 .join("")}Z`
             : "";
         const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => yMin + f * ySpan);
-        const xTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => xMin + f * (xMax - xMin));
+        const xTicks = (w < 400 ? [0, 0.5, 1] : [0, 0.25, 0.5, 0.75, 1]).map((f) => xMin + f * (xMax - xMin));
         const hx = hover != null ? allX[hover] : null;
         const at = (pts: XYPoint[], x: number) => pts.find((p) => p.x === x);
         const fcStart = data.asOfX != null ? sx(data.asOfX) : null;
@@ -470,7 +470,7 @@ export function ForecastChart({ data, xFormat, height = 320 }: { data: ForecastC
                 см
               </text>
               {xTicks.map((x, i) => (
-                <text key={i} x={sx(x)} y={height - 8} className="tick" textAnchor={i === 0 ? "start" : i === 4 ? "end" : "middle"}>
+                <text key={i} x={sx(x)} y={height - 8} className="tick" textAnchor={i === 0 ? "start" : i === xTicks.length - 1 ? "end" : "middle"}>
                   {xFormat(x)}
                 </text>
               ))}

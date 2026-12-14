@@ -4026,6 +4026,14 @@ if FRONTEND_STATIC_APP.exists():
         app.mount("/assets", StaticFiles(directory=str(FRONTEND_STATIC_APP / "assets")), name="assets")
     if (FRONTEND_STATIC_APP / "map").exists():
         app.mount("/map", StaticFiles(directory=str(FRONTEND_STATIC_APP / "map")), name="map")
+
+    @app.middleware("http")
+    async def add_static_cache_headers(request: Request, call_next):
+        response = await call_next(request)
+        p = request.url.path
+        if response.status_code == 200 and (p.startswith("/assets/") or p.startswith("/map/tiles/")):
+            response.headers.setdefault("Cache-Control", "public, max-age=604800, immutable")
+        return response
 elif FRONTEND_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
 

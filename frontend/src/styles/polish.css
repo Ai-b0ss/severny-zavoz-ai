@@ -1818,3 +1818,51 @@
     font-size: 13px;
   }
 }
+
+/* Mobile tab labels hidden on desktop */
+.sidenav-mob-label {
+  display: none;
+}
+@media (max-width: 640px) {
+  .sidenav-item,
+  .sidenav-item.sidenav-sub {
+    flex-direction: column !important;
+    gap: 3px !important;
+    height: 50px !important;
+  }
+  .sidenav-mob-label {
+    display: block !important;
+    font-size: 10px !important;
+    font-weight: 500;
+    line-height: 1.05;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+  }
+  .sidenav-theme {
+    height: 50px !important;
+    flex: 0 0 38px !important;
+  }
+  /* Clean separation between date pill (.geo-bottom) and credits line (.map-credits) */
+  .geo-bottom {
+    bottom: calc(86px + env(safe-area-inset-bottom)) !important;
+  }
+  .app-shell .geo-view .map-credits {
+    bottom: calc(64px + env(safe-area-inset-bottom)) !important;
+    left: 10px !important;
+    right: 10px !important;
+    font-size: 9.5px !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    opacity: 0.72;
+    pointer-events: none;
+  }
+  .hq-page {
+    padding-bottom: calc(84px + env(safe-area-inset-bottom)) !important;
+  }
+  .hq-page .ui-btn-primary {
+    width: 100%;
+    justify-content: center;
+    min-height: 44px;
+  }
+}

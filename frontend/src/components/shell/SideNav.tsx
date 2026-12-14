@@ -31,6 +31,7 @@ export const HQ_TAB_META: Record<HqTab, { label: string; icon: LucideIcon }> = {
 export interface HqNavGroup {
   id: HqTab;
   label: string;
+  shortLabel: string;
   hint: string;
   icon: LucideIcon;
   tabs: HqTab[];
@@ -40,6 +41,7 @@ export const HQ_NAV_GROUPS: HqNavGroup[] = [
   {
     id: "overview",
     label: "Сводка и угрозы",
+    shortLabel: "Сводка",
     hint: "KPI и активные риски",
     icon: LayoutDashboard,
     tabs: ["overview", "alerts"],
@@ -47,6 +49,7 @@ export const HQ_NAV_GROUPS: HqNavGroup[] = [
   {
     id: "forecast",
     label: "Прогноз рек",
+    shortLabel: "Прогноз",
     hint: "Глубины, осадка, лёд",
     icon: TrendingUp,
     tabs: ["forecast"],
@@ -54,6 +57,7 @@ export const HQ_NAV_GROUPS: HqNavGroup[] = [
   {
     id: "optimization",
     label: "План и What-If",
+    shortLabel: "План",
     hint: "Оптимизатор и ИИ-советчик",
     icon: SlidersHorizontal,
     tabs: ["optimization", "advisor"],
@@ -61,6 +65,7 @@ export const HQ_NAV_GROUPS: HqNavGroup[] = [
   {
     id: "monitoring",
     label: "Логистика и итоги",
+    shortLabel: "Флот",
     hint: "Флот, ретро, журнал",
     icon: Ship,
     tabs: ["monitoring", "retro", "journal"],
@@ -136,6 +141,7 @@ export function SideNav({
         >
           <Globe size={18} aria-hidden="true" />
           {!collapsed && <span>Карта и мониторинг</span>}
+          <span className="sidenav-mob-label">Карта</span>
         </button>
         <button
           type="button"
@@ -169,6 +175,7 @@ export function SideNav({
               data-testid={`nav-tab-${g.id}`}
             >
               <Icon size={17} aria-hidden="true" />
+              <span className="sidenav-mob-label">{g.shortLabel}</span>
               {!collapsed && (
                 <span className="sidenav-pillar-text">
                   <span className="sidenav-pillar-title">{g.label}</span>

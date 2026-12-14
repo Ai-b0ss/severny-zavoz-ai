@@ -625,7 +625,7 @@ function buildStyleFromTokens(basemap: BasemapMode): StyleSpecification {
               type: "raster" as const,
               source: "bluemarble",
               maxzoom: 6.5,
-              paint: { "raster-fade-duration": 0 },
+              paint: { "raster-fade-duration": 240 },
             },
             {
               id: "bluemarble-arctic-raster",
@@ -633,7 +633,7 @@ function buildStyleFromTokens(basemap: BasemapMode): StyleSpecification {
               source: "bluemarble-arctic",
               minzoom: 4.0,
               maxzoom: 6.5,
-              paint: { "raster-fade-duration": 0 },
+              paint: { "raster-fade-duration": 240 },
             },
           ]
         : []),
@@ -1144,6 +1144,18 @@ export function ArcticMap({
         const target = map;
         loadedRef.current = true;
         setLoaded(true);
+        const canvasEl = map.getCanvas();
+        if (canvasEl && !canvasEl.dataset.revealed) {
+          canvasEl.style.opacity = "0";
+          canvasEl.style.transition = "opacity 420ms ease-out";
+          const reveal = () => {
+            if (canvasEl.dataset.revealed) return;
+            canvasEl.dataset.revealed = "1";
+            canvasEl.style.opacity = "1";
+          };
+          map.once("idle", reveal);
+          window.setTimeout(reveal, 950);
+        }
         syncTelemetry();
         syncProjection();
 

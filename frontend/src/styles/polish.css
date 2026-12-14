@@ -1714,7 +1714,7 @@
     align-items: center;
     border-radius: 10px;
   }
-  .sidenav-item > span:not(.sidenav-count),
+  .sidenav-item > span:not(.sidenav-count):not(.sidenav-mob-label),
   .sidenav-pillar-text {
     display: none !important;
   }
@@ -1830,7 +1830,7 @@
     gap: 3px !important;
     height: 50px !important;
   }
-  .sidenav-mob-label {
+  .sidenav-item > .sidenav-mob-label {
     display: block !important;
     font-size: 10px !important;
     font-weight: 500;

@@ -1146,15 +1146,8 @@ export function ArcticMap({
         setLoaded(true);
         const canvasEl = map.getCanvas();
         if (canvasEl && !canvasEl.dataset.revealed) {
-          canvasEl.style.opacity = "0";
-          canvasEl.style.transition = "opacity 420ms ease-out";
-          const reveal = () => {
-            if (canvasEl.dataset.revealed) return;
-            canvasEl.dataset.revealed = "1";
-            canvasEl.style.opacity = "1";
-          };
-          map.once("idle", reveal);
-          window.setTimeout(reveal, 950);
+          canvasEl.dataset.revealed = "1";
+          canvasEl.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 360, easing: "ease-out" });
         }
         syncTelemetry();
         syncProjection();

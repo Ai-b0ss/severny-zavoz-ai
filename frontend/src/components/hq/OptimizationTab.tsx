@@ -117,7 +117,8 @@ export function OptimizationTab() {
   const active = useRef<AbortController | null>(null);
   const retryKey = useRef<{ settings: string; key: string } | null>(null);
   const [elapsed, setElapsed] = useState(0);
-  const limit = ops.server.ready ? 45 : 15;
+  // The first solve after an Amvera restart can take over 17 seconds.
+  const limit = 45;
 
   useEffect(() => () => active.current?.abort(), [settings]);
 
@@ -486,7 +487,10 @@ export function OptimizationTab() {
         <div className="stack">
           {run.isPending ? (
             <Card title="Расчёт плана" testId="opt-pending">
-              <p className="muted">Ждём ответ сервера до {limit} с. Рекомендация появится здесь.</p>
+              <p className="muted">
+                {elapsed >= 5 ? "После перезапуска сервера первый расчёт может занять больше времени. " : ""}
+                Ждём ответ до {limit} с. Рекомендация появится здесь.
+              </p>
             </Card>
           ) : run.isError ? null : !result ? (
             <Card title="Рекомендация" testId="opt-empty">

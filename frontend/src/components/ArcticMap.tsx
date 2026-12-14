@@ -857,6 +857,9 @@ function buildStyleFromTokens(basemap: BasemapMode): StyleSpecification {
   if (HAS_GLOBE_RASTER && window.innerWidth <= 640) {
     patched.sources.preview = { ...patched.sources.bluemarble as maplibregl.RasterSourceSpecification, maxzoom: 1 };
     const index = patched.layers.findIndex((layer) => layer.id === "bluemarble-raster");
+    // Queue the small preview first. Otherwise MapLibre queues it behind
+    // all visible z3 requests even when its bytes are already preloaded.
+    patched.layers[index].layout = { visibility: "none" };
     patched.layers.splice(index + 1, 0, {
       id: "globe-preview", type: "raster", source: "preview", maxzoom: 3.5,
       paint: { "raster-fade-duration": 0, "raster-opacity": 1,
@@ -1145,6 +1148,25 @@ export function ArcticMap({
       });
       mapRef.current = map;
       governor = new QualityGovernor(map);
+      if (HAS_GLOBE_RASTER && window.innerWidth <= 640) {
+        const target = map;
+        const canvas = target.getCanvas();
+        canvas.style.opacity = "0";
+        canvas.style.transition = prefersReducedMotion() ? "none" : "opacity 300ms ease-out";
+        const showGlobe = () => {
+          if (!target.isSourceLoaded("preview") && target.getZoom() < 3.5) return;
+          target.off("render", showGlobe);
+          canvas.style.opacity = "1";
+          target.setLayoutProperty("bluemarble-raster", "visibility", "visible");
+          const showDetail = () => {
+            if (!target.isSourceLoaded("bluemarble")) return;
+            target.off("render", showDetail);
+            target.setPaintProperty("globe-preview", "raster-opacity", 0);
+          };
+          target.on("render", showDetail);
+        };
+        target.on("render", showGlobe);
+      }
       const syncProjection = () => {
         if (!map) return;
         const z = map.getZoom();
@@ -1156,9 +1178,7 @@ export function ArcticMap({
         loadedRef.current = true;
         setLoaded(true);
         const canvasEl = map.getCanvas();
-        if (target.getLayer("globe-preview")) {
-          target.setPaintProperty("globe-preview", "raster-opacity", 0);
-        } else if (canvasEl && !canvasEl.dataset.revealed) {
+        if (!target.getLayer("globe-preview") && canvasEl && !canvasEl.dataset.revealed) {
           canvasEl.dataset.revealed = "1";
           canvasEl.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 360, easing: "ease-out" });
         }

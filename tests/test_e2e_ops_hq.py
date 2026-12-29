@@ -154,6 +154,39 @@ def _wait_map(page: Page) -> None:
     page.wait_for_selector('[data-testid="timeline-date"]', timeout=25000)
 
 
+def _ensure_brief_open(page: Page) -> None:
+    """On desktop, GeoBrief starts collapsed; expand it before interacting with river controls."""
+    toggle = page.locator('[data-testid="geo-brief-toggle"]')
+    if toggle.is_visible() and toggle.get_attribute("aria-expanded") == "false":
+        toggle.click()
+
+
+def _ensure_legend_open(page: Page) -> None:
+    """GeoLegend starts collapsed; expand it before clicking layer-btn-* controls."""
+    head = page.locator('[data-testid="geo-legend"] .geo-legend-head')
+    if head.is_visible() and head.get_attribute("aria-expanded") == "false":
+        head.click()
+
+
+_HQ_TAB_GROUP = {
+    "overview": "overview",
+    "alerts": "overview",
+    "forecast": "forecast",
+    "optimization": "optimization",
+    "advisor": "optimization",
+    "monitoring": "monitoring",
+    "retro": "monitoring",
+    "journal": "monitoring",
+}
+
+
+def _open_hq_tab(page: Page, tab: str) -> None:
+    group = _HQ_TAB_GROUP.get(tab, tab)
+    page.locator(f'[data-testid="sidenav"] [data-testid="nav-tab-{group}"]').click()
+    if tab != group:
+        page.locator(f'.hq-view [data-testid="nav-tab-{tab}"]').click()
+
+
 @pytest.mark.parametrize("viewport", [(1440, 900), (1920, 1080), (390, 844)], ids=["desktop", "desktop_1920", "mobile"])
 def test_geo_center_chrome_timeline_and_rivers(browser: Browser, server_url: str, viewport: tuple[int, int]) -> None:
     vw, vh = viewport
@@ -168,12 +201,14 @@ def test_geo_center_chrome_timeline_and_rivers(browser: Browser, server_url: str
     # Theme switch lives in the side menu head, left of «Свернуть меню» (below it when collapsed)
     assert page.locator('[data-testid="map-theme-toggle"]').count() == 0
     th = page.locator('[data-testid="theme-toggle"]').bounding_box()
-    tg = page.locator('[data-testid="sidenav-toggle"]').bounding_box()
-    assert th and tg
-    if page.locator('[data-testid="sidenav"]').get_attribute("data-collapsed") == "true":
-        assert th["y"] > tg["y"] + tg["height"] - 1, "collapsed menu: theme below the toggle"
-    else:
-        assert th["x"] + th["width"] <= tg["x"] + 1 and abs(th["y"] - tg["y"]) < 2, "theme left of the toggle"
+    assert th
+    if vw > 640:
+        tg = page.locator('[data-testid="sidenav-toggle"]').bounding_box()
+        assert tg
+        if page.locator('[data-testid="sidenav"]').get_attribute("data-collapsed") == "true":
+            assert th["y"] > tg["y"] + tg["height"] - 1, "collapsed menu: theme below the toggle"
+        else:
+            assert th["x"] + th["width"] <= tg["x"] + 1 and abs(th["y"] - tg["y"]) < 2, "theme left of the toggle"
     for sel in ('[data-testid="projection-3D"]', '[data-testid="projection-2D"]',
                 '[data-testid="map-zoom-in"]', '[data-testid="map-zoom-out"]', '[data-testid="theme-toggle"]',
                 '[data-testid="geo-legend"]', '[data-testid="geo-timeline"]'):
@@ -207,6 +242,7 @@ def test_geo_center_chrome_timeline_and_rivers(browser: Browser, server_url: str
     # Wording: «угроза», never «алерт»
     assert "алерт" not in page.locator('[data-testid="geo-brief"]').inner_text().lower()
     if vw > 640:
+        _ensure_brief_open(page)
         assert page.locator('[data-testid^="brief-river-"]').count() == 3
     else:
         assert not page.locator('[data-testid^="brief-river-"]').first.is_visible()
@@ -273,9 +309,11 @@ def test_geo_map_labels_and_node_card(browser: Browser, server_url: str) -> None
     """Permanent labels carry no probability; hovering a node shows depth, risk and a jump to the HQ."""
     page, watch = _open(browser, server_url, 1440, 900)
     _wait_map(page)
+    _ensure_brief_open(page)
     page.locator('[data-testid="river-btn-yana"]').click()
     page.wait_for_selector(".shoal-marker", timeout=15000)
     page.wait_for_timeout(1500)
+    _ensure_legend_open(page)
     for layer in ("milp_flows", "disruption_risk"):
         page.locator(f'[data-testid="layer-btn-{layer}"]').click()
         page.wait_for_timeout(400)
@@ -303,34 +341,29 @@ def test_hq_seven_tabs_nav_and_url_state(browser: Browser, server_url: str, view
     tag = "desktop-1920" if vw >= 1900 else ("desktop" if vw > 640 else "mobile")
     nav = page.locator('[data-testid="sidenav"]')
 
-    # Expanded by default on desktop, collapsed on a phone; toggle works both ways
-    expanded = nav.get_attribute("data-collapsed") == "false"
-    assert expanded == (vw > 900)
-    page.locator('[data-testid="sidenav-toggle"]').click()
-    assert (nav.get_attribute("data-collapsed") == "false") != expanded
-    page.locator('[data-testid="sidenav-toggle"]').click()
-    assert (nav.get_attribute("data-collapsed") == "false") == expanded
+    # Expanded by default on desktop; on mobile (<=640px) sidenav is a bottom bar without collapse toggle
+    if vw > 640:
+        expanded = nav.get_attribute("data-collapsed") == "false"
+        assert expanded == (vw > 900)
+        page.locator('[data-testid="sidenav-toggle"]').click()
+        assert (nav.get_attribute("data-collapsed") == "false") != expanded
+        page.locator('[data-testid="sidenav-toggle"]').click()
+        assert (nav.get_attribute("data-collapsed") == "false") == expanded
 
-    # Geo → HQ from the side menu
-    page.locator('[data-testid="nav-hq"]').click()
+    # Geo → HQ from the side menu (on mobile bottom bar, tap the Overview pillar directly)
+    if vw <= 640:
+        page.locator('[data-testid="sidenav"] [data-testid="nav-tab-overview"]').click()
+    else:
+        page.locator('[data-testid="nav-hq"]').click()
     page.wait_for_selector('[data-testid="tab-overview"]', timeout=15000)
     assert _query(page)["view"] == "hq"
 
-    if vw <= 900:
-        page.locator('[data-testid="sidenav-toggle"]').click()
-    assert page.locator('[data-testid^="nav-tab-"]').count() == 7
-    if vw <= 900:
-        page.locator('[data-testid="sidenav-toggle"]').click()
+    assert page.locator('[data-testid="sidenav"] [data-testid^="nav-tab-"]').count() == 4
 
     for tab in TABS:
-        if vw <= 900:
-            page.locator('[data-testid="sidenav-toggle"]').click()
-        page.locator(f'[data-testid="nav-tab-{tab}"]').click()
-        if vw <= 640 and nav.get_attribute("data-collapsed") == "false":
-            page.locator('[data-testid="sidenav-toggle"]').click()
+        _open_hq_tab(page, tab)
         page.wait_for_selector(f'[data-testid="tab-{tab}"]', timeout=15000)
         assert _query(page)["tab"] == tab
-        assert page.locator('[data-testid="nav-tab-' + tab + '"]').get_attribute("data-tab") == tab
         page.wait_for_timeout(350)
         _shot(page, f"hq-{tab}-{tag}")
         # Nothing on a tab spills outside the viewport horizontally
@@ -342,8 +375,6 @@ def test_hq_seven_tabs_nav_and_url_state(browser: Browser, server_url: str, view
     page.wait_for_selector('[data-testid="tab-journal"]', timeout=15000)
 
     # Back to the Geo center: the map is still mounted, no reload of the scene
-    if vw <= 900:
-        page.locator('[data-testid="sidenav-toggle"]').click()
     page.locator('[data-testid="nav-geo"]').click()
     page.wait_for_selector('[data-testid="timeline-date"]', state="visible", timeout=15000)
     assert _query(page)["view"] == "geo"
@@ -367,9 +398,9 @@ def test_overview_kpis_alerts_and_map_fly(browser: Browser, server_url: str) -> 
     for raw in ("/api/", "/reroute", "/compare-2026", "FACT_2026", "ASSUMPTION", "LIVE_ALLRIVERS", "HiGHS", "LATCH"):
         assert raw not in main_text, raw
     # The critical-threats KPI opens the alert center
-    page.locator('[data-testid="kpi-critical-alerts"] .kpi-link').click()
+    page.locator('[data-testid="kpi-critical-alerts"]').click()
     page.wait_for_function("() => new URLSearchParams(location.search).get('tab') === 'alerts'", timeout=5000)
-    page.locator('[data-testid="nav-tab-overview"]').click()
+    page.locator('[data-testid="sidenav"] [data-testid="nav-tab-overview"]').click()
     page.wait_for_selector('[data-testid="kpi-plan-fact"]', timeout=10000)
     page.wait_for_selector('[data-testid="transport-load-icon"]', timeout=25000)
     assert page.locator('[data-testid="transport-load-icon"]').count() >= 2
@@ -455,7 +486,7 @@ def test_optimization_before_after_and_reject_journal(browser: Browser, server_u
     page.locator('[data-testid="opt-reject"]').click()
     page.locator('[data-testid="opt-reject-reason"]').fill("Проверка e2e: отклонено диспетчером")
     page.locator('[data-testid="opt-reject-confirm"]').click()
-    page.locator('[data-testid="nav-tab-journal"]').click()
+    _open_hq_tab(page, "journal")
     page.wait_for_selector('[data-testid="journal-table"]', timeout=10000)
     assert "Проверка e2e" in page.locator('[data-testid="journal-table"]').inner_text()
     watch.assert_clean()

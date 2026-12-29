@@ -26,7 +26,7 @@ import numpy as np
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "frontend" / "public" / "map" / "tiles" / "bluemarble"
+OUT = ROOT / "frontend" / "static_app" / "map" / "tiles" / "bluemarble"
 TILE = 256
 # lon_min, lat_min, lon_max, lat_max — mirrored by the ``bluemarble-arctic`` source bounds in ArcticMap.tsx
 ARCTIC_BOUNDS = (60.0, 50.0, 180.0, 82.0)

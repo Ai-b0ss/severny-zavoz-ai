@@ -42,9 +42,9 @@ import numpy as np
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "frontend" / "public" / "map" / "tiles" / "sat_basins"
+OUT = ROOT / "frontend" / "static_app" / "map" / "tiles" / "sat_basins"
 CACHE = ROOT / "data" / "raw_cache" / "sat"
-RIVERS = ROOT / "frontend" / "public" / "map" / "rivers_target.geojson"
+RIVERS = ROOT / "frontend" / "static_app" / "map" / "rivers_target.geojson"
 SOURCE = "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg"
 USER_AGENT = "arctic-tile-builder/1.0"
 ATTRIBUTION = "Sentinel-2 cloudless 2016 © EOX (Copernicus Sentinel data), CC BY 4.0"

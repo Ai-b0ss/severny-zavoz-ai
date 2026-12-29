@@ -368,7 +368,7 @@ export function OverviewTab() {
         <div className="kpi-grid kpi-grid-main summary-pair">
           <GlowingEffect testId="kpi-saving">
             <Kpi label="Расчётная экономия" value={m.saving == null ? "н/д" : signed(m.saving, 1)} unit="млн ₽"
-              tone={m.saving != null && m.saving > 0 ? "good" : undefined} sub="Относительно сценария без прогноза" />
+              tone={m.saving != null && m.saving > 0 ? "good" : undefined} sub="К статус-кво 2026 · без прогноза" />
           </GlowingEffect>
           <GlowingEffect testId="kpi-fleet">
             <Kpi label="Доступность флота" value={fmtNum(m.fleetPct, 1)} unit="%"

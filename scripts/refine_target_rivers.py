@@ -23,7 +23,7 @@ from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "frontend" / "public" / "map" / "rivers_target.geojson"
+OUT = ROOT / "frontend" / "static_app" / "map" / "rivers_target.geojson"
 CACHE = ROOT / "data" / "raw_cache" / "rivers"
 API = "https://api.openstreetmap.org/api/0.6/relation/{rid}/full.json"
 USER_AGENT = "arctic-tile-builder/1.0"

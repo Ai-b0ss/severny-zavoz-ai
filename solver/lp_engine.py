@@ -1317,13 +1317,19 @@ def optimize(
 
     objective_info: dict[str, Any] = {}
     if objective is None and transport_budget_rub is None:
+        c_vec = np.array([variable["cost"] for variable in solve_variables], dtype=float)
+        a_ub = upper.tocsr()
+        b_ub = np.array(bounds, dtype=float)
+        a_eq = eq.tocsr()
+        b_eq = np.array(list(demand_rows.values()), dtype=float)
+        var_bounds = [(0.0, variable["upper"]) for variable in variables]
         result = linprog(
-            np.array([variable["cost"] for variable in solve_variables], dtype=float),
-            A_ub=upper.tocsr(),
-            b_ub=np.array(bounds, dtype=float),
-            A_eq=eq.tocsr(),
-            b_eq=np.array(list(demand_rows.values()), dtype=float),
-            bounds=[(0.0, variable["upper"]) for variable in variables],
+            c_vec,
+            A_ub=a_ub,
+            b_ub=b_ub,
+            A_eq=a_eq,
+            b_eq=b_eq,
+            bounds=var_bounds,
             method="highs",
             options={
                 "presolve": True,
@@ -1331,6 +1337,23 @@ def optimize(
                 "dual_feasibility_tolerance": 1e-7,
             },
         )
+        if not result.success and "Status 15" in str(result.message):
+            # HiGHS presolve can occasionally return Status 15 (Unknown/Feasible) on near-degenerate LPs;
+            # retry the identical LP with presolve disabled without altering tolerances or constraints.
+            result = linprog(
+                c_vec,
+                A_ub=a_ub,
+                b_ub=b_ub,
+                A_eq=a_eq,
+                b_eq=b_eq,
+                bounds=var_bounds,
+                method="highs",
+                options={
+                    "presolve": False,
+                    "primal_feasibility_tolerance": 1e-7,
+                    "dual_feasibility_tolerance": 1e-7,
+                },
+            )
         if not result.success:
             raise RuntimeError(f"LP не нашёл план: {result.message}")
     else:
